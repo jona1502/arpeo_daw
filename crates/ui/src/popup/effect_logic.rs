@@ -101,6 +101,12 @@ pub fn effect_place(track_name: &str, slot: usize) -> String {
     format!("{track_name} \u{b7} Insert {letter}")
 }
 
+/// Der Platz allein, kurz: "C". Die Titelleiste zeigt ihn hinter dem Spurnamen.
+pub fn slot_letter(slot: usize) -> char {
+    let _ = slot;
+    '?'
+}
+
 /// Beschriftungen der Regler Attrappen für den Effekt `effect`. Unbekannte Effekte bekommen
 /// drei allgemeine. Werte gibt es nicht, sie liefert erst die Engine (Spur A).
 pub fn param_labels(effect: &str) -> &'static [&'static str] {
@@ -326,6 +332,9 @@ mod tests {
             "Drums \u{b7} Insert J \u{b7} Gate"
         );
         assert_eq!(effect_title("X", 10, "EQ"), "X \u{b7} Insert ? \u{b7} EQ");
+        assert_eq!(slot_letter(0), 'A');
+        assert_eq!(slot_letter(9), 'J');
+        assert_eq!(slot_letter(10), '?');
     }
 
     #[test]
