@@ -30,7 +30,7 @@ Die Tonhöhen Korrektur lässt sich nach Zahlen kaum einstellen. Man muss sehen,
 * **Wirkungslose Regler.** Im Modus "Hart" sind Tempo, Flex, Übergang, Toleranz, Natürlich und Vibrato blass, aber bedienbar.
 * **Live.** Der Schalter neben der Hauptwahl stellt den Regler "Live" (Aus, An). Er steht in beiden Ansichten und fehlt, solange die Tabelle den Regler nicht kennt. Die Zahl daneben ist die Verzögerung, die der Effekt nach jedem Stück über die Bank aus ADR 0067 meldet. Nach dem Umschalten bleibt sie leer, bis der Effekt wieder rechnet. Werkspresets lassen Live stehen.
 * **MIDI.** Der Rechtsklick auf jeden Regler, Schalter und jede Wahl öffnet "MIDI zuweisen" (ADR 0071), auch in der Ansicht von Tune, bei den Bändern des EQ und bei Live.
-* **Regler um die Mitte.** Vibrato, Formant und Transponieren zeichnen ihren Bogen von der Null aus und zeigen ein Vorzeichen.
+* **Regler um die Mitte.** Vibrato, Formant, Transponieren und alle Regler in Cent oder Prozent um die Null zeichnen ihren Bogen von der Null aus und zeigen ein Vorzeichen.
 
 * **Werkspresets.** Sie lassen Tonart, Grundton, Tonleiter, Feinstimmung und Stimmlage stehen.
 
