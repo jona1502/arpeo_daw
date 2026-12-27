@@ -17,6 +17,12 @@ pub fn select(active: usize, count: usize, index: usize) -> Option<usize> {
     (index < count && index != active).then_some(index)
 }
 
+/// Ob Segment `index` von `count` die linke und die rechte Ecke der Umrandung füllt.
+pub(crate) fn outer_corners(index: usize, count: usize) -> (bool, bool) {
+    let _ = (index, count);
+    (false, false)
+}
+
 /// Segmentwahl mit gleich breiten Feldern. Das aktive Feld füllt sich mit dem Akzent und
 /// zeigt dunkle Schrift (Hintergrundfarbe des Themes). `on_select` bekommt den Index des
 /// angeklickten, noch nicht aktiven Segments. Der Aufrufer hält die Wahl.
@@ -96,6 +102,14 @@ mod tests {
     #[test]
     fn same_segment_is_no_change() {
         assert_eq!(select(1, 2, 1), None);
+    }
+
+    #[test]
+    fn only_outer_segments_get_round_corners() {
+        assert_eq!(outer_corners(0, 2), (true, false));
+        assert_eq!(outer_corners(1, 2), (false, true));
+        assert_eq!(outer_corners(1, 3), (false, false));
+        assert_eq!(outer_corners(0, 1), (true, true));
     }
 
     #[test]
