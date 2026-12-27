@@ -631,6 +631,9 @@ mod tests {
         assert_eq!(arc(Unit::Steps, 6.0), (0.5, 0.75));
         assert_eq!(arc(Unit::Semitones, -6.0), (0.25, 0.5));
         assert_eq!(arc(Unit::Steps, 0.0), (0.5, 0.5));
+        assert_eq!(arc(Unit::Cent, 6.0), (0.5, 0.75));
+        let share = KnobSpec::new(-1.0, 1.0, 0.0, Mapping::Linear, Unit::Percent);
+        assert_eq!(share.arc(-0.5), (0.25, 0.5));
         assert_eq!(arc(Unit::Db, 6.0), (0.0, 0.75));
         assert_eq!(PCT.arc(0.4), (0.0, PCT.to_frac(0.4)));
     }
