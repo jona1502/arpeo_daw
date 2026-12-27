@@ -1307,6 +1307,14 @@ mod tests {
     }
 
     #[test]
+    fn telephone_and_boxy_show_their_frequency_response() {
+        for name in ["Telefon", "Boxig"] {
+            let plan = Plan::of(FxKind::from_name(name).unwrap());
+            assert_eq!(plan.display_height(), CURVE_H, "{name}");
+        }
+    }
+
+    #[test]
     fn knobs_and_choices_side_by_side_have_the_same_height() {
         let plan = Plan::of(FxKind::from_name("Vintage").unwrap());
         let items = plan.rows[0].1.iter().flat_map(|c| &c.lines[0]);
