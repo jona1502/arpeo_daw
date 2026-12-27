@@ -547,6 +547,46 @@ const LOOKS: &[(&str, Look)] = &[
             ("Luft", "Luft"),
         ]),
     ),
+    (
+        "Telefon",
+        Look {
+            width: Some(Width::Medium),
+            choice: Some("Gerät"),
+            main: &["Nasal", "Zerre"],
+            groups: &[
+                ("Klang", &["Nasal", "Zerre"]),
+                ("Band", &["Hochpass", "Tiefpass"]),
+                ("Störung", &["Körnung", "Rauschen"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Nasal", "Nasal"),
+                ("Zerre", "Zerre"),
+                ("Körnung", "Körnung"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
+        "Boxig",
+        Look {
+            width: Some(Width::Medium),
+            main: &["Boxig"],
+            groups: &[
+                ("Klang", &["Boxig", "Frequenz", "Breite"]),
+                ("Kiste", &["Wände", "Größe", "Dämpfung"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Boxig", "Boxig"),
+                ("Frequenz", "Frequenz"),
+                ("Wände", "Wände"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
 ];
 
 /// Regler, deren Einheit die Tabelle der Engine nicht nennt.
