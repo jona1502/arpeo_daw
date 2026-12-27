@@ -17,11 +17,16 @@
 //! Versatz ginge bei voller Zerre neben dem Pegel unter, die geraden Obertoene blieben weg.
 //!
 //! Die Kennlinie laeuft mit vierfacher Rate. Gefiltert wird dabei nur, was sie dem Signal
-//! hinzufuegt, und das kommt zum verzoegerten Eingang. Bei Zerre 0 ist das genau nichts. Ein
-//! Bezugston mit Spitze -14 dB behaelt bei jeder Zerre seinen Effektivwert.
+//! hinzufuegt, und das kommt zum verzoegerten Eingang. Bei Zerre 0 ist das genau nichts.
 //!
-//! Latenz 9 Samples bei jeder Abtastrate, der Mix verzoegert das Trockensignal gleich. Beim
-//! Wechsel des Geraets gleiten Glocke und Kennlinie in 40 ms zum neuen.
+//! Die Zerre gleicht ihren Pegel nur an der Kennlinie aus: ein Ton, der dort mit Spitze -14 dB
+//! ankommt, behaelt bei jeder Zerre seinen Effektivwert. Filter und Glocke davor und dahinter
+//! zaehlen nicht mit. Was sie anheben oder daempfen, erreicht die Kennlinie lauter oder leiser,
+//! dann aendert die Zerre auch den Pegel.
+//!
+//! Latenz 9 Samples bei jeder Abtastrate, der Mix verzoegert das Trockensignal gleich, und
+//! `Ausgang` wirkt auf die fertige Mischung. Beim Wechsel des Geraets gleiten Glocke und
+//! Kennlinie in 40 ms zum neuen.
 
 use super::oversample::{First, Second};
 use super::util::{Knobs, Steps, aim, db_gain, linked_peak, smoothstep, valid_rate};
@@ -569,7 +574,7 @@ impl Effect for Phone {
             let (output, mix) = (self.output.tick(), self.mix.tick());
             for ((io, x), ch) in [l, r].into_iter().zip(input).zip(&mut self.channels) {
                 let (wet, dry) = ch.tick(x, &shape, &after);
-                *io = sanitize(dry * (1.0 - mix) + wet * output * mix);
+                *io = sanitize((dry * (1.0 - mix) + wet * mix) * output);
             }
         }
     }
