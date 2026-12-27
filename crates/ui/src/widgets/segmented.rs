@@ -19,8 +19,25 @@ pub fn select(active: usize, count: usize, index: usize) -> Option<usize> {
 
 /// Ob Segment `index` von `count` die linke und die rechte Ecke der Umrandung füllt.
 pub(crate) fn outer_corners(index: usize, count: usize) -> (bool, bool) {
-    let _ = (index, count);
-    (false, false)
+    (index == 0, index + 1 == count)
+}
+
+/// Rundet die Ecken eines Segments, die an der Umrandung liegen. `overflow_hidden` schneidet
+/// in gpui nur rechteckig ab, die Füllung stünde sonst eckig über dem runden Rahmen.
+pub(crate) fn round_outer<E: Styled>(segment: E, index: usize, count: usize) -> E {
+    // Innerhalb des Rahmens von 1 Pixel ist der Radius um diesen Pixel kleiner.
+    let radius = px(FIELD_RADIUS - 1.0);
+    let (left, right) = outer_corners(index, count);
+    let segment = if left {
+        segment.rounded_l(radius)
+    } else {
+        segment
+    };
+    if right {
+        segment.rounded_r(radius)
+    } else {
+        segment
+    }
 }
 
 /// Segmentwahl mit gleich breiten Feldern. Das aktive Feld füllt sich mit dem Akzent und
@@ -64,6 +81,7 @@ pub fn segmented_sized(
             .id((id, ix))
             .flex()
             .flex_1()
+            .min_w_0()
             .items_center()
             .justify_center()
             .h_full()
@@ -84,7 +102,7 @@ pub fn segmented_sized(
                 .text_color(Hsla::from(theme.text))
                 .font_weight(FontWeight::MEDIUM)
         };
-        row = row.child(segment.child(*label));
+        row = row.child(round_outer(segment, ix, count).child(*label));
     }
     row
 }
