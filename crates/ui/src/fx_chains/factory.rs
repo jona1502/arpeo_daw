@@ -1,5 +1,8 @@
 //! Werksketten: Startpunkte für Stimme, Instrumente und Summe.
 //!
+//! Die Ketten "Adlibs …" sind für Zwischenrufe hinter der Hauptstimme: dünner, eigener im Klang und
+//! mit mehr Echo und Hall.
+//!
 //! Genannt sind nur Regler, die von der Vorgabe abweichen. Die Pegel sind so gewählt, dass die Kette
 //! bei üblichem Material etwa so laut ist wie ohne sie, ein Test in `app` misst das.
 //!
@@ -40,7 +43,7 @@ pub fn factory() -> &'static [FactoryChain] {
     &CHAINS
 }
 
-const CHAINS: [FactoryChain; 9] = [
+const CHAINS: [FactoryChain; 14] = [
     FactoryChain {
         name: "Gesang natürlich",
         effects: &[
@@ -375,6 +378,200 @@ const CHAINS: [FactoryChain; 9] = [
             ),
             ("S Breite", &[("Breite hoch", 1.1), ("Mono unter", 110.0)]),
             ("Maxi", &[("Schwelle", -4.0)]),
+        ],
+    },
+    FactoryChain {
+        name: "Adlibs weit",
+        effects: &[
+            (
+                "Tune",
+                &[
+                    ("Modus", 0.0),
+                    ("Tempo", 90.0),
+                    ("Natürlich", 0.6),
+                    ("Flex", 0.4),
+                    ("Vibrato", 0.0),
+                ],
+            ),
+            (
+                "EQ",
+                &[
+                    ("Low Shelf Freq", 220.0),
+                    ("Low Shelf Gain", -12.0),
+                    ("Peak 1 Freq", 350.0),
+                    ("Peak 1 Gain", -3.0),
+                    ("High Shelf Freq", 9_000.0),
+                    ("High Shelf Gain", 1.5),
+                ],
+            ),
+            ("V Comp", &[("Stärke", 0.5), ("Output", -3.5)]),
+            ("DeEss", &[("Schwelle", -32.0), ("Modus", 1.0)]),
+            (
+                "Doubler",
+                &[
+                    ("Verstimmung", 14.0),
+                    ("Verzögerung", 22.0),
+                    ("Pegel", -8.0),
+                ],
+            ),
+            (
+                "Bandecho",
+                &[
+                    ("Zeit", 330.0),
+                    ("Feedback", 0.3),
+                    ("Hochpass", 300.0),
+                    ("Ping Pong", 1.0),
+                    ("Mix", 0.18),
+                ],
+            ),
+            (
+                "Plate",
+                &[
+                    ("Abklingen", 2_000.0),
+                    ("Vorverz.", 30.0),
+                    ("Hochpass", 300.0),
+                    ("Mix", 0.22),
+                ],
+            ),
+        ],
+    },
+    FactoryChain {
+        name: "Adlibs Telefon",
+        effects: &[
+            (
+                "Tune",
+                &[
+                    ("Modus", 1.0),
+                    ("Tempo", 0.0),
+                    ("Natürlich", 0.0),
+                    ("Flex", 0.0),
+                    ("Vibrato", 0.0),
+                ],
+            ),
+            ("V Comp", &[("Stärke", 0.55), ("Output", -2.0)]),
+            ("Telefon", &[("Gerät", 0.0)]),
+            (
+                "Bandecho",
+                &[
+                    ("Zeit", 375.0),
+                    ("Feedback", 0.3),
+                    ("Hochpass", 400.0),
+                    ("Tiefpass", 3_000.0),
+                    ("Mix", 0.18),
+                ],
+            ),
+            (
+                "Plate",
+                &[("Abklingen", 1_200.0), ("Hochpass", 300.0), ("Mix", 0.1)],
+            ),
+        ],
+    },
+    FactoryChain {
+        name: "Adlibs tief",
+        effects: &[
+            ("Pitch", &[("Halbtöne", -12.0), ("Formant", -5.0)]),
+            (
+                "EQ",
+                &[
+                    ("Low Shelf Freq", 120.0),
+                    ("Low Shelf Gain", -6.0),
+                    ("Peak 3 Freq", 2_500.0),
+                    ("Peak 3 Gain", 2.0),
+                ],
+            ),
+            ("V Comp", &[("Stärke", 0.45), ("Output", -3.0)]),
+            (
+                "Sat",
+                &[
+                    ("Kennlinie", 2.0),
+                    ("Drive", 6.0),
+                    ("Output", -2.0),
+                    ("Mix", 0.5),
+                ],
+            ),
+            (
+                "Delay",
+                &[
+                    ("Zeit", 400.0),
+                    ("Feedback", 0.25),
+                    ("Mix", 0.14),
+                    ("Dämpfung", 3_000.0),
+                ],
+            ),
+            ("Raum", &[("Raum", 1.0), ("Hochpass", 200.0), ("Mix", 0.18)]),
+        ],
+    },
+    FactoryChain {
+        name: "Adlibs hoch",
+        effects: &[
+            ("Pitch", &[("Halbtöne", 12.0), ("Formant", 7.0)]),
+            (
+                "EQ",
+                &[
+                    ("Low Shelf Freq", 250.0),
+                    ("Low Shelf Gain", -12.0),
+                    ("Peak 3 Freq", 3_000.0),
+                    ("Peak 3 Gain", -1.5),
+                ],
+            ),
+            ("V Comp", &[("Stärke", 0.45), ("Output", -3.0)]),
+            ("DeEss", &[("Schwelle", -34.0), ("Modus", 1.0)]),
+            (
+                "Bandecho",
+                &[
+                    ("Zeit", 250.0),
+                    ("Feedback", 0.35),
+                    ("Hochpass", 300.0),
+                    ("Ping Pong", 1.0),
+                    ("Mix", 0.2),
+                ],
+            ),
+            (
+                "Plate",
+                &[
+                    ("Abklingen", 2_200.0),
+                    ("Vorverz.", 20.0),
+                    ("Hochpass", 350.0),
+                    ("Mix", 0.22),
+                ],
+            ),
+        ],
+    },
+    FactoryChain {
+        name: "Adlibs Karton",
+        effects: &[
+            ("V Comp", &[("Stärke", 0.5)]),
+            (
+                "Boxig",
+                &[
+                    ("Boxig", 0.7),
+                    ("Wände", 0.5),
+                    ("Größe", 0.3),
+                    ("Ausgang", -7.0),
+                ],
+            ),
+            (
+                "EQ",
+                &[("High Shelf Freq", 6_000.0), ("High Shelf Gain", -4.0)],
+            ),
+            (
+                "Raum",
+                &[
+                    ("Raum", 0.0),
+                    ("Größe", 0.6),
+                    ("Hochpass", 200.0),
+                    ("Mix", 0.16),
+                ],
+            ),
+            (
+                "Delay",
+                &[
+                    ("Zeit", 180.0),
+                    ("Feedback", 0.15),
+                    ("Mix", 0.08),
+                    ("Dämpfung", 3_000.0),
+                ],
+            ),
         ],
     },
 ];

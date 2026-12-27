@@ -426,7 +426,7 @@ fn the_list_shows_every_factory_chain(cx: &mut TestAppContext) {
     t.cx.simulate_resize(gpui::size(px(1280.0), px(800.0)));
     t.open();
     let bottom = |t: &mut Setup, what| t.cx.debug_bounds(what).expect(what).bottom();
-    let last = bottom(&mut t, "preset-factory-8");
+    let last = bottom(&mut t, "preset-factory-13");
     let list = bottom(&mut t, "preset-list");
     assert!(last + px(40.0) <= list, "{last:?} {list:?}");
     // In einem kleinen Fenster rollt sie, der Fuß bleibt erreichbar.
