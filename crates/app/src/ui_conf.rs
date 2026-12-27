@@ -755,6 +755,7 @@ mod file_prefs {
             assert_eq!(FilePreferences::open(Some(path)).bpm_answer(), None);
         }
 
+        #[cfg(unix)]
         #[test]
         fn favorites_and_the_answer_survive_each_others_writes() {
             let dir = TempDir::new("prefs-both");
@@ -774,6 +775,7 @@ mod file_prefs {
             assert!(last.favorites().is_empty());
         }
 
+        #[cfg(unix)]
         #[test]
         fn plugin_dirs_persist_across_a_restart() {
             let dir = TempDir::new("prefs-plugin-dirs");
@@ -996,10 +998,12 @@ mod tests {
         assert!(loaded.warnings.is_empty());
     }
 
+    #[cfg(unix)]
     fn favs(list: &[&str]) -> Vec<PathBuf> {
         list.iter().map(PathBuf::from).collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn favorites_round_trip_in_order_next_to_the_answer() {
         let original = UiConf {
@@ -1012,6 +1016,7 @@ mod tests {
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     }
 
+    #[cfg(unix)]
     #[test]
     fn plugin_dirs_round_trip_apart_from_favorites_and_skip_bad_lines() {
         let original = UiConf {
@@ -1027,6 +1032,7 @@ mod tests {
         assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
     }
 
+    #[cfg(unix)]
     #[test]
     fn paths_that_a_line_cannot_hold_are_not_written() {
         let conf = UiConf {
@@ -1038,6 +1044,7 @@ mod tests {
         assert_eq!(parse(&text).conf.favorites, favs(&["/ok"]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn recent_projects_round_trip_newest_first() {
         let original = UiConf {
@@ -1051,6 +1058,7 @@ mod tests {
         assert_eq!(parse("recent=rel\nrecent=\n").conf.recent, favs(&[]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn favorites_ignore_empty_relative_and_duplicate_lines() {
         let loaded = parse("favorite=/a\nfavorite=\nfavorite=rel\nfavorite=/b\nfavorite=/a\n");
@@ -1065,6 +1073,7 @@ mod tests {
         assert!(loaded.conf.favorites.is_empty());
     }
 
+    #[cfg(unix)]
     fn full() -> UiConf {
         UiConf {
             bpm_answer: Some(Answer::Detect),
@@ -1195,6 +1204,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn every_setting_round_trips() {
         let loaded = parse(&render(&full()));
@@ -1235,6 +1245,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn unknown_lines_survive_a_rewrite_in_order() {
         let text = "farbe=rot\nbpm_answer=skip\nlayout = breit\nfavorite=/a\n";
@@ -1270,6 +1281,7 @@ mod tests {
         assert_eq!(parse("theme=light\ntheme=\n").conf.theme, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn path_prefers_an_absolute_xdg_dir_then_home() {
         let p = conf_path(Some(OsStr::new("/x/cfg")), Some(OsStr::new("/home/u")));
@@ -1336,6 +1348,7 @@ mod tests {
         assert!(load(&path).conf.theme.is_some());
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_makes_the_file_0600_and_the_new_folder_0700() {
         use std::os::unix::fs::PermissionsExt;

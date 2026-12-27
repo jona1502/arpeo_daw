@@ -33,7 +33,7 @@ impl From<&Effect> for Slot {
 
 /// Die eingebauten Effekte in der Reihenfolge der Auswahl. Dahinter kommen die installierten
 /// Plugins, siehe [`crate::song::plugin_choice`].
-pub const EFFECTS: [Effect; 48] = [
+pub const EFFECTS: [Effect; 50] = [
     Effect {
         short: "EQ",
         long: "Equalizer",
@@ -273,6 +273,16 @@ pub const EFFECTS: [Effect; 48] = [
         short: "Atem",
         long: "Atem leiser machen",
         folder: Folder::Repair,
+    },
+    Effect {
+        short: "Telefon",
+        long: "Telefon, Funk und Megafon",
+        folder: Folder::Distortion,
+    },
+    Effect {
+        short: "Boxig",
+        long: "Kistigen Klang formen",
+        folder: Folder::Eq,
     },
 ];
 

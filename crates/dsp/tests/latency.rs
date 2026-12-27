@@ -48,8 +48,19 @@ fn measure(fx: &mut dyn Effect, reach: usize) -> (usize, f32) {
 fn all(sr: f32) -> Vec<(String, usize, Box<dyn Effect>)> {
     let mut list: Vec<(String, usize, Box<dyn Effect>)> = Vec::new();
     for &kind in RackKind::ALL {
-        let told = kind.build(sr).latency_samples();
-        list.push((kind.name().into(), told, Box::new(Boxed(kind.build(sr)))));
+        let mut fx = kind.build(sr);
+        if kind == RackKind::Phone {
+            // Sein schmales Band verschiebt die Spitze der Korrelation, offen und ohne Glocke
+            // bleibt die Verzoegerung selbst uebrig.
+            for (index, value) in [(1, 80.0), (2, 10_000.0), (3, 0.0)] {
+                fx.set_param(index, value);
+            }
+        }
+        list.push((
+            kind.name().into(),
+            fx.latency_samples(),
+            Box::new(Boxed(fx)),
+        ));
     }
     let limiter = Limiter::new(sr, sr, 0.5);
     list.push((

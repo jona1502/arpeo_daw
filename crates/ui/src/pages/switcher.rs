@@ -13,12 +13,17 @@ use super::Page;
 use crate::design::{FIELD_H, FIELD_RADIUS, FONT_LABEL, SEGMENT_W};
 use crate::shell::Shell;
 use crate::theme::Theme;
+use crate::widgets::segmented::round_outer;
 
 /// Zeichnet die Segmente. Das aktive Segment trägt die Akzentfarbe, ein Klick auf ein Segment
 /// wählt die Seite in der Shell.
 pub fn view(active: Page, theme: &Theme, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
     let t = *theme;
+    let count = Page::ALL.len();
+    let mut index = 0;
     let segments = Page::ALL.map(|page| {
+        let ix = index;
+        index += 1;
         let selected = page == active;
         let segment = div()
             .id(page.label())
@@ -42,7 +47,8 @@ pub fn view(active: Page, theme: &Theme, cx: &mut Context<Shell>) -> impl IntoEl
                 .text_color(Hsla::from(t.text))
                 .hover(|s| s.bg(Hsla::from(t.border)))
         };
-        segment.on_click(cx.listener(move |shell, _, _window, cx| shell.set_page(page, cx)))
+        round_outer(segment, ix, count)
+            .on_click(cx.listener(move |shell, _, _window, cx| shell.set_page(page, cx)))
     });
     div()
         .flex()
