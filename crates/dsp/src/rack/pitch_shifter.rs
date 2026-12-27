@@ -1282,6 +1282,71 @@ mod tests {
         assert_eq!(run(&mut fx, &x).0[d..], x[..x.len() - d]);
     }
 
+    /// Wie sehr das Signal an seiner schlimmsten Stelle knackst, wie in `chain_clicks` der App: die
+    /// dritte Ableitung gegen das Staerkste in den 25 ms davor und danach. Ton und Stimme liegen
+    /// bei 1 bis 2.
+    fn worst_click(signal: &[f32]) -> f32 {
+        let bend: Vec<f32> = signal
+            .windows(4)
+            .map(|w| (w[3] - 3.0 * w[2] + 3.0 * w[1] - w[0]).abs())
+            .collect();
+        let max = |x: &[f32]| x.iter().copied().fold(0.0, f32::max);
+        let peaks: Vec<f32> = bend.chunks(12).map(max).collect();
+        let around = |from: usize, to: usize| {
+            let to = to.min(peaks.len());
+            max(&peaks[from.min(to)..to])
+        };
+        let score = |(i, peak): (usize, &f32)| {
+            let before = around(i.saturating_sub(100), i.saturating_sub(1));
+            peak / before.max(around(i + 2, i + 101)).max(1.0e-4)
+        };
+        peaks.iter().enumerate().map(score).fold(0.0, f32::max)
+    }
+
+    /// In ein laufendes Signal eingesetzt wie von der Engine: der Eingang des Effekts blendet in
+    /// 10 ms ein, das verzoegerte Trockene nach der Latenz aus.
+    fn inserted(shift: f32, signal: &[f32], at: usize) -> Vec<f32> {
+        let mut fx = PitchShifter::new(SR);
+        fx.set_param(0, shift);
+        let ease = |i: usize| {
+            let g = (i as f32 / 480.0).min(1.0);
+            g * g * (3.0 - 2.0 * g)
+        };
+        let fed: Vec<f32> = (0..4_800).map(|i| signal[at + i] * ease(i + 1)).collect();
+        let (wet, _) = run(&mut fx, &fed);
+        let d = fx.latency_samples();
+        let mut out = signal[at - d - 1_200..at - d].to_vec();
+        let dry = |i: usize| signal[at + i - d] * (1.0 - ease(i.saturating_sub(d)));
+        out.extend(wet.iter().enumerate().map(|(i, y)| y + dry(i)));
+        out
+    }
+
+    /// Kein Knack beim Einsetzen: nicht am Ende des unverschoben klingenden Anschlags und nicht,
+    /// wenn ein beginnender tiefer Ton kurz als Stimme gilt.
+    #[test]
+    fn inserted_into_a_running_tone_it_does_not_click() {
+        let tone = |f: f64| -> Vec<f32> {
+            (0..12_000)
+                .map(|i| (0.25 * (TAU * f * f64::from(i) / f64::from(SR)).sin()) as f32)
+                .collect()
+        };
+        let sines = [82.4, 110.0, 220.0, 330.0, 440.0, 1_000.0].map(|f| (f, tone(f)));
+        let voices = [45.0, 57.0, 69.0].map(|n| (note_hz(n), voice(SR, 0.25, |_| note_hz(n))));
+        let mut found = Vec::new();
+        for (f, x) in sines.iter().chain(&voices) {
+            for shift in [-7.0, -1.0, 3.0, 5.0, 7.0, 9.0, 12.0] {
+                // Verschiedene Phasen beim Einsetzen.
+                let worst = (0..8)
+                    .map(|k| worst_click(&inserted(shift, x, 2_400 + 149 * k)))
+                    .fold(0.0, f32::max);
+                if worst > 4.0 {
+                    found.push(format!("{f:.0} Hz {shift:+}: {worst:.1}"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
     #[test]
     fn moving_a_knob_does_not_click() {
         check_knobs(|| Box::new(PitchShifter::new(SR)));
