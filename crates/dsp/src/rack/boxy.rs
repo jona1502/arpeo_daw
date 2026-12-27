@@ -1,10 +1,27 @@
-//! Kistigen Klang einer Stimme zugeben oder wegnehmen.
+//! Kistigen Klang einer Stimme zugeben oder wegnehmen: wie aus Karton, Schrank, kleinem Raum.
 //!
-//! Noch ohne Wirkung, nur die Reglertabelle steht fest.
+//! Glocke: ein Zustandsvariablen Filter (TPT) mit derselben Uebertragung wie die Glocke des RBJ
+//! Cookbooks ([`crate::biquad::FilterKind::Peak`]), Gain 12 dB mal `Boxig`, Guete 2,5 mal
+//! 0,2 hoch `Breite`. Sein Gain laesst sich je Sample aendern, ohne dass etwas springt, und bei
+//! 0 dB kommt der Eingang unveraendert heraus.
+//!
+//! Unter 0 senkt die Glocke nur, was heraussticht: drei Bandpaesse messen das Band und je eines
+//! darunter und darueber (Faktor 2,5). Verglichen wird mit dem Mittel der Nachbarn in dB, ein
+//! gleichmaessiges Gefaelle hebt sich so auf. Bis 1 dB Ueberstand passiert nichts, ab 9 dB wirkt
+//! die ganze Senkung von 12 dB mal `|Boxig|`, mehr nie.
+//!
+//! Waende: je Kanal fuenf Reflexionen einer Kiste aus einer kurzen Leitung (0,5 bis 11,5 ms, von
+//! der `Groesse` gestreckt), dazu eine schwache Rueckkopplung, ein Hochpass, der Tiefpass der
+//! `Daempfung` und zwei Allpaesse. Die Seiten haben leicht andere Laufzeiten. Alles kommt zum
+//! Trockensignal hinzu, die Latenz ist 0.
 
+use super::util::{Knobs, Steps, aim, db_gain, follow, smoothstep, valid_rate};
 use super::{Param, RackEffect, Unit};
-use crate::effect::Effect;
-use crate::sanitize::sanitize;
+use crate::biquad::{Biquad, FilterKind};
+use crate::effect::{Effect, prefaulted_line};
+use crate::sanitize::{flush_denormal, sanitize};
+use crate::smooth::{Ramp, coef};
+use std::f32::consts::{PI, TAU};
 
 /// Regler, die Reihenfolge ist Teil der Projektdatei.
 pub const PARAMS: [Param; 8] = [
@@ -19,24 +36,431 @@ pub const PARAMS: [Param; 8] = [
     Param::percent("Mix", 1.0),
 ];
 
-/// Siehe Moduldoku.
-pub struct Boxy;
+const BOX: usize = 0;
+const FREQ: usize = 1;
+const WIDTH: usize = 2;
+const WALLS: usize = 3;
+const SIZE: usize = 4;
+const DAMP: usize = 5;
+const OUTPUT: usize = 6;
+const MIX: usize = 7;
+
+const INPUT_LIMIT: f32 = 1_000.0;
+/// Groesster Gain der Glocke in dB.
+const RANGE_DB: f32 = 12.0;
+/// Guete der Glocke bei Breite 0 und ihr Faktor bis Breite 1.
+const MAX_Q: f32 = 2.5;
+const Q_SPAN: f32 = 0.2;
+
+/// Guete der Messfilter und Abstand der Nachbarbaender als Faktor.
+const PROBE_Q: f32 = 1.4;
+const PROBE_SPREAD: f32 = 2.5;
+/// Zeitkonstante der Leistungsmessung, der Senkung beim Zunehmen und beim Nachlassen.
+const POWER_SECS: f32 = 0.025;
+const ATTACK_SECS: f32 = 0.02;
+const RELEASE_SECS: f32 = 0.15;
+/// Ueberstand in dB, ab dem gesenkt wird und ab dem die ganze Senkung wirkt.
+const EXCESS_DB: (f32, f32) = (1.0, 9.0);
+/// Ein Nachbar zaehlt hoechstens so viel leiser als der andere, sonst gilt ein Band als
+/// herausstechend, nur weil auf einer Seite gar nichts liegt.
+const NEIGHBOUR_DB: f32 = 9.0;
+/// Leistung, unter der alles als gleich leise gilt (-100 dB).
+const FLOOR: f32 = 1e-10;
+
+/// Laufzeiten der Reflexionen in ms bei voller Groesse, je Seite, und ihre Staerken (Summe der
+/// Betraege 1).
+const TAP_MS: [[f32; 5]; 2] = [[1.5, 2.7, 4.1, 6.3, 8.9], [1.7, 3.1, 4.5, 5.9, 9.5]];
+const TAPS: [f32; 5] = [0.3, 0.24, -0.2, 0.15, -0.11];
+/// Laufzeit der Rueckkopplung in ms bei voller Groesse.
+const LOOP_MS: [f32; 2] = [11.3, 10.7];
+const MAX_MS: f32 = 11.5;
+/// Anteil der Laufzeiten bei Groesse 0.
+const MIN_SCALE: f32 = 0.35;
+/// Pegel der Reflexionen und Rueckkopplung bei Waende 1. Bei der Vorgabe bleibt die Kiste damit
+/// zwischen etwa -5 und +3 dB, tiefere Loecher und klingende Moden kann es nicht geben.
+const WALL_LEVEL: f32 = 1.3;
+const FEEDBACK: f32 = 0.35;
+/// Allpaesse je Seite in ms und ihre Rueckkopplung.
+const ALLPASS_MS: [[f32; 2]; 2] = [[0.83, 0.57], [0.91, 0.63]];
+const ALLPASS: f32 = 0.5;
+/// Hochpass der Reflexionen und Tiefpass bei Daempfung 0 und 1, in Hz.
+const LOW_CUT_HZ: f32 = 150.0;
+const DAMP_HZ: (f32, f32) = (16_000.0, 1_200.0);
+/// Zeitkonstante, mit der die Laufzeiten einer neuen Groesse folgen.
+const SIZE_SECS: f32 = 0.05;
+/// Laengste Reflexion in ms samt Allpaessen und Reserve.
+const GAP_MS: f32 = 15.0;
+
+/// Zustand der Glocke je Kanal.
+#[derive(Clone, Copy, Default)]
+struct Bell {
+    s1: f32,
+    s2: f32,
+}
+
+impl Bell {
+    /// Ein Sample. `g` folgt aus der Frequenz, `k` aus der Guete, `lift` hebt das Band an.
+    fn tick(&mut self, x: f32, g: f32, k: f32, lift: f32) -> f32 {
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let a2 = g * a1;
+        let v3 = x - self.s2;
+        let v1 = a1 * self.s1 + a2 * v3;
+        let v2 = self.s2 + a2 * self.s1 + g * a2 * v3;
+        self.s1 = flush_denormal(2.0 * v1 - self.s1);
+        self.s2 = flush_denormal(2.0 * v2 - self.s2);
+        if lift == 0.0 { x } else { x + lift * v1 }
+    }
+}
+
+/// Leistung in einem Band, gemessen mit zwei Bandpaessen in Reihe.
+struct Probe {
+    filters: [Biquad; 2],
+    power: f32,
+}
+
+impl Probe {
+    fn new(sr: f32) -> Self {
+        Self {
+            filters: [0, 1].map(|_| Biquad::new(sr, FilterKind::BandPass, 450.0, PROBE_Q, 0.0)),
+            power: 0.0,
+        }
+    }
+
+    fn tune(&mut self, hz: f32, jump: bool) {
+        for f in &mut self.filters {
+            f.set_params(hz, PROBE_Q, 0.0);
+            if jump {
+                f.snap();
+            }
+        }
+    }
+
+    fn feed(&mut self, x: f32, k: f32) {
+        let y = self.filters.iter_mut().fold(x, |v, f| f.process_sample(v));
+        self.power = flush_denormal(self.power + k * (y * y - self.power));
+    }
+
+    fn db(&self) -> f32 {
+        10.0 * (self.power + FLOOR).log10()
+    }
+
+    fn clear(&mut self) {
+        self.filters.iter_mut().for_each(Biquad::reset);
+        self.power = 0.0;
+    }
+}
+
+fn samples(ms: f32, sr: f32) -> usize {
+    ((ms * 0.001 * sr).round() as usize).max(1)
+}
+
+/// Pol und Faktor des Hochpasses der Reflexionen.
+fn low_cut(sr: f32) -> (f32, f32) {
+    let pole = (-TAU * LOW_CUT_HZ / sr).exp();
+    (pole, 0.5 * (1.0 + pole))
+}
+
+/// Ring mit fester Laenge.
+struct Ring {
+    buf: Vec<f32>,
+    pos: usize,
+}
+
+impl Ring {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: prefaulted_line(len.max(1)),
+            pos: 0,
+        }
+    }
+
+    /// Wert vor `back` Samples, 1 ist der zuletzt geschriebene.
+    fn get(&self, back: usize) -> f32 {
+        let len = self.buf.len();
+        let i = (self.pos + len).saturating_sub(back.min(len));
+        let i = if i >= len { i - len } else { i };
+        self.buf.get(i).copied().unwrap_or(0.0)
+    }
+
+    /// Wert vor `back` Samples, zwischen zweien gerade verbunden.
+    fn between(&self, back: f32) -> f32 {
+        let whole = back as usize;
+        let near = self.get(whole);
+        near + (self.get(whole + 1) - near) * (back - whole as f32)
+    }
+
+    fn push(&mut self, x: f32) {
+        if let Some(slot) = self.buf.get_mut(self.pos) {
+            *slot = x;
+        }
+        self.pos += 1;
+        if self.pos >= self.buf.len() {
+            self.pos = 0;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.buf.fill(0.0);
+        self.pos = 0;
+    }
+}
+
+/// Werte, die alle Teile einer Seite in diesem Sample teilen.
+#[derive(Clone, Copy)]
+struct Walls {
+    /// Samples je ms, mal dem Anteil der Groesse.
+    stretch: f32,
+    feedback: f32,
+    pole: f32,
+    /// Pol und Faktor des Hochpasses.
+    low: (f32, f32),
+}
+
+/// Die Kiste einer Seite.
+struct Side {
+    line: Ring,
+    allpass: [Ring; 2],
+    /// Laenge der Allpaesse in Samples bei der laufenden Rate.
+    lengths: [usize; 2],
+    allpass_ms: [f32; 2],
+    tap_ms: [f32; 5],
+    loop_ms: f32,
+    /// Speicher: Tiefpass der Rueckkopplung, Ein und Ausgang des Hochpasses, Tiefpass.
+    looped: f32,
+    high: (f32, f32),
+    low: f32,
+}
+
+impl Side {
+    /// Legt die Leitungen an, lang genug fuer `sr` und jede kleinere Rate.
+    fn new(side: usize, sr: f32) -> Self {
+        let pick = usize::from(side != 0);
+        let allpass_ms = ALLPASS_MS.get(pick).copied().unwrap_or_default();
+        let lengths = allpass_ms.map(|ms| samples(ms, sr));
+        Self {
+            line: Ring::new(samples(MAX_MS, sr) + 4),
+            allpass: lengths.map(Ring::new),
+            lengths,
+            allpass_ms,
+            tap_ms: TAP_MS.get(pick).copied().unwrap_or_default(),
+            loop_ms: LOOP_MS.get(pick).copied().unwrap_or_default(),
+            looped: 0.0,
+            high: (0.0, 0.0),
+            low: 0.0,
+        }
+    }
+
+    fn set_rate(&mut self, sr: f32) {
+        self.lengths = self.allpass_ms.map(|ms| samples(ms, sr));
+        self.clear();
+    }
+
+    /// Ein Sample hinein, die Reflexionen heraus.
+    fn tick(&mut self, x: f32, w: Walls) -> f32 {
+        // Vor dem Schreiben liegt der Wert vor 1 Sample hinten, also genau die Laufzeit.
+        let back = self.loop_ms * w.stretch;
+        let echo = self.line.between(back.max(1.0));
+        self.looped = flush_denormal(echo + (self.looped - echo) * w.pole);
+        self.line.push(sanitize(x + w.feedback * self.looped));
+        let mut sum = 0.0;
+        for (ms, level) in self.tap_ms.iter().zip(TAPS) {
+            sum += level * self.line.between((ms * w.stretch + 1.0).max(1.0));
+        }
+        let (pole, gain) = w.low;
+        let high = flush_denormal(gain * (sum - self.high.0) + pole * self.high.1);
+        self.high = (sum, high);
+        self.low = flush_denormal(high + (self.low - high) * w.pole);
+        let mut v = self.low;
+        for (ring, length) in self.allpass.iter_mut().zip(self.lengths) {
+            let held = ring.get(length);
+            let inner = flush_denormal(v + ALLPASS * held);
+            ring.push(inner);
+            v = held - ALLPASS * inner;
+        }
+        v
+    }
+
+    fn clear(&mut self) {
+        self.line.clear();
+        self.allpass.iter_mut().for_each(Ring::clear);
+        (self.looped, self.high, self.low) = (0.0, (0.0, 0.0), 0.0);
+    }
+}
+
+/// Kistigkeit zugeben oder wegnehmen, siehe Moduldoku.
+pub struct Boxy {
+    sr: f32,
+    /// Rate vom Bau, dafuer reichen die Leitungen.
+    max_sr: f32,
+    steps: Steps,
+    knobs: Knobs<8>,
+    /// Werte der Glocke: Frequenz als `g`, Daempfung `k`, Anhebung.
+    g: Ramp,
+    k: Ramp,
+    lift: Ramp,
+    bells: [Bell; 2],
+    /// Messung: darunter, Band, darueber.
+    probes: [Probe; 3],
+    /// Anteil der dynamischen Senkung, 0 bis 1.
+    amount: f32,
+    sides: [Side; 2],
+    /// Anteil der Groesse je Sample, gleitet zum Ziel.
+    scale: f32,
+    scale_to: f32,
+    wall: Ramp,
+    feedback: Ramp,
+    pole: Ramp,
+    low_cut: (f32, f32),
+    output: Ramp,
+    mix: Ramp,
+}
 
 impl Boxy {
+    /// Baut den Effekt und legt die Leitungen fuer `sample_rate` an.
     #[must_use]
-    pub fn new(_sample_rate: f32) -> Self {
-        Self
+    pub fn new(sample_rate: f32) -> Self {
+        let sr = valid_rate(sample_rate).unwrap_or(48_000.0);
+        let steps = Steps::new(sr);
+        let ramp = steps.ramp(0.0);
+        Self {
+            sr,
+            max_sr: sr,
+            steps,
+            knobs: Knobs::new(&PARAMS, steps.rate(sr)),
+            g: ramp,
+            k: ramp,
+            lift: ramp,
+            bells: [Bell::default(); 2],
+            probes: [0, 1, 2].map(|_| Probe::new(sr)),
+            amount: 0.0,
+            sides: [0, 1].map(|side| Side::new(side, sr)),
+            scale: 1.0,
+            scale_to: 1.0,
+            wall: ramp,
+            feedback: ramp,
+            pole: ramp,
+            low_cut: low_cut(sr),
+            output: ramp,
+            mix: ramp,
+        }
+    }
+
+    /// Rechnet die Werte des naechsten Schritts.
+    fn step(&mut self) {
+        let (moved, jump) = self.knobs.advance();
+        let freq = self.knobs.get(FREQ).min(self.sr * 0.4);
+        if moved {
+            let [below, band, above] = &mut self.probes;
+            below.tune(freq / PROBE_SPREAD, jump);
+            band.tune(freq, jump);
+            above.tune(freq * PROBE_SPREAD, jump);
+        }
+
+        let [below, band, above] = self.probes.each_ref().map(Probe::db);
+        let neighbours = (0.5 * (below + above)).max(below.max(above) - NEIGHBOUR_DB);
+        let (from, to) = EXCESS_DB;
+        let target = smoothstep((band - neighbours - from) / (to - from));
+        let rate = self.steps.rate(self.sr);
+        let (attack, release) = (coef(ATTACK_SECS, rate), coef(RELEASE_SECS, rate));
+        follow(&mut self.amount, target, release, attack);
+
+        let amount = self.knobs.get(BOX);
+        let db = RANGE_DB * amount * if amount < 0.0 { self.amount } else { 1.0 };
+        let root = db_gain(0.5 * db);
+        let k = 1.0 / (MAX_Q * Q_SPAN.powf(self.knobs.get(WIDTH)) * root);
+        aim(&mut self.g, (PI * freq / self.sr).tan(), jump);
+        aim(&mut self.k, k, jump);
+        aim(&mut self.lift, k * (root * root - 1.0), jump);
+
+        let walls = self.knobs.get(WALLS);
+        let (open, shut) = DAMP_HZ;
+        let damp = (open * (shut / open).powf(self.knobs.get(DAMP))).min(self.sr * 0.45);
+        aim(&mut self.wall, WALL_LEVEL * walls, jump);
+        aim(&mut self.feedback, FEEDBACK * walls, jump);
+        aim(&mut self.pole, (-TAU * damp / self.sr).exp(), jump);
+        self.scale_to = MIN_SCALE + (1.0 - MIN_SCALE) * self.knobs.get(SIZE);
+        if jump {
+            self.scale = self.scale_to;
+        }
+        aim(&mut self.output, db_gain(self.knobs.get(OUTPUT)), jump);
+        aim(&mut self.mix, self.knobs.get(MIX), jump);
     }
 }
 
 impl Effect for Boxy {
-    fn reset(&mut self) {}
+    fn reset(&mut self) {
+        let knobs = self.knobs.clone();
+        self.knobs.restart(&knobs);
+        self.steps = Steps::new(self.sr);
+        self.bells = [Bell::default(); 2];
+        self.probes.iter_mut().for_each(Probe::clear);
+        self.amount = 0.0;
+        self.sides.iter_mut().for_each(Side::clear);
+    }
 
-    fn set_sample_rate(&mut self, _sample_rate: f32) {}
+    /// Hoechstens die Rate vom Bau, denn dafuer reichen die Leitungen. Allokiert nicht.
+    fn set_sample_rate(&mut self, sr: f32) {
+        let Some(sr) = valid_rate(sr) else { return };
+        let sr = sr.min(self.max_sr);
+        self.sr = sr;
+        let steps = Steps::new(sr);
+        let mut knobs = Knobs::new(&PARAMS, steps.rate(sr));
+        knobs.restart(&self.knobs);
+        self.knobs = knobs;
+        let ramp = steps.ramp(0.0);
+        for r in [
+            &mut self.g,
+            &mut self.k,
+            &mut self.lift,
+            &mut self.wall,
+            &mut self.feedback,
+            &mut self.pole,
+            &mut self.output,
+            &mut self.mix,
+        ] {
+            *r = ramp;
+        }
+        self.probes = [0, 1, 2].map(|_| Probe::new(sr));
+        self.low_cut = low_cut(sr);
+        self.sides.iter_mut().for_each(|s| s.set_rate(sr));
+        self.reset();
+    }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        for v in left.iter_mut().chain(right) {
-            *v = sanitize(*v);
+        let power = coef(POWER_SECS, self.sr);
+        let glide = coef(SIZE_SECS, self.sr);
+        for (l, r) in left.iter_mut().zip(right) {
+            if self.steps.tick() {
+                self.step();
+            }
+            let input = [*l, *r].map(|x| sanitize(x).clamp(-INPUT_LIMIT, INPUT_LIMIT));
+            let mono = 0.5 * (input[0] + input[1]);
+            self.probes.iter_mut().for_each(|p| p.feed(mono, power));
+
+            let (g, k, lift) = (self.g.tick(), self.k.tick(), self.lift.tick());
+            self.scale += (self.scale_to - self.scale) * glide;
+            let walls = Walls {
+                stretch: self.scale * 0.001 * self.sr,
+                feedback: self.feedback.tick(),
+                pole: self.pole.tick(),
+                low: self.low_cut,
+            };
+            let (wall, output, mix) = (self.wall.tick(), self.output.tick(), self.mix.tick());
+
+            let mut out = input;
+            for ((out, bell), side) in out.iter_mut().zip(&mut self.bells).zip(&mut self.sides) {
+                let x = *out;
+                let mut wet = bell.tick(x, g, k, lift);
+                // Die Kiste laeuft auch bei Waende 0 mit, damit Aufdrehen nichts Altes holt.
+                let echo = side.tick(x, walls);
+                if wall != 0.0 {
+                    wet += wall * echo;
+                }
+                // Ohne Wirkung bleibt jedes Bit des Eingangs stehen.
+                let mixed = if wet == x { x } else { x + mix * (wet - x) };
+                *out = sanitize(mixed * output);
+            }
+            [*l, *r] = out;
         }
     }
 }
@@ -46,7 +470,13 @@ impl RackEffect for Boxy {
         &PARAMS
     }
 
-    fn set_param(&mut self, _index: usize, _value: f32) {}
+    fn set_param(&mut self, index: usize, value: f32) {
+        self.knobs.set(index, value);
+    }
+
+    fn silent_gap_ms(&self) -> f32 {
+        GAP_MS
+    }
 }
 
 #[cfg(test)]
@@ -435,6 +865,25 @@ mod tests {
             assert!(rest.clone().all(|v| v.abs() < 1e-6), "{extreme}");
             assert!(rest.clone().all(|v| !v.is_subnormal()), "{extreme}");
         }
+    }
+
+    #[test]
+    fn a_lower_sample_rate_sounds_like_a_new_effect() {
+        let values = [(BOX, -0.8), (WALLS, 1.0)];
+        let input = boxy_noise(450.0, 9_600);
+        let mut changed = build(&values);
+        changed.process(&mut input.clone(), &mut input.clone());
+        changed.set_sample_rate(44_100.0);
+        let mut fresh = Boxy::new(44_100.0);
+        for (i, v) in values {
+            fresh.set_param(i, v);
+        }
+        let run = |fx: &mut Boxy| {
+            let (mut l, mut r) = (input.clone(), input.clone());
+            fx.process(&mut l, &mut r);
+            (l, r)
+        };
+        assert!(run(&mut changed) == run(&mut fresh));
     }
 
     #[test]
