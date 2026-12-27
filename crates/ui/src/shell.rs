@@ -789,6 +789,8 @@ mod record_input_tests;
 #[cfg(test)]
 mod takes_tests;
 mod tune;
+#[cfg(test)]
+mod voice_pad_tests;
 
 pub use project::FileCommand;
 use project::ProjectFiles;

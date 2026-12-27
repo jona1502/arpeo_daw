@@ -66,10 +66,12 @@ pub mod system_load;
 pub mod tempo_detect;
 pub mod theme;
 pub mod timeline;
+pub mod tone_curve;
 pub mod transients;
 pub mod transport;
 pub mod tune;
 pub mod tune_melody;
+pub mod voice_pad;
 pub mod widgets;
 
 use std::rc::Rc;

@@ -49,6 +49,8 @@ pub const CURVE_H: f32 = 152.0;
 pub const TUNE_LIVE_H: f32 = 176.0;
 /// Höhe der Karten mit Tonart und Klaviatur.
 pub const TUNE_KEY_H: f32 = 142.0;
+/// Höhe des XY Felds von Pitch samt Karte.
+pub const VOICE_H: f32 = 230.0;
 
 /// Platz eines Reglers in der einfachen Ansicht, so viele passen nebeneinander.
 const STAR_W: f32 = 142.0;
@@ -125,6 +127,10 @@ pub enum Display {
     Clip,
     /// Note, Verlauf, Tonart und Klaviatur.
     Tune,
+    /// Frequenzgang von Telefon und Boxig.
+    Tone,
+    /// XY Feld für Tonhöhe und Formant.
+    Voice,
 }
 
 /// Beschreibung eines Fensters. Alle Namen stehen so in der Reglertabelle.
@@ -547,6 +553,61 @@ const LOOKS: &[(&str, Look)] = &[
             ("Luft", "Luft"),
         ]),
     ),
+    (
+        "Pitch",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Voice,
+            main: &["Halbtöne", "Formant"],
+            groups: &[
+                ("Stimme", &["Halbtöne", "Formant", "Cent"]),
+                (OUTPUT, &["Mix"]),
+            ],
+            ..PLAIN
+        },
+    ),
+    (
+        "Telefon",
+        Look {
+            width: Some(Width::Medium),
+            choice: Some("Gerät"),
+            display: Display::Tone,
+            main: &["Nasal", "Zerre"],
+            groups: &[
+                ("Klang", &["Nasal", "Zerre"]),
+                ("Band", &["Hochpass", "Tiefpass"]),
+                ("Störung", &["Körnung", "Rauschen"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Nasal", "Nasal"),
+                ("Zerre", "Zerre"),
+                ("Körnung", "Körnung"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
+        "Boxig",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Tone,
+            main: &["Boxig"],
+            groups: &[
+                ("Klang", &["Boxig", "Frequenz", "Breite"]),
+                ("Kiste", &["Wände", "Größe", "Dämpfung"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Boxig", "Boxig"),
+                ("Frequenz", "Frequenz"),
+                ("Wände", "Wände"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
 ];
 
 /// Regler, deren Einheit die Tabelle der Engine nicht nennt.
@@ -871,8 +932,9 @@ impl Plan {
         match self.display {
             Display::Auto if self.reduction => REDUCTION_H,
             Display::Auto => 0.0,
-            Display::Compressor | Display::Saturation | Display::Clip => CURVE_H,
+            Display::Compressor | Display::Saturation | Display::Clip | Display::Tone => CURVE_H,
             Display::Tune => TUNE_LIVE_H + GAP + TUNE_KEY_H,
+            Display::Voice => VOICE_H,
         }
     }
 
@@ -1267,6 +1329,14 @@ mod tests {
     }
 
     #[test]
+    fn telephone_and_boxy_show_their_frequency_response() {
+        for name in ["Telefon", "Boxig"] {
+            let plan = Plan::of(FxKind::from_name(name).unwrap());
+            assert_eq!(plan.display_height(), CURVE_H, "{name}");
+        }
+    }
+
+    #[test]
     fn knobs_and_choices_side_by_side_have_the_same_height() {
         let plan = Plan::of(FxKind::from_name("Vintage").unwrap());
         let items = plan.rows[0].1.iter().flat_map(|c| &c.lines[0]);
@@ -1357,9 +1427,28 @@ mod tests {
     }
 
     #[test]
+    fn pitch_has_the_pad_above_two_large_knobs_and_cent() {
+        let plan = Plan::of(FxKind::from_name("Pitch").unwrap());
+        assert_eq!(plan.display, Display::Voice);
+        assert_eq!(plan.width, Width::Medium);
+        assert_eq!(plan.display_height(), VOICE_H);
+        assert!(plan.size().1 > VOICE_H && plan.size().1 <= 790.0);
+        assert_eq!(titles("Pitch"), [vec![("Stimme", 2), (OUTPUT, 1)]]);
+        let items = cards(&plan).flat_map(|c| c.lines.iter().flatten());
+        let got: Vec<_> = items.map(|i| (i.label, i.shape)).collect();
+        let want = [
+            ("Halbtöne", Shape::Main),
+            ("Formant", Shape::Main),
+            ("Cent", Shape::Knob),
+            ("Mix", Shape::Knob),
+        ];
+        assert_eq!(got, want);
+    }
+
+    #[test]
     fn an_effect_without_a_description_gets_knobs_and_output() {
-        // Drei Regler brauchen beide Spalten, der Ausgang steht darunter.
-        assert_eq!(titles("Pitch"), [vec![(ALL, 2)], vec![(OUTPUT, 2)]]);
+        // Fünf Regler brauchen beide Spalten, der Ausgang steht darunter.
+        assert_eq!(titles("Plate"), [vec![(ALL, 2)], vec![(OUTPUT, 2)]]);
     }
 
     #[test]
