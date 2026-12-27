@@ -16,17 +16,19 @@
 //! Schiefe Geraete verschieben zusaetzlich den Arbeitspunkt mit der Lautstaerke. Ein fester
 //! Versatz ginge bei voller Zerre neben dem Pegel unter, die geraden Obertoene blieben weg.
 //!
-//! Die Kennlinie laeuft mit vierfacher Rate. Gefiltert wird dabei nur, was sie dem Signal
-//! hinzufuegt, und das kommt zum verzoegerten Eingang. Bei Zerre 0 ist das genau nichts.
+//! Die Kennlinie laeuft mit mindestens 176,4 kHz: unter 88,2 kHz mit vierfacher Rate, bis unter
+//! 176,4 kHz mit doppelter, darueber mit der einfachen. Gefiltert wird beim Ueberabtasten nur,
+//! was sie dem Signal hinzufuegt, und das kommt zum verzoegerten Eingang. Bei Zerre 0 ist das
+//! genau nichts.
 //!
 //! Die Zerre gleicht ihren Pegel nur an der Kennlinie aus: ein Ton, der dort mit Spitze -14 dB
 //! ankommt, behaelt bei jeder Zerre seinen Effektivwert. Filter und Glocke davor und dahinter
 //! zaehlen nicht mit. Was sie anheben oder daempfen, erreicht die Kennlinie lauter oder leiser,
 //! dann aendert die Zerre auch den Pegel.
 //!
-//! Latenz 9 Samples bei jeder Abtastrate, der Mix verzoegert das Trockensignal gleich, und
-//! `Ausgang` wirkt auf die fertige Mischung. Beim Wechsel des Geraets gleiten Glocke und
-//! Kennlinie in 40 ms zum neuen.
+//! Latenz je nach Abtastrate 9, 8 oder 0 Samples, fest nach dem Bau. Der Mix verzoegert das
+//! Trockensignal gleich, und `Ausgang` wirkt auf die fertige Mischung. Beim Wechsel des Geraets
+//! gleiten Glocke und Kennlinie in 40 ms zum neuen.
 
 use super::oversample::{First, Second};
 use super::util::{Knobs, Steps, aim, db_gain, linked_peak, smoothstep, valid_rate};
@@ -89,8 +91,11 @@ const CRACKLE_SECS: f32 = 0.000_3;
 const SEED: u32 = 0x1d87_2b41;
 /// Groesster Betrag im nassen Weg.
 const INPUT_LIMIT: f32 = 1_000.0;
-/// Verzoegerung beider Stufen der Ueberabtastung in Samples.
+/// Groesste Verzoegerung in Samples, die beider Stufen der Ueberabtastung.
 const LATENCY: usize = 9;
+/// Ab diesen Abtastraten genuegt die doppelte und die einfache Rate fuer die Kennlinie.
+const TWICE_FROM: f32 = 88_200.0;
+const ONCE_FROM: f32 = 176_400.0;
 
 /// Werte eines Geraets.
 #[derive(Clone, Copy)]
@@ -182,6 +187,8 @@ fn weighted(weights: &[f32; 4], value: impl Fn(&Device) -> f32) -> f32 {
 #[derive(Clone, Copy)]
 struct Shape {
     weights: [f32; 4],
+    /// Das Geraet, wenn gerade keines gewechselt wird, es spart die Mischung.
+    only: Option<usize>,
     /// Verstaerkung vor und nach der Kennlinie.
     gain: f32,
     level: f32,
@@ -191,10 +198,18 @@ struct Shape {
 }
 
 impl Shape {
+    /// Die Kennlinie des Geraets, im Wechsel beider.
+    fn curve(&self, u: f32) -> f32 {
+        match self.only {
+            Some(device) => curve(device, u),
+            None => blend(&self.weights, u),
+        }
+    }
+
     /// Was die Verzerrung zu `x` hinzufuegt, um den Arbeitspunkt `bias` mit dem Wert `rest`.
     fn added(&self, x: f32, bias: f32, rest: f32) -> f32 {
         if self.amount > 0.0 {
-            let y = blend(&self.weights, (x + bias) * self.gain) - rest;
+            let y = self.curve((x + bias) * self.gain) - rest;
             self.amount * (self.level * y - x)
         } else {
             0.0
@@ -331,14 +346,37 @@ struct After {
     noise: f32,
 }
 
+/// Mit wie viel Ueberabtastung die Kennlinie laeuft.
+#[derive(Clone, Copy)]
+enum Over {
+    Four,
+    Two,
+    One,
+}
+
+impl Over {
+    fn at(sr: f32) -> Self {
+        if sr >= ONCE_FROM {
+            Self::One
+        } else if sr >= TWICE_FROM {
+            Self::Two
+        } else {
+            Self::Four
+        }
+    }
+}
+
 /// Zustand eines Kanals.
 struct Channel {
     high: [Biquad; 2],
     bell: Biquad,
     low: [Biquad; 2],
+    over: Over,
     outer: First,
     inner: Second,
-    /// Signal vor der Kennlinie und Trockensignal, so lang wie die Latenz.
+    /// Verzoegerung der Stufen, die [`Channel::over`] braucht.
+    latency: usize,
+    /// Signal vor der Kennlinie und Trockensignal, genutzt so weit wie die Latenz.
     clean: [f32; LATENCY],
     dry: [f32; LATENCY],
     pos: usize,
@@ -351,12 +389,22 @@ struct Channel {
 impl Channel {
     fn new(sr: f32) -> Self {
         let filter = |kind, hz, q| Biquad::new(sr, kind, hz, q, 0.0);
+        let over = Over::at(sr);
+        let (outer, inner) = (First::first(), Second::second());
+        // Die zweite Stufe zaehlt in Samples der doppelten Rate.
+        let latency = match over {
+            Over::Four => outer.latency() + inner.latency() / 2,
+            Over::Two => outer.latency(),
+            Over::One => 0,
+        };
         Self {
             high: BUTTER.map(|q| filter(FilterKind::HighPass, PARAMS[HIGH].default, q)),
             bell: filter(FilterKind::Peak, DEVICES[0].bell_hz, DEVICES[0].bell_q),
             low: BUTTER.map(|q| filter(FilterKind::LowPass, PARAMS[LOW].default, q)),
-            outer: First::first(),
-            inner: Second::second(),
+            over,
+            outer,
+            inner,
+            latency,
             clean: [0.0; LATENCY],
             dry: [0.0; LATENCY],
             pos: 0,
@@ -402,18 +450,34 @@ impl Channel {
         };
         self.envelope = flush_denormal(self.envelope + k * (x.abs() - self.envelope));
         let bias = shape.swing * self.envelope;
-        let rest = blend(&shape.weights, bias * shape.gain);
-        let wide = self.outer.up(x).map(|x| {
-            let pair = self.inner.up(x).map(|x| shape.added(x, bias, rest));
-            self.inner.down(pair)
-        });
-        let added = self.outer.down(wide);
+        let rest = shape.curve(bias * shape.gain);
+        let added = match self.over {
+            Over::Four => {
+                let wide = self.outer.up(x).map(|x| {
+                    let pair = self.inner.up(x).map(|x| shape.added(x, bias, rest));
+                    self.inner.down(pair)
+                });
+                self.outer.down(wide)
+            }
+            Over::Two => {
+                let wide = self.outer.up(x).map(|x| shape.added(x, bias, rest));
+                self.outer.down(wide)
+            }
+            Over::One => shape.added(x, bias, rest),
+        };
         let (mut clean, mut dry) = (x, input);
-        if let (Some(c), Some(d)) = (self.clean.get_mut(self.pos), self.dry.get_mut(self.pos)) {
+        // Ohne Latenz bleibt die Leitung ungenutzt.
+        if self.latency > 0
+            && let (Some(c), Some(d)) = (self.clean.get_mut(self.pos), self.dry.get_mut(self.pos))
+        {
             std::mem::swap(c, &mut clean);
             std::mem::swap(d, &mut dry);
+            self.pos = if self.pos + 1 < self.latency {
+                self.pos + 1
+            } else {
+                0
+            };
         }
-        self.pos = (self.pos + 1) % LATENCY;
         let mut y = clean + added;
         if after.capture {
             self.held = crush(y, after.steps);
@@ -554,6 +618,7 @@ impl Effect for Phone {
             let input = [sanitize(*l), sanitize(*r)];
             let shape = Shape {
                 weights: self.fade.weights(),
+                only: self.fade.way.is_settled().then_some(self.fade.to),
                 gain: self.gain.tick(),
                 level: self.level.tick(),
                 amount: self.amount.tick(),
@@ -596,7 +661,8 @@ impl RackEffect for Phone {
     }
 
     fn latency_samples(&self) -> usize {
-        LATENCY
+        let [left, _] = &self.channels;
+        left.latency
     }
 }
 
@@ -711,11 +777,150 @@ mod tests {
         for sr in [8_000.0, 44_100.0, 48_000.0, 192_000.0] {
             let fx = Phone::new(sr);
             let d = fx.latency_samples();
-            assert!(d > 0 && d as f32 <= 0.004 * sr, "{sr}: {d}");
+            assert!(d as f32 <= 0.004 * sr, "{sr}: {d}");
             assert_eq!(d, fx.max_latency_samples());
         }
         let d = Phone::new(SR).latency_samples();
         assert_eq!(measured_latency(&mut clean(&[(MIX, 0.0)])), d);
+    }
+
+    /// Uebliche Abtastraten.
+    const RATES: [f32; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
+
+    fn at(sr: f32, values: &[(usize, f32)]) -> Phone {
+        let mut fx = Phone::new(sr);
+        for (index, value) in values {
+            fx.set_param(*index, *value);
+        }
+        fx
+    }
+
+    /// Sinus mit der Spitze `level` bei der Abtastrate `sr`.
+    fn sine_at(sr: f32, freq: f32, level: f32, secs: f32) -> Vec<f32> {
+        (0..(sr * secs) as usize)
+            .map(|i| level * (TAU * f64::from(freq) * i as f64 / f64::from(sr)).sin() as f32)
+            .collect()
+    }
+
+    /// Pegel bei `freq` gegen den Ton `base` in dB ueber die letzten 0,2 s.
+    fn tone_at(sr: f32, out: &[f32], freq: f32, base: f32) -> f32 {
+        let tail = &out[out.len() - (sr * 0.2) as usize..];
+        // `power_at` rechnet mit 48 kHz.
+        let power = |f: f32| power_at(tail, f * SR / sr);
+        to_db((power(freq) / power(base)).sqrt())
+    }
+
+    #[test]
+    fn higher_rates_need_fewer_stages_and_less_delay() {
+        for (sr, want) in RATES.into_iter().zip([9, 9, 8, 8, 0, 0]) {
+            let mut fx = at(sr, &[(MIX, 0.0), (DRIVE, 1.0), (GRAIN, 1.0), (NOISE, 1.0)]);
+            assert_eq!(fx.latency_samples(), want, "{sr}");
+            assert_eq!(fx.max_latency_samples(), want, "{sr}");
+            let x = scaled(&noise(4_800, 3), 0.9);
+            assert_eq!(render(&mut fx, &x)[want..], x[..x.len() - want], "{sr}");
+        }
+    }
+
+    #[test]
+    fn the_curve_stays_aligned_with_the_clean_signal() {
+        // Weit unter der Grenze ist die Kennlinie gerade, die Zerre aendert dann nur den Pegel.
+        for sr in RATES {
+            let x = sine_at(sr, 5_000.0, 1e-4, 0.5);
+            let base = [(DEVICE, 2.0), (GRAIN, 0.0), (DRIVE, 0.0)];
+            let plain = render(&mut at(sr, &base), &x);
+            let driven = render(&mut at(sr, &[base[0], base[1], (DRIVE, 1.0)]), &x);
+            let from = x.len() / 2;
+            let (a, b) = (&plain[from..], &driven[from..]);
+            let dot = |a: &[f32], b: &[f32]| -> f64 {
+                a.iter()
+                    .zip(b)
+                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                    .sum()
+            };
+            let gain = (dot(a, b) / dot(a, a)) as f32;
+            let rest: Vec<f32> = a.iter().zip(b).map(|(a, b)| b - gain * a).collect();
+            let off = to_db(rms(&rest) / rms(b));
+            println!("{sr}: {off:.1} dB daneben, Faktor {gain:.2}");
+            assert!(off < -35.0, "{sr}: {off}");
+        }
+    }
+
+    #[test]
+    fn high_rates_alias_no_more_than_the_usual_ones() {
+        for device in 0..4 {
+            for freq in [5_100.0, 7_300.0] {
+                let worst = |sr: f32| {
+                    let values = [
+                        (DEVICE, device as f32),
+                        (LOW, 10_000.0),
+                        (DRIVE, 1.0),
+                        (GRAIN, 0.0),
+                    ];
+                    let out = render(&mut at(sr, &values), &sine_at(sr, freq, 0.5, 0.5));
+                    (1..180)
+                        .map(|k| k as f32 * 100.0)
+                        .filter(|f| f % freq != 0.0)
+                        .map(|f| tone_at(sr, &out, f, freq))
+                        .fold(f32::MIN, f32::max)
+                };
+                // Jede Rate gegen die uebliche ihrer Familie, dort laeuft die Kennlinie gleich
+                // schnell oder langsamer.
+                for (base, high) in [
+                    (44_100.0, [88_200.0, 176_400.0]),
+                    (48_000.0, [96_000.0, 192_000.0]),
+                ] {
+                    let usual = worst(base);
+                    for sr in high {
+                        let got = worst(sr);
+                        println!("Geraet {device}, {freq} Hz, {sr}: {got:.1} statt {usual:.1} dB");
+                        assert!(got < usual + 1.0, "{device} {freq} {sr}: {got} {usual}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sound_is_about_the_same_at_every_rate() {
+        for device in 0..4 {
+            let sound = |sr: f32| {
+                let values = [
+                    (DEVICE, device as f32),
+                    (HIGH, 80.0),
+                    (LOW, 10_000.0),
+                    (NASAL, 0.0),
+                    (DRIVE, 0.6),
+                    (GRAIN, 0.0),
+                ];
+                let out = render(&mut at(sr, &values), &sine_at(sr, 500.0, 0.4, 0.5));
+                let tail = &out[out.len() - (sr * 0.2) as usize..];
+                let harmonics: [f32; 5] =
+                    std::array::from_fn(|n| tone_at(sr, &out, 500.0 * (n + 2) as f32, 500.0));
+                (to_db(rms(tail)), harmonics)
+            };
+            let (level, harmonics) = sound(48_000.0);
+            for sr in RATES {
+                let (other, got) = sound(sr);
+                assert!(
+                    (other - level).abs() < 0.3,
+                    "{device} {sr}: {other} {level}"
+                );
+                for (n, (a, b)) in got.iter().zip(harmonics).enumerate() {
+                    assert!(
+                        b < -40.0 || (a - b).abs() < 1.5,
+                        "{device} {sr} Oberton {}: {a} {b}",
+                        n + 2
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_knob_clicks_at_high_rates() {
+        for sr in [96_000.0, 192_000.0] {
+            checks::turn_every_knob(|| Box::new(Phone::new(sr)));
+        }
     }
 
     #[test]
@@ -908,18 +1113,20 @@ mod tests {
 
     #[test]
     fn blocks_do_not_matter_and_reset_equals_a_new_instance() {
-        let build = || phone(&[(DEVICE, 3.0), (DRIVE, 0.7), (GRAIN, 0.5), (NOISE, 0.8)]);
-        let x = scaled(&noise(12_000, 4), 0.5);
-        let whole = render(&mut build(), &x);
-        let mut fx = build();
-        let mut parts = x.clone();
-        for part in parts.chunks_mut(37) {
-            fx.process(part, &mut part.to_vec());
+        for sr in [48_000.0, 96_000.0, 192_000.0] {
+            let values = [(DEVICE, 3.0), (DRIVE, 0.7), (GRAIN, 0.5), (NOISE, 0.8)];
+            let x = scaled(&noise(12_000, 4), 0.5);
+            let whole = render(&mut at(sr, &values), &x);
+            let mut fx = at(sr, &values);
+            let mut parts = x.clone();
+            for part in parts.chunks_mut(37) {
+                fx.process(part, &mut part.to_vec());
+            }
+            assert_eq!(whole, parts, "{sr}");
+            render(&mut fx, &noise(5_000, 9));
+            fx.reset();
+            assert_eq!(render(&mut fx, &x), whole, "{sr}");
         }
-        assert_eq!(whole, parts);
-        render(&mut fx, &noise(5_000, 9));
-        fx.reset();
-        assert_eq!(render(&mut fx, &x), whole);
     }
 
     #[test]

@@ -154,6 +154,17 @@ fn a_chain_on_a_free_track_loads_at_once_and_reaches_the_engine(cx: &mut TestApp
     assert!(!t.is_open(), "geladen, die Liste ist zu");
     let chain = factory()[1].chain();
     assert_eq!(t.slots(), effects(&chain));
+    // Die Meldung ist kurz genug für die Menüleiste.
+    let status = t
+        .shell
+        .read_with(t.cx, |s, _| s.status.as_ref().map(|(m, _)| m.to_string()));
+    assert_eq!(
+        status,
+        Some(format!(
+            "Kette \u{201e}{}\u{201c} geladen",
+            factory()[1].name
+        ))
+    );
     for (slot, effect) in chain.effects.iter().enumerate() {
         let kind = FxKind::from_name(&effect.effect).unwrap();
         let want = crate::fx_presets::values_of(kind, &effect.values);

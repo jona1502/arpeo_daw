@@ -74,6 +74,9 @@ const CHOICE_MAX: usize = 5;
 /// Höher sollen die Karten eines Effekts ohne feste Breite nicht werden.
 const CARDS_H: f32 = 300.0;
 
+/// Effekte mit einer Echozeit, über die Notenwerte im Tempo stehen.
+const ECHOES: [&str; 2] = ["Delay", "Bandecho"];
+
 const OUTPUT: &str = "Ausgang";
 const OTHERS: &str = "Weitere";
 const ALL: &str = "Regler";
@@ -765,6 +768,8 @@ pub struct SimplePlan {
     pub goal: bool,
     /// Ob dazwischen der Balken der Absenkung steht.
     pub reduction: bool,
+    /// Ob über den Reglern die Notenwerte stehen.
+    pub echo: bool,
 }
 
 impl SimplePlan {
@@ -790,6 +795,7 @@ impl SimplePlan {
             head: head.is_some(),
             goal: look.display == Display::Tune,
             reduction,
+            echo: false,
         })
     }
 
@@ -806,7 +812,9 @@ impl SimplePlan {
     pub fn size(&self) -> (f32, f32) {
         let width = STARS * STAR_W + 2.0 * PAD + 2.0;
         let part = |on: bool, height: f32| if on { height + GAP } else { 0.0 };
-        let head = part(self.head, SIMPLE_ROW_H) + part(self.goal, SIMPLE_ROW_H);
+        let head = part(self.head, SIMPLE_ROW_H)
+            + part(self.goal, SIMPLE_ROW_H)
+            + part(self.echo, SIMPLE_ROW_H);
         let top = head + part(self.reduction, REDUCTION_H);
         let content = top + KNOB_STAR_H + 2.0 * STAR_PAD + GAP;
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
@@ -832,6 +840,8 @@ pub struct Plan {
     /// Die einfache Ansicht, wenn der Effekt eine hat.
     pub simple: Option<SimplePlan>,
     reduction: bool,
+    /// Ob über den Karten die Notenwerte für die Echozeit stehen.
+    pub echo: bool,
 }
 
 impl Plan {
@@ -844,7 +854,14 @@ impl Plan {
         let params: Vec<FxParam> = (0..kind.param_count())
             .filter_map(|i| kind.param(i))
             .collect();
-        Self::new(&look, &params, kind.reduction_range().is_some())
+        let mut plan = Self::new(&look, &params, kind.reduction_range().is_some());
+        plan.echo = ECHOES
+            .iter()
+            .any(|name| FxKind::from_name(name) == Some(kind));
+        if let Some(simple) = &mut plan.simple {
+            simple.echo = plan.echo;
+        }
+        plan
     }
 
     /// Der Aufbau nach `look` für die Regler `params`.
@@ -892,6 +909,7 @@ impl Plan {
                 rows: arrange(cards.collect(), columns),
                 simple: simple.clone(),
                 reduction,
+                echo: false,
             }
         };
         match look.width {
@@ -950,7 +968,10 @@ impl Plan {
             self.display_height(),
             self.cards_height(),
         ];
-        let content: f32 = parts.iter().filter(|&&h| h > 0.0).map(|h| h + GAP).sum();
+        let mut content: f32 = parts.iter().filter(|&&h| h > 0.0).map(|h| h + GAP).sum();
+        if self.echo {
+            content += SIMPLE_ROW_H + GAP;
+        }
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
         (self.width.window(), height)
     }
