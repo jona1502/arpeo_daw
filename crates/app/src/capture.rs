@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(all(&h), vec![1.0, 2.0]);
     }
 
-    use rustdaw_engine::{Command, Engine, demo_engine};
+    use rustdaw_engine::{Command, Engine, TAP_FRAMES, demo_engine};
 
     const SR: f32 = 48_000.0;
 
@@ -730,6 +730,79 @@ mod tests {
             );
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// Rendert `frames` Frames, ohne dass der Abgriff geleert wird: der Capture Thread hängt.
+    fn stall(e: &mut Engine, frames: usize) -> Vec<f32> {
+        let mut out = vec![0.0f32; 2 * frames];
+        for block in out.chunks_mut(2 * 512) {
+            e.render(block);
+        }
+        out
+    }
+
+    /// So viele Frames gehen verloren, wenn der Thread so viel mehr verpasst, als der Abgriff fasst.
+    const OVERFLOW: usize = 4_800;
+
+    #[test]
+    fn a_master_take_counts_what_the_tap_dropped_and_keeps_its_place() {
+        let (mut e, tap) = busy_engine();
+        let mut core = CaptureCore::new();
+        core.attach(tap);
+        let dir = tmp("overflow");
+        let path = dir.join("t.wav");
+        let from = latency(&e) as usize;
+        core.start_take(&path, from as u64).unwrap();
+        let mut out = render(&mut e, 0.2);
+        core.step();
+        // Der Abgriff fasst die ersten `TAP_FRAMES`, der Rest dieses Stücks ist verloren.
+        let lost = out.len() / 2 + TAP_FRAMES..out.len() / 2 + TAP_FRAMES + OVERFLOW;
+        out.extend(stall(&mut e, TAP_FRAMES + OVERFLOW));
+        core.step();
+        out.extend(render(&mut e, 0.1));
+        let done = core.finish_take().unwrap();
+        assert_eq!(done.dropped, 2 * OVERFLOW as u64);
+        assert!(out[2 * lost.start..2 * lost.end].iter().any(|s| *s != 0.0));
+        out[2 * lost.start..2 * lost.end].fill(0.0);
+        let (_, got) = read(&path);
+        assert_eq!(
+            got.len(),
+            out.len() - 2 * from,
+            "die Datei behält ihre Länge"
+        );
+        assert!(
+            got == out[2 * from..],
+            "vor und nach der Lücke steht alles an seinem Platz"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_master_take_keeps_its_start_when_creating_the_file_outlasts_the_tap() {
+        let (mut e, tap) = busy_engine();
+        let position = e.position();
+        let mut core = CaptureCore::new();
+        core.attach(tap);
+        let mut out = render(&mut e, 0.2);
+        core.step();
+        // Die Bitte, danach braucht das Anlegen der Datei länger, als der Abgriff fasst.
+        let from = position.anchor().frame as usize;
+        let lost = out.len() / 2 + TAP_FRAMES..out.len() / 2 + TAP_FRAMES + OVERFLOW;
+        out.extend(stall(&mut e, TAP_FRAMES + OVERFLOW));
+        let dir = tmp("slow-create");
+        let path = dir.join("t.wav");
+        core.start_take(&path, from as u64).unwrap();
+        out.extend(render(&mut e, 0.1));
+        let done = core.finish_take().unwrap();
+        assert_eq!(done.dropped, 2 * OVERFLOW as u64);
+        out[2 * lost.start..2 * lost.end].fill(0.0);
+        let (_, got) = read(&path);
+        assert_eq!(got.len(), out.len() - 2 * from);
+        assert!(
+            got == out[2 * from..],
+            "der Anfang der Aufnahme ist erhalten"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

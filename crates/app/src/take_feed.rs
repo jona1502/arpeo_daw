@@ -139,11 +139,16 @@ mod tests {
     }
 
     fn written(feed: &mut TakeFeed, path: &std::path::Path) -> Vec<f32> {
-        feed.finish().unwrap();
+        finished(feed, path).0
+    }
+
+    /// Die Samples der Datei und die als verloren gezählten.
+    fn finished(feed: &mut TakeFeed, path: &std::path::Path) -> (Vec<f32>, u64) {
+        let done = feed.finish().unwrap();
         let mut reader = hound::WavReader::open(path).unwrap();
         let samples = reader.samples::<f32>().map(Result::unwrap).collect();
         let _ = std::fs::remove_file(path);
-        samples
+        (samples, done.dropped)
     }
 
     #[test]
@@ -158,7 +163,8 @@ mod tests {
         feed.begin(sink, recording, 17);
         let mut want = vec![0.0; 2 * 3];
         want.extend(frames(20, 5));
-        assert_eq!(written(&mut feed, &path), want);
+        // Die Stille ersetzt drei Frames zu zwei Samples.
+        assert_eq!(finished(&mut feed, &path), (want, 6));
     }
 
     #[test]
