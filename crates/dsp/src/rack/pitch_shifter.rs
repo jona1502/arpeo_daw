@@ -19,7 +19,8 @@
 //! Stimme pendelt es um eine halbe Periode um seinen Platz, unter 130 Hz im Mittel eine halbe
 //! Periode hinter dem Eingang. Bei Akkorden liegt der Lesekopf zwischen 1 und rund 40 ms zurueck.
 //! Ein deutlicher Anschlag holt ihn sofort auf die gemeldete Latenz zurueck und klingt die ersten
-//! 10 ms unverschoben, damit er nicht doppelt kommt.
+//! 10 ms unverschoben, damit er nicht doppelt kommt. Nach oben blendet er danach in 5 ms auf die
+//! Verschiebung, denn ein harter Wechsel des Tempos knackst in einem gehaltenen Ton.
 //!
 //! Grenze: Bei dichten Akkorden passt kein Sprung fuer alle Toene genau. Drei Toene einer Orgel
 //! bleiben sauber, ein obertonreicher Vierklang (Saegezahn) klingt rauer als mit einem Verfahren,
@@ -62,8 +63,12 @@ const SPLICE_SECS: f64 = 0.010;
 const SNAP_SECS: f64 = 0.001;
 /// So lange klingt ein Anschlag unverschoben.
 const HOLD_SECS: f64 = 0.010;
+/// Blende vom unverschobenen Anschlag zurueck auf die Verschiebung nach oben.
+const RELEASE_SECS: f64 = 0.005;
 /// Blende zwischen den Verfahren und zum Original.
 const FADE_SECS: f32 = 0.02;
+/// Kehrt die Blende zwischen den Verfahren auf halbem Weg um, braucht die Umkehr so lange.
+const TURN_SECS: f32 = 0.005;
 /// Groesste Abweichung des Tempos, mit der der Lesekopf auf das Original zuwandert.
 const DRIFT: f64 = 0.01;
 /// Anstieg der Leistung, ab dem ein Anschlag gilt.
@@ -178,7 +183,9 @@ struct Head {
 struct Splice {
     old: Head,
     done: f64,
+    /// Dauer der Blende. Der naechste Sprung ist erst nach `busy` moeglich.
     len: f64,
+    busy: f64,
     /// Aehnlichkeit beider Stellen von 0 bis 1, haelt den Pegel in der Mitte.
     alike: f32,
 }
@@ -215,6 +222,9 @@ pub struct PitchShifter {
     /// Stelle des letzten Anschlags und Samples, die er noch unverschoben klingt.
     onset: f64,
     hold: u64,
+    /// Erstes Sample nach einem unverschobenen Anschlag und die Stelle, an der ein Kopf mit Tempo 1
+    /// dann liest.
+    release: Option<(u64, f64)>,
     /// Leistung im laufenden Stueck und in den Stuecken davor.
     burst: f32,
     burst_fill: u64,
@@ -231,6 +241,8 @@ pub struct PitchShifter {
     voiced: bool,
     /// Anteil der Koerner, 0 ist nur der Lesekopf.
     trust: f32,
+    /// Schritt von `trust` je Sample.
+    turn: f32,
     /// Anteil des gerechneten Signals, 0 ist das verzoegerte Original.
     active: f32,
     fade: f32,
@@ -272,6 +284,7 @@ impl PitchShifter {
             patience: 0,
             onset: f64::MIN,
             hold: 0,
+            release: None,
             burst: 0.0,
             burst_fill: 0,
             burst_len: 1,
@@ -284,6 +297,7 @@ impl PitchShifter {
             votes: (0, 0),
             voiced: false,
             trust: 0.0,
+            turn: 0.0,
             active: 0.0,
             fade: 1.0,
         };
@@ -402,6 +416,7 @@ impl PitchShifter {
             old: self.head,
             done: 0.0,
             len: len.max(1.0),
+            busy: len.max(1.0),
             alike,
         });
         self.head.at = at;
@@ -432,6 +447,13 @@ impl PitchShifter {
             };
             let (jump, score) = self.best_jump(self.head.at, low, high.max(low + 8.0), false);
             self.jump_to(self.head.at - jump, len, 1.0 - score);
+            // Nach einem unverschobenen Anschlag liegt der Kopf naeher am Eingang als sonst. Die
+            // Blende endet dann, bevor der alte Kopf beim neuesten Sample ankommt und stehen
+            // bliebe. Der Takt der Spruenge bleibt.
+            let room = (lag - margin).max(1.0) / (ratio - 1.0);
+            if let Some(splice) = &mut self.splice {
+                splice.len = splice.len.min(room).max(1.0);
+            }
         } else if ratio < 1.0 {
             let base = self.latency as f64;
             let level = [0.006, 0.012, 0.020, JUMP_SECS][self.patience.min(3)];
@@ -470,8 +492,32 @@ impl PitchShifter {
         let b = t * t * (3.0 - 2.0 * t);
         let a = 1.0 - b;
         let level = (a * a + b * b + 2.0 * a * b * splice.alike.clamp(0.0, 1.0)).sqrt();
-        self.splice = (t < 1.0).then_some(splice);
+        let busy = ((splice.done / splice.busy) as f32) < 1.0;
+        self.splice = busy.then_some(splice);
         [0, 1].map(|i| (old[i] * a + new[i] * b) / level)
+    }
+
+    /// Blendet nach einem unverschobenen Anschlag vom Lauf mit Tempo 1 auf den Lesekopf `y`. Hart
+    /// gewechselt knickt die Wellenform, bei einem gehaltenen Ton hoert man das.
+    fn release(&self, y: [f32; 2]) -> [f32; 2] {
+        let Some((start, from)) = self.release else {
+            return y;
+        };
+        let Some(age) = self.now.checked_sub(start) else {
+            return y;
+        };
+        let t = (age + 1) as f64 / self.samples(RELEASE_SECS);
+        if t >= 1.0 {
+            return y;
+        }
+        let (whole, frac) = split(from + age as f64);
+        let kernel = self.reader.kernel(frac, 1.0);
+        let t = t as f32;
+        let b = t * t * (3.0 - 2.0 * t);
+        [0, 1].map(|i| {
+            let plain = read(&self.input[i], whole, &kernel);
+            plain + (y[i] - plain) * b
+        })
     }
 
     /// Misst die Leistung in kurzen Stuecken und holt den Kopf bei einem Anschlag zurueck.
@@ -688,6 +734,9 @@ impl PitchShifter {
         if self.hold > 0 {
             self.hold -= 1;
             if self.ratio > 1.0 {
+                if self.hold == 0 {
+                    self.release = Some((self.now + 1, self.head.at + 1.0));
+                }
                 return 1.0;
             }
         }
@@ -713,13 +762,23 @@ impl PitchShifter {
 
     fn wet(&mut self) -> [f32; 2] {
         let goal = if self.voiced { self.fade } else { -self.fade };
-        self.trust = (self.trust + goal).clamp(0.0, 1.0);
+        // An den Enden steht die Kurve der Blende still, dort gilt die Richtung sofort. Dazwischen
+        // knickte der Anteil beim harten Umkehren, etwa wenn ein beginnender tiefer Ton kurz als
+        // Stimme gilt.
+        self.turn = if self.trust <= 0.0 || self.trust >= 1.0 {
+            goal
+        } else {
+            let step = 2.0 * self.fade / (TURN_SECS * self.sr);
+            self.turn + (goal - self.turn).clamp(-step, step)
+        };
+        self.trust = (self.trust + self.turn).clamp(0.0, 1.0);
         let t = self.trust * self.trust * (3.0 - 2.0 * self.trust);
         let mut out = [0.0; 2];
         if t < 1.0 {
             let tempo = self.tempo();
             self.steer(tempo);
             let y = self.head_tick(tempo);
+            let y = self.release(y);
             out = y.map(|v| v * (1.0 - t));
         }
         if t > 0.0 {
@@ -761,12 +820,14 @@ impl Effect for PitchShifter {
         self.head.at = -(self.latency as f64);
         self.splice = None;
         (self.patience, self.hold, self.onset) = (0, 0, f64::MIN);
+        self.release = None;
         (self.burst, self.burst_fill, self.bursts) = (0.0, 0, [0.0; 24]);
         self.grains = [Grain::default(); GRAINS];
         self.next_mark = 0.0;
         (self.period, self.held) = (None, 1.0);
         (self.checks, self.votes) = (0, (0, 0));
         (self.voiced, self.trust, self.active) = (false, 0.0, 0.0);
+        self.turn = 0.0;
         self.mix.snap();
         self.pitch.snap();
         self.formant.snap();
