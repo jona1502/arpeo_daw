@@ -26,6 +26,7 @@ use crate::fx_params::{Control, EQ_BANDS, FxKind, eq_band_name};
 use crate::fx_values::{FxValues, eq_settings};
 use crate::layer;
 use crate::midi_learn::ControlTarget;
+use crate::popup::echo_row::EchoRow;
 use crate::popup::effect_logic::{EQ_WINDOW_H, EQ_WINDOW_W, Key};
 use crate::popup::eq_plot::{EqPlot, EqPlotEvent};
 use crate::popup::fx_layout::{
@@ -84,6 +85,8 @@ pub struct KnobSet {
     pub(crate) plot: Option<Entity<EqPlot>>,
     /// Bei Pitch das XY Feld für Tonhöhe und Formant.
     pad: Option<Entity<VoicePad>>,
+    /// Bei Delay und Bandecho die Notenwerte für die Zeit.
+    echo: Option<Entity<EchoRow>>,
     /// Die Absenkung bei Effekten mit Dynamik (ADR 0067).
     pub(crate) meter: Option<Entity<GrMeter>>,
     /// Beim Tune Fenster Live Anzeige, Tonart und Klaviatur (ADR 0070).
@@ -220,6 +223,10 @@ impl KnobSet {
                 ));
                 pad
             });
+        let echo = plan
+            .echo
+            .then(|| EchoRow::new(key, kind, &knobs, *theme, cx))
+            .flatten();
         let meter = kind
             .reduction_range()
             .map(|range| cx.new(|_| GrMeter::new(range, *theme)));
@@ -236,6 +243,7 @@ impl KnobSet {
             lists,
             plot,
             pad,
+            echo,
             meter,
             tune,
             note,
@@ -324,6 +332,9 @@ impl KnobSet {
         }
         if let Some(pad) = &self.pad {
             pad.update(cx, |p, cx| p.set_theme(*theme, cx));
+        }
+        if let Some(echo) = &self.echo {
+            echo.update(cx, |e, cx| e.set_theme(*theme, cx));
         }
         if let Some(meter) = &self.meter {
             meter.update(cx, |m, cx| m.set_theme(*theme, cx));
@@ -505,9 +516,11 @@ pub fn fx_body(
             .live
             .clone()
             .map(|(index, live)| midi(index, tight(), live.into_any_element()));
+        let echo = set.echo.clone().map(IntoElement::into_any_element);
         let heads = vec![
             main.into_iter().chain(live).collect(),
             tune.into_iter().collect(),
+            echo.into_iter().collect(),
         ];
         let meter = set
             .meter
@@ -581,6 +594,7 @@ pub fn fx_body(
         .gap(px(GAP))
         .children(main)
         .children(display)
+        .children(set.echo.clone())
         .children(rows)
         .into_any_element()
 }

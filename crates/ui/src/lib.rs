@@ -18,6 +18,7 @@ pub mod comp_curve;
 pub mod design;
 pub mod dnd;
 pub mod dock;
+pub mod echo_sync;
 pub mod eq_curve;
 pub mod eq_view;
 pub mod export_dialog;

@@ -1,5 +1,6 @@
 //! Schwebende Fenster der Oberfläche.
 
+pub mod echo_row;
 pub mod effect;
 pub mod effect_cables;
 pub mod effect_fx;
