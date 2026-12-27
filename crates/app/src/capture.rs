@@ -183,6 +183,13 @@ impl CaptureCore {
         }
     }
 
+    /// Nur für Tests: die Nummer des Frames, bis zu dem der Abgriff gelesen und die laufende
+    /// Aufnahme geschrieben ist.
+    #[cfg(all(test, feature = "gui"))]
+    fn settled_frame(&self) -> u64 {
+        self.feed.settled_frame()
+    }
+
     /// Beginnt eine Aufnahme des Masters nach `path` (ADR 0030, Resampling): ab dem Frame `from`
     /// (`PositionReader::anchor` der Engine) landen alle Frames des Abgriffs auch in der Datei,
     /// unabhängig vom Audio Logger. Läuft schon eine, bleibt sie und der Aufruf ist ein Fehler.
@@ -305,6 +312,9 @@ pub struct CaptureWorker {
     done: Receiver<Result<Saved, String>>,
     takes: Receiver<Result<record::Finished, String>>,
     thread: Option<JoinHandle<()>>,
+    /// Nur für Tests: [`CaptureCore::settled_frame`] nach der letzten Runde.
+    #[cfg(all(test, feature = "gui"))]
+    settled: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl CaptureWorker {
@@ -318,6 +328,10 @@ impl CaptureWorker {
         if let Some(tap) = tap {
             core.attach(tap);
         }
+        #[cfg(all(test, feature = "gui"))]
+        let settled = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        #[cfg(all(test, feature = "gui"))]
+        let publish = std::sync::Arc::clone(&settled);
         let thread = std::thread::Builder::new()
             .name("arpeo-capture".into())
             .spawn(move || {
@@ -342,6 +356,8 @@ impl CaptureWorker {
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                     core.step();
+                    #[cfg(all(test, feature = "gui"))]
+                    publish.store(core.settled_frame(), std::sync::atomic::Ordering::Release);
                 }
             })?;
         Ok(Self {
@@ -349,7 +365,16 @@ impl CaptureWorker {
             done,
             takes,
             thread: Some(thread),
+            #[cfg(all(test, feature = "gui"))]
+            settled,
         })
+    }
+
+    /// Nur für Tests: bis zu diesem Frame hat der Thread alles verarbeitet. Damit wartet ein
+    /// Test, der schneller als in Echtzeit rendert, auf den Stand statt auf Zeit.
+    #[cfg(all(test, feature = "gui"))]
+    pub(crate) fn settled_frame(&self) -> u64 {
+        self.settled.load(std::sync::atomic::Ordering::Acquire)
     }
 
     fn send(&self, msg: Msg) {

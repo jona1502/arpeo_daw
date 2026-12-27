@@ -67,6 +67,14 @@ impl TakeFeed {
         }
     }
 
+    /// Nur für Tests: die Nummer des Frames, bis zu dem alles gelesen und, läuft eine Aufnahme,
+    /// auch geschrieben ist.
+    #[cfg(all(test, feature = "gui"))]
+    pub(crate) fn settled_frame(&self) -> u64 {
+        let queued = self.take.as_ref().map_or(0, |t| t.sink.queued() / 2);
+        self.next.saturating_sub(queued as u64)
+    }
+
     /// Beginnt die Aufnahme ab Frame `from`. Bereits gelesene Frames ab dort kommen aus dem
     /// Vorlauf, was er nicht mehr hat, wird Stille: so passt die Datei zur Zeitleiste.
     pub(crate) fn begin(
