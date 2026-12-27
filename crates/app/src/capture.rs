@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use rustdaw_engine::MasterTap;
+use rustdaw_engine::{MasterTap, TAP_FRAMES};
 
 use crate::record;
 use crate::take_feed::TakeFeed;
@@ -106,6 +106,8 @@ pub struct CaptureCore {
     /// Die laufende Aufnahme des Masters: Seite des Abgriffs und Schreiber.
     /// Vorlauf und laufende Aufnahme des Masters.
     feed: TakeFeed,
+    /// Vom Abgriff verworfene Frames, die der Zulauf schon kennt.
+    lost: u64,
     rate: u32,
     buf: Vec<f32>,
 }
@@ -136,6 +138,7 @@ impl CaptureCore {
     /// Nimmt den Abgriff einer neuen Engine, mit deren Rate. Der Ring beginnt von vorn.
     pub fn attach(&mut self, mut tap: MasterTap) {
         while tap.read(&mut self.buf) == CHUNK_FRAMES {}
+        self.lost = tap.dropped_frames();
         self.feed.reset(tap.next_frame());
         // `as` sättigt, die Rate der Engine ist immer endlich und positiv.
         self.rate = tap.sample_rate().round() as u32;
@@ -163,21 +166,37 @@ impl CaptureCore {
     /// Leert den Abgriff in den Ring (oder verwirft, solange der Mitschnitt aus ist). Liefert die
     /// gelesenen Frames.
     pub fn step(&mut self) -> usize {
+        let mut history = self.history.take();
+        let total = self.drain(|frames| {
+            if let Some(history) = &mut history {
+                history.push(frames);
+            }
+        });
+        self.history = history;
+        total
+    }
+
+    /// Leert den Abgriff in den Zulauf der Aufnahme und gibt jedes Stück auch an `keep`.
+    fn drain(&mut self, mut keep: impl FnMut(&[f32])) -> usize {
         let Some(tap) = &mut self.tap else {
             return 0;
         };
+        // Verworfen wird nur bei vollem Ring, und seit dem letzten Leeren hat ihn niemand
+        // gelesen: die Lücke folgt auf so viele Frames, wie er fasst.
+        let lost = tap.dropped_frames();
+        if lost > self.lost {
+            self.feed.lose(TAP_FRAMES, lost - self.lost);
+            self.lost = lost;
+        }
         let mut total = 0;
         loop {
             let n = tap.read(&mut self.buf);
             if let Some(frames) = self.buf.get(..2 * n) {
-                if let Some(history) = &mut self.history {
-                    history.push(frames);
-                }
+                keep(frames);
                 self.feed.push(frames);
             }
             total += n;
             if n < CHUNK_FRAMES {
-                self.feed.resync(tap.next_frame());
                 return total;
             }
         }
@@ -208,8 +227,10 @@ impl CaptureCore {
         // Der Vorlauf des Zulaufs passt ganz hinein.
         let capacity = (self.rate as usize).saturating_mul(4);
         let (sink, recording) = record::start(path, format, capacity)?;
-        self.step();
+        // Erst beginnen, dann leeren: was sich beim Anlegen der Datei im Abgriff gestaut hat,
+        // fließt direkt in die Datei und nicht nur in den kurzen Vorlauf.
         self.feed.begin(sink, recording, from);
+        self.step();
         Ok(())
     }
 
@@ -267,19 +288,7 @@ impl CaptureCore {
                 writer.write_sample(s).map_err(|e| fail(&e))?;
             }
             // Lange Platte, kurzer Ring: nebenher weiter leeren.
-            if let Some(tap) = &mut self.tap {
-                loop {
-                    let n = tap.read(&mut self.buf);
-                    if let Some(frames) = self.buf.get(..2 * n) {
-                        pending.extend_from_slice(frames);
-                        self.feed.push(frames);
-                    }
-                    if n < CHUNK_FRAMES {
-                        self.feed.resync(tap.next_frame());
-                        break;
-                    }
-                }
-            }
+            self.drain(|frames| pending.extend_from_slice(frames));
         }
         writer.finalize().map_err(|e| fail(&e))?;
         Ok(history.frames() as u64)
@@ -507,7 +516,7 @@ mod tests {
         assert_eq!(all(&h), vec![1.0, 2.0]);
     }
 
-    use rustdaw_engine::{Command, Engine, TAP_FRAMES, demo_engine};
+    use rustdaw_engine::{Command, Engine, demo_engine};
 
     const SR: f32 = 48_000.0;
 

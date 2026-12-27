@@ -10,9 +10,6 @@ use rustdaw_engine::TAP_FRAMES;
 use crate::capture::History;
 use crate::record;
 
-/// Frames je Stück Stille, falls der Vorlauf nicht bis zum Start zurückreicht.
-const SILENCE_FRAMES: usize = 512;
-
 struct Take {
     sink: record::InputSink,
     recording: record::Recording,
@@ -27,6 +24,8 @@ pub(crate) struct TakeFeed {
     recent: Option<History>,
     /// Nummer des Frames nach dem neuesten, gezählt wie `MasterTap::next_frame`.
     next: u64,
+    /// Noch vor uns liegende Lücke: erstes verworfenes Frame und Anzahl.
+    gap: Option<(u64, u64)>,
     take: Option<Take>,
 }
 
@@ -36,13 +35,27 @@ impl TakeFeed {
     pub(crate) fn reset(&mut self, next: u64) {
         self.recent = Some(History::new(TAP_FRAMES));
         self.next = next;
+        self.gap = None;
         if let Some(take) = &mut self.take {
             take.from = 0;
         }
     }
 
     /// Nimmt die nächsten gelesenen Frames (verschachtelt, stereo).
-    pub(crate) fn push(&mut self, frames: &[f32]) {
+    pub(crate) fn push(&mut self, mut frames: &[f32]) {
+        if let Some((at, len)) = self.gap {
+            let before = usize::try_from(at.saturating_sub(self.next)).unwrap_or(usize::MAX);
+            if let Some((head, rest)) = frames.split_at_checked(before.saturating_mul(2)) {
+                self.gap = None;
+                self.accept(head);
+                self.resync(at.saturating_add(len));
+                frames = rest;
+            }
+        }
+        self.accept(frames);
+    }
+
+    fn accept(&mut self, frames: &[f32]) {
         let first = self.next;
         self.next = first.saturating_add((frames.len() / 2) as u64);
         if let Some(recent) = &mut self.recent {
@@ -56,10 +69,22 @@ impl TakeFeed {
         }
     }
 
-    /// Gleicht die Zählung mit dem geleerten Abgriff ab. Hat der Ring Frames verworfen, hängt
-    /// der Vorlauf nicht mehr zusammen und wird geleert.
-    pub(crate) fn resync(&mut self, next: u64) {
+    /// Der Abgriff hat `len` Frames verworfen, nach den `after` Frames, die er noch hält.
+    pub(crate) fn lose(&mut self, after: usize, len: u64) {
+        match &mut self.gap {
+            Some((_, pending)) => *pending = pending.saturating_add(len),
+            None => self.gap = Some((self.next.saturating_add(after as u64), len)),
+        }
+    }
+
+    /// Springt über verworfene Frames zum Frame `next`. Der Vorlauf hängt dann nicht mehr
+    /// zusammen und wird geleert, eine laufende Aufnahme zählt und füllt die Lücke.
+    fn resync(&mut self, next: u64) {
         if next != self.next {
+            if let Some(take) = &mut self.take {
+                let lost = next.saturating_sub(self.next.max(take.from));
+                take.sink.lose(samples(lost));
+            }
             self.next = next;
             if let Some(recent) = &mut self.recent {
                 recent.clear();
@@ -76,7 +101,8 @@ impl TakeFeed {
     }
 
     /// Beginnt die Aufnahme ab Frame `from`. Bereits gelesene Frames ab dort kommen aus dem
-    /// Vorlauf, was er nicht mehr hat, wird Stille: so passt die Datei zur Zeitleiste.
+    /// Vorlauf, was er nicht mehr hat, gilt als verloren und wird Stille: so passt die Datei zur
+    /// Zeitleiste.
     pub(crate) fn begin(
         &mut self,
         mut sink: record::InputSink,
@@ -86,12 +112,7 @@ impl TakeFeed {
         let back = usize::try_from(self.next.saturating_sub(from)).unwrap_or(usize::MAX);
         if let Some(recent) = &self.recent {
             let kept = back.min(recent.frames());
-            let mut missing = (back - kept).min(TAP_FRAMES);
-            while missing > 0 {
-                let n = missing.min(SILENCE_FRAMES);
-                sink.push(&[0.0; 2 * SILENCE_FRAMES][..2 * n]);
-                missing -= n;
-            }
+            sink.lose(samples((back - kept).min(TAP_FRAMES) as u64));
             let (a, b) = recent.slices();
             let skip = 2 * (recent.frames() - kept);
             sink.push(a.get(skip..).unwrap_or_default());
@@ -118,6 +139,11 @@ impl TakeFeed {
         drop(take.sink);
         take.recording.finish()
     }
+}
+
+/// Verschachtelte Samples in `frames` Stereo Frames.
+fn samples(frames: u64) -> usize {
+    usize::try_from(frames.saturating_mul(2)).unwrap_or(usize::MAX)
 }
 
 #[cfg(test)]
