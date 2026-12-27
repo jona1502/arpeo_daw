@@ -216,7 +216,7 @@ impl SongOwner {
             self.baseline = Some(latest.clone());
             return (!values.is_empty()).then_some(SongUpdate::Live(values));
         }
-        let (plan, tracks) = self.build()?;
+        let (plan, tracks) = self.build(Instant::now())?;
         Some(SongUpdate::Plan { plan, tracks })
     }
 
@@ -245,12 +245,13 @@ impl SongOwner {
     /// Ein neuer Plan, wenn er fällig ist (siehe [`SongOwner::plan_due`]), für die Rate des
     /// Laders und mit allen Quellen, die bereit sind. Kennungen zählen ab 1.
     pub fn next_plan(&mut self) -> Option<Box<Plan>> {
-        self.build().map(|(plan, _)| plan)
+        self.build(Instant::now()).map(|(plan, _)| plan)
     }
 
     /// Wie [`SongOwner::next_plan`], dazu die `TrackId` jeder Plan Spur. Der Stand wird
-    /// Grundlage für den nächsten Vergleich in [`SongOwner::next_update`].
-    fn build(&mut self) -> Option<(Box<Plan>, Vec<TrackId>)> {
+    /// Grundlage für den nächsten Vergleich in [`SongOwner::next_update`]. `now` ist die Uhr, nach
+    /// der die Köpfe an der Spielposition altern ([`PlayHeads::begin`]).
+    fn build(&mut self, now: Instant) -> Option<(Box<Plan>, Vec<TrackId>)> {
         let snapshot = self.plan_due()?.clone();
         let timings: Vec<AssetTiming> = snapshot
             .assets
@@ -269,7 +270,7 @@ impl SongOwner {
             &snapshot.project,
             &timings,
             |asset| loader.source(asset),
-            self.heads.begin(playing, Instant::now()),
+            self.heads.begin(playing, now),
         );
         if snapshot.metronome {
             let click = Click {
