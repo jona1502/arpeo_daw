@@ -19,7 +19,7 @@
 //! Stimme pendelt es um eine halbe Periode um seinen Platz, unter 130 Hz im Mittel eine halbe
 //! Periode hinter dem Eingang. Bei Akkorden liegt der Lesekopf zwischen 1 und rund 40 ms zurueck.
 //! Ein deutlicher Anschlag holt ihn sofort auf die gemeldete Latenz zurueck und klingt die ersten
-//! 10 ms unverschoben, damit er nicht doppelt kommt. Nach oben blendet er danach in 2 ms auf die
+//! 10 ms unverschoben, damit er nicht doppelt kommt. Nach oben blendet er danach in 2 bis 5 ms auf die
 //! Verschiebung, denn ein harter Wechsel des Tempos knackst in einem gehaltenen Ton.
 //!
 //! Grenze: Bei dichten Akkorden passt kein Sprung fuer alle Toene genau. Drei Toene einer Orgel
@@ -63,8 +63,12 @@ const SPLICE_SECS: f64 = 0.010;
 const SNAP_SECS: f64 = 0.001;
 /// So lange klingt ein Anschlag unverschoben.
 const HOLD_SECS: f64 = 0.010;
-/// Blende vom unverschobenen Anschlag zurueck auf die Verschiebung nach oben.
-const RELEASE_SECS: f64 = 0.002;
+/// Blende vom unverschobenen Anschlag zurueck auf die Verschiebung nach oben, bei kleiner und bei
+/// grosser Verschiebung. Klein loescht eine lange Blende gehaltene Toene kurz aus, gross liest der
+/// erste Sprung unter einer kurzen einen Schlag hoerbar ein zweites Mal.
+const RELEASE_SECS: (f64, f64) = (0.002, 0.005);
+/// Tempo, bis zu dem die kurze gilt, und ab dem die lange: rund +7 und +9 Halbtoene.
+const RELEASE_RATIO: (f64, f64) = (1.5, 1.68);
 /// Blende zwischen den Verfahren und zum Original.
 const FADE_SECS: f32 = 0.02;
 /// Kehrt die Blende zwischen den Verfahren auf halbem Weg um, braucht die Umkehr so lange.
@@ -223,8 +227,8 @@ pub struct PitchShifter {
     onset: f64,
     hold: u64,
     /// Erstes Sample nach einem unverschobenen Anschlag und die Stelle, an der ein Kopf mit Tempo 1
-    /// dann liest.
-    release: Option<(u64, f64)>,
+    /// dann liest, dazu die Laenge der Blende.
+    release: Option<(u64, f64, f64)>,
     /// Leistung im laufenden Stueck und in den Stuecken davor.
     burst: f32,
     burst_fill: u64,
@@ -500,13 +504,13 @@ impl PitchShifter {
     /// Blendet nach einem unverschobenen Anschlag vom Lauf mit Tempo 1 auf den Lesekopf `y`. Hart
     /// gewechselt knickt die Wellenform, bei einem gehaltenen Ton hoert man das.
     fn release(&self, y: [f32; 2]) -> [f32; 2] {
-        let Some((start, from)) = self.release else {
+        let Some((start, from, len)) = self.release else {
             return y;
         };
         let Some(age) = self.now.checked_sub(start) else {
             return y;
         };
-        let t = (age + 1) as f64 / self.samples(RELEASE_SECS);
+        let t = (age + 1) as f64 / len;
         if t >= 1.0 {
             return y;
         }
@@ -735,7 +739,10 @@ impl PitchShifter {
             self.hold -= 1;
             if self.ratio > 1.0 {
                 if self.hold == 0 {
-                    self.release = Some((self.now + 1, self.head.at + 1.0));
+                    let ((from, to), (short, long)) = (RELEASE_RATIO, RELEASE_SECS);
+                    let wide = ((self.ratio - from) / (to - from)).clamp(0.0, 1.0);
+                    let len = self.samples(short + (long - short) * wide);
+                    self.release = Some((self.now + 1, self.head.at + 1.0, len));
                 }
                 return 1.0;
             }
