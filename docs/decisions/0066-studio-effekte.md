@@ -34,7 +34,8 @@ Zu den 13 eingebauten Effekten kommen 35 weitere, damit ein Song ohne gekaufte P
 * `Raum` rechnet seine Räume selbst, eigene Raumaufnahmen lassen sich nicht laden. Lange FFT rechnet er in zwölf Stücken über viele Blöcke verteilt. Der teuerste Block von 64 Samples braucht so bei 192 kHz rund 115 von 333 µs statt 440, bei 48 kHz weiter rund 100 von 1333.
 * Eine Hallminderung ist erprobt und verworfen: Fünf Verfahren blieben bei einer Stimme mit 0,8 s Hall unter 2 dB Gewinn, und einige schadeten trockenem Ausklingen.
 * Geprüft ist der Klang mit Messungen an künstlichen Signalen. Ein Hörtest mit echten Aufnahmen steht aus, die Vorgaben können sich danach noch ändern.
-* Offen: Hall aus Raumaufnahmen, Zeiten im Takt. Die Anzeige der Absenkung kam mit ADR 0067, eigene Presets mit ADR 0068.
+* Offen: Hall aus Raumaufnahmen. Die Anzeige der Absenkung kam mit ADR 0067, eigene Presets mit ADR 0068.
+* Zeiten im Takt: `Delay` und `Bandecho` haben Knöpfe für 1/4, 1/8 punktiert, 1/8, 1/8 Triole und 1/16, die den Regler `Zeit` einmal setzen (Toleranz der Markierung 0,5 ms). Es gilt das Tempo am Abspielkopf (ADR 0041), weil es das ist, was dort klingt und die Transportleiste zeigt. Die Zeit folgt dem Tempo nicht von selbst, dafür bräuchte es einen gespeicherten Notenwert in Projektdatei und Engine, das bleibt offen.
 
 ## Nachtrag: Ordner in der Auswahl
 

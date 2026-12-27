@@ -51,14 +51,17 @@ pub enum State {
 
 /// Länge von `note` bei `bpm` in Millisekunden, `None` bei unsinnigem Tempo.
 pub fn millis(note: Note, bpm: f32) -> Option<f32> {
-    let _ = (note, bpm);
-    None
+    let ms = note.quarters * 60_000.0 / bpm;
+    (bpm > 0.0 && ms.is_finite() && ms > 0.0).then_some(ms)
 }
 
 /// Stand des Knopfs für `note`, der Regler reicht von `min` bis `max` und steht auf `value`.
 pub fn state(note: Note, bpm: f32, value: f32, min: f32, max: f32) -> State {
-    let _ = (note, bpm, value, min, max);
-    State::Outside
+    match millis(note, bpm).filter(|ms| (min..=max).contains(ms)) {
+        None => State::Outside,
+        Some(ms) if (value - ms).abs() <= TOLERANCE_MS => State::On(ms),
+        Some(ms) => State::Free(ms),
+    }
 }
 
 #[cfg(test)]
