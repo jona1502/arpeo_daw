@@ -769,6 +769,8 @@ mod chains;
 mod clip_place_tests;
 #[cfg(test)]
 mod clip_tempo_tests;
+#[cfg(test)]
+mod echo_tests;
 mod export;
 #[cfg(test)]
 mod font_tests;
