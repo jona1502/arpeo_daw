@@ -711,11 +711,150 @@ mod tests {
         for sr in [8_000.0, 44_100.0, 48_000.0, 192_000.0] {
             let fx = Phone::new(sr);
             let d = fx.latency_samples();
-            assert!(d > 0 && d as f32 <= 0.004 * sr, "{sr}: {d}");
+            assert!(d as f32 <= 0.004 * sr, "{sr}: {d}");
             assert_eq!(d, fx.max_latency_samples());
         }
         let d = Phone::new(SR).latency_samples();
         assert_eq!(measured_latency(&mut clean(&[(MIX, 0.0)])), d);
+    }
+
+    /// Uebliche Abtastraten.
+    const RATES: [f32; 6] = [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0];
+
+    fn at(sr: f32, values: &[(usize, f32)]) -> Phone {
+        let mut fx = Phone::new(sr);
+        for (index, value) in values {
+            fx.set_param(*index, *value);
+        }
+        fx
+    }
+
+    /// Sinus mit der Spitze `level` bei der Abtastrate `sr`.
+    fn sine_at(sr: f32, freq: f32, level: f32, secs: f32) -> Vec<f32> {
+        (0..(sr * secs) as usize)
+            .map(|i| level * (TAU * f64::from(freq) * i as f64 / f64::from(sr)).sin() as f32)
+            .collect()
+    }
+
+    /// Pegel bei `freq` gegen den Ton `base` in dB ueber die letzten 0,2 s.
+    fn tone_at(sr: f32, out: &[f32], freq: f32, base: f32) -> f32 {
+        let tail = &out[out.len() - (sr * 0.2) as usize..];
+        // `power_at` rechnet mit 48 kHz.
+        let power = |f: f32| power_at(tail, f * SR / sr);
+        to_db((power(freq) / power(base)).sqrt())
+    }
+
+    #[test]
+    fn higher_rates_need_fewer_stages_and_less_delay() {
+        for (sr, want) in RATES.into_iter().zip([9, 9, 8, 8, 0, 0]) {
+            let mut fx = at(sr, &[(MIX, 0.0), (DRIVE, 1.0), (GRAIN, 1.0), (NOISE, 1.0)]);
+            assert_eq!(fx.latency_samples(), want, "{sr}");
+            assert_eq!(fx.max_latency_samples(), want, "{sr}");
+            let x = scaled(&noise(4_800, 3), 0.9);
+            assert_eq!(render(&mut fx, &x)[want..], x[..x.len() - want], "{sr}");
+        }
+    }
+
+    #[test]
+    fn the_curve_stays_aligned_with_the_clean_signal() {
+        // Weit unter der Grenze ist die Kennlinie gerade, die Zerre aendert dann nur den Pegel.
+        for sr in RATES {
+            let x = sine_at(sr, 5_000.0, 1e-4, 0.5);
+            let base = [(DEVICE, 2.0), (GRAIN, 0.0), (DRIVE, 0.0)];
+            let plain = render(&mut at(sr, &base), &x);
+            let driven = render(&mut at(sr, &[base[0], base[1], (DRIVE, 1.0)]), &x);
+            let from = x.len() / 2;
+            let (a, b) = (&plain[from..], &driven[from..]);
+            let dot = |a: &[f32], b: &[f32]| -> f64 {
+                a.iter()
+                    .zip(b)
+                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                    .sum()
+            };
+            let gain = (dot(a, b) / dot(a, a)) as f32;
+            let rest: Vec<f32> = a.iter().zip(b).map(|(a, b)| b - gain * a).collect();
+            let off = to_db(rms(&rest) / rms(b));
+            println!("{sr}: {off:.1} dB daneben, Faktor {gain:.2}");
+            assert!(off < -35.0, "{sr}: {off}");
+        }
+    }
+
+    #[test]
+    fn high_rates_alias_no_more_than_the_usual_ones() {
+        for device in 0..4 {
+            for freq in [5_100.0, 7_300.0] {
+                let worst = |sr: f32| {
+                    let values = [
+                        (DEVICE, device as f32),
+                        (LOW, 10_000.0),
+                        (DRIVE, 1.0),
+                        (GRAIN, 0.0),
+                    ];
+                    let out = render(&mut at(sr, &values), &sine_at(sr, freq, 0.5, 0.5));
+                    (1..180)
+                        .map(|k| k as f32 * 100.0)
+                        .filter(|f| f % freq != 0.0)
+                        .map(|f| tone_at(sr, &out, f, freq))
+                        .fold(f32::MIN, f32::max)
+                };
+                // Jede Rate gegen die uebliche ihrer Familie, dort laeuft die Kennlinie gleich
+                // schnell oder langsamer.
+                for (base, high) in [
+                    (44_100.0, [88_200.0, 176_400.0]),
+                    (48_000.0, [96_000.0, 192_000.0]),
+                ] {
+                    let usual = worst(base);
+                    for sr in high {
+                        let got = worst(sr);
+                        println!("Geraet {device}, {freq} Hz, {sr}: {got:.1} statt {usual:.1} dB");
+                        assert!(got < usual + 1.0, "{device} {freq} {sr}: {got} {usual}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sound_is_about_the_same_at_every_rate() {
+        for device in 0..4 {
+            let sound = |sr: f32| {
+                let values = [
+                    (DEVICE, device as f32),
+                    (HIGH, 80.0),
+                    (LOW, 10_000.0),
+                    (NASAL, 0.0),
+                    (DRIVE, 0.6),
+                    (GRAIN, 0.0),
+                ];
+                let out = render(&mut at(sr, &values), &sine_at(sr, 500.0, 0.4, 0.5));
+                let tail = &out[out.len() - (sr * 0.2) as usize..];
+                let harmonics: [f32; 5] =
+                    std::array::from_fn(|n| tone_at(sr, &out, 500.0 * (n + 2) as f32, 500.0));
+                (to_db(rms(tail)), harmonics)
+            };
+            let (level, harmonics) = sound(48_000.0);
+            for sr in RATES {
+                let (other, got) = sound(sr);
+                assert!(
+                    (other - level).abs() < 0.3,
+                    "{device} {sr}: {other} {level}"
+                );
+                for (n, (a, b)) in got.iter().zip(harmonics).enumerate() {
+                    assert!(
+                        b < -40.0 || (a - b).abs() < 1.5,
+                        "{device} {sr} Oberton {}: {a} {b}",
+                        n + 2
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_knob_clicks_at_high_rates() {
+        for sr in [96_000.0, 192_000.0] {
+            checks::turn_every_knob(|| Box::new(Phone::new(sr)));
+        }
     }
 
     #[test]
@@ -908,18 +1047,20 @@ mod tests {
 
     #[test]
     fn blocks_do_not_matter_and_reset_equals_a_new_instance() {
-        let build = || phone(&[(DEVICE, 3.0), (DRIVE, 0.7), (GRAIN, 0.5), (NOISE, 0.8)]);
-        let x = scaled(&noise(12_000, 4), 0.5);
-        let whole = render(&mut build(), &x);
-        let mut fx = build();
-        let mut parts = x.clone();
-        for part in parts.chunks_mut(37) {
-            fx.process(part, &mut part.to_vec());
+        for sr in [48_000.0, 96_000.0, 192_000.0] {
+            let values = [(DEVICE, 3.0), (DRIVE, 0.7), (GRAIN, 0.5), (NOISE, 0.8)];
+            let x = scaled(&noise(12_000, 4), 0.5);
+            let whole = render(&mut at(sr, &values), &x);
+            let mut fx = at(sr, &values);
+            let mut parts = x.clone();
+            for part in parts.chunks_mut(37) {
+                fx.process(part, &mut part.to_vec());
+            }
+            assert_eq!(whole, parts, "{sr}");
+            render(&mut fx, &noise(5_000, 9));
+            fx.reset();
+            assert_eq!(render(&mut fx, &x), whole, "{sr}");
         }
-        assert_eq!(whole, parts);
-        render(&mut fx, &noise(5_000, 9));
-        fx.reset();
-        assert_eq!(render(&mut fx, &x), whole);
     }
 
     #[test]
