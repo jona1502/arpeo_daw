@@ -71,6 +71,7 @@ pub mod transients;
 pub mod transport;
 pub mod tune;
 pub mod tune_melody;
+pub mod voice_pad;
 pub mod widgets;
 
 use std::rc::Rc;

@@ -516,6 +516,7 @@ pub fn fx_body(
     let width = span_w(plan.width.columns());
     let display = match plan.display {
         Display::Tune => set.tune.as_ref().map(|t| t.clone().into_any_element()),
+        Display::Voice => None,
         Display::Compressor => {
             let head = compressor_head(&current, set.meter.as_ref(), theme);
             Some(display(width, CURVE_H, head, theme))
