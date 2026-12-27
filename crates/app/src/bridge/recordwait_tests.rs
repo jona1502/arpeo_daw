@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rustdaw_engine::{AudioRegion, ClipAudio, Plan, PlanTrack, TempoTable};
+use rustdaw_engine::{AudioRegion, ClipAudio, Plan, PlanTrack, TAP_FRAMES, TempoTable};
 use rustdaw_model::{Clip, Project, Tick};
 use rustdaw_ui::song::import::{
     Anchor, AssetTable, AudioInfo, Probed, length_in_ticks, plan_new_track_clip,
@@ -21,11 +21,16 @@ const BLOCK: usize = 480;
 /// 120 bpm: eine Sekunde sind 1920 Ticks.
 const SEC: u64 = 1920;
 const TOLERANCE: f64 = 0.002;
+/// So weit darf die Engine dem Capture Thread und dem Schreiber davonlaufen. Der Abgriff und
+/// der Ring der Aufnahme fassen mehr, es geht also nichts verloren, egal wie spät beide sind.
+const AHEAD_FRAMES: u64 = TAP_FRAMES as u64 / 2;
 
 struct Rig {
     core: BridgeCore,
     engine: Engine,
     dir: PathBuf,
+    /// Seit dem Anlegen der Engine gerenderte Frames.
+    rendered: u64,
 }
 
 impl Rig {
@@ -36,7 +41,12 @@ impl Rig {
             "arpeo-recordwait-master-{}-{name}",
             std::process::id()
         ));
-        let mut rig = Self { core, engine, dir };
+        let mut rig = Self {
+            core,
+            engine,
+            dir,
+            rendered: 0,
+        };
         let mut plan = Plan::new(1, SR);
         plan.tempo = TempoTable::from_bpm(SR, 960, &[(0, 120.0)]);
         plan.tracks = vec![PlanTrack::default()];
@@ -56,14 +66,28 @@ impl Rig {
         rig
     }
 
-    /// Rendert und führt nach jedem Block den Takt der Oberfläche aus. Die kurze Pause lässt
-    /// dem Capture Thread Zeit, den Abgriff zu leeren.
+    /// Rendert und führt nach jedem Block den Takt der Oberfläche aus. Ohne Gerät läuft die
+    /// Engine schneller als in Echtzeit, deshalb wartet jeder Block auf die Aufnahme.
     fn run(&mut self, seconds: f64) {
         let blocks = (seconds * f64::from(SR) / BLOCK as f64).round() as usize;
         let mut block = vec![0.0f32; 2 * BLOCK];
         for _ in 0..blocks {
             self.engine.render(&mut block);
+            self.rendered += BLOCK as u64;
             self.core.poll(&mut |_| {});
+            self.wait_for_capture();
+        }
+    }
+
+    /// Wartet, bis höchstens [`AHEAD_FRAMES`] noch nicht in der Datei sind. Vor der ersten
+    /// Aufnahme läuft kein Capture Thread, dann gibt es nichts zu warten.
+    fn wait_for_capture(&self) {
+        let Some(worker) = &self.core.capture_worker else {
+            return;
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.rendered.saturating_sub(worker.settled_frame()) > AHEAD_FRAMES {
+            assert!(Instant::now() < until, "the capture thread is stuck");
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -87,6 +111,7 @@ impl Rig {
         assert_eq!(takes.len(), 1, "{takes:?}");
         let take = takes.remove(0);
         let done = take.result.as_ref().expect("done");
+        assert_eq!(done.dropped, 0, "no samples are lost");
         let left = hound::WavReader::open(&done.path)
             .unwrap()
             .samples::<f32>()
