@@ -2681,7 +2681,9 @@ impl Render for SongPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::design::INSERTS_W;
     use crate::song::demo::demo_project;
+    use crate::song::track_layout::MIN_INSERTS_W;
     use gpui::TestAppContext;
 
     /// Eine Seite mit dem Demo Projekt und alle Ereignisse, die sie meldet.
@@ -2696,6 +2698,38 @@ mod tests {
             .detach();
         });
         (page, events)
+    }
+
+    /// Fünf Plugins mit langen Namen: auch Platz E liegt ganz in seiner Spalte.
+    #[gpui::test]
+    fn the_fifth_insert_stays_inside_its_column(cx: &mut TestAppContext) {
+        use crate::layout_tests::{assert_apart, assert_inside, bounds};
+
+        let mut project = demo_project();
+        let track = project.tracks[0].id;
+        for (slot, name) in ["Tune", "V Comp", "Telefon", "Bandecho", "FabFilter Pro-Q 3"]
+            .into_iter()
+            .enumerate()
+        {
+            project.tracks[0].inserts[slot] = rustdaw_model::Slot::built_in(name);
+        }
+        let (page, cx) =
+            cx.add_window_view(|_, cx| SongPage::with_project(project, Theme::dark(), cx));
+        for width in [MIN_INSERTS_W, INSERTS_W, 400.0] {
+            page.update(cx, |page, cx| {
+                page.cols.inserts = width;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let column = bounds(cx, &format!("insert-cell-{}", track.0));
+            let chips: Vec<String> = (0..5)
+                .map(|slot| format!("insert-chip-{}-{slot}", track.0))
+                .collect();
+            for chip in &chips {
+                assert_inside(cx, chip, column);
+            }
+            assert_apart(cx, &chips);
+        }
     }
 
     #[gpui::test]

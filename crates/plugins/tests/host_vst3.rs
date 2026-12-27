@@ -180,9 +180,12 @@ fn a_program_list_becomes_presets() {
 }
 
 /// Dateien neben dem Bündel, erkannt an der Kennung darin.
+///
+/// Mit eigenem Bündel: die Dateien wären sonst Presets für jeden Test, der gleichzeitig läuft.
 #[test]
 fn preset_files_load_the_state_of_the_plugin() {
-    let dir = vst3_bundle().with_file_name("presets").join("Arpeo/Gain");
+    let bundle = own_vst3_bundle("presets");
+    let dir = bundle.with_file_name("presets").join("Arpeo/Gain");
     std::fs::create_dir_all(&dir).unwrap();
     let write = |name: &str, id: &str, gain: f64| {
         let state = [gain, 0.0].map(f64::to_le_bytes).concat();
@@ -204,7 +207,13 @@ fn preset_files_load_the_state_of_the_plugin() {
     std::fs::write(dir.join("Abgelehnt.vstpreset"), refused).unwrap();
     std::fs::write(dir.join("Kaputt.vstpreset"), "VST3").unwrap();
 
-    let (mut control, mut audio) = start_vst3(VST3_GAIN, 64);
+    let (mut synth, _audio) = start_vst3_from(bundle.clone(), VST3_SYNTH, 64);
+    assert_eq!(
+        synth.presets().unwrap(),
+        ["Fremd"],
+        "die Kennung zählt, nicht der Ordner"
+    );
+    let (mut control, mut audio) = start_vst3_from(bundle, VST3_GAIN, 64);
     let names = ["Leise", "Laut", "Abgelehnt", "Viertel"];
     assert_eq!(control.presets().unwrap(), names);
     // Den Zustand nimmt das Plugin nicht, es bleibt, wie es war.

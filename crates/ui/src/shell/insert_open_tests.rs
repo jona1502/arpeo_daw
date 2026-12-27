@@ -198,8 +198,8 @@ fn typing_searches_at_once_and_enter_takes_the_first_hit(cx: &mut TestAppContext
 fn arrows_open_a_folder_and_escape_gives_the_keys_back(cx: &mut TestAppContext) {
     let mut t = setup(cx);
     t.menu(0);
-    // Dynamik, EQ, darin Dyn EQ und EQ.
-    t.keys("down down right down down enter");
+    // Dynamik, EQ, darin Boxig, Dyn EQ und EQ.
+    t.keys("down down right down down down enter");
     let key = t.key(0);
     assert_eq!(t.name(key).as_deref(), Some("EQ"));
     t.menu(1);
@@ -372,7 +372,7 @@ fn the_browser_shows_the_same_folders(cx: &mut TestAppContext) {
     assert!(t.sees("browser-folder-Dynamik") && !t.sees(&eq));
     t.click("browser-folder-EQ");
     assert!(t.sees(&eq));
-    t.keys("down down down enter");
+    t.keys("down down down down enter");
     let key = t.key(0);
     assert_eq!(t.name(key).as_deref(), Some("Lin EQ"));
     assert_eq!(t.windows(), [key]);

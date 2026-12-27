@@ -20,6 +20,7 @@ pub mod export;
 pub mod folders;
 pub mod freeze;
 pub mod import;
+pub mod insert_fit;
 pub mod inserts;
 pub mod lane_rows;
 pub mod lane_rows_view;

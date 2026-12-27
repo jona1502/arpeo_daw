@@ -281,7 +281,28 @@ fn factory_chains_use_real_effects_and_knobs_within_their_range() {
             }
         }
     }
-    assert_eq!(seen.len(), 9);
+    let names: Vec<&str> = factory().iter().map(|f| f.name).collect();
+    assert_eq!(seen.len(), 14);
+    // Neue Ketten hängen hinten, die alten behalten ihre Plätze in der Liste.
+    assert_eq!(
+        names,
+        [
+            "Gesang natürlich",
+            "Gesang Pop",
+            "Gesang hart",
+            "Rap",
+            "Sprache",
+            "Drum Bus",
+            "Bass",
+            "Akustikgitarre",
+            "Mastering",
+            "Adlibs weit",
+            "Adlibs Telefon",
+            "Adlibs tief",
+            "Adlibs hoch",
+            "Adlibs Karton",
+        ]
+    );
 }
 
 /// Nur "Gesang hart" rastet die Noten ein.
@@ -304,12 +325,37 @@ fn the_hard_vocal_chain_switches_tune_to_hard() {
     };
     assert_eq!(mode("Gesang hart"), "Hart");
     assert_eq!(mode("Gesang Pop"), "Natürlich");
+    assert_eq!(mode("Adlibs Telefon"), "Hart");
+    assert_eq!(mode("Adlibs weit"), "Natürlich");
+}
+
+/// Der Mix jedes Echos und Halls der Kette mit der Angabe, ob es ein Echo ist.
+fn wet_mixes(f: &FactoryChain) -> Vec<(bool, f32)> {
+    let wet = f.effects.iter().filter_map(|(effect, values)| {
+        let echo = ["Delay", "Bandecho"].contains(effect);
+        if !echo && !["Reverb", "Plate", "Raum"].contains(effect) {
+            return None;
+        }
+        let kind = FxKind::from_name(effect).unwrap();
+        let named: Vec<_> = values.iter().map(|(n, v)| ((*n).to_owned(), *v)).collect();
+        let mix = (0..kind.param_count()).find(|i| kind.param(*i).unwrap().name == "Mix");
+        Some((echo, values_of(kind, &named)[mix.unwrap()]))
+    });
+    wet.collect()
+}
+
+fn effects_of(f: &FactoryChain) -> Vec<&'static str> {
+    f.effects.iter().map(|(e, _)| *e).collect()
+}
+
+fn is_adlib(f: &FactoryChain) -> bool {
+    f.name.starts_with("Adlibs")
 }
 
 #[test]
 fn vocal_chains_start_with_tune_and_stay_dry() {
-    for f in factory() {
-        let effects: Vec<&str> = f.effects.iter().map(|(e, _)| *e).collect();
+    for f in factory().iter().filter(|f| !is_adlib(f)) {
+        let effects = effects_of(f);
         let vocal = f.name.starts_with("Gesang") || f.name == "Rap";
         let tune = effects.iter().position(|e| *e == "Tune");
         assert_eq!(tune, vocal.then_some(0), "{}", f.name);
@@ -318,13 +364,32 @@ fn vocal_chains_start_with_tune_and_stay_dry() {
                 assert!(!effects.contains(&slow), "{} {slow}", f.name);
             }
         }
-        for (effect, values) in f.effects {
-            if ["Delay", "Bandecho", "Reverb", "Plate", "Raum"].contains(effect) {
-                let kind = FxKind::from_name(effect).unwrap();
-                let named: Vec<_> = values.iter().map(|(n, v)| ((*n).to_owned(), *v)).collect();
-                let mix = (0..kind.param_count()).find(|i| kind.param(*i).unwrap().name == "Mix");
-                assert!(values_of(kind, &named)[mix.unwrap()] < 0.2, "{}", f.name);
-            }
+        for (_, mix) in wet_mixes(f) {
+            assert!(mix < 0.2, "{}", f.name);
+        }
+    }
+}
+
+/// Adlibs dürfen nasser sein als die Hauptstimme, brauchen aber Echo und Hall.
+#[test]
+fn adlib_chains_have_echo_and_reverb_within_their_limits() {
+    let adlibs: Vec<_> = factory().iter().filter(|f| is_adlib(f)).collect();
+    assert_eq!(adlibs.len(), 5);
+    for f in adlibs {
+        let effects = effects_of(f);
+        assert!(effects.len() <= 8, "{}", f.name);
+        // Nur "weit" und "Telefon" korrigieren die Tonhöhe, dann zuerst.
+        let tuned = ["Adlibs weit", "Adlibs Telefon"].contains(&f.name);
+        let tune = effects.iter().position(|e| *e == "Tune");
+        assert_eq!(tune, tuned.then_some(0), "{}", f.name);
+        for slow in ["Atem", "Lin EQ"] {
+            assert!(!effects.contains(&slow), "{} {slow}", f.name);
+        }
+        let wet = wet_mixes(f);
+        assert!(wet.iter().any(|(echo, _)| *echo), "{} ohne Echo", f.name);
+        assert!(wet.iter().any(|(echo, _)| !*echo), "{} ohne Hall", f.name);
+        for (_, mix) in wet {
+            assert!((0.05..=0.4).contains(&mix), "{} {mix}", f.name);
         }
     }
 }
