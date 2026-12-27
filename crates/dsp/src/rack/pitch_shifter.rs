@@ -1422,4 +1422,82 @@ mod tests {
             Box::new(fx)
         });
     }
+
+    /// Der Uebergang vom Anschlag auf die Verschiebung mischt zwei verschieden schnelle Laeufe. Kurz
+    /// genug bleibt der Einbruch klein, mit 5 ms sind es bis zu 14 dB.
+    #[test]
+    fn a_tone_keeps_its_level_after_its_attack() {
+        let level = 0.3 / 2f64.sqrt();
+        let mut found = Vec::new();
+        for f in (1..60).map(|k| 80.0 * 1.055f64.powi(k)) {
+            for shift in [1.0, 3.0, 5.0, 7.0, 12.0] {
+                for start in [2_400, 2_434] {
+                    let x: Vec<f32> = (0..4_200)
+                        .map(|i| if i < start { 0.0 } else { 0.3 })
+                        .zip((0..).map(|i| (TAU * f * f64::from(i) / f64::from(SR)).sin()))
+                        .map(|(amp, sine)| (amp * sine) as f32)
+                        .collect();
+                    let mut fx = PitchShifter::new(SR);
+                    fx.set_param(0, shift);
+                    let (l, _) = run(&mut fx, &x);
+                    // Eine Periode lang, mindestens 1 ms, bis 19 ms nach dem Anschlag.
+                    let window = ((f64::from(SR) / f) as usize).max(48);
+                    let from = start + fx.latency_samples();
+                    let quietest = (from + 300..from + 900)
+                        .step_by(12)
+                        .map(|at| rms(&l[at..at + window]))
+                        .fold(f64::MAX, f64::min);
+                    let drop = -db(quietest / level);
+                    if drop > 9.0 {
+                        found.push(format!("{f:.0} Hz {shift:+}: -{drop:.1} dB"));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}: {found:#?}", found.len());
+    }
+
+    /// Ein reset mitten im Uebergang nach einem Anschlag laesst nichts zurueck.
+    #[test]
+    fn a_reset_right_after_an_attack_leaves_nothing_behind() {
+        let tone = |amp: f64| -> Vec<f32> {
+            (0..4_800)
+                .map(|i| (amp * (TAU * 330.0 * f64::from(i) / f64::from(SR)).sin()) as f32)
+                .collect()
+        };
+        // Zu leise fuer einen Anschlag, der den Rest ueberschriebe.
+        let quiet = tone(1.0e-4);
+        let fresh = || {
+            let mut fx = PitchShifter::new(SR);
+            fx.set_param(0, 7.0);
+            fx
+        };
+        let want = run(&mut fresh(), &quiet).0;
+        // Der Anschlag endet bei rund 540 Samples.
+        for cut in [480, 576, 704] {
+            let mut fx = fresh();
+            run(&mut fx, &tone(0.25)[..cut]);
+            fx.reset();
+            assert_eq!(run(&mut fx, &quiet).0, want, "{cut}");
+        }
+    }
+
+    /// Ein kurzer Schlag kommt auch eine Oktave hoeher nur einmal: der erste Sprung nach ihm liest
+    /// ihn hoechstens ganz leise noch einmal.
+    #[test]
+    fn a_short_hit_does_not_come_twice_an_octave_up() {
+        for len in [24, 96] {
+            let on = 4_800;
+            let mut x = vec![0.0f32; 9_600];
+            x[on..on + len].copy_from_slice(&crate::testutil::noise(len, 3));
+            let mut fx = PitchShifter::new(SR);
+            fx.set_param(0, 12.0);
+            let (l, _) = run(&mut fx, &x);
+            let peak = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let at = on + fx.latency_samples();
+            let (first, second) = (peak(&l[at - 24..at + len + 24]), peak(&l[at + len + 72..]));
+            let again = 20.0 * (second / first).log10();
+            assert!(again < -16.0, "{len} Samples: {again:.1} dB");
+        }
+    }
 }
