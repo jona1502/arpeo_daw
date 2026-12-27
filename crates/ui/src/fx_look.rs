@@ -125,6 +125,8 @@ pub enum Display {
     Clip,
     /// Note, Verlauf, Tonart und Klaviatur.
     Tune,
+    /// Frequenzgang von Telefon und Boxig.
+    Tone,
 }
 
 /// Beschreibung eines Fensters. Alle Namen stehen so in der Reglertabelle.
@@ -552,6 +554,7 @@ const LOOKS: &[(&str, Look)] = &[
         Look {
             width: Some(Width::Medium),
             choice: Some("Gerät"),
+            display: Display::Tone,
             main: &["Nasal", "Zerre"],
             groups: &[
                 ("Klang", &["Nasal", "Zerre"]),
@@ -572,6 +575,7 @@ const LOOKS: &[(&str, Look)] = &[
         "Boxig",
         Look {
             width: Some(Width::Medium),
+            display: Display::Tone,
             main: &["Boxig"],
             groups: &[
                 ("Klang", &["Boxig", "Frequenz", "Breite"]),
@@ -911,7 +915,7 @@ impl Plan {
         match self.display {
             Display::Auto if self.reduction => REDUCTION_H,
             Display::Auto => 0.0,
-            Display::Compressor | Display::Saturation | Display::Clip => CURVE_H,
+            Display::Compressor | Display::Saturation | Display::Clip | Display::Tone => CURVE_H,
             Display::Tune => TUNE_LIVE_H + GAP + TUNE_KEY_H,
         }
     }

@@ -33,6 +33,7 @@ use crate::popup::fx_layout::{
     switch,
 };
 use crate::popup::gr_meter::GrMeter;
+use crate::popup::tone_view::tone_curve_view;
 use crate::popup::tune_view::{LiveSwitch, NoteLine, TuneEvent, TuneView};
 use crate::sat_curve::{self, SatShape};
 use crate::shell::Shell;
@@ -525,6 +526,10 @@ pub fn fx_body(
         }
         Display::Saturation => {
             let curve = saturation_curve(&current, theme);
+            Some(display(width, CURVE_H, curve, theme))
+        }
+        Display::Tone => {
+            let curve = tone_curve_view(kind, &current, width, theme);
             Some(display(width, CURVE_H, curve, theme))
         }
         Display::Auto => set.meter.as_ref().map(|meter| {
