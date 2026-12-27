@@ -216,7 +216,7 @@ impl SongOwner {
             self.baseline = Some(latest.clone());
             return (!values.is_empty()).then_some(SongUpdate::Live(values));
         }
-        let (plan, tracks) = self.build()?;
+        let (plan, tracks) = self.build(Instant::now())?;
         Some(SongUpdate::Plan { plan, tracks })
     }
 
@@ -245,12 +245,13 @@ impl SongOwner {
     /// Ein neuer Plan, wenn er fällig ist (siehe [`SongOwner::plan_due`]), für die Rate des
     /// Laders und mit allen Quellen, die bereit sind. Kennungen zählen ab 1.
     pub fn next_plan(&mut self) -> Option<Box<Plan>> {
-        self.build().map(|(plan, _)| plan)
+        self.build(Instant::now()).map(|(plan, _)| plan)
     }
 
     /// Wie [`SongOwner::next_plan`], dazu die `TrackId` jeder Plan Spur. Der Stand wird
-    /// Grundlage für den nächsten Vergleich in [`SongOwner::next_update`].
-    fn build(&mut self) -> Option<(Box<Plan>, Vec<TrackId>)> {
+    /// Grundlage für den nächsten Vergleich in [`SongOwner::next_update`]. `now` ist die Uhr, nach
+    /// der die Köpfe an der Spielposition altern ([`PlayHeads::begin`]).
+    fn build(&mut self, now: Instant) -> Option<(Box<Plan>, Vec<TrackId>)> {
         let snapshot = self.plan_due()?.clone();
         let timings: Vec<AssetTiming> = snapshot
             .assets
@@ -269,7 +270,7 @@ impl SongOwner {
             &snapshot.project,
             &timings,
             |asset| loader.source(asset),
-            self.heads.begin(playing, Instant::now()),
+            self.heads.begin(playing, now),
         );
         if snapshot.metronome {
             let click = Click {
@@ -381,6 +382,7 @@ fn run(owner: &mut SongOwner, rx: &Receiver<SongMessage>, plans: &PlanOutbox, st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -647,16 +649,19 @@ mod tests {
             });
             snapshot
         };
-        // Wie lange der letzte Edit nach dem Verschieben kam, in Wanduhr Zeit.
-        let gap = std::cell::Cell::new(Duration::ZERO);
         let play = |stream_seconds: f64, pace: Duration| {
             let mut loader = ClipLoader::new(48_000, DEFAULT_WORKERS).unwrap();
             loader.set_stream_threshold(stream_seconds);
             let mut o = SongOwner::new(loader);
             let (mut engine, mut tx) = demo_engine(48_000.0);
+            // Die Köpfe schließen aus der Uhr darauf, wie weit die Wiedergabe ist. Ihre Uhr läuft
+            // deshalb mit der Engine (480 Frames sind 10 ms), nicht mit dem Rechner: sonst
+            // entscheidet die Länge jedes Wartens darüber, ob der letzte Edit noch einen bekommt.
+            let clock = Cell::new(Instant::now());
+            let pass = |ms: u64| clock.set(clock.get() + Duration::from_millis(ms));
             o.receive(at(1, 0, None));
             assert!(o.wait_idle(WAIT).is_empty());
-            assert!(tx.set_plan(o.next_plan().expect("Plan")).is_ok());
+            assert!(tx.set_plan(o.build(clock.get()).expect("Plan").0).is_ok());
             engine.render(&mut [0.0; 2]);
             // Der Lese Thread füllt den Strom, dann beginnt die Wiedergabe.
             std::thread::sleep(pace * 100);
@@ -667,6 +672,7 @@ mod tests {
                     let mut block = [0.0f32; 2 * 480];
                     engine.render(&mut block);
                     out.extend(block);
+                    pass(10);
                     if wait {
                         std::thread::sleep(pace);
                     }
@@ -674,19 +680,15 @@ mod tests {
             };
             render(&mut engine, 100, true);
             // Eine Sekunde ist gespielt (Tick 1920), der Clip rückt schnell zweimal weiter.
-            let mut moved = Instant::now();
             for (revision, start, tick) in [(2, 480, 1_920), (3, 240, 1_920), (4, 240, 2_650)] {
-                if revision == 3 {
-                    moved = Instant::now();
-                }
                 o.receive(at(revision, start, Some(tick)));
-                assert!(tx.set_plan(o.next_plan().expect("Plan")).is_ok());
-                gap.set(moved.elapsed());
+                assert!(tx.set_plan(o.build(clock.get()).expect("Plan").0).is_ok());
                 // Schneller als der Lese Thread: hier hilft nur das Stück im Speicher.
                 render(&mut engine, 8, false);
                 if revision == 3 {
                     // Der nächste Edit kommt, während der Strom noch am Ende des Stücks wartet.
                     render(&mut engine, 22, true);
+                    pass(250);
                     std::thread::sleep(Duration::from_millis(250));
                 }
             }
@@ -697,30 +699,14 @@ mod tests {
         let from = 2 * 480 * 100;
         assert!(memory[from..].iter().any(|v| v.abs() > 0.01));
         // Braucht der Lese Thread auf einem vollen Rechner länger, spielt die Engine langsamer.
-        // Steht der Test so lange, dass der letzte Edit nach der Frist der Köpfe kommt, sagt der
-        // Lauf nichts aus und wird wiederholt.
         let mut bad = Vec::new();
-        let mut late = 0;
-        let joined = loop {
-            let pace = if bad.len() % 2 == 0 { 2 } else { 10 };
-            let stream = play(0.0, Duration::from_millis(pace));
+        let joined = [2, 10].into_iter().any(|ms| {
+            let stream = play(0.0, Duration::from_millis(ms));
             let first = memory.iter().zip(&stream).position(|(a, b)| a != b);
-            if first.is_none() {
-                break true;
-            }
-            if gap.get() > Duration::from_millis(600) && late < 10 {
-                late += 1;
-                continue;
-            }
             bad.push(first.map(|i| i / 2 / 480));
-            if bad.len() == 2 {
-                break false;
-            }
-        };
-        assert!(
-            joined,
-            "erster Block mit Abweichung: {bad:?}, zu spät: {late}"
-        );
+            first.is_none()
+        });
+        assert!(joined, "erster Block mit Abweichung: {bad:?}");
     }
 
     #[test]

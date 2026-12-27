@@ -769,9 +769,13 @@ mod chains;
 mod clip_place_tests;
 #[cfg(test)]
 mod clip_tempo_tests;
+#[cfg(test)]
+mod echo_tests;
 mod export;
 #[cfg(test)]
 mod font_tests;
+#[cfg(test)]
+mod full_mixer_tests;
 mod insert_move;
 mod insert_open;
 #[cfg(test)]
@@ -787,6 +791,8 @@ mod record_input_tests;
 #[cfg(test)]
 mod takes_tests;
 mod tune;
+#[cfg(test)]
+mod voice_pad_tests;
 
 pub use project::FileCommand;
 use project::ProjectFiles;

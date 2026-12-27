@@ -30,6 +30,8 @@ pub mod amp;
 pub mod auto_filter;
 /// Bass durch Obertoene auf kleinen Lautsprechern hoerbar machen.
 pub mod bass_enhancer;
+/// Kistigen Klang zugeben oder wegnehmen.
+pub mod boxy;
 /// Atemgeraeusche zwischen den Worten einer Stimme senken.
 pub mod breath;
 /// Hochpass, Gate, EQ und Kompressor in einem.
@@ -62,6 +64,8 @@ pub mod noise_fader;
 pub mod passive_eq;
 /// Verzerrer nach Art von Bodenpedalen.
 pub mod pedal;
+/// Stimme wie aus dem Telefon, Handy, Funkgeraet oder Megafon.
+pub mod phone;
 /// Tonhoehe und Formanten verschieben.
 pub mod pitch_shifter;
 /// Hallplatte.
@@ -389,6 +393,8 @@ kinds! {
     Refresher = "Frische" in refresher,
     Breath = "Atem" in breath,
     SoftClip = "Soft Clip" in soft_clip,
+    Phone = "Telefon" in phone,
+    Boxy = "Boxig" in boxy,
 }
 
 impl RackKind {

@@ -10,7 +10,7 @@ Zu den 13 eingebauten Effekten kommen 35 weitere, damit ein Song ohne gekaufte P
 * **Reglertabelle.** Sie steht in `dsp`. `app` leitet daraus die Automation ab. Die Oberfläche darf `dsp` nicht kennen (TECHSTACK) und hält eine Kopie in `rack_fx.rs`, ein Test in `app` vergleicht Name, Bereich, Vorgabe, Kennlinie und Einheit jedes Reglers.
 * **Kurzname und Index.** Das Projekt speichert den Kurznamen und den Index des Reglers. Beide ändern sich nie, neue Regler kommen hinten an.
 * **Namen und Klang.** Alles ist eine eigene Umsetzung aus allgemein bekannter Signalverarbeitung. Die Namen erinnern an eine Gattung von Geräten, Marken stehen weder im Programm noch im Code.
-* **Latenz.** Kein Effekt verzögert mehr als 4 ms, ein Test prüft jede Art bei 18 Abtastraten von 8 bis 384 kHz. Ausgenommen ist nur `Tune` im normalen Betrieb, dort zählt der Live Modus. Bei 48 kHz: `Atem` und `Pitch` 3,5 ms, `X Klick` 3,9 ms, `Lin EQ` 3,7 ms, `Maxi` 0,8 ms, `Soft Clip` 0,4 ms, `Band` 0,3 ms, `Pre 73`, `P1 EQ`, `Vintage`, `Konsole`, `Amp` und `Pedal` je 0,2 ms, alle anderen 0.
+* **Latenz.** Kein Effekt verzögert mehr als 4 ms, ein Test prüft jede Art bei 18 Abtastraten von 8 bis 384 kHz. Ausgenommen ist nur `Tune` im normalen Betrieb, dort zählt der Live Modus. Bei 48 kHz: `Atem` und `Pitch` 3,5 ms, `X Klick` 3,9 ms, `Lin EQ` 3,7 ms, `Maxi` 0,8 ms, `Soft Clip` 0,4 ms, `Band` 0,3 ms, `Pre 73`, `P1 EQ`, `Vintage`, `Konsole`, `Amp`, `Pedal` und `Telefon` je 0,2 ms, alle anderen 0.
 * **Kein Knacksen.** `crates/engine/tests/clicks.rs` dreht jeden Regler jeder Art, schaltet den Bypass und setzt Effekte mitten im Ton ein, auch mit jedem Regler an beiden Enden. Wahlwerte, die springen müssten, blenden den Effekt dafür kurz aus. Gewollt bleiben die Stufen des Bitcrushers und das schnelle Zugreifen von Gate, Kompressor und De Esser bei Zeiten unter etwa 1 ms.
 * **Prüfungen.** Jeder Effekt besteht `rack::checks`: Regler an allen Grenzen, wilde Eingaben, vier Abtastraten, Stille nach `reset`, jeder Regler mitten im Ton in beide Richtungen ohne Knacken und ohne Pegelspitze. Die Engine prüft alle Arten auf Allokation, Latenz und Bypass.
 
@@ -34,7 +34,8 @@ Zu den 13 eingebauten Effekten kommen 35 weitere, damit ein Song ohne gekaufte P
 * `Raum` rechnet seine Räume selbst, eigene Raumaufnahmen lassen sich nicht laden. Lange FFT rechnet er in zwölf Stücken über viele Blöcke verteilt. Der teuerste Block von 64 Samples braucht so bei 192 kHz rund 115 von 333 µs statt 440, bei 48 kHz weiter rund 100 von 1333.
 * Eine Hallminderung ist erprobt und verworfen: Fünf Verfahren blieben bei einer Stimme mit 0,8 s Hall unter 2 dB Gewinn, und einige schadeten trockenem Ausklingen.
 * Geprüft ist der Klang mit Messungen an künstlichen Signalen. Ein Hörtest mit echten Aufnahmen steht aus, die Vorgaben können sich danach noch ändern.
-* Offen: Hall aus Raumaufnahmen, Zeiten im Takt. Die Anzeige der Absenkung kam mit ADR 0067, eigene Presets mit ADR 0068.
+* Offen: Hall aus Raumaufnahmen. Die Anzeige der Absenkung kam mit ADR 0067, eigene Presets mit ADR 0068.
+* Zeiten im Takt: `Delay` und `Bandecho` haben Knöpfe für 1/4, 1/8 punktiert, 1/8, 1/8 Triole und 1/16, die den Regler `Zeit` einmal setzen (Toleranz der Markierung 0,5 ms). Es gilt das Tempo am Abspielkopf (ADR 0041), weil es das ist, was dort klingt und die Transportleiste zeigt. Die Zeit folgt dem Tempo nicht von selbst, dafür bräuchte es einen gespeicherten Notenwert in Projektdatei und Engine, das bleibt offen.
 
 ## Nachtrag: Ordner in der Auswahl
 
