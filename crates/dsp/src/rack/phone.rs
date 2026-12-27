@@ -16,17 +16,19 @@
 //! Schiefe Geraete verschieben zusaetzlich den Arbeitspunkt mit der Lautstaerke. Ein fester
 //! Versatz ginge bei voller Zerre neben dem Pegel unter, die geraden Obertoene blieben weg.
 //!
-//! Die Kennlinie laeuft mit vierfacher Rate. Gefiltert wird dabei nur, was sie dem Signal
-//! hinzufuegt, und das kommt zum verzoegerten Eingang. Bei Zerre 0 ist das genau nichts.
+//! Die Kennlinie laeuft mit mindestens 176,4 kHz: unter 88,2 kHz mit vierfacher Rate, bis unter
+//! 176,4 kHz mit doppelter, darueber mit der einfachen. Gefiltert wird beim Ueberabtasten nur,
+//! was sie dem Signal hinzufuegt, und das kommt zum verzoegerten Eingang. Bei Zerre 0 ist das
+//! genau nichts.
 //!
 //! Die Zerre gleicht ihren Pegel nur an der Kennlinie aus: ein Ton, der dort mit Spitze -14 dB
 //! ankommt, behaelt bei jeder Zerre seinen Effektivwert. Filter und Glocke davor und dahinter
 //! zaehlen nicht mit. Was sie anheben oder daempfen, erreicht die Kennlinie lauter oder leiser,
 //! dann aendert die Zerre auch den Pegel.
 //!
-//! Latenz 9 Samples bei jeder Abtastrate, der Mix verzoegert das Trockensignal gleich, und
-//! `Ausgang` wirkt auf die fertige Mischung. Beim Wechsel des Geraets gleiten Glocke und
-//! Kennlinie in 40 ms zum neuen.
+//! Latenz je nach Abtastrate 9, 8 oder 0 Samples, fest nach dem Bau. Der Mix verzoegert das
+//! Trockensignal gleich, und `Ausgang` wirkt auf die fertige Mischung. Beim Wechsel des Geraets
+//! gleiten Glocke und Kennlinie in 40 ms zum neuen.
 
 use super::oversample::{First, Second};
 use super::util::{Knobs, Steps, aim, db_gain, linked_peak, smoothstep, valid_rate};
@@ -89,8 +91,11 @@ const CRACKLE_SECS: f32 = 0.000_3;
 const SEED: u32 = 0x1d87_2b41;
 /// Groesster Betrag im nassen Weg.
 const INPUT_LIMIT: f32 = 1_000.0;
-/// Verzoegerung beider Stufen der Ueberabtastung in Samples.
+/// Groesste Verzoegerung in Samples, die beider Stufen der Ueberabtastung.
 const LATENCY: usize = 9;
+/// Ab diesen Abtastraten genuegt die doppelte und die einfache Rate fuer die Kennlinie.
+const TWICE_FROM: f32 = 88_200.0;
+const ONCE_FROM: f32 = 176_400.0;
 
 /// Werte eines Geraets.
 #[derive(Clone, Copy)]
@@ -182,6 +187,8 @@ fn weighted(weights: &[f32; 4], value: impl Fn(&Device) -> f32) -> f32 {
 #[derive(Clone, Copy)]
 struct Shape {
     weights: [f32; 4],
+    /// Das Geraet, wenn gerade keines gewechselt wird, es spart die Mischung.
+    only: Option<usize>,
     /// Verstaerkung vor und nach der Kennlinie.
     gain: f32,
     level: f32,
@@ -191,10 +198,18 @@ struct Shape {
 }
 
 impl Shape {
+    /// Die Kennlinie des Geraets, im Wechsel beider.
+    fn curve(&self, u: f32) -> f32 {
+        match self.only {
+            Some(device) => curve(device, u),
+            None => blend(&self.weights, u),
+        }
+    }
+
     /// Was die Verzerrung zu `x` hinzufuegt, um den Arbeitspunkt `bias` mit dem Wert `rest`.
     fn added(&self, x: f32, bias: f32, rest: f32) -> f32 {
         if self.amount > 0.0 {
-            let y = blend(&self.weights, (x + bias) * self.gain) - rest;
+            let y = self.curve((x + bias) * self.gain) - rest;
             self.amount * (self.level * y - x)
         } else {
             0.0
@@ -331,14 +346,37 @@ struct After {
     noise: f32,
 }
 
+/// Mit wie viel Ueberabtastung die Kennlinie laeuft.
+#[derive(Clone, Copy)]
+enum Over {
+    Four,
+    Two,
+    One,
+}
+
+impl Over {
+    fn at(sr: f32) -> Self {
+        if sr >= ONCE_FROM {
+            Self::One
+        } else if sr >= TWICE_FROM {
+            Self::Two
+        } else {
+            Self::Four
+        }
+    }
+}
+
 /// Zustand eines Kanals.
 struct Channel {
     high: [Biquad; 2],
     bell: Biquad,
     low: [Biquad; 2],
+    over: Over,
     outer: First,
     inner: Second,
-    /// Signal vor der Kennlinie und Trockensignal, so lang wie die Latenz.
+    /// Verzoegerung der Stufen, die [`Channel::over`] braucht.
+    latency: usize,
+    /// Signal vor der Kennlinie und Trockensignal, genutzt so weit wie die Latenz.
     clean: [f32; LATENCY],
     dry: [f32; LATENCY],
     pos: usize,
@@ -351,12 +389,22 @@ struct Channel {
 impl Channel {
     fn new(sr: f32) -> Self {
         let filter = |kind, hz, q| Biquad::new(sr, kind, hz, q, 0.0);
+        let over = Over::at(sr);
+        let (outer, inner) = (First::first(), Second::second());
+        // Die zweite Stufe zaehlt in Samples der doppelten Rate.
+        let latency = match over {
+            Over::Four => outer.latency() + inner.latency() / 2,
+            Over::Two => outer.latency(),
+            Over::One => 0,
+        };
         Self {
             high: BUTTER.map(|q| filter(FilterKind::HighPass, PARAMS[HIGH].default, q)),
             bell: filter(FilterKind::Peak, DEVICES[0].bell_hz, DEVICES[0].bell_q),
             low: BUTTER.map(|q| filter(FilterKind::LowPass, PARAMS[LOW].default, q)),
-            outer: First::first(),
-            inner: Second::second(),
+            over,
+            outer,
+            inner,
+            latency,
             clean: [0.0; LATENCY],
             dry: [0.0; LATENCY],
             pos: 0,
@@ -402,18 +450,34 @@ impl Channel {
         };
         self.envelope = flush_denormal(self.envelope + k * (x.abs() - self.envelope));
         let bias = shape.swing * self.envelope;
-        let rest = blend(&shape.weights, bias * shape.gain);
-        let wide = self.outer.up(x).map(|x| {
-            let pair = self.inner.up(x).map(|x| shape.added(x, bias, rest));
-            self.inner.down(pair)
-        });
-        let added = self.outer.down(wide);
+        let rest = shape.curve(bias * shape.gain);
+        let added = match self.over {
+            Over::Four => {
+                let wide = self.outer.up(x).map(|x| {
+                    let pair = self.inner.up(x).map(|x| shape.added(x, bias, rest));
+                    self.inner.down(pair)
+                });
+                self.outer.down(wide)
+            }
+            Over::Two => {
+                let wide = self.outer.up(x).map(|x| shape.added(x, bias, rest));
+                self.outer.down(wide)
+            }
+            Over::One => shape.added(x, bias, rest),
+        };
         let (mut clean, mut dry) = (x, input);
-        if let (Some(c), Some(d)) = (self.clean.get_mut(self.pos), self.dry.get_mut(self.pos)) {
+        // Ohne Latenz bleibt die Leitung ungenutzt.
+        if self.latency > 0
+            && let (Some(c), Some(d)) = (self.clean.get_mut(self.pos), self.dry.get_mut(self.pos))
+        {
             std::mem::swap(c, &mut clean);
             std::mem::swap(d, &mut dry);
+            self.pos = if self.pos + 1 < self.latency {
+                self.pos + 1
+            } else {
+                0
+            };
         }
-        self.pos = (self.pos + 1) % LATENCY;
         let mut y = clean + added;
         if after.capture {
             self.held = crush(y, after.steps);
@@ -554,6 +618,7 @@ impl Effect for Phone {
             let input = [sanitize(*l), sanitize(*r)];
             let shape = Shape {
                 weights: self.fade.weights(),
+                only: self.fade.way.is_settled().then_some(self.fade.to),
                 gain: self.gain.tick(),
                 level: self.level.tick(),
                 amount: self.amount.tick(),
@@ -596,7 +661,8 @@ impl RackEffect for Phone {
     }
 
     fn latency_samples(&self) -> usize {
-        LATENCY
+        let [left, _] = &self.channels;
+        left.latency
     }
 }
 
