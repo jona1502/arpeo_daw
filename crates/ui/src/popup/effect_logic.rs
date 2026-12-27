@@ -74,8 +74,10 @@ pub fn window_size(effect: &str) -> (f32, f32) {
 pub struct EffectInfo {
     /// Titel samt Spur und Platz, siehe [`effect_title`].
     pub title: String,
-    /// Spur und Platz, in der Titelleiste blass hinter dem Namen, siehe [`effect_place`].
-    pub place: String,
+    /// Spur, in der Titelleiste blass hinter dem Namen und bei Platzmangel gekürzt.
+    pub track: String,
+    /// Platz als Buchstabe, siehe [`slot_letter`]. Er bleibt immer sichtbar.
+    pub slot: char,
     /// Name des Effekts, etwa "EQ".
     pub effect: String,
     /// Ob der Effekt umgangen wird.
@@ -92,19 +94,17 @@ pub fn effect_title(track_name: &str, slot: usize, effect: &str) -> String {
     format!("{} \u{b7} {effect}", effect_place(track_name, slot))
 }
 
-/// Spur und Platz: "Bass · Insert C".
+/// Spur und Platz ausgeschrieben: "Bass · Insert C".
 pub fn effect_place(track_name: &str, slot: usize) -> String {
-    let letter = u8::try_from(slot)
-        .ok()
-        .filter(|&i| i < 10)
-        .map_or('?', |i| char::from(b'A' + i));
-    format!("{track_name} \u{b7} Insert {letter}")
+    format!("{track_name} \u{b7} Insert {}", slot_letter(slot))
 }
 
 /// Der Platz allein, kurz: "C". Die Titelleiste zeigt ihn hinter dem Spurnamen.
 pub fn slot_letter(slot: usize) -> char {
-    let _ = slot;
-    '?'
+    u8::try_from(slot)
+        .ok()
+        .filter(|&i| i < 10)
+        .map_or('?', |i| char::from(b'A' + i))
 }
 
 /// Beschriftungen der Regler Attrappen für den Effekt `effect`. Unbekannte Effekte bekommen
@@ -157,7 +157,8 @@ pub fn info(project: &Project, key: Key) -> Option<EffectInfo> {
     };
     Some(EffectInfo {
         title: effect_title(owner_name, key.1, name),
-        place: effect_place(owner_name, key.1),
+        track: owner_name.to_owned(),
+        slot: slot_letter(key.1),
         effect: name.clone(),
         bypass: *bypass,
         instance: external.as_ref().map(|p| p.instance),
@@ -366,7 +367,7 @@ mod tests {
         let p = project();
         let i = info(&p, A).expect("belegt");
         assert_eq!(i.title, "Bass \u{b7} Insert C \u{b7} EQ");
-        assert_eq!(i.place, "Bass \u{b7} Insert C");
+        assert_eq!((i.track.as_str(), i.slot), ("Bass", 'C'));
         assert_eq!(i.effect, "EQ");
         assert!(!i.bypass);
         assert!(info(&p, B).expect("belegt").bypass);
