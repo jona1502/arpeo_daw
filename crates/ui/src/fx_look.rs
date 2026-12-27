@@ -554,6 +554,19 @@ const LOOKS: &[(&str, Look)] = &[
         ]),
     ),
     (
+        "Pitch",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Voice,
+            main: &["Halbtöne", "Formant"],
+            groups: &[
+                ("Stimme", &["Halbtöne", "Formant", "Cent"]),
+                (OUTPUT, &["Mix"]),
+            ],
+            ..PLAIN
+        },
+    ),
+    (
         "Telefon",
         Look {
             width: Some(Width::Medium),

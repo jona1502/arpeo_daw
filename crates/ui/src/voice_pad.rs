@@ -3,6 +3,8 @@
 //!
 //! Oben ist der Formant +12, die Stimme klingt heller, wie aus einem kleineren Kopf.
 
+use crate::widgets::knob::{FINE_FACTOR, KnobSpec, Mapping, Unit};
+
 /// Beide Achsen reichen von `-SPAN` bis `SPAN` Halbtöne, wie ihre Regler.
 pub const SPAN: f32 = 12.0;
 /// Name des Reglers der waagerechten Achse in der Tabelle.
@@ -61,7 +63,7 @@ pub struct Point {
 }
 
 /// Ein laufendes Ziehen. Ohne Umschalt liegt der Punkt unter der Maus, mit Umschalt bewegt er sich
-/// wie ein Drehregler nur um [`FINE_FACTOR`](crate::widgets::knob::FINE_FACTOR) des Wegs.
+/// wie ein Drehregler nur um [`FINE_FACTOR`] des Wegs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drag {
     /// Stelle der Maus und Wert, von denen aus der Weg zählt.
@@ -72,25 +74,53 @@ pub struct Drag {
     fine: bool,
 }
 
+/// Klemmt auf die Achse, NaN ist die Vorgabe 0.
+fn limit(value: f32) -> f32 {
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(-SPAN, SPAN)
+    }
+}
+
 impl Point {
     /// Stelle des Punkts im Feld.
     pub fn place(self) -> (f32, f32) {
-        (0.0, 0.0)
+        let x = (limit(self.semitones) + SPAN) / (2.0 * SPAN);
+        let y = (SPAN - limit(self.formant)) / (2.0 * SPAN);
+        (x, y)
     }
 
     /// Der Wert an der Stelle `place`, noch ohne Grenzen und Raster.
-    pub fn at(_place: (f32, f32)) -> Self {
-        Self::default()
+    pub fn at((x, y): (f32, f32)) -> Self {
+        Self {
+            semitones: x * 2.0 * SPAN - SPAN,
+            formant: SPAN - y * 2.0 * SPAN,
+        }
     }
 
-    /// In den Grenzen und im Raster.
-    pub fn snapped(self, _fine: bool) -> Self {
-        Self::default()
+    /// In den Grenzen und im Raster: der Formant in 0,1 Schritten, die Tonhöhe auf ganzen
+    /// Halbtönen, außer `fine`.
+    pub fn snapped(self, fine: bool) -> Self {
+        let semitones = limit(self.semitones);
+        let semitones = if fine { semitones } else { semitones.round() };
+        let formant = (limit(self.formant) * 10.0).round() / 10.0;
+        // Die Addition macht aus -0 eine 0.
+        Self {
+            semitones: semitones + 0.0,
+            formant: formant + 0.0,
+        }
     }
 
-    /// Beide Werte als Text.
+    /// Beide Werte als Text, etwa "+5 HT, Formant +3,0 HT".
     pub fn readout(self) -> String {
-        String::new()
+        let spec = KnobSpec::new(-SPAN, SPAN, 0.0, Mapping::Linear, Unit::Semitones);
+        let semitones = spec.format(self.semitones);
+        // Der Formant zeigt immer eine Stelle, so springt die Breite beim Ziehen weniger.
+        let formant = (limit(self.formant) * 10.0).round() / 10.0 + 0.0;
+        let sign = if formant > 0.0 { "+" } else { "" };
+        let formant = format!("{sign}{formant:.1}").replace('.', ",");
+        format!("{semitones}, Formant {formant} HT")
     }
 }
 
@@ -99,27 +129,64 @@ impl Drag {
     pub fn begin(pointer: (f32, f32), current: Point, fine: bool) -> Self {
         Self {
             anchor: pointer,
-            from: current,
+            from: if fine { current } else { Point::at(pointer) },
             last: pointer,
             fine,
         }
     }
 
-    /// Der Wert, wenn die Maus bei `pointer` ist.
+    /// Der Wert, wenn die Maus bei `pointer` ist und der Punkt auf `current` steht. Außerhalb des
+    /// Felds klemmt er. Wechselt `fine` mitten im Ziehen, wird neu angesetzt, damit er nicht
+    /// springt.
     pub fn to(&mut self, pointer: (f32, f32), current: Point, fine: bool) -> Point {
-        (self.anchor, self.last, self.fine) = (self.from.place(), pointer, fine);
-        current
+        if !pointer.0.is_finite() || !pointer.1.is_finite() {
+            return current;
+        }
+        if fine != self.fine {
+            (self.anchor, self.from, self.fine) = (self.last, current, fine);
+        }
+        self.last = pointer;
+        let factor = if fine { FINE_FACTOR } else { 1.0 };
+        let moved = |now: f32, was: f32| (now - was) * 2.0 * SPAN * factor;
+        Point {
+            semitones: self.from.semitones + moved(pointer.0, self.anchor.0),
+            formant: self.from.formant - moved(pointer.1, self.anchor.1),
+        }
+        .snapped(fine)
     }
 }
 
-/// Senkrechte Linien mit ihrer Stelle.
+/// Senkrechte Linien, eine je Halbton, mit ihrer Stelle von links.
 pub fn pitch_rules() -> impl Iterator<Item = (f32, Rule)> {
-    std::iter::empty()
+    (-12_i16..=12).map(|step| {
+        let rule = match step.abs() {
+            0 => Rule::Center,
+            7 | 12 => Rule::Marked,
+            _ => Rule::Faint,
+        };
+        let point = Point {
+            semitones: f32::from(step),
+            formant: 0.0,
+        };
+        (point.place().0, rule)
+    })
 }
 
-/// Waagerechte Linien mit ihrer Stelle.
+/// Waagerechte Linien, alle drei Halbtöne Formant, mit ihrer Stelle von oben.
 pub fn formant_rules() -> impl Iterator<Item = (f32, Rule)> {
-    std::iter::empty()
+    (-4_i16..=4).map(|step| {
+        let rule = match step.abs() {
+            0 => Rule::Center,
+            4 => Rule::Marked,
+            _ => Rule::Faint,
+        };
+        let formant = f32::from(step) * 3.0;
+        let point = Point {
+            semitones: 0.0,
+            formant,
+        };
+        (point.place().1, rule)
+    })
 }
 
 #[cfg(test)]

@@ -14,3 +14,4 @@ pub mod tone_view;
 pub mod track_settings;
 pub mod track_settings_logic;
 pub mod tune_view;
+pub mod voice_pad_view;
