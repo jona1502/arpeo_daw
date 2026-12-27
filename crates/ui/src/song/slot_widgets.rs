@@ -172,6 +172,7 @@ pub fn insert_chip<H: SlotHost>(
     let tc = *t;
     let mut c = chip(name, t)
         .id(format!("insert-chip-{}-{slot}", track.0))
+        .debug_selector(move || format!("insert-chip-{}-{slot}", track.0))
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
     if bypassed {

@@ -771,7 +771,8 @@ fn row(
         .w(px(cols.inserts))
         .h_full()
         .pl(px(INSERTS_PAD_L))
-        .overflow_hidden();
+        .overflow_hidden()
+        .debug_selector(move || format!("insert-cell-{}", id.0));
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
     } else if collapsed {
