@@ -125,7 +125,7 @@ pub fn label(name: &str, fit: Fit) -> (String, f32) {
 
 /// Die festen Kürzel eines Namens: bis vier Zeichen und, für die schmale Spalte, zwei.
 ///
-/// Die eingebauten Effekte stehen in [`CODES`]. Ein Plugin mit mehreren Wörtern bekommt deren
+/// Die eingebauten Effekte stehen in `CODES`. Ein Plugin mit mehreren Wörtern bekommt deren
 /// Anfangsbuchstaben, damit Namen eines Herstellers unterscheidbar bleiben.
 pub fn codes(name: &str) -> (String, String) {
     if let Some((_, code, narrow)) = CODES.iter().find(|c| c.0 == name) {
