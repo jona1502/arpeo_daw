@@ -8,6 +8,7 @@ use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// Legt `dir` samt fehlenden Elternordnern mit 0700 an. Vorhandene Ordner bleiben unberührt,
 /// ihre Rechte werden nicht geändert.
@@ -63,13 +64,38 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
             file.write_all(bytes)?;
             file.sync_all()
         })
-        .and_then(|()| std::fs::rename(&tmp, path));
+        .and_then(|()| patient(|| std::fs::rename(&tmp, path)));
     if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
     // Erst das Sichern des Ordners macht das `rename` nach einem Absturz dauerhaft.
     sync_dir(&dir)
+}
+
+/// Liest eine Textdatei, die [`write_atomic`] gleichzeitig ersetzen darf.
+pub fn read_to_string(path: &Path) -> io::Result<String> {
+    patient(|| std::fs::read_to_string(path))
+}
+
+/// Windows lehnt den Zugriff auf eine Datei für einen Moment ab, während ein anderer sie ersetzt.
+/// Dort wartet der Aufruf bis zu 0,2 s darauf. Anderswo ist die Ablehnung endgültig.
+fn patient<T>(run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let tries = if cfg!(windows) { 100 } else { 1 };
+    while_denied(tries, run)
+}
+
+/// Führt `run` aus, höchstens `tries` Mal, solange der Zugriff verweigert ist.
+fn while_denied<T>(tries: u32, mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 1..tries {
+        match run() {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            result => return result,
+        }
+    }
+    run()
 }
 
 /// Sichert die Einträge des Ordners `dir` auf die Platte. Windows öffnet Ordner nicht als Datei
@@ -142,6 +168,28 @@ mod tests {
     }
 
     #[test]
+    fn a_denied_access_is_tried_again_but_not_forever_and_nothing_else_is() {
+        let run = |denied: u32, kind: io::ErrorKind| {
+            let mut calls = 0;
+            let result = while_denied(3, || {
+                calls += 1;
+                if calls <= denied {
+                    Err(io::Error::from(kind))
+                } else {
+                    Ok(())
+                }
+            });
+            (calls, result.map_err(|e| e.kind()))
+        };
+        let denied = io::ErrorKind::PermissionDenied;
+        assert_eq!(run(0, denied), (1, Ok(())));
+        assert_eq!(run(2, denied), (3, Ok(())));
+        assert_eq!(run(9, denied), (3, Err(denied)));
+        let missing = io::ErrorKind::NotFound;
+        assert_eq!(run(1, missing), (1, Err(missing)));
+    }
+
+    #[test]
     fn parallel_writers_never_fail_and_never_leave_a_broken_file() {
         let t = TempDir::new("race");
         let path = t.0.join("race.conf");
@@ -153,8 +201,8 @@ mod tests {
                 s.spawn(move || {
                     for _ in 0..300 {
                         write_atomic(path, payload).unwrap();
-                        let read = std::fs::read(path).unwrap();
-                        assert!(all.contains(&read), "kaputte Datei");
+                        let read = read_to_string(path).unwrap();
+                        assert!(all.contains(&read.into_bytes()), "kaputte Datei");
                     }
                 });
             }

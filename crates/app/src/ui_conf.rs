@@ -465,7 +465,7 @@ pub fn default_path() -> Option<PathBuf> {
 
 /// Liest die Datei. Fehlt sie, ist das die Voreinstellung ohne Warnung.
 pub fn load(path: &Path) -> Loaded {
-    match std::fs::read_to_string(path) {
+    match rustdaw_plugins::private_fs::read_to_string(path) {
         Ok(text) => parse(&text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Loaded::default(),
         Err(err) => Loaded {
