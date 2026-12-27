@@ -382,6 +382,7 @@ fn run(owner: &mut SongOwner, rx: &Receiver<SongMessage>, plans: &PlanOutbox, st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -653,9 +654,14 @@ mod tests {
             loader.set_stream_threshold(stream_seconds);
             let mut o = SongOwner::new(loader);
             let (mut engine, mut tx) = demo_engine(48_000.0);
+            // Die Köpfe schließen aus der Uhr darauf, wie weit die Wiedergabe ist. Ihre Uhr läuft
+            // deshalb mit der Engine (480 Frames sind 10 ms), nicht mit dem Rechner: sonst
+            // entscheidet die Länge jedes Wartens darüber, ob der letzte Edit noch einen bekommt.
+            let clock = Cell::new(Instant::now());
+            let pass = |ms: u64| clock.set(clock.get() + Duration::from_millis(ms));
             o.receive(at(1, 0, None));
             assert!(o.wait_idle(WAIT).is_empty());
-            assert!(tx.set_plan(o.next_plan().expect("Plan")).is_ok());
+            assert!(tx.set_plan(o.build(clock.get()).expect("Plan").0).is_ok());
             engine.render(&mut [0.0; 2]);
             // Der Lese Thread füllt den Strom, dann beginnt die Wiedergabe.
             std::thread::sleep(pace * 100);
@@ -666,6 +672,7 @@ mod tests {
                     let mut block = [0.0f32; 2 * 480];
                     engine.render(&mut block);
                     out.extend(block);
+                    pass(10);
                     if wait {
                         std::thread::sleep(pace);
                     }
@@ -675,12 +682,13 @@ mod tests {
             // Eine Sekunde ist gespielt (Tick 1920), der Clip rückt schnell zweimal weiter.
             for (revision, start, tick) in [(2, 480, 1_920), (3, 240, 1_920), (4, 240, 2_650)] {
                 o.receive(at(revision, start, Some(tick)));
-                assert!(tx.set_plan(o.next_plan().expect("Plan")).is_ok());
+                assert!(tx.set_plan(o.build(clock.get()).expect("Plan").0).is_ok());
                 // Schneller als der Lese Thread: hier hilft nur das Stück im Speicher.
                 render(&mut engine, 8, false);
                 if revision == 3 {
                     // Der nächste Edit kommt, während der Strom noch am Ende des Stücks wartet.
                     render(&mut engine, 22, true);
+                    pass(250);
                     std::thread::sleep(Duration::from_millis(250));
                 }
             }
@@ -691,7 +699,6 @@ mod tests {
         let from = 2 * 480 * 100;
         assert!(memory[from..].iter().any(|v| v.abs() > 0.01));
         // Braucht der Lese Thread auf einem vollen Rechner länger, spielt die Engine langsamer.
-        // Noch langsamer geht nicht: der letzte Edit käme dann nach der Frist der Köpfe.
         let mut bad = Vec::new();
         let joined = [2, 10].into_iter().any(|ms| {
             let stream = play(0.0, Duration::from_millis(ms));
