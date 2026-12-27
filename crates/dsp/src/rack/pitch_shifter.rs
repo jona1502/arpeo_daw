@@ -19,7 +19,7 @@
 //! Stimme pendelt es um eine halbe Periode um seinen Platz, unter 130 Hz im Mittel eine halbe
 //! Periode hinter dem Eingang. Bei Akkorden liegt der Lesekopf zwischen 1 und rund 40 ms zurueck.
 //! Ein deutlicher Anschlag holt ihn sofort auf die gemeldete Latenz zurueck und klingt die ersten
-//! 10 ms unverschoben, damit er nicht doppelt kommt. Nach oben blendet er danach in 5 ms auf die
+//! 10 ms unverschoben, damit er nicht doppelt kommt. Nach oben blendet er danach in 2 ms auf die
 //! Verschiebung, denn ein harter Wechsel des Tempos knackst in einem gehaltenen Ton.
 //!
 //! Grenze: Bei dichten Akkorden passt kein Sprung fuer alle Toene genau. Drei Toene einer Orgel
@@ -64,7 +64,7 @@ const SNAP_SECS: f64 = 0.001;
 /// So lange klingt ein Anschlag unverschoben.
 const HOLD_SECS: f64 = 0.010;
 /// Blende vom unverschobenen Anschlag zurueck auf die Verschiebung nach oben.
-const RELEASE_SECS: f64 = 0.005;
+const RELEASE_SECS: f64 = 0.002;
 /// Blende zwischen den Verfahren und zum Original.
 const FADE_SECS: f32 = 0.02;
 /// Kehrt die Blende zwischen den Verfahren auf halbem Weg um, braucht die Umkehr so lange.
