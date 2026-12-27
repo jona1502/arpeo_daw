@@ -660,11 +660,17 @@ mod tests {
         let saved = saved.unwrap();
         assert!(saved.path.starts_with(&dir) && saved.frames > 0);
         assert_eq!(saved.sample_rate, 48_000);
+        // Der Thread arbeitet der Reihe nach: davor können noch Antworten auf frühere Bitten
+        // kommen, die letzte gehört zu dieser.
         worker.set_minutes(0);
-        std::thread::sleep(Duration::from_millis(150));
         worker.save(dir.clone());
-        std::thread::sleep(Duration::from_millis(150));
-        assert!(matches!(worker.take_saved().as_slice(), [Err(_)]));
+        let mut answers = Vec::new();
+        while !matches!(answers.last(), Some(Err(_))) {
+            assert!(std::time::Instant::now() < until, "{answers:?}");
+            answers.extend(worker.take_saved());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(answers.iter().filter(|a| a.is_err()).count(), 1);
         drop(worker);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
