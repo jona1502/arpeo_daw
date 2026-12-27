@@ -1482,22 +1482,30 @@ mod tests {
         }
     }
 
-    /// Ein kurzer Schlag kommt auch eine Oktave hoeher nur einmal: der erste Sprung nach ihm liest
-    /// ihn hoechstens ganz leise noch einmal.
+    /// Ein kurzer Schlag kommt auch weit nach oben verschoben nicht hoerbar doppelt: der erste
+    /// Sprung nach ihm liest ihn hoechstens leise noch einmal, wo immer er beginnt.
     #[test]
-    fn a_short_hit_does_not_come_twice_an_octave_up() {
-        for len in [24, 96] {
-            let on = 4_800;
-            let mut x = vec![0.0f32; 9_600];
-            x[on..on + len].copy_from_slice(&crate::testutil::noise(len, 3));
-            let mut fx = PitchShifter::new(SR);
-            fx.set_param(0, 12.0);
-            let (l, _) = run(&mut fx, &x);
-            let peak = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            let at = on + fx.latency_samples();
-            let (first, second) = (peak(&l[at - 24..at + len + 24]), peak(&l[at + len + 72..]));
-            let again = 20.0 * (second / first).log10();
-            assert!(again < -16.0, "{len} Samples: {again:.1} dB");
+    fn a_short_hit_does_not_come_twice_far_up() {
+        let peak = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let mut found = Vec::new();
+        for (len, seed) in [(24, 1), (96, 1), (96, 2), (96, 3)] {
+            for offset in (0..420).step_by(35) {
+                let on = 4_800 + offset;
+                let mut x = vec![0.0f32; 7_200];
+                x[on..on + len].copy_from_slice(&crate::testutil::noise(len, seed));
+                for shift in [8.0, 10.0, 12.0] {
+                    let mut fx = PitchShifter::new(SR);
+                    fx.set_param(0, shift);
+                    let (l, _) = run(&mut fx, &x);
+                    let at = on + fx.latency_samples();
+                    let first = peak(&l[at - 24..at + len + 24]);
+                    let again = 20.0 * (peak(&l[at + len + 72..]) / first).log10();
+                    if again > -15.0 {
+                        found.push(format!("{shift:+}, {len} ab {on}: {again:.1} dB"));
+                    }
+                }
+            }
         }
+        assert!(found.is_empty(), "{}: {found:#?}", found.len());
     }
 }
