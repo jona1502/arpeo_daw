@@ -868,22 +868,112 @@ mod tests {
     }
 
     #[test]
-    fn a_lower_sample_rate_sounds_like_a_new_effect() {
+    fn a_new_sample_rate_sounds_like_a_new_effect() {
         let values = [(BOX, -0.8), (WALLS, 1.0)];
         let input = boxy_noise(450.0, 9_600);
-        let mut changed = build(&values);
-        changed.process(&mut input.clone(), &mut input.clone());
-        changed.set_sample_rate(44_100.0);
-        let mut fresh = Boxy::new(44_100.0);
-        for (i, v) in values {
-            fresh.set_param(i, v);
-        }
         let run = |fx: &mut Boxy| {
             let (mut l, mut r) = (input.clone(), input.clone());
             fx.process(&mut l, &mut r);
             (l, r)
         };
-        assert!(run(&mut changed) == run(&mut fresh));
+        let mut changed = build(&values);
+        // Ueber der Rate vom Bau bleibt es bei dieser, dafuer reichen die Leitungen.
+        for (asked, got) in [(44_100.0, 44_100.0), (96_000.0, SR), (8_000.0, 8_000.0)] {
+            run(&mut changed);
+            changed.set_sample_rate(asked);
+            let mut fresh = Boxy::new(got);
+            for (i, v) in values {
+                fresh.set_param(i, v);
+            }
+            assert!(run(&mut changed) == run(&mut fresh), "{asked}");
+        }
+    }
+
+    /// Aenderung je Seite in dB im letzten Viertel, volle Senkung bei 450 Hz ohne Waende.
+    fn side_change(left: &[f32], right: &[f32], freq: f32) -> ([f32; 2], [Vec<f32>; 2]) {
+        let (mut l, mut r) = (left.to_vec(), right.to_vec());
+        build(&[(BOX, -1.0), (FREQ, freq), (WALLS, 0.0)]).process(&mut l, &mut r);
+        let t = left.len() * 3 / 4;
+        let change =
+            |out: &[f32], x: &[f32]| to_db(band_rms(&out[t..], freq) / band_rms(&x[t..], freq));
+        ([change(&l, left), change(&r, right)], [l, r])
+    }
+
+    #[test]
+    fn an_out_of_phase_boxiness_is_cut() {
+        let x: Vec<f32> = sine(450.0, 48_000).iter().map(|v| v * 0.25).collect();
+        let inverted: Vec<f32> = x.iter().map(|v| -v).collect();
+        let (change, [l, r]) = side_change(&x, &inverted, 450.0);
+        assert!(
+            change.iter().all(|db| (db + 12.0).abs() < 0.3),
+            "{change:?}"
+        );
+        assert!(l.iter().zip(&r).all(|(a, b)| *a == -b));
+    }
+
+    #[test]
+    fn a_boxiness_in_the_sides_is_cut() {
+        // Ausgewogene Mitte, die Kiste nur in den Seiten.
+        let mid: Vec<f32> = noise(96_000, 3).iter().map(|v| v * 0.02).collect();
+        let side = boxy_noise(450.0, 96_000);
+        let left: Vec<f32> = mid.iter().zip(&side).map(|(m, s)| m + s).collect();
+        let right: Vec<f32> = mid.iter().zip(&side).map(|(m, s)| m - s).collect();
+        let (change, _) = side_change(&left, &right, 450.0);
+        assert!(change.iter().all(|db| *db < -8.0), "{change:?}");
+    }
+
+    #[test]
+    fn both_sides_share_one_cut() {
+        // Fuer sich allein bliebe das Rauschen fast unberuehrt, die Senkung gilt aber fuer
+        // beide Seiten, sonst wanderte das Stereobild.
+        let boxed: Vec<f32> = sine(450.0, 96_000).iter().map(|v| v * 0.5).collect();
+        let even: Vec<f32> = noise(96_000, 3).iter().map(|v| v * 0.02).collect();
+        for (left, right) in [(&boxed, &even), (&even, &boxed)] {
+            let (change, _) = side_change(left, right, 450.0);
+            assert!(change.iter().all(|db| *db < -6.0), "{change:?}");
+        }
+    }
+
+    #[test]
+    fn the_cut_takes_hold_faster_than_it_lets_go() {
+        // Ein Ton in der Mitte des Bandes, spaeter kommen gleich laute Nachbarn dazu. Alle
+        // Frequenzen passen ganz in das Fenster der Messung.
+        const ON: usize = 24_000;
+        const WINDOW: usize = 960;
+        let x: Vec<f32> = (0..ON + 36_000)
+            .map(|n| {
+                let tone = |hz: f32| (std::f32::consts::TAU * (n as f32 * hz / SR).fract()).sin();
+                let beside = if n < ON {
+                    0.0
+                } else {
+                    tone(200.0) + tone(1_250.0)
+                };
+                0.2 * (tone(500.0) + beside)
+            })
+            .collect();
+        let [out, _] = run(&[(BOX, -1.0), (FREQ, 500.0), (WALLS, 0.0)], &x);
+        let cut = |at: usize| {
+            let level = |v: &[f32]| crate::testutil::power_at(&v[at..at + WINDOW], 500.0);
+            -10.0 * (level(&out) / level(&x)).log10()
+        };
+        // Nach 60 ms fast ganz gesenkt, 60 ms nach dem Ende des Ueberstands noch deutlich,
+        // nach 600 ms wieder frei.
+        let (taken, held, gone) = (cut(2_880), cut(ON + 2_880), cut(ON + 28_800));
+        assert!(
+            taken > 9.0 && held > 5.0 && gone < 1.0,
+            "{taken} {held} {gone}"
+        );
+    }
+
+    #[test]
+    #[ignore = "Messung, siehe probe::block_load"]
+    fn block_load() {
+        super::super::tuner::probe::block_load(|sr| {
+            let mut fx = Box::new(Boxy::new(sr));
+            fx.set_param(BOX, -1.0);
+            fx.set_param(WALLS, 1.0);
+            fx
+        });
     }
 
     #[test]
