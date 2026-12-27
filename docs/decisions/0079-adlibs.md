@@ -15,7 +15,8 @@ Adlibs sollen hinter der Hauptstimme stehen und anders klingen als sie: dünner,
 ## Folgen
 
 * `Telefon` rechnet seine Kennlinie mit mindestens 176,4 kHz: unter 88,2 kHz vierfach, bis unter 176,4 kHz zweifach, darüber einfach. Seine Latenz richtet sich danach: 9 Samples (0,2 ms bei 48 kHz), 8 oder 0. `Boxig` meldet 0.
-* Bei 88,2 und 176,4 kHz bleiben die Spiegelungen so tief wie bei 44,1 kHz, bei 96 und 192 kHz so tief wie bei 48 kHz.
+* Die Spiegelungen liegen bei 88,2 und 176,4 kHz meist so tief wie bei 44,1 kHz, bei 96 und 192 kHz meist so tief wie bei 48 kHz. Einzelne Töne spiegeln 8 bis 13 dB stärker, etwa beim Megafon 2980 Hz mit -56,5 statt -65,6 dB (96 kHz).
+* Vor der Kennlinie sitzt kein Tiefpass. Kräftiger Ultraschall am Eingang, etwa hinter einem Synth bei 192 kHz, spiegelt deshalb stärker in den Hörbereich als mit vierfacher Rate: Ein Ton bei 61 kHz mit -10 dBFS landet beim Funkgerät mit -25 statt -43 dBFS darin.
 * `Telefon` braucht rund 1,2 % eines Kerns bei 48 kHz und 2,7 % bei 192 kHz (mit fester vierfacher Rate auf derselben Maschine 1,6 und 6,5 %). `Boxig` braucht bei 48 kHz rund 0,7 %.
 * Bei `Wände` 100 % entstehen tiefe Löcher im Klang wie in einer echten Kiste.
 * `Boxig` misst beide Seiten einzeln und senkt sie gemeinsam, das Stereobild bleibt stehen.
