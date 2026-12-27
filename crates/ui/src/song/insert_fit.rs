@@ -4,8 +4,71 @@
 //! "+" Felder schrumpfen. Sonst bekommen alle fünf Plätze dieselbe Breite, und ein Name, der
 //! nicht hineinpasst, weicht einem festen Kürzel. Der volle Name steht im Tooltip.
 
-use crate::design::{FONT_CHIP, INSERTS_PAD_L};
+use crate::design::{CHIP_GAP, CHIP_PAD_X, FONT_CHIP, INSERTS_PAD_L, PLUS_MIN_W};
 use crate::song::track_list::VISIBLE_SLOTS;
+
+/// Rand eines Chips, beide Seiten zusammen.
+const BORDERS: f32 = 2.0;
+/// Freiraum am rechten Rand der Spalte, damit kein Platz die Linie berührt.
+const PAD_R: f32 = 2.0;
+/// Ab dieser Platzbreite bleibt der linke Abstand der Kopfzeile.
+const ROOMY_CELL: f32 = 24.0;
+/// Schriftgröße der zweistelligen Kürzel in der schmalsten Spalte.
+const FONT_NARROW: f32 = 10.0;
+
+/// Kürzel der eingebauten Effekte: Name, bis vier Zeichen, zwei Zeichen.
+const CODES: [(&str, &str, &str); 50] = [
+    ("EQ", "EQ", "EQ"),
+    ("Comp", "Comp", "Co"),
+    ("Sat", "Sat", "Sa"),
+    ("DeEss", "DeEs", "DE"),
+    ("Reverb", "Verb", "Rv"),
+    ("Delay", "Dly", "Dl"),
+    ("Gate", "Gate", "Gt"),
+    ("Limiter", "Lim", "Li"),
+    ("Chorus", "Chor", "Ch"),
+    ("Flanger", "Flg", "Fl"),
+    ("Phaser", "Phsr", "Ph"),
+    ("Bitcrusher", "Crsh", "Bc"),
+    ("Denoise", "DeNs", "Dn"),
+    ("Pre 73", "P73", "73"),
+    ("Kanal E", "KanE", "KE"),
+    ("P1 EQ", "P1EQ", "P1"),
+    ("Dyn EQ", "DyEQ", "DQ"),
+    ("Vintage", "Vint", "Vi"),
+    ("V Comp", "VCmp", "VC"),
+    ("Rider", "Ride", "Ri"),
+    ("Multi 4", "Mul4", "M4"),
+    ("MV Lift", "Lift", "Lf"),
+    ("Maxi", "Maxi", "Mx"),
+    ("Soft Clip", "Clip", "SC"),
+    ("Trans", "Trns", "Tr"),
+    ("NS Eins", "NS1", "NS"),
+    ("X Brumm", "Brum", "XB"),
+    ("X Klick", "Klik", "XK"),
+    ("Tune", "Tune", "Tu"),
+    ("Pitch", "Ptch", "Pt"),
+    ("Doubler", "Dblr", "Db"),
+    ("Vocoder", "Voc", "Vo"),
+    ("Band", "Band", "Bd"),
+    ("Konsole", "Kons", "Ko"),
+    ("Amp", "Amp", "Am"),
+    ("Exciter", "Exc", "Ex"),
+    ("R Bass", "Bass", "RB"),
+    ("S Breite", "Brei", "SB"),
+    ("Tremolo", "Trem", "Tm"),
+    ("Filter", "Filt", "Fi"),
+    ("Bandecho", "BEch", "BE"),
+    ("Plate", "Plt", "Pl"),
+    ("Lin EQ", "LnEQ", "LQ"),
+    ("Raum", "Raum", "Ra"),
+    ("Stereo M", "StM", "SM"),
+    ("Pedal", "Pdl", "Pd"),
+    ("Frische", "Fri", "Fr"),
+    ("Atem", "Atem", "At"),
+    ("Telefon", "Tel", "Te"),
+    ("Boxig", "Box", "Bx"),
+];
 
 /// Gleich breite Plätze: Maße der Insert Zelle, wenn die ganzen Namen nicht passen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,24 +84,82 @@ pub struct Fit {
 }
 
 /// Die Maße für eine Spalte der Breite `column`, `None` solange die ganzen Namen passen.
-pub fn fit(_names: &[Option<&str>], _column: f32) -> Option<Fit> {
-    None
+pub fn fit(names: &[Option<&str>], column: f32) -> Option<Fit> {
+    let natural: f32 = names
+        .iter()
+        .map(|name| match name {
+            Some(name) => text_w(name, FONT_CHIP) + 2.0 * CHIP_PAD_X + BORDERS,
+            None => PLUS_MIN_W,
+        })
+        .sum();
+    let slots = VISIBLE_SLOTS as f32;
+    if INSERTS_PAD_L + natural + (slots - 1.0) * CHIP_GAP + PAD_R <= column {
+        return None;
+    }
+    let cell = |pad_l: f32, gap: f32| (column - pad_l - PAD_R - (slots - 1.0) * gap) / slots;
+    let (pad_l, gap, chip_pad) = if cell(INSERTS_PAD_L, 3.0) >= ROOMY_CELL {
+        (INSERTS_PAD_L, 3.0, 2.0)
+    } else {
+        (4.0, 2.0, 0.0)
+    };
+    Some(Fit {
+        cell: cell(pad_l, gap),
+        gap,
+        pad_l,
+        chip_pad,
+    })
 }
 
 /// Text und Schriftgröße eines Chips im Platz `fit`.
-pub fn label(name: &str, _fit: Fit) -> (String, f32) {
-    (name.to_string(), FONT_CHIP)
+pub fn label(name: &str, fit: Fit) -> (String, f32) {
+    let inner = fit.cell - BORDERS - 2.0 * fit.chip_pad;
+    let (code, narrow) = codes(name);
+    if text_w(name, FONT_CHIP) <= inner {
+        (name.to_string(), FONT_CHIP)
+    } else if text_w(&code, FONT_CHIP) <= inner {
+        (code, FONT_CHIP)
+    } else {
+        (narrow, FONT_NARROW)
+    }
 }
 
 /// Die festen Kürzel eines Namens: bis vier Zeichen und, für die schmale Spalte, zwei.
+///
+/// Die eingebauten Effekte stehen in [`CODES`]. Ein Plugin mit mehreren Wörtern bekommt deren
+/// Anfangsbuchstaben, damit Namen eines Herstellers unterscheidbar bleiben.
 pub fn codes(name: &str) -> (String, String) {
-    let _ = (VISIBLE_SLOTS, INSERTS_PAD_L);
-    (name.to_string(), name.to_string())
+    if let Some((_, code, narrow)) = CODES.iter().find(|c| c.0 == name) {
+        return (code.to_string(), narrow.to_string());
+    }
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let code: String = match words.as_slice() {
+        [word] => word.chars().take(4).collect(),
+        _ => words
+            .iter()
+            .filter_map(|w| w.chars().next())
+            .take(4)
+            .collect(),
+    };
+    let narrow = code.chars().take(2).collect();
+    (code, narrow)
 }
 
-/// Geschätzte Breite eines Textes in der Schriftgröße `size`.
-pub fn text_w(_text: &str, _size: f32) -> f32 {
-    0.0
+/// Geschätzte Breite eines Textes in der Schriftgröße `size`, eher zu groß als zu klein.
+pub fn text_w(text: &str, size: f32) -> f32 {
+    let at_chip_size: f32 = text
+        .chars()
+        .map(|c| match c {
+            'i' | 'l' | 'j' | 'I' | '1' | ' ' | '.' | '-' | '\'' => 4.0,
+            'f' | 'r' | 't' => 5.0,
+            'M' | 'W' | 'm' | 'w' => 11.0,
+            c if c.is_uppercase() || c.is_numeric() => 8.5,
+            _ => 7.0,
+        })
+        .sum();
+    at_chip_size * size / FONT_CHIP
 }
 
 #[cfg(test)]
