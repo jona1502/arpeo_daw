@@ -918,6 +918,76 @@ mod tests {
     }
 
     #[test]
+    fn output_scales_the_finished_mix() {
+        let x = scaled(&noise(9_600, 3), 0.4);
+        for mix in [0.0, 0.5, 1.0] {
+            let plain = render(&mut phone(&[(MIX, mix)]), &x);
+            let down = render(&mut phone(&[(MIX, mix), (OUTPUT, -6.0)]), &x);
+            let off = plain.iter().zip(&down).map(|(a, b)| a * db_gain(-6.0) - b);
+            assert!(off.map(f32::abs).fold(0.0, f32::max) < 1e-6, "{mix}");
+        }
+        // Halb gemischt ist es das Mittel aus trocken und nass, beides vor dem Ausgang.
+        let wet = render(&mut phone(&[]), &x);
+        let half = render(&mut phone(&[(MIX, 0.5), (OUTPUT, 6.0)]), &x);
+        for i in LATENCY..x.len() {
+            let want = 0.5 * (x[i - LATENCY] + wet[i]) * db_gain(6.0);
+            assert!((half[i] - want).abs() < 1e-6, "{i}: {} {want}", half[i]);
+        }
+    }
+
+    #[test]
+    fn the_reference_tone_keeps_its_level_at_the_curve() {
+        // Filter weit offen und ohne Glocke, so kommt der Ton unveraendert an der Kennlinie an.
+        let x = scaled(&sine(1_000.0, 28_800), REFERENCE);
+        for device in 0..4 {
+            for drive in [0.1, 0.25, 0.5, 1.0] {
+                let mut fx = clean(&[
+                    (DEVICE, device as f32),
+                    (HIGH, 80.0),
+                    (LOW, 10_000.0),
+                    (NASAL, 0.0),
+                    (DRIVE, drive),
+                ]);
+                let out = render(&mut fx, &x);
+                let change = to_db(rms(&out[19_200..]) / rms(&x[19_200..]));
+                assert!(change.abs() < 0.5, "{device} {drive}: {change}");
+            }
+        }
+    }
+
+    #[test]
+    fn unequal_sides_sound_like_two_mono_runs() {
+        // Ohne Rauschen, dessen Pegel gilt fuer beide Seiten.
+        let build = || phone(&[(DEVICE, 3.0), (DRIVE, 0.7), (GRAIN, 0.5), (MIX, 0.8)]);
+        let a = scaled(&noise(9_600, 4), 0.5);
+        let b = scaled(&sine(700.0, 9_600), 0.1);
+        let (mut l, mut r) = (a.clone(), b.clone());
+        build().process(&mut l, &mut r);
+        assert_eq!(l, render(&mut build(), &a));
+        assert_eq!(r, render(&mut build(), &b));
+    }
+
+    #[test]
+    fn a_new_sample_rate_sounds_like_a_new_effect() {
+        let values = [(DEVICE, 3.0), (DRIVE, 0.7), (GRAIN, 0.5), (NOISE, 0.8)];
+        let x = scaled(&noise(9_600, 4), 0.5);
+        let mut changed = phone(&values[1..]);
+        for sr in [44_100.0, 96_000.0, 8_000.0] {
+            // Mitten im Geraetewechsel, danach gilt das neue Geraet ganz.
+            changed.set_param(DEVICE, 1.0);
+            render(&mut changed, &x);
+            changed.set_param(DEVICE, 3.0);
+            render(&mut changed, &x[..100]);
+            changed.set_sample_rate(sr);
+            let mut fresh = Phone::new(sr);
+            for (i, v) in values {
+                fresh.set_param(i, v);
+            }
+            assert_eq!(render(&mut changed, &x), render(&mut fresh, &x), "{sr}");
+        }
+    }
+
+    #[test]
     #[ignore = "Messung, siehe probe::block_load"]
     fn block_load() {
         super::super::tuner::probe::block_load(|sr| Box::new(Phone::new(sr)));
