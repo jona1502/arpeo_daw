@@ -8,7 +8,9 @@
 //! Unter 0 senkt die Glocke nur, was heraussticht: drei Bandpaesse messen das Band und je eines
 //! darunter und darueber (Faktor 2,5). Verglichen wird mit dem Mittel der Nachbarn in dB, ein
 //! gleichmaessiges Gefaelle hebt sich so auf. Bis 1 dB Ueberstand passiert nichts, ab 9 dB wirkt
-//! die ganze Senkung von 12 dB mal `|Boxig|`, mehr nie.
+//! die ganze Senkung von 12 dB mal `|Boxig|`, mehr nie. Gefiltert wird je Seite und erst die
+//! Leistung gemittelt, in einer Monosumme fiele Gegenphasiges weg. Die Senkung gilt fuer beide
+//! Seiten gleich, damit das Stereobild steht.
 //!
 //! Waende: je Kanal fuenf Reflexionen einer Kiste aus einer kurzen Leitung (0,5 bis 11,5 ms, von
 //! der `Groesse` gestreckt), dazu eine schwache Rueckkopplung, ein Hochpass, der Tiefpass der
@@ -112,22 +114,24 @@ impl Bell {
     }
 }
 
-/// Leistung in einem Band, gemessen mit zwei Bandpaessen in Reihe.
+/// Leistung in einem Band, gemessen je Seite mit zwei Bandpaessen in Reihe.
 struct Probe {
-    filters: [Biquad; 2],
+    filters: [[Biquad; 2]; 2],
+    /// Mittel beider Seiten.
     power: f32,
 }
 
 impl Probe {
     fn new(sr: f32) -> Self {
+        let filter = || Biquad::new(sr, FilterKind::BandPass, 450.0, PROBE_Q, 0.0);
         Self {
-            filters: [0, 1].map(|_| Biquad::new(sr, FilterKind::BandPass, 450.0, PROBE_Q, 0.0)),
+            filters: [0, 1].map(|_| [filter(), filter()]),
             power: 0.0,
         }
     }
 
     fn tune(&mut self, hz: f32, jump: bool) {
-        for f in &mut self.filters {
+        for f in self.filters.iter_mut().flatten() {
             f.set_params(hz, PROBE_Q, 0.0);
             if jump {
                 f.snap();
@@ -135,9 +139,13 @@ impl Probe {
         }
     }
 
-    fn feed(&mut self, x: f32, k: f32) {
-        let y = self.filters.iter_mut().fold(x, |v, f| f.process_sample(v));
-        self.power = flush_denormal(self.power + k * (y * y - self.power));
+    fn feed(&mut self, input: [f32; 2], k: f32) {
+        let mut sum = 0.0;
+        for (x, filters) in input.into_iter().zip(&mut self.filters) {
+            let y = filters.iter_mut().fold(x, |v, f| f.process_sample(v));
+            sum += y * y;
+        }
+        self.power = flush_denormal(self.power + k * (0.5 * sum - self.power));
     }
 
     fn db(&self) -> f32 {
@@ -145,7 +153,7 @@ impl Probe {
     }
 
     fn clear(&mut self) {
-        self.filters.iter_mut().for_each(Biquad::reset);
+        self.filters.iter_mut().flatten().for_each(Biquad::reset);
         self.power = 0.0;
     }
 }
@@ -434,8 +442,7 @@ impl Effect for Boxy {
                 self.step();
             }
             let input = [*l, *r].map(|x| sanitize(x).clamp(-INPUT_LIMIT, INPUT_LIMIT));
-            let mono = 0.5 * (input[0] + input[1]);
-            self.probes.iter_mut().for_each(|p| p.feed(mono, power));
+            self.probes.iter_mut().for_each(|p| p.feed(input, power));
 
             let (g, k, lift) = (self.g.tick(), self.k.tick(), self.lift.tick());
             self.scale += (self.scale_to - self.scale) * glide;
