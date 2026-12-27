@@ -199,10 +199,8 @@ impl Shell {
             panel.update(cx, |p, cx| p.ask(Question::Replace { choice, text }, cx));
             return;
         }
-        let text = format!(
-            "Kette \u{201e}{}\u{201c} in {} geladen",
-            edit.name, edit.track
-        );
+        // Kurz, damit sie in die Menüleiste passt. Die Spur ist die eben gewählte.
+        let text = format!("Kette \u{201e}{}\u{201c} geladen", edit.name);
         self.apply_chain(edit, cx);
         self.status = Some((text.into(), Instant::now()));
         self.close_chains(window, cx);

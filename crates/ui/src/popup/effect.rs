@@ -644,7 +644,7 @@ fn effect_window(
             }),
         )
         .child(
-            // Der Name steht immer ganz da, gekürzt werden nur Spur und Platz.
+            // Der Name steht immer ganz da, der Platz auch, gekürzt wird nur die Spur.
             div()
                 .flex()
                 .flex_1()
@@ -662,12 +662,24 @@ fn effect_window(
                 )
                 .child(
                     div()
+                        .flex()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_overflow(TextOverflow::Truncate("…".into()))
+                        .gap(px(4.0))
                         .text_color(muted)
-                        .child(info.place.clone()),
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_overflow(TextOverflow::Truncate("…".into()))
+                                .child(info.track.clone()),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "effect-slot".into())
+                                .flex_none()
+                                .child(format!("\u{b7} {}", info.slot)),
+                        ),
                 ),
         )
         .child(header_actions)
