@@ -469,7 +469,7 @@ const CHAINS: [FactoryChain; 14] = [
     FactoryChain {
         name: "Adlibs tief",
         effects: &[
-            ("Pitch", &[("Halbtöne", -5.0), ("Formant", -4.0)]),
+            ("Pitch", &[("Halbtöne", -12.0), ("Formant", -5.0)]),
             (
                 "EQ",
                 &[
@@ -504,7 +504,7 @@ const CHAINS: [FactoryChain; 14] = [
     FactoryChain {
         name: "Adlibs hoch",
         effects: &[
-            ("Pitch", &[("Halbtöne", 7.0), ("Formant", 5.0)]),
+            ("Pitch", &[("Halbtöne", 12.0), ("Formant", 7.0)]),
             (
                 "EQ",
                 &[
