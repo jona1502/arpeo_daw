@@ -397,6 +397,35 @@ fn discarding_starts_an_empty_project_without_history(cx: &mut TestAppContext) {
     );
 }
 
+/// Neu und Demo: Die app erfährt den Wechsel, ehe die Regler des neuen Projekts kommen, und jeder
+/// Stand des Songs trägt seine Nummer.
+#[gpui::test]
+fn another_project_is_announced_before_its_knobs(cx: &mut TestAppContext) {
+    let link = crate::link::RecordingLink::new();
+    let port = link.clone();
+    let (shell, cx) = cx.add_window_view(|_, cx| {
+        let mut shell = Shell::new(Box::new(port), crate::mock::demo_rows(), cx);
+        shell.set_project_store(Arc::new(FakeStore::default()));
+        shell
+    });
+    cx.run_until_parked();
+    assert!(link.projects().is_empty());
+
+    command(&shell, cx, FileCommand::New);
+    assert_eq!(link.projects().iter().map(|p| p.0).collect::<Vec<_>>(), [1]);
+    command(&shell, cx, FileCommand::Demo);
+    let announced = link.projects();
+    assert_eq!(announced.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2]);
+    assert!(announced[1].1 < link.insert_params().len(), "Regler danach");
+
+    let epoch = shell.read_with(cx, |s, cx| {
+        let page = s.song_page.read(cx);
+        page.song_snapshot(1, 120.0, false, ClickSettings::default(), cx)
+            .epoch
+    });
+    assert_eq!(epoch, 2);
+}
+
 #[gpui::test]
 fn saving_from_the_question_saves_first_and_then_replaces(cx: &mut TestAppContext) {
     let (shell, cx, store) = shell(cx);

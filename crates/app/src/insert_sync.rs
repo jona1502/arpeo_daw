@@ -632,6 +632,27 @@ mod tests {
         )
     }
 
+    /// Beim Projektwechsel erfährt auch die Engine, dass der Versatz nicht mehr gilt.
+    #[test]
+    fn forgetting_what_was_learned_reaches_the_engine() {
+        let (mut tx, mut rx) = command_queue(48_000.0);
+        let mut m = InsertMirror::new();
+        m.set_model(vec![model(5, &[(2, TUNE, false)])]);
+        deliver(&mut m, &[5]);
+        m.set_miss((TrackId(5), 2), Some(-0.8));
+        m.reconcile(&mut tx, None);
+        let _ = received(&mut rx);
+        m.forget_misses();
+        m.reconcile(&mut tx, None);
+        let gone = Command::SetInsertMiss {
+            target: InsertTarget::Plan(0),
+            slot: 2,
+            semis: None,
+        };
+        assert_eq!(text(&received(&mut rx)), text(&[gone]));
+        assert_eq!(m.miss((TrackId(5), 2)), None);
+    }
+
     #[test]
     fn model_inserts_become_commands_for_the_chain_of_their_track() {
         let (mut tx, mut rx) = command_queue(48_000.0);

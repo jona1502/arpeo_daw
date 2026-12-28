@@ -124,6 +124,8 @@ struct Player {
     engine: Engine,
     path: PathBuf,
     track: TrackId,
+    /// Nummer des Projektwechsels, die das Material trägt.
+    epoch: u64,
 }
 
 impl Player {
@@ -139,6 +141,7 @@ impl Player {
             engine,
             path,
             track: TrackId(0),
+            epoch: 0,
         };
         player.sing(off);
         player
@@ -162,6 +165,7 @@ impl Player {
         slots[0] = Some((TUNE, false));
         self.out.send_inserts(vec![TrackInserts { track, slots }]);
         self.out.send_material(Material {
+            epoch: self.epoch,
             project: Arc::new(p.clone()),
             assets: Arc::new(timing()),
             paths: Arc::new(HashMap::from([(AssetId(1), self.path.clone())])),
@@ -371,6 +375,80 @@ fn an_edit_while_learning_only_yields_the_new_value() {
     p.tracks[0].clips[0].length = Tick(TICKS - 10);
     player.load(&p, 0.4);
     assert_eq!(player.wait(), Some(0.4));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Öffnen, Neu und Demo: Die Kennungen von Spur und Platz kommen wieder vor, der Versatz der alten
+/// Stimme darf dort keinen Augenblick gelten.
+#[test]
+fn another_project_starts_without_what_was_learned() {
+    let dir = dir("projekt");
+    let p = song();
+    let mut player = Player::new(&dir, -0.8);
+    player.load(&p, -0.8);
+    assert_eq!(player.wait(), Some(-0.8));
+    player.inbox.new_project(1);
+    assert_eq!(player.inbox.miss(player.track, 0), None);
+    // Ein Stand des alten Projekts, der noch unterwegs war, fragt nicht mehr.
+    player.load(&p, -0.8);
+    assert!(player.inbox.has_learned(), "altes Material");
+    assert_eq!(player.inbox.miss(player.track, 0), None);
+    // Das neue Projekt lernt wie jedes.
+    player.epoch = 1;
+    player.load(&p, -0.8);
+    assert_eq!(player.wait(), Some(-0.8));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Wartet, bis der Thread `runs` Läufe beantwortet hat, ohne die Antworten abzuholen.
+fn answered(player: &Player, runs: usize) {
+    let begin = Instant::now();
+    while player.inbox.finished() < runs {
+        assert!(begin.elapsed() < Duration::from_secs(60), "keine Antwort");
+        std::thread::yield_now();
+    }
+}
+
+/// Die Antwort des alten Laufs liegt beim Wechsel schon bereit oder kommt erst danach.
+#[test]
+fn an_answer_for_the_old_project_never_arrives() {
+    let dir = dir("antwort");
+    let p = song();
+    let mut player = Player::new(&dir, -0.8);
+    player.load(&p, -0.8);
+    answered(&player, 1);
+    player.inbox.new_project(1);
+    player.inbox.deliver(&mut player.tx);
+    assert_eq!(player.inbox.miss(player.track, 0), None, "lag bereit");
+
+    player.epoch = 1;
+    player.load(&p, -0.8);
+    let begin = Instant::now();
+    while player.inbox.begun() < 2 {
+        assert!(begin.elapsed() < Duration::from_secs(60), "Thread rechnet nicht");
+        std::thread::yield_now();
+    }
+    player.inbox.new_project(2);
+    answered(&player, 2);
+    player.inbox.deliver(&mut player.tx);
+    assert_eq!(player.inbox.miss(player.track, 0), None, "kam danach");
+    assert!(player.inbox.has_learned(), "nichts mehr offen");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Kommt der Wechsel erst mit dem Material an, etwa weil die Brücke noch nicht verbunden war,
+/// verwirft er genauso.
+#[test]
+fn material_of_a_newer_project_alone_drops_the_old_value() {
+    let dir = dir("neuer");
+    let p = song();
+    let mut player = Player::new(&dir, -0.8);
+    player.load(&p, -0.8);
+    assert_eq!(player.wait(), Some(-0.8));
+    player.epoch = 1;
+    player.load(&p, -0.8);
+    assert_eq!(player.inbox.miss(player.track, 0), None);
+    assert_eq!(player.wait(), Some(-0.8));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
