@@ -74,7 +74,8 @@ struct Tail {
     gain: f32,
 }
 
-/// So viele Spruenge je Stueck werden gemerkt, mehr gibt es nur bei Schleifen unter 32 Frames.
+/// So viele Spruenge je Stueck werden gemerkt. Bei kurzen Schleifen reicht das nicht: um 33 Frames
+/// sind Marken noch falsch, ab 40 Frames stimmen sie.
 const JUMPS: usize = 8;
 
 /// Ab `off` im Stueck steht die Wiedergabe bei `pos` und laeuft oder steht.

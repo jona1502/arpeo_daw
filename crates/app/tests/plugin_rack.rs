@@ -553,6 +553,36 @@ fn measuring_the_song_reports_a_refused_cable() {
     assert!(rack.take_refusals().is_empty(), "nichts bleibt liegen");
 }
 
+/// "Ganzen Song messen" läuft neben einem Export auf einem eigenen Thread. Die Hinweise des
+/// Exports darf es weder verwerfen noch melden.
+#[test]
+fn another_thread_does_not_take_the_refusals_of_an_export() {
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    let rack = rack();
+    let mut project = with_effect(PluginCables::default(), true);
+    project.tracks[0].mute = false;
+    rack.sync(&project);
+    ready(&rack, 1);
+    ready(&rack, 2);
+    // In der höchsten Stufe gibt es keinen weiteren Ausgang.
+    rack.set_param(2, 7, 3.0);
+    wait("Stufe", || rack.look(2).is_some_and(|l| l.latency == 300));
+    rack.refresh(Duration::from_secs(5));
+    if let Slot::Plugin {
+        external: Some(plugin),
+        ..
+    } = &mut project.tracks[0].inserts[1]
+    {
+        *plugin.cables = output;
+    }
+    exported(Some(&rack), &project).expect("mit abgelehntem Kabel");
+    let other = std::thread::scope(|s| s.spawn(|| rack.take_refusals()).join());
+    assert_eq!(other.expect("zweiter Thread"), Vec::<String>::new());
+    let refused = rack.take_refusals();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+}
+
 fn exported(rack: Option<&PluginRack>, project: &Project) -> Result<Vec<f32>, String> {
     let plugin = NamedPlugin::of(&project.tracks[0].inserts[0]).expect("Plugin");
     let settings = |t: &Track| insert_settings(project, t.id, |_, _| None).expect("Plätze");
