@@ -1751,9 +1751,8 @@ mod tests {
     #[test]
     fn nothing_is_told_without_a_fixed_scale_or_a_clear_voice() {
         let take = off_by(-80.0, 4);
-        let told = |knobs: &[(usize, f32)], x: &[f32]| {
-            miss(x, x, SR, &build(knobs).values.to_vec(), &|| true)
-        };
+        let told =
+            |knobs: &[(usize, f32)], x: &[f32]| miss(x, x, SR, &build(knobs).values, &|| true);
         assert_eq!(told(&[AUTO], &take.x), None);
         assert_eq!(told(&[(GOAL, 1.0)], &take.x), None);
         assert_eq!(told(&FIXED, &noise(48_000, 3)), None);
