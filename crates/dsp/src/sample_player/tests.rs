@@ -511,3 +511,31 @@ fn a_full_chord_changes_without_clicks() {
         assert!(worst < 1.5 * calm, "Sample bei {at}: {worst} statt {calm}");
     }
 }
+
+#[test]
+fn two_new_samples_in_a_row_do_not_click() {
+    let [a, b, c] = [90.0, 120.0, 150.0].map(|hz| sine(hz, 48_000));
+    let [a_file, b_file, c_file] = [&a, &b, &c].map(|x| sample(x));
+    let mut s: SamplePlayer<8> = SamplePlayer::new(SR);
+    s.set_params(&flat());
+    s.swap_sample(&mut a_file.clone());
+    s.note_on(60, 1.0, 0);
+    let mut out = block(&mut s, 5_135);
+    // Der zweite Tausch kommt, waehrend die Stimme vom ersten noch ausblendet.
+    s.swap_sample(&mut b_file.clone());
+    out.extend(block(&mut s, 64));
+    s.swap_sample(&mut c_file.clone());
+    out.extend(block(&mut s, 5_000));
+    let calm = max_step(&c);
+    assert!(max_step(&out) < 3.0 * calm, "{}", max_step(&out));
+
+    // Spaetere Plaene mit demselben Sample holen beide abgeloesten zurueck.
+    let olds = [a_file, b_file].map(|x| x.expect("Sample"));
+    for _ in 0..3 {
+        let mut same = c_file.clone();
+        s.swap_sample(&mut same);
+    }
+    for old in olds {
+        assert_eq!(Arc::strong_count(&old), 1, "noch im Sampler");
+    }
+}
