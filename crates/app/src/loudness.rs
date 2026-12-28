@@ -311,6 +311,12 @@ impl LoudnessCore {
     /// Fuehrt einen offenen Rueckstellwunsch aus, leert den Ring in die Messung und
     /// veroeffentlicht die Werte. Liefert die Anzahl der gemessenen Frames.
     pub fn step(&mut self) -> usize {
+        self.step_with(|| {})
+    }
+
+    /// Wie [`Self::step`]. `before_read` läuft vor jedem Lesen des Rings, damit ein Test dort
+    /// dazwischenkommen kann wie ein anderer Thread.
+    fn step_with(&mut self, mut before_read: impl FnMut()) -> usize {
         let resets = self.shared.resets.load(Ordering::Acquire);
         let reset = resets != self.seen_resets;
         self.seen_resets = resets;
@@ -323,6 +329,7 @@ impl LoudnessCore {
         }
         let mut fed = 0;
         loop {
+            before_read();
             let first = tap.next_frame();
             let n = tap.read(&mut self.buf);
             if let Some(frames) = self.buf.get_mut(..2 * n) {
@@ -602,6 +609,27 @@ mod tests {
         assert_eq!(got.dropped_frames, 0);
         // Ein Leser kann die Werte auch ueber den Port lesen.
         assert_eq!(reader.clone().read(), got);
+    }
+
+    /// Der Wunsch kann kommen, während die Messung schon liest. Was die Engine danach spielt, darf
+    /// die nächste Leerung nicht verwerfen.
+    #[test]
+    fn a_reset_during_a_drain_keeps_what_the_engine_played_after_it() {
+        let (mut e, tap) = busy_engine(SR);
+        let reader = LoudnessReader::new();
+        let mut core = LoudnessCore::new(&reader);
+        core.attach(tap);
+        let mut once = true;
+        core.step_with(|| {
+            if std::mem::take(&mut once) {
+                reader.request_reset();
+                render(&mut e, SR, 1.0);
+            }
+        });
+        core.step();
+        let got = reader.read();
+        assert!(got.true_peak_dbtp.is_finite(), "{got:?}");
+        assert!(got.integrated_lufs.is_finite(), "{got:?}");
     }
 
     #[test]
