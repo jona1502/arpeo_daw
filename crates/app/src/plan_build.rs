@@ -22,6 +22,8 @@
 //!   von Audio und MIDI Spuren, nur auf Bus Spuren, die es gibt (nie auf die Spur selbst). Alles
 //!   andere fällt weg. Ein stummer Send bleibt mit Pegel 0 im Plan, so ist Mute ein Live Wert.
 //!   Das Panorama des Sends ist in der Engine eine Balance (ADR 0046), ebenfalls ein Live Wert.
+//! * Der Klang des eingebauten Instruments (`Track::instrument`) geht als fertige Parameter mit
+//!   ([`plan_instrument`]) und ist ein Live Wert.
 //! * Automation Lanes (`Track::lanes`, `Project::master_lanes`) für Pegel, Pan, Mute, Sends,
 //!   Master und Insert Parameter werden zu `Plan::lanes`, siehe [`crate::plan_lanes`].
 //! * Quellen, die noch laden oder gescheitert sind, fehlen im Plan. Sobald der Lader eine neue
@@ -38,11 +40,14 @@ use std::time::Instant;
 
 use crate::clip_loader::Source;
 use crate::play_heads::{HeadPlan, PlayHeads};
+use rustdaw_dsp::synth_table::synth_params;
 use rustdaw_engine::{
-    AudioRegion, FadeShape, Guide, MAX_SENDS, NoteEvent, Plan, PlanKey, PlanSend, PlanTap,
-    PlanTrack, RegionFade, TempoTable,
+    AudioRegion, FadeShape, Guide, MAX_SENDS, NoteEvent, Plan, PlanInstrument, PlanKey, PlanSend,
+    PlanTap, PlanTrack, RegionFade, TempoTable,
 };
-use rustdaw_model::{AssetId, Clip, ClipContent, Note, PPQ, Project, Tick, Track, TrackKind};
+use rustdaw_model::{
+    AssetId, Clip, ClipContent, InstrumentKind, Note, PPQ, Project, Tick, Track, TrackKind,
+};
 
 /// Was der Plan Bauer über eine Audio Datei wissen muss, aus der `AssetTable` der Oberfläche.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,6 +124,7 @@ pub fn build_live_plan(
             inserts: None,
             output: plan_output(project, t),
             sends: plan_sends(project, t),
+            instrument: plan_instrument(t),
         })
         .collect();
     (plan.keys, plan.taps) = plan_cables(project);
@@ -270,6 +276,18 @@ fn region_fade(
     }
 }
 
+/// Klang des eingebauten Instruments (ADR 0077), `None` für die Vorgabe. Nur MIDI Spuren haben eines.
+pub fn plan_instrument(track: &Track) -> Option<PlanInstrument> {
+    let instrument = track.instrument.as_ref()?;
+    if track.kind != TrackKind::Midi {
+        return None;
+    }
+    match instrument.kind {
+        InstrumentKind::Synth => Some(PlanInstrument::Synth(synth_params(&instrument.values))),
+        InstrumentKind::Unknown => None,
+    }
+}
+
 /// Index der Plan Spur, in deren Bus die Spur ausgibt. `None` (Master), wenn das Modell den
 /// Ausgang ablehnen würde (kein Bus, die Spur selbst, ein Kreis, ein verschwundenes Ziel).
 fn plan_output(project: &Project, track: &Track) -> Option<usize> {
@@ -337,7 +355,7 @@ pub fn plan_sends(project: &Project, track: &Track) -> [Option<PlanSend>; MAX_SE
 
 /// Ob die MIDI Spur eingefroren ist: dann klingt ihre Datei, und die Noten geben nur noch die
 /// Melodie für andere vor (`rustdaw_ui::song::freeze::apply`).
-fn is_frozen_midi(track: &Track) -> bool {
+pub(crate) fn is_frozen_midi(track: &Track) -> bool {
     let audio = |c: &Clip| matches!(c.content, ClipContent::Audio { .. });
     track.kind == TrackKind::Midi && track.clips.iter().any(audio)
 }
@@ -360,7 +378,7 @@ pub fn guides(project: &Project, sample_rate: u32, tempo: &TempoTable) -> Vec<Gu
 }
 
 /// Beginn und Ende einer Note in Samples samt Tonhöhe, am Clip Ende abgeschnitten.
-fn note_span(tempo: &TempoTable, clip: &Clip, n: &Note) -> Option<(u64, u64, u8)> {
+pub(crate) fn note_span(tempo: &TempoTable, clip: &Clip, n: &Note) -> Option<(u64, u64, u8)> {
     if n.start >= clip.length {
         return None;
     }

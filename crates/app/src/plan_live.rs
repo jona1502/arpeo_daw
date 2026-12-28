@@ -1,6 +1,7 @@
 //! Live Werte der Spuren für die Engine (ADR 0019, Nachtrag "Live Mixer der Plan Spuren").
 //!
-//! Der Mixer ändert Lautstärke, Pan, Mute und Solo einer Spur im Projekt, die Oberfläche meldet
+//! Der Mixer ändert Lautstärke, Pan, Mute und Solo einer Spur im Projekt, das Fenster des
+//! Instruments seinen Klang (ADR 0077), die Oberfläche meldet
 //! danach einen neuen Stand. Die Insert Plätze brauchen ebenfalls keinen neuen Plan, sie gehen
 //! eigene Wege an die Engine ([`crate::insert_sync`]) und zählen hier nicht als Änderung, bis auf
 //! die Kabel ihrer Plugins. Unterscheidet sich der nur in diesen Werten vom zuletzt gemeldeten,
@@ -13,7 +14,7 @@
 //! [`plan_track_ids`] liefert dazu die `TrackId` je Index, für die Pegel der Clip Spuren.
 
 use crate::insert_params::kind_from_name;
-use crate::plan_build::{plan_cables, plan_sends};
+use crate::plan_build::{plan_cables, plan_instrument, plan_sends};
 use rustdaw_engine::{InsertKind, PlanTrackValue};
 use rustdaw_model::{AutoLane, AutoTarget, Project, Slot, TrackId};
 
@@ -23,7 +24,8 @@ pub fn plan_track_ids(project: &Project) -> Vec<TrackId> {
 }
 
 /// Die Live Werte, die von `old` zu `new` geändert sind, je Plan Spur, wenn sich die beiden
-/// Projekte nur in Lautstärke, Pan, Mute, Solo und Insert Plätzen von Spuren unterscheiden
+/// Projekte nur in Lautstärke, Pan, Mute, Solo, Klang des Instruments und Insert Plätzen von
+/// Spuren unterscheiden
 /// (Inserts ergeben keinen Wert). Was man nicht hört ([`Project::adopt_silent`]), zählt
 /// ebenfalls nicht. `None`, wenn sich
 /// noch etwas anderes geändert hat, dann braucht die Engine einen neuen Plan. Je Spur in der
@@ -47,6 +49,8 @@ pub fn mix_changes(old: &Project, new: &Project) -> Option<Vec<(usize, PlanTrack
         // Sends vergleicht die Schleife unten über ihre Plan Sends (Pegel, Mute und Panorama sind
         // Live Werte, Sends ohne Wirkung brauchen nichts).
         t.sends = o.sends;
+        // Der Klang des Instruments ist ein Live Wert, die Noten laufen dabei weiter.
+        t.instrument.clone_from(&o.instrument);
     }
     // Was man nicht hört (Marker, Eingangswahl, Einfrieren, Takes), braucht keinen Plan.
     rest.adopt_silent(old);
@@ -85,6 +89,10 @@ pub fn mix_changes(old: &Project, new: &Project) -> Option<Vec<(usize, PlanTrack
         }
         if o.solo != n.solo {
             values.push((i, PlanTrackValue::Solo(n.solo)));
+        }
+        let instrument = plan_instrument(n);
+        if plan_instrument(o) != instrument {
+            values.push((i, PlanTrackValue::Instrument(instrument)));
         }
         // Gleiche Plan Sends bis auf den Pegel: ein Live Wert je Platz. Ändert sich, welche
         // Sends es im Plan gibt (Ziel, Abgriff, angelegt, entfernt), braucht die Engine einen
@@ -224,6 +232,35 @@ mod tests {
                 (2, PlanTrackValue::Solo(true)),
             ]
         );
+    }
+
+    #[test]
+    fn a_turned_knob_of_the_instrument_is_a_live_value() {
+        use rustdaw_model::{Instrument, InstrumentKind};
+        let mut old = project();
+        old.tracks[2].kind = TrackKind::Midi;
+        let mut new = old.clone();
+        let saw = Instrument {
+            kind: InstrumentKind::Synth,
+            values: vec![2.0],
+        };
+        new.tracks[2].instrument = Some(saw.clone());
+        let plan = build_plan(1, 48_000, &new, &[], |_| None);
+        let sound = plan.tracks[2].instrument;
+        assert!(sound.is_some());
+        assert_eq!(
+            mix_changes(&old, &new),
+            Some(vec![(2, PlanTrackValue::Instrument(sound))])
+        );
+        assert_eq!(
+            mix_changes(&new, &old),
+            Some(vec![(2, PlanTrackValue::Instrument(None))]),
+            "zurück zur Vorgabe"
+        );
+        // Eine Audio Spur spielt keines.
+        new.tracks[2].instrument = None;
+        new.tracks[0].instrument = Some(saw);
+        assert_eq!(mix_changes(&old, &new), Some(Vec::new()));
     }
 
     #[test]
