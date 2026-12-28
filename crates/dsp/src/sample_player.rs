@@ -38,8 +38,6 @@ const FADE_SECONDS: f32 = 0.004;
 const MORPH_SECONDS: f32 = 0.02;
 /// So kurz wird es um die Naht einer Schleife leise, wenn vor ihr nichts zum Ueberblenden liegt.
 const DIP_SECONDS: f32 = 0.002;
-/// Plaetze fuer verdraengte Stimmen.
-const FADE_VOICES: usize = 8;
 /// Groesste Verschiebung in Halbtoenen.
 const MAX_SEMITONES: f32 = 72.0;
 /// Ab dieser Grenzfrequenz ist der Tiefpass aus.
@@ -574,7 +572,8 @@ pub struct SamplePlayer<const N: usize> {
     /// Das vorige Sample, solange seine Stimmen ausblenden.
     previous: Option<Arc<Sample>>,
     voices: [Voice; N],
-    fading: [Voice; FADE_VOICES],
+    /// Verdraengte Stimmen, ein Platz je Stimme: ein Wechsel kann alle auf einmal treffen.
+    fading: [Voice; N],
     pool: VoicePool<N>,
     events: EventQueue<EventKind, EVENT_CAP>,
     /// Note Aus, die nicht mehr in die Warteschlange passten, ein Bit je Tonhoehe.
@@ -717,7 +716,8 @@ impl<const N: usize> SamplePlayer<N> {
         all.filter(|v| v.active).count()
     }
 
-    /// Verschiebt die Stimme `i` in das Feld der ausblendenden, notfalls statt der leisesten.
+    /// Verschiebt die Stimme `i` in das Feld der ausblendenden. Ist es voll, faellt die leiseste
+    /// weg, auch sie selbst: eine eben erst uebergeblendete hat noch keinen Pegel.
     fn retire(&mut self, i: usize) {
         let Some(v) = self.voices.get_mut(i).filter(|v| v.active) else {
             return;
@@ -727,7 +727,7 @@ impl<const N: usize> SamplePlayer<N> {
             .fading
             .iter_mut()
             .min_by(|a, b| level(a).total_cmp(&level(b)));
-        if let Some(slot) = slot {
+        if let Some(slot) = slot.filter(|slot| level(slot) < v.fade) {
             slot.clone_from(v);
             slot.fading = true;
         }
