@@ -42,7 +42,7 @@ Wer einen Song herausgibt, muss seinen wirklichen größten Pegel und seine Laut
 ### Zurücksetzen
 
 * Start aus dem Stop und ein Sprung in der Wiedergabe beginnen eine neue Messung. Stop lässt die Werte stehen, auch wenn er den Kopf an den Start zurückholt. Dasselbe gilt für die Anzeige am Master, dort löschte dieser Sprung bisher die Werte.
-* "Werte behalten" schaltet das ab. Der Knopf "Zurücksetzen" gilt immer. Steht "Werte behalten" bei einem Messer auf dem Master, behält auch der Master Kanal seine Werte, es ist dieselbe Messung.
+* "Werte behalten" schaltet das ab. Der Knopf "Zurücksetzen" gilt immer, auch im Bypass, dort leert er das Fenster. Sonst bleiben im Bypass die letzten Werte stehen. Steht "Werte behalten" bei einem Messer auf dem Master, behält auch der Master Kanal seine Werte, es ist dieselbe Messung.
 
 ### Ganzen Song messen
 
@@ -65,11 +65,26 @@ Künstliche Signale, Abweichung vom Sollwert:
 * Die nachgebildeten Fälle aus EBU Tech 3341 (Lautheit ±0,1 LU, True Peak +0,2/-0,4 dB) und 3342 (Spanne ±1 LU) bestehen. Nicht nachgebildet sind die Fälle mit fünf Kanälen und mit echten Aufnahmen. Die Größe der Stücke ändert nichts am Ergebnis.
 * Derselbe Song über die Anzeige am Master, über "Ganzen Song messen" und aus der exportierten Datei: LUFS auf 0,1 LU, True Peak auf 0,02 dB, die Stelle auf 20 ms gleich.
 
+* Gegen `analysis::loudness`, die Messung für Dateien, an einer aus dem Programm exportierten WAV (32 s, 48 kHz): Integrated -19,655 und -19,660 LUFS, größte Kurzzeit auf 0,004 LU, Spanne auf 0,01 LU, True Peak und Sample Peak gleich. An Prüftönen von 44,1 bis 192 kHz liegen beide bei Integrated bis 0,05 LU auseinander (Histogramm). Bei 192 kHz liest `analysis::loudness` den True Peak eines Prüftons um 3 dB zu leise, weil ebur128 dort nicht mehr überabtastet, der Messer nicht.
+
+## Rechenzeit
+
+Anteil eines Kerns je Sekunde Ton, gemessen im Release Bau auf einem geteilten, voll ausgelasteten 4 Kern Rechner (bester von mehreren Läufen), also eher zu hoch.
+
+| Rate | Audio Thread, je Messer | Messthread, je Messer |
+| --- | --- | --- |
+| 48 kHz | rund 0,05 % | 1,4 % |
+| 96 kHz | nicht gemessen | 2,5 % |
+| 192 kHz | rund 0,05 % | 4,9 % |
+
+* Der Audio Thread kopiert nur in den Ring. Seine Werte liegen nahe am Rauschen der Messung.
+* Die Kurzzeit Lautheit kommt aus den Schritten und ist höchstens 40 ms alt. Sie je Abfrage neu zu summieren kostete bei 192 kHz mehr als alles andere zusammen.
+
 ## Folgen
 
 * Was im Ring lag, als zurückgesetzt wurde, zählt mit, wie beim Master höchstens 20 ms und ein Puffer des Geräts.
 * Jeder Messer auf einer Spur braucht rund 0,5 MB für den Ring. Sobald es einen gibt, misst der Thread auch den Master.
-* Zieht der Effekt in einen anderen Platz um, beginnt seine Messung neu. Eine neue Engine (andere Rate, anderes Gerät) beginnt immer neu, auch mit "Werte behalten".
+* Zieht der Effekt in einen anderen Platz um, beginnt seine Messung neu. Eine neue Engine (andere Rate, anderes Gerät, Neustart eines hängenden Streams) beginnt immer neu, auch mit "Werte behalten".
 * Auf einer eingefrorenen Spur misst nichts, ihre Effekte laufen nicht.
 * In einer Schleife zeigt der Verlauf die Lautheit des letzten Durchgangs und die größte Spitze aller Durchgänge.
 * Integrated ist auf 0,1 LU genau (Histogramm), dafür kostet eine lange Sitzung keinen Speicher.
