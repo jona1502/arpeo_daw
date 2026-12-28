@@ -24,7 +24,7 @@
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
 
-use crate::envelope::{Adsr, AdsrParams};
+use crate::envelope::{Adsr, AdsrParams, Stage};
 use crate::events::EventQueue;
 use crate::svf::{FilterMode, Svf};
 use crate::synth::shape;
@@ -641,6 +641,14 @@ impl<const N: usize> SamplePlayer<N> {
             v.mode = p.filter_mode;
             for f in &mut v.filter {
                 f.set_mode(p.filter_mode);
+            }
+        }
+        // Ein losgelassener One Shot klingt noch. Gilt die Taste jetzt, endet er wie losgelassen,
+        // in der Schleife liefe er sonst ewig. Ein schon laufendes Ausklingen bleibt, wie es ist.
+        if p.mode != PlayMode::OneShot {
+            let ringing = self.voices.iter_mut().filter(|v| v.active && !v.held);
+            for v in ringing.filter(|v| v.amp.stage() != Stage::Release) {
+                v.amp.gate_off();
             }
         }
         self.params = p;
