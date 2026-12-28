@@ -288,6 +288,33 @@ fn mp3_files_and_stems_appear_under_their_names_or_not_at_all() {
     assert!(!dir.join("abbruch").exists());
 }
 
+/// Auch in das Programm für MP3 geht nichts Übersteuertes.
+#[cfg(unix)]
+#[test]
+fn loud_stems_reach_the_mp3_program_lowered() {
+    let dir = tmp("mp3-loud");
+    let mut r = request(&dir, |i| 4.0 * tone(i));
+    with_stems(&mut r);
+    r.settings.content = ExportContent::Stems;
+    r.settings.dry = true;
+    r.settings.set_format(ExportFormat::Mp3);
+    let progress = ExportProgress::new();
+    let exporter = with_fake_lame(&dir, "cat > \"$out\"");
+    let files = exporter.export(&r, &progress).unwrap();
+    // Die Spitze von 1,2 landet bei -0,1 dBFS.
+    let ceiling = 10f32.powf(-0.1 / 20.0);
+    let want = 20.0 * (1.2 / ceiling).log10();
+    let lowered = progress.stems_lowered();
+    assert!((lowered - want).abs() < 0.01, "{lowered} statt {want}");
+    // Rohe 24 Bit Samples.
+    let raw = std::fs::read(&files[0]).unwrap();
+    let peak = raw.as_chunks::<3>().0.iter().fold(0.0f32, |m, [a, b, c]| {
+        let value = i32::from_le_bytes([0, *a, *b, *c]) >> 8;
+        m.max(value.unsigned_abs() as f32 / 8_388_608.0)
+    });
+    assert!((peak - ceiling).abs() < 1e-3, "{peak}");
+}
+
 #[test]
 fn without_a_program_mp3_says_what_to_install() {
     let dir = tmp("no-mp3");
@@ -466,6 +493,71 @@ fn dry_stems_hold_the_clip_without_fader_and_effects() {
         assert!((got.left[i] - tone(i as u32)).abs() < 1e-4, "{i}");
         assert!((got.right[i] + tone(i as u32)).abs() < 1e-4, "{i}");
     }
+}
+
+/// Die erste Spur trägt einen Kompressor, der auf die zweite hört.
+fn keyed(r: &mut ExportRequest, sidechain: bool) {
+    let mut p = (*r.project).clone();
+    let source = sidechain.then_some(p.tracks[1].id);
+    p.tracks[0].inserts[0] = Slot::Plugin {
+        name: "Comp".into(),
+        bypass: false,
+        external: None,
+        sidechain: source,
+    };
+    let mut values = defaults(FxKind::Compressor);
+    // Schwelle, Ratio, Knie, Attack, Release.
+    values[..5].copy_from_slice(&[-40.0, 100.0, 0.0, 0.01, 50.0]);
+    let knobs = SlotValues {
+        slot: 0,
+        kind: FxKind::Compressor,
+        values,
+    };
+    r.params = vec![(p.tracks[0].id, knobs)];
+    r.project = Arc::new(p);
+}
+
+fn diff(a: &AudioBuffer, b: &AudioBuffer) -> f32 {
+    assert_eq!(a.left.len(), b.left.len(), "gleiche Länge");
+    let pairs = a.left.iter().zip(&b.left);
+    pairs.fold(0.0, |m, (a, b)| m.max((a - b).abs()))
+}
+
+/// Der Sidechain wirkt im Stem wie im Mix, auch wenn die Quelle keine Datei bekommt, stumm ist
+/// oder neben einem Solo liegt.
+#[test]
+fn a_stem_hears_its_sidechain_source_without_exporting_it() {
+    let dir = tmp("sidechain");
+    let mut r = request(&dir, tone);
+    keyed(&mut r, true);
+    with_stems(&mut r);
+    let all = run(&r).unwrap();
+    let [mix, a, b] = [&all[0], &all[1], &all[2]].map(|p| read(p));
+    for i in 0..mix.left.len() {
+        assert!((a.left[i] + b.left[i] - mix.left[i]).abs() < 1e-5, "{i}");
+    }
+    r.settings.content = ExportContent::Stems;
+    r.settings.stem_tracks.truncate(1);
+    let alone = |r: &ExportRequest| read(&run(r).unwrap()[0]);
+    assert!(diff(&alone(&r), &a) < 1e-6);
+    let project = r.project.clone();
+    let mut p = (*project).clone();
+    p.tracks[1].mute = true;
+    r.project = Arc::new(p);
+    assert!(diff(&alone(&r), &a) < 1e-6, "stumme Quelle");
+    let mut p = (*project).clone();
+    p.tracks[0].solo = true;
+    r.project = Arc::new(p);
+    assert!(diff(&alone(&r), &a) < 1e-6, "Quelle neben dem Solo");
+    r.project = project;
+    // Ohne Effekte hört niemand hin, der Clip bleibt, wie er ist.
+    r.settings.dry = true;
+    let dry = alone(&r);
+    assert!((1_000..47_000).all(|i| (dry.left[i] - tone(i as u32)).abs() < 1e-4));
+    // Der Schlüssel wirkt, sonst bewiese der Vergleich oben nichts.
+    r.settings.dry = false;
+    keyed(&mut r, false);
+    assert!(diff(&alone(&r), &a) > 0.01);
 }
 
 #[test]
