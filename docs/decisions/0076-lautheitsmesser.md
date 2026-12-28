@@ -13,8 +13,8 @@ Wer einen Song herausgibt, muss seinen wirklichen größten Pegel und seine Laut
 * **True Peak immer vierfach überabgetastet.** ebur128 nimmt ab 96 kHz nur das Doppelte und bei 192 kHz gar nichts. Sein Filter rechnet in Samples, deshalb läuft der True Peak in einer zweiten Instanz, die immer 48 kHz nennt.
 * **Feine Schritte.** Die größte Momentan Lautheit wird alle 10 ms gesucht, die größte Kurzzeit Lautheit alle 50 ms. Mit den üblichen 100 ms läse ein kurzer Anschlag bis zu 0,6 dB zu leise.
 * **Ring nur, wenn jemand misst.** Die Brücke verlangt ihn mit `CommandSender::collect_meters`. Export, Bounce und Einfrieren bauen den Effekt ohne Ring.
-* **Stelle im Song.** Neben den Frames läuft ein kleiner Ring mit Marken: welches Frame an welchem Tick klingt, mit der Latenz des ganzen Wegs davor. Eine Marke entsteht nur bei Start, Stop, Sprung, Schleife und Tempowechsel.
-* **Stille.** Die Kette einer Spur schläft nach dem Ausklingen ein. Der Messer hält sie noch 3 s wach, damit seine Fenster mit Stille leerlaufen.
+* **Stelle im Song.** Neben den Frames läuft ein kleiner Ring mit Marken: welches Frame an welchem Tick klingt, mit der Latenz des ganzen Wegs davor. Eine Marke entsteht nur bei Start, Stop, Sprung, Schleifen- und Songende und Tempowechsel, mitten im Block mit ihrem Versatz.
+* **Stille.** Ein Messer ändert nichts, auch nicht, wann eine Kette einschläft: er hält keine wach, sonst liefen etwa LFOs davor in Pausen weiter. Kommt während der Wiedergabe ein Stück nicht an, schreibt der Audio Thread dafür Stille in den Ring. Nur er kennt die Zahl der Frames genau, der Messthread hat für einen Platz keine eigene Uhr. Im Bypass gibt es auch keine Stille.
 
 ### Auf dem Master zählt der Ausgang
 
@@ -46,7 +46,7 @@ Wer einen Song herausgibt, muss seinen wirklichen größten Pegel und seine Laut
 
 ### Ganzen Song messen
 
-* Rendert den Mix im Hintergrund auf dem Weg des Exports, vom Anfang bis zum Ende des Ausklangs, mit der Rate der laufenden Engine. Er misst ihn, statt ihn zu schreiben. Abbrechen geht jederzeit.
+* Rendert den Mix im Hintergrund auf dem Weg des Exports, vom Anfang bis zum Ende des Ausklangs, mit der Rate der laufenden Engine, auch bei 88,2, 176,4 und 192 kHz, die keine Datei anbietet. Er misst ihn, statt ihn zu schreiben. Abbrechen geht jederzeit. Lehnt ein Plugin dabei seine Kabel ab, steht das wie beim Export in der Meldung.
 * Das Ergebnis nennt den größten True Peak, seine Stelle und Integrated. Ändert sich danach das Projekt, ein Regler oder der Master, steht "vor der letzten Änderung" daneben.
 * Auch auf einer Spur misst der Knopf den ganzen Mix.
 
@@ -89,5 +89,6 @@ Anteil eines Kerns je Sekunde Ton, gemessen im Release Bau auf einem geteilten, 
 * In einer Schleife zeigt der Verlauf die Lautheit des letzten Durchgangs und die größte Spitze aller Durchgänge.
 * Integrated ist auf 0,1 LU genau (Histogramm), dafür kostet eine lange Sitzung keinen Speicher.
 * Die Messung des Songs hält den ganzen Mix im Speicher, wie der Export. Eine Datei mit 16 oder 24 Bit kappt, was über 0 dBFS liegt, etwa bei einer Master Lautstärke über 0 dB. Der Messer zeigt den Wert davor.
+* Nach Stop gibt es auf einer Spur keine Stille mehr: Momentan und Kurzzeit bleiben dort beim letzten Stand stehen.
 * Nach Stop laufen Ausklang und Blende noch in die Messung. Integrated kann dabei um bis zu 0,1 LU sinken, nach nur wenigen Sekunden Wiedergabe auch mehr.
 * Dicht unter der halben Rate liest auch die vierfache Abtastung zu wenig, bei weißem Rauschen rund 0,5 dB, bei einem Ton von 20 kHz und 44,1 kHz im schlimmsten Fall ebenso.
