@@ -9,6 +9,7 @@ impl Shell {
         if self.piano.read(cx).open_track().is_none() {
             return self.say_piano("Erst einen MIDI Clip wählen".into(), cx);
         }
+        self.close_full_mixer(cx);
         if self.page == Page::Beat && self.beat_page.read(cx).shows_piano() {
             self.piano.update(cx, |piano, cx| piano.request_focus(cx));
         } else {

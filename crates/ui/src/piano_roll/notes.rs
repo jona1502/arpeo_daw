@@ -191,12 +191,15 @@ pub fn move_with(
     let Some(first) = chosen.iter().map(|n| n.start.0).min() else {
         return notes.to_vec();
     };
-    let want = Tick(first.saturating_add_signed(delta_tick));
-    // Reines Transponieren lässt die Zeit in Ruhe, auch neben dem Raster.
-    let dt = if delta_tick == 0 {
-        0
-    } else {
-        i128::from(grid.snap(want).0) - i128::from(first)
+    let want = i128::from(first) + i128::from(delta_tick);
+    let snapped = grid.snap(Tick(first.saturating_add_signed(delta_tick)));
+    let dt = i128::from(snapped.0) - i128::from(first);
+    // Reines Transponieren lässt die Zeit in Ruhe, auch neben dem Raster. Über den Clipanfang
+    // hinaus geschoben darf die erste Rasterlinie nicht nach rechts ziehen.
+    let dt = match delta_tick {
+        0 => 0,
+        _ if want < 0 => dt.min(0),
+        _ => dt,
     };
     let low = chosen.iter().map(|n| i32::from(n.pitch)).min().unwrap_or(0);
     let high = chosen.iter().map(|n| i32::from(n.pitch)).max().unwrap_or(0);
