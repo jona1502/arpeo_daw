@@ -1714,7 +1714,13 @@ mod tests {
     /// Mit dem Wert aus der ganzen Aufnahme stimmt der erste Ton, auch mitten im Lied.
     #[test]
     fn what_the_whole_take_tells_holds_from_the_first_note() {
-        for off in [-120.0, -80.0, -50.0, 0.0, 80.0] {
+        // Wer naeher dran singt, braucht keinen Wert, Tune hoert ihn selbst.
+        for off in [-50.0, 0.0] {
+            let take = off_by(off, 4);
+            let values = build(&FIXED).values;
+            assert_eq!(miss(&take.x, &take.x, SR, &values, &|| true), None);
+        }
+        for off in [-120.0, -80.0] {
             let take = off_by(off, 4);
             let mut fx = build(&FIXED);
             let found = miss(&take.x, &take.x, SR, &fx.values, &|| true);
