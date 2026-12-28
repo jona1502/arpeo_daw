@@ -239,3 +239,22 @@ fn samples_leave_the_engine_with_a_plan() {
     assert_eq!(old.strong_count(), 0, "das alte Sample ist frei");
     assert!(peak(&left(&mut engine, 4_000)) > 0.1);
 }
+
+#[test]
+fn a_live_note_right_after_a_switch_of_the_instrument_sounds() {
+    let file = tone(110.0);
+    let (synth, sampled) = (sound(&[]), sampler(&[1.0, 57.0]));
+    for (from, to) in [(synth, sampled), (sampled, synth)] {
+        let (mut engine, mut tx) = demo_engine(SR as f32);
+        tx.send(Command::SetMaster(1.0)).unwrap();
+        let mut live = engine.take_live_notes().expect("Ring");
+        tx.set_plan(with_sample(plan(1, from, &[]), &file)).unwrap();
+        left(&mut engine, 1_024);
+        // Wechsel und Taste kommen im selben Block an.
+        set(&mut tx, to);
+        assert!(live.push(LiveNote::on(0, 57, 100)));
+        let out = left(&mut engine, 4_096);
+        assert!(peak(&out) > 0.05, "nach {to:?} stumm");
+        assert!(peak(&out[2_048..]) > 0.05, "nach {to:?} verstummt");
+    }
+}
