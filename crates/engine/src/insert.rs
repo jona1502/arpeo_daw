@@ -154,7 +154,7 @@ use crate::external::{
     ExternalControl, ExternalFx, ExternalInsert, ExternalNote, ExternalTransport,
 };
 use crate::guide::GuideView;
-use crate::meter_fx::MeterFx;
+use crate::meter_fx::{MeterFx, Spot};
 use crate::notes::NOTE_BLOCK;
 use crate::reduction::ReductionWriter;
 use std::ops::Range;
@@ -521,7 +521,6 @@ impl InsertFx {
             Self::Reverb(_) => REVERB_PREDELAY_MAX_MS,
             Self::Chorus(_) | Self::Flanger(_) => MOD_DELAY_MAX_MS,
             Self::Rack(_, fx, _) => fx.silent_gap_ms(),
-            Self::Loudness(fx) => fx.silent_gap_ms(),
             Self::External(_) => EXTERNAL_GAP_MS,
             _ => 0.0,
         }
@@ -1073,6 +1072,18 @@ impl InsertChain {
             })
     }
 
+    /// Ob ausser Lautheitsmessern kein Effekt arbeitet. Die Kette muss dann fuer Stille nicht
+    /// laufen, ein Messer aendert nichts und bekommt die Stille ueber [`Self::set_transport`].
+    pub(crate) fn only_meters(&self) -> bool {
+        !self.declick.active()
+            && self.slots.iter().all(|s| {
+                let meter = matches!(s.fx.as_deref(), None | Some(InsertFx::Loudness(_)));
+                let still = s.mix.is_off() && s.latency() == 0;
+                let still = still && !s.mix.in_transit() && !s.is_switching();
+                s.leaving.is_none() && (meter || still)
+            })
+    }
+
     /// Ob ein Effekt gerade mit weniger als seiner groessten Latenz laeuft: jemand hat ihn zum
     /// Mithoeren umgeschaltet.
     pub(crate) fn is_live(&self) -> bool {
@@ -1341,17 +1352,21 @@ impl InsertChain {
     }
 
     /// Reicht den Stand der Wiedergabe an alle fremden Instanzen und an die Lautheitsmesser, zu
-    /// denen das Signal um `late` Frames und die Latenz der Plaetze davor spaeter kommt.
+    /// denen das Signal um `late` Frames und die Latenz der Plaetze davor spaeter kommt. `frames`
+    /// ist die Laenge des Stuecks, solange der Song laeuft und die Kette schlafen darf, sonst 0.
     /// `transport` wird nur gerechnet, wenn es jemand braucht.
     pub(crate) fn set_transport(
         &mut self,
         transport: impl Fn() -> ExternalTransport,
         mut late: usize,
+        frames: usize,
     ) {
         for s in &mut self.slots {
             let latency = s.latency();
+            let bypass = s.mix.bypass;
             match s.fx.as_deref_mut() {
                 Some(InsertFx::External(fx)) => fx.set_transport(transport()),
+                Some(InsertFx::Loudness(fx)) if bypass => fx.skip(),
                 Some(InsertFx::Loudness(fx)) => {
                     let t = transport();
                     let speed = if t.playing {
@@ -1359,7 +1374,12 @@ impl InsertChain {
                     } else {
                         0.0
                     };
-                    fx.locate(t.ticks, speed, late);
+                    fx.locate(Spot {
+                        tick: t.ticks,
+                        ticks_per_frame: speed,
+                        late,
+                        frames,
+                    });
                 }
                 _ => {}
             }

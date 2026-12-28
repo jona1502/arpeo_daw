@@ -143,6 +143,15 @@ impl Lane {
         }
     }
 
+    /// Wie [`Self::write`] mit `frames` Frames Stille.
+    pub(crate) fn write_silence(&mut self, mut frames: usize) {
+        while frames > 0 {
+            let n = frames.min(PAIRS);
+            self.write([[0.0; 2]; PAIRS].get(..n).unwrap_or_default());
+            frames -= n;
+        }
+    }
+
     /// Wie [`Self::write`] fuer getrennte Kanaele.
     pub(crate) fn write_pair(&mut self, left: &[f32], right: &[f32]) {
         for (left, right) in left.chunks(PAIRS).zip(right.chunks(PAIRS)) {

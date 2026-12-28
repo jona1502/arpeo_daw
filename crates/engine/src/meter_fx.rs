@@ -38,8 +38,19 @@ pub struct MeterFx {
     fx: Loudness,
     lane: Option<Lane>,
     keep: Arc<AtomicBool>,
-    /// Stelle im Song fuer das naechste Stueck: Tick, Ticks je Frame und Latenz davor.
-    at: Option<(f64, f64, usize)>,
+    /// Das angekuendigte Stueck des Songs, das noch nicht angekommen ist.
+    at: Option<Spot>,
+}
+
+/// Ein Stueck des Songs, wie [`MeterFx::locate`] es ankuendigt.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Spot {
+    pub(crate) tick: f64,
+    pub(crate) ticks_per_frame: f64,
+    /// Latenz des Wegs davor in Frames.
+    pub(crate) late: usize,
+    /// Laenge, solange der Song laeuft, sonst 0.
+    pub(crate) frames: usize,
 }
 
 impl MeterFx {
@@ -60,10 +71,21 @@ impl MeterFx {
         (fx, meter)
     }
 
-    /// Merkt die Stelle des naechsten Stuecks. Erst mit ihm entsteht eine Marke: eine schlafende
-    /// Kette bekommt weiter Stellen, aber keine Frames.
-    pub(crate) fn locate(&mut self, tick: f64, ticks_per_frame: f64, late: usize) {
-        self.at = Some((tick, ticks_per_frame, late));
+    /// Kuendigt ein Stueck des Songs an, die Marke entsteht erst mit seinen Frames. Kam das vorige
+    /// nie an, schlief die Kette: der Messer bekommt dafuer Stille, sonst fehlte die Pause in
+    /// Momentan, Kurzzeit und Verlauf. Ohne Allokation, Sperre oder Panic.
+    pub(crate) fn locate(&mut self, spot: Spot) {
+        if let (Some(missed), Some(lane)) = (self.at.replace(spot), &mut self.lane)
+            && missed.frames > 0
+        {
+            lane.mark(missed.tick, missed.ticks_per_frame, missed.late);
+            lane.write_silence(missed.frames);
+        }
+    }
+
+    /// Im Bypass hoert der Messer nichts, auch keine Stille.
+    pub(crate) fn skip(&mut self) {
+        self.at = None;
     }
 
     pub(crate) fn set_param(&mut self, index: usize, value: f32) {
@@ -71,16 +93,12 @@ impl MeterFx {
         self.keep.store(self.fx.keeps(), Ordering::Relaxed);
     }
 
-    pub(crate) fn silent_gap_ms(&self) -> f32 {
-        self.fx.silent_gap_ms()
-    }
-
     /// Laesst das Stueck durch und kopiert es in den Ring, ohne Allokation, Sperre oder Panic.
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.fx.process(left, right);
         if let Some(lane) = &mut self.lane {
-            if let Some((tick, ticks_per_frame, late)) = self.at.take() {
-                lane.mark(tick, ticks_per_frame, late);
+            if let Some(spot) = self.at.take() {
+                lane.mark(spot.tick, spot.ticks_per_frame, spot.late);
             }
             lane.write_pair(left, right);
         }

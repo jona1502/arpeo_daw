@@ -71,12 +71,6 @@ impl RackEffect for Loudness {
             self.keep = value >= 0.5;
         }
     }
-
-    /// Das Fenster der Kurzzeit Lautheit: so lange laeuft die Kette nach dem letzten Ton weiter,
-    /// damit die Anzeige mit echter Stille ausklingt statt stehen zu bleiben.
-    fn silent_gap_ms(&self) -> f32 {
-        3_000.0
-    }
 }
 
 #[cfg(test)]
