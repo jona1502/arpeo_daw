@@ -27,6 +27,7 @@ use crate::fx_values::{FxValues, eq_settings};
 use crate::layer;
 use crate::midi_learn::ControlTarget;
 use crate::popup::echo_row::EchoRow;
+use crate::popup::effect_cables::SidechainPick;
 use crate::popup::effect_logic::{EQ_WINDOW_H, EQ_WINDOW_W, Key};
 use crate::popup::eq_plot::{EqPlot, EqPlotEvent};
 use crate::popup::fx_layout::{
@@ -95,6 +96,8 @@ pub struct KnobSet {
     pub(crate) note: Option<Entity<NoteLine>>,
     /// Der Schalter "Live" neben der Hauptwahl mit seinem Engine Index.
     live: Option<(usize, Entity<LiveSwitch>)>,
+    /// Die Auswahl der Spur, auf die der Detektor hört.
+    pub(crate) sidechain: Option<SidechainPick>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -248,6 +251,7 @@ impl KnobSet {
             tune,
             note,
             live,
+            sidechain: kind.takes_key().then(|| SidechainPick::new(key, theme, cx)),
             _subscriptions: subscriptions,
         };
         set.set_advanced(advanced, cx);
@@ -338,6 +342,9 @@ impl KnobSet {
         }
         if let Some(meter) = &self.meter {
             meter.update(cx, |m, cx| m.set_theme(*theme, cx));
+        }
+        if let Some(pick) = &self.sidechain {
+            pick.set_theme(theme, cx);
         }
     }
 

@@ -65,7 +65,7 @@ pub fn factory(kind: FxKind) -> &'static [FactoryPreset] {
     }
 }
 
-const COMPRESSOR: [FactoryPreset; 5] = [
+const COMPRESSOR: [FactoryPreset; 6] = [
     preset(
         "Stimme gleichmäßig",
         &[
@@ -125,6 +125,17 @@ const COMPRESSOR: [FactoryPreset; 5] = [
             ("Auto Release", 1.0),
             ("Detektor", 1.0),
             ("Hochpass", 100.0),
+        ],
+    ),
+    // Dazu im Fenster unter "Sidechain" die Spur mit der Kick wählen.
+    preset(
+        "Pumpen zur Kick",
+        &[
+            ("Schwelle", -32.0),
+            ("Ratio", 8.0),
+            ("Knie", 6.0),
+            ("Attack", 2.0),
+            ("Release", 180.0),
         ],
     ),
 ];

@@ -512,11 +512,13 @@ mod tests {
             name: "Delay".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks[0].inserts[3] = Slot::Plugin {
             name: "Chorus".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -775,6 +777,7 @@ mod tests {
             name: "Surge".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         let err = insert_settings(&p, TrackId(0), resolve).unwrap_err();
         assert!(err.contains("Surge"));
@@ -819,6 +822,7 @@ mod ui_tests {
             name: "Reverb".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -979,6 +983,7 @@ mod ui_tests {
             name: "Delay".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         let request = FreezeRequest {
             project: Arc::new(p.clone()),
@@ -1018,6 +1023,7 @@ mod ui_tests {
             name: "Surge XT".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         let bad = FreezeRequest {
             project: Arc::new(q),
