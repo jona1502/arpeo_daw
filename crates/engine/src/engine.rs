@@ -1120,8 +1120,6 @@ impl Engine {
                 }
                 self.meters.commit(t, &stats, n);
             }
-            // Wo dieses Stueck im Song steht, bevor die Wiedergabe weiterlaeuft.
-            let (tick, ticks_per_frame) = self.playback.song_at(self.playing);
             // Bereiche des Plans in den Master Bus, vor Master Lautstaerke, Inserts und Begrenzer.
             // Der Eingang des Monitorings fuer dieses Stueck, leert den Ring auch ohne Plan.
             let (ml, mr) = (
@@ -1177,7 +1175,10 @@ impl Engine {
             }
             // Dieselben Frames gehen in den Abgriff fuer LUFS und True Peak, noch ohne die Klicks
             // des Metronoms: sie sind nur zum Hoeren da und zaehlen nicht in die Lautheit.
-            self.tap.mark(tick, ticks_per_frame, self.latency);
+            let (tap, latency) = (&mut self.tap, self.latency);
+            self.playback.song_marks(|tick, ticks_per_frame, off| {
+                tap.mark(tick, ticks_per_frame, latency.saturating_add(off));
+            });
             self.tap.write(chunk);
             // Klicks hinter Master Kette und Abgriff, auf Vollaussteuerung begrenzt. Ein Sample
             // ohne Klick bleibt bitgleich. Das Meter des Masters misst genau diesen Ausgang.
