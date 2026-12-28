@@ -330,6 +330,64 @@ fn a_meter_with_its_tap_does_not_allocate() {
 }
 
 #[test]
+fn a_meter_marks_places_in_the_song_without_allocating() {
+    use rustdaw_dsp::rack::RackKind;
+    use rustdaw_engine::{InsertKind, InsertTarget, Plan, PlanTrack, TempoTable};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    tx.collect_meters();
+    let mut plan = Plan::new(1, 48_000);
+    plan.tempo = TempoTable::constant(25.0);
+    plan.tracks = vec![PlanTrack {
+        inserts: Some(0),
+        ..PlanTrack::default()
+    }];
+    tx.set_plan(Box::new(plan)).unwrap();
+    for target in [InsertTarget::Plan(0), InsertTarget::Master] {
+        tx.send(Command::SetInsertKind {
+            target,
+            slot: 0,
+            kind: Some(InsertKind::Rack(RackKind::Loudness)),
+        })
+        .unwrap();
+    }
+    let mut meters = tx.take_meters();
+    let mut master = engine.take_master_tap().unwrap();
+    tx.send(Command::Play).unwrap();
+    let mut buf = vec![0.0f32; 2 * 512];
+    // Der erste Block übernimmt Plan und Instanzen.
+    engine.render(&mut buf);
+    let before = (allocs(), frees());
+    for block in 0..60u64 {
+        unmeasured(|| {
+            let command = match block % 10 {
+                2 => Command::Seek { tick: 100 * block },
+                4 => Command::Stop,
+                5 => Command::Play,
+                _ => return,
+            };
+            tx.send(command).unwrap();
+        });
+        unmeasured(|| {
+            if block % 20 == 7 || block % 20 == 9 {
+                tx.send(Command::SetInsertBypass {
+                    target: InsertTarget::Master,
+                    slot: 0,
+                    bypass: block % 20 == 7,
+                })
+                .unwrap();
+            }
+        });
+        engine.render(&mut buf);
+    }
+    assert_eq!((allocs(), frees()), before);
+    assert!(master.take_mark(u64::MAX).is_some());
+    for meter in &mut meters {
+        meter.tap.read(&mut buf);
+    }
+}
+
+#[test]
 fn graph_process_does_not_allocate() {
     use rustdaw_engine::graph::{Edge, Graph, GraphProcessor, Node, Ports, Sidechain};
 
