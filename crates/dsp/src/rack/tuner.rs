@@ -372,6 +372,8 @@ pub struct Tuner {
     roam: f32,
     /// Noten in Benutzung, Bit 0 ist C.
     notes: u16,
+    /// Seit `reset` kam schon ein Signal. Erst dann laeuft die Zeit.
+    started: bool,
     /// Die letzten Tonhoehen, der mittlere Wert zaehlt.
     heard: Option<[f32; 3]>,
     /// Mitte des korrigierten Tons nach der ersten und zweiten Glaettung.
@@ -449,6 +451,7 @@ impl Tuner {
             turned: (0.0, 0.0),
             roam: 0.0,
             notes: SCALE_BITS[0],
+            started: false,
             heard: None,
             centre: (0.0, 0.0),
             apart: 0.0,
@@ -955,6 +958,7 @@ impl Effect for Tuner {
         self.now = 0;
         self.live = f32::from(self.is_live());
         self.dry = Dry::On;
+        self.started = false;
         self.heard = None;
         // Wie weit die Stimme danebenliegt, bleibt bekannt.
         if self.auto() {
@@ -1004,9 +1008,21 @@ impl Effect for Tuner {
 
 impl Tuner {
     fn run(&mut self, left: &mut [f32], right: &mut [f32], cue: Option<&Cue>) {
-        self.primed = true;
         for ((l, r), at) in left.iter_mut().zip(right.iter_mut()).zip(0..) {
             let x = [*l, *r].map(|v| sanitize(v).clamp(-MAX_INPUT, MAX_INPUT));
+            // Die Stille vor dem Song zaehlt nicht: Export und Wiedergabe setzen verschieden lange
+            // davor ein, Erkennung und Stimmpulse sollen trotzdem gleich liegen. Bis dahin ist
+            // alles leer, der Ausgang also still.
+            if !self.started {
+                if x == [0.0; 2] {
+                    (*l, *r) = (0.0, 0.0);
+                    continue;
+                }
+                (self.started, self.primed) = (true, true);
+                // Die Zeit beginnt ein Sample davor, ein Ton setzt oft bei null an.
+                self.hear([0.0; 2]);
+                self.now += 1;
+            }
             for (line, v) in self.lines.iter_mut().zip(x) {
                 line.put(self.now, v);
             }
