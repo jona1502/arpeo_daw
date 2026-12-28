@@ -1562,13 +1562,6 @@ impl BridgeCore {
         if matches!(cmd, Command::Play) {
             self.deliver_plans();
         }
-        let engine_cmd = match cmd {
-            Command::Play if !self.count_in => Some(EngineCommand::PlayWithoutCountIn),
-            _ => translate(cmd),
-        };
-        if let Some(engine_cmd) = engine_cmd {
-            let _ = self.tx.send(engine_cmd);
-        }
         // Integrierte Lautheit und True Peak gelten ab Play aus dem Stop oder ab einem Sprung in
         // der Wiedergabe. Ein Sprung im Stop lässt sie stehen: Stop holt den Kopf an den Start
         // zurück, danach zeigte die Messung nur noch den Rest im Ring und die Ausklänge.
@@ -1579,6 +1572,15 @@ impl BridgeCore {
         };
         if begins {
             self.restart_loudness();
+        }
+        // Erst zurücksetzen, dann die Engine spielen lassen: so sieht der Messthread den Wunsch
+        // vor dem ersten neuen Frame.
+        let engine_cmd = match cmd {
+            Command::Play if !self.count_in => Some(EngineCommand::PlayWithoutCountIn),
+            _ => translate(cmd),
+        };
+        if let Some(engine_cmd) = engine_cmd {
+            let _ = self.tx.send(engine_cmd);
         }
         match cmd {
             Command::Play => self.playing = true,

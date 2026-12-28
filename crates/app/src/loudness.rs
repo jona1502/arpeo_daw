@@ -317,21 +317,26 @@ impl LoudnessCore {
     /// Wie [`Self::step`]. `before_read` läuft vor jedem Lesen des Rings, damit ein Test dort
     /// dazwischenkommen kann wie ein anderer Thread.
     fn step_with(&mut self, mut before_read: impl FnMut()) -> usize {
-        let resets = self.shared.resets.load(Ordering::Acquire);
-        let reset = resets != self.seen_resets;
-        self.seen_resets = resets;
         let (Some(tap), Some(meter)) = (&mut self.tap, &mut self.meter) else {
             return 0;
         };
-        if reset {
-            meter.reset();
-            self.trace.clear();
-        }
+        let mut reset = false;
         let mut fed = 0;
         loop {
             before_read();
             let first = tap.next_frame();
             let n = tap.read(&mut self.buf);
+            // Erst nach dem Lesen nach einem Wunsch fragen: wer Frames sieht, die die Engine nach
+            // ihm gespielt hat, sieht auch ihn. Sonst verwürfe ihn erst die nächste Leerung und
+            // mit ihm diese Frames.
+            let resets = self.shared.resets.load(Ordering::Acquire);
+            if resets != self.seen_resets {
+                self.seen_resets = resets;
+                reset = true;
+                meter.reset();
+                self.trace.clear();
+                fed = 0;
+            }
             if let Some(frames) = self.buf.get_mut(..2 * n) {
                 let end = first + n as u64;
                 while let Some(mark) = tap.take_mark(end) {
