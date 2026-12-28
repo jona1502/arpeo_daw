@@ -246,6 +246,8 @@ impl NoteBank {
     /// Reicht ein Live Ereignis (ADR 0045) am Anfang des Stuecks an das Instrument der Spur,
     /// mit denselben Regeln wie die Noten des Plans (Mute und Solo, verworfene Ein).
     pub(crate) fn live(&mut self, plan: &Plan, mixer: &mut PlanMixer, e: &LiveNote) {
+        // Ein Wechsel aus demselben Block gilt schon, die Taste trifft das neue Instrument.
+        self.take_sounds(plan);
         match e.kind {
             LiveKind::On => {
                 let velocity = f32::from(e.velocity.min(127)) / 127.0;
