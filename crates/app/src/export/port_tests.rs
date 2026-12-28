@@ -88,13 +88,9 @@ fn names(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Die Samples der Datei, unverändert.
+/// Die Samples einer WAV oder FLAC Datei mit 48 kHz, unverändert.
 fn read(path: &Path) -> AudioBuffer {
-    load_audio(
-        path,
-        hound::WavReader::open(path).unwrap().spec().sample_rate,
-    )
-    .unwrap()
+    load_audio(path, SR).unwrap()
 }
 
 #[test]
