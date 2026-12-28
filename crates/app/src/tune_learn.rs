@@ -1,4 +1,4 @@
-//! Lerndurchlauf für Tune (ADR 0074): wie weit eine Stimme durchweg neben den Noten liegt.
+//! Lerndurchlauf für Tune (ADR 0080): wie weit eine Stimme durchweg neben den Noten liegt.
 //!
 //! Tune lernt das beim Hören, braucht dafür aber ein paar Noten. Bis dahin gingen sie auf die
 //! falsche Note, und ein Export (beginnt ohne Wissen) klänge anders als die zweite Wiedergabe.
@@ -8,8 +8,8 @@
 //!
 //! * **Export und Einfrieren** rufen [`learn_all`] vor dem Rendern.
 //! * **Wiedergabe.** [`TuneLearner`] rechnet in einem eigenen Thread. Play wartet nie darauf: bis
-//!   der Wert da ist, lernt Tune beim Hören. Ändern sich Clips, Effekte davor oder die Tonart,
-//!   rechnet er neu.
+//!   der Wert da ist, lernt Tune beim Hören. Ändern sich Clips, Dateien, Effekte davor oder die
+//!   Tonart, rechnet er neu und bricht den alten Lauf ab.
 //! * **Ohne Wert** bleibt es beim Lernen beim Hören: Aufnahme und Mithören ohne Material, Tonart
 //!   "Auto", Melodie als Ziel, eine Lane auf der Tonart, MIDI Spuren, Busse und der Master.
 //! * **Mehrere Stimmen auf einer Spur.** Widerspricht das Gehörte dem Wert klar, gilt in Tune das
@@ -19,6 +19,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -89,6 +91,9 @@ struct Question {
     /// Alle Regler von Tune, auf Startwert, was nicht zählt.
     knobs: Vec<f32>,
     sample_rate: u32,
+    /// Die Dateien hinter den Clips, soweit bekannt. Dieselbe Kennung kann in einem anderen
+    /// Projekt eine andere Datei sein. Nur [`TuneLearner`] füllt sie.
+    files: Vec<(AssetId, PathBuf)>,
 }
 
 impl Question {
@@ -106,7 +111,9 @@ impl Question {
                 let value = tune.values.get(i).copied().filter(|_| tuner::tells(i));
                 value.unwrap_or(p.default)
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // Ohne feste Tonart oder mit einer Melodie braucht niemand die Spur zu rechnen.
+        tuner::learns(&knobs).then_some(())?;
         Some(Self {
             project: before(project, track, slot)?,
             inserts: (inserts.iter())
@@ -115,6 +122,16 @@ impl Question {
                 .collect(),
             knobs,
             sample_rate,
+            files: Vec::new(),
+        })
+    }
+
+    /// Die Audio Dateien, die die Clips der Spur brauchen.
+    fn assets(&self) -> impl Iterator<Item = AssetId> + '_ {
+        let clips = self.project.tracks.iter().flat_map(|t| &t.clips);
+        clips.filter_map(|clip| match clip.content {
+            ClipContent::Audio { asset, .. } => Some(asset),
+            ClipContent::Midi { .. } => None,
         })
     }
 
@@ -138,8 +155,13 @@ impl Question {
         let range = span(&job, false).ok()?;
         let length = Length::Exact(usize::try_from(range.1).ok()?);
         let x = render(&job, None, range, length, audio, &|_| go_on()).ok()?;
-        go_on().then_some(())?;
-        tuner::miss(&x.left, &x.right, self.sample_rate as f32, &self.knobs)
+        tuner::miss(
+            &x.left,
+            &x.right,
+            self.sample_rate as f32,
+            &self.knobs,
+            go_on,
+        )
     }
 }
 
@@ -208,6 +230,9 @@ pub struct TuneLearner {
     /// Fragen ohne Antwort.
     #[cfg(test)]
     waiting: std::collections::HashSet<Place>,
+    /// So oft hat der Thread angefangen zu rechnen.
+    #[cfg(test)]
+    begun: Arc<AtomicUsize>,
     /// Der Thread, gestartet mit der ersten Frage.
     worker: Option<(Sender<Job>, Receiver<Answer>)>,
 }
@@ -236,10 +261,13 @@ impl TuneLearner {
                 &inserts,
                 place.1,
             );
-            let Some(question) = new else {
+            let Some(mut question) = new else {
                 stale.push(place);
                 continue;
             };
+            question.files = (question.assets())
+                .filter_map(|a| Some((a, material.paths.get(&a)?.clone())))
+                .collect();
             if let Some((id, old)) = old {
                 if old == question {
                     asked.insert(place, (id, old));
@@ -270,7 +298,13 @@ impl TuneLearner {
         }
         if !jobs.is_empty() {
             if self.worker.is_none() {
-                self.worker = start(Arc::clone(&self.wanted));
+                #[cfg(test)]
+                let begun = Arc::clone(&self.begun);
+                self.worker = start(
+                    Arc::clone(&self.wanted),
+                    #[cfg(test)]
+                    begun,
+                );
             }
             if let Some((tx, _)) = &self.worker {
                 for job in jobs {
@@ -301,6 +335,11 @@ impl TuneLearner {
     pub(crate) fn is_idle(&self) -> bool {
         self.waiting.is_empty()
     }
+
+    #[cfg(test)]
+    pub(crate) fn begun(&self) -> usize {
+        self.begun.load(Ordering::SeqCst)
+    }
 }
 
 impl Drop for TuneLearner {
@@ -314,7 +353,10 @@ fn lock(wanted: &Mutex<HashMap<Place, u64>>) -> std::sync::MutexGuard<'_, HashMa
 }
 
 /// Startet den Thread. Er endet, wenn der [`TuneLearner`] fällt.
-fn start(wanted: Arc<Mutex<HashMap<Place, u64>>>) -> Option<(Sender<Job>, Receiver<Answer>)> {
+fn start(
+    wanted: Arc<Mutex<HashMap<Place, u64>>>,
+    #[cfg(test)] begun: Arc<AtomicUsize>,
+) -> Option<(Sender<Job>, Receiver<Answer>)> {
     let (tx, jobs) = mpsc::channel::<Job>();
     let (done, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -341,6 +383,8 @@ fn start(wanted: Arc<Mutex<HashMap<Place, u64>>>) -> Option<(Sender<Job>, Receiv
                 if !go_on() {
                     continue;
                 }
+                #[cfg(test)]
+                begun.fetch_add(1, Ordering::SeqCst);
                 let miss = work(&job, &go_on);
                 let (place, id) = (job.place, job.id);
                 if done.send(Answer { place, id, miss }).is_err() {
@@ -354,14 +398,13 @@ fn start(wanted: Arc<Mutex<HashMap<Place, u64>>>) -> Option<(Sender<Job>, Receiv
 
 /// Lädt die Dateien der Spur ganz in den Speicher und rechnet.
 fn work(job: &Job, go_on: &dyn Fn() -> bool) -> Option<f32> {
+    // Gedehnte Dateien darf bis zum Ende kein Aufräumen löschen.
+    #[cfg(any(feature = "gui", test))]
+    let _held = crate::stretch_refs::hold(job.question.files.iter().map(|(_, p)| p.clone()));
     let mut loader = ClipLoader::new(job.question.sample_rate, 1).ok()?;
     loader.set_stream_threshold(f64::INFINITY);
-    for clip in &job.question.project.tracks.first()?.clips {
-        if let ClipContent::Audio { asset, .. } = clip.content
-            && let Some(path) = job.material.paths.get(&asset)
-        {
-            loader.request(asset, path);
-        }
+    for (asset, path) in &job.question.files {
+        loader.request(*asset, path);
     }
     loader.wait_idle(LOAD_TIMEOUT);
     let mut audio = |a| loader.source(a);

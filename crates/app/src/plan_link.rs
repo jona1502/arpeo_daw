@@ -336,6 +336,12 @@ impl PlanInbox {
         self.learner.is_idle()
     }
 
+    /// So oft hat der [`TuneLearner`] angefangen zu rechnen.
+    #[cfg(test)]
+    pub(crate) fn begun(&self) -> usize {
+        self.learner.begun()
+    }
+
     /// Was Tune im Platz über die Stimme weiß.
     #[cfg(test)]
     pub(crate) fn miss(&self, track: TrackId, slot: usize) -> Option<f32> {
