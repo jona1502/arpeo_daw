@@ -610,3 +610,31 @@ fn on_the_beat_page_a_tone_ends_when_the_piano_roll_disappears(cx: &mut TestAppC
     cx.run_until_parked();
     assert_eq!(live(&probe), ["1+62", "1-62"]);
 }
+
+#[gpui::test]
+fn transposing_off_the_grid_changes_only_pitches_by_key_and_mouse(cx: &mut TestAppContext) {
+    // Der Clip beginnt neben dem Raster, ist gekürzt, und die Noten liegen neben den Linien.
+    let notes = vec![n(30, 480, 60), n(990, 480, 64), n(BAR + 50, 480, 67)];
+    let (shell, _, cx) = open(vec![clip(1, 100, BAR, notes.clone())], cx);
+    let raised = |by: u8| {
+        vec![
+            n(30, 480, 60 + by),
+            n(990, 480, 64 + by),
+            notes[2], // hinter dem Ende, nicht gewählt
+        ]
+    };
+    keys("ctrl-a shift-up", cx);
+    assert_eq!(stored(&shell, cx, 0), (BAR, raised(12)));
+    keys("shift-down", cx);
+    assert_eq!(stored(&shell, cx, 0), (BAR, raised(0)));
+    // Senkrecht mit der Maus ziehen, die ganze Auswahl wandert mit.
+    let from = at(&shell, cx, 200, 60);
+    let to = at(&shell, cx, 200, 62);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(stored(&shell, cx, 0), (BAR, raised(2)));
+    shell.update(cx, |s, cx| s.undo(cx));
+    assert_eq!(stored(&shell, cx, 0), (BAR, raised(0)));
+}
