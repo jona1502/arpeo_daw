@@ -23,7 +23,8 @@ const NOTES: [i32; 12] = [60, 57, 59, 60, 62, 64, 62, 60, 59, 57, 60, 57];
 const HALF: usize = SR as usize / 2;
 const TICKS: u64 = 960 * NOTES.len() as u64;
 
-/// Singt [`NOTES`] um `off` Halbtoene daneben.
+/// Singt [`NOTES`] um `off` Halbtoene daneben. Die ersten 10 ms sind still: `Play` blendet in der
+/// Engine die ersten Frames ein, der Export nicht.
 fn voice(off: f32) -> Vec<f32> {
     let mut phase = 0.0f32;
     (0..NOTES.len() * HALF)
@@ -34,7 +35,12 @@ fn voice(off: f32) -> Vec<f32> {
             // Kurz Luft zwischen den Noten.
             let edge = at.min(HALF * 9 / 10 - at.min(HALF * 9 / 10));
             let part = |k: i32| (std::f32::consts::TAU * phase * k as f32).cos() * 0.1 / k as f32;
-            (1..8).map(part).sum::<f32>() * (edge as f32 / 480.0).min(1.0)
+            let open = if i < 480 {
+                0.0
+            } else {
+                (edge as f32 / 480.0).min(1.0)
+            };
+            (1..8).map(part).sum::<f32>() * open
         })
         .collect()
 }
@@ -117,6 +123,7 @@ struct Player {
     tx: CommandSender,
     engine: Engine,
     path: PathBuf,
+    track: TrackId,
 }
 
 impl Player {
@@ -131,6 +138,7 @@ impl Player {
             tx,
             engine,
             path,
+            track: TrackId(0),
         };
         player.sing(off);
         player
@@ -149,6 +157,7 @@ impl Player {
     /// Ein neuer Stand des Songs, wie vom Thread des Songs.
     fn load(&mut self, p: &Project, off: f32) {
         let track = p.tracks[0].id;
+        self.track = track;
         let mut slots = [None; rustdaw_engine::INSERT_SLOTS];
         slots[0] = Some((TUNE, false));
         self.out.send_inserts(vec![TrackInserts { track, slots }]);
@@ -166,6 +175,8 @@ impl Player {
             self.inbox
                 .set_insert_param(&mut self.tx, track, 0, TUNE, param, value);
         }
+        // Wie die Bruecke mit dem naechsten Bild.
+        self.inbox.deliver(&mut self.tx);
     }
 
     /// Wartet, bis Tune gelernt hat, und liefert den Wert.
@@ -176,15 +187,20 @@ impl Player {
             std::thread::sleep(Duration::from_millis(10));
             self.inbox.deliver(&mut self.tx);
         }
-        self.inbox.miss(TrackId(1), 0)
+        self.inbox.miss(self.track, 0)
     }
 
+    /// Spielt ab Anfang und ruht danach eine Sekunde, lang genug, dass die Kette schlaeft.
     fn play(&mut self) -> AudioBuffer {
+        self.play_and_rest(SR as usize)
+    }
+
+    fn play_and_rest(&mut self, rest: usize) -> AudioBuffer {
         self.tx.send(Command::Seek { tick: 0 }).unwrap();
         self.tx.send(Command::Play).unwrap();
         let out = render_aligned(&mut self.engine, SR, NOTES.len() * HALF);
         self.tx.send(Command::Stop).unwrap();
-        self.engine.render(&mut vec![0.0; SR as usize]);
+        self.engine.render(&mut vec![0.0; 2 * rest]);
         out
     }
 }
@@ -200,15 +216,24 @@ fn apart(a: &AudioBuffer, b: &AudioBuffer) -> Vec<f32> {
         .collect()
 }
 
-/// Tonhoehe der Note `n` in Halbtoenen aus der Autokorrelation.
+/// Tonhoehe der Note `n` in Halbtoenen aus der Autokorrelation. Ein Ton wiederholt sich auch
+/// nach zwei Perioden fast genau gleich, es zaehlt deshalb der kuerzeste Abstand, der so gut
+/// passt wie der beste.
 fn pitch(x: &AudioBuffer, n: usize) -> f32 {
     let from = n * HALF + HALF * 2 / 5;
     let at = |lag: usize| {
-        let x = &x.left[from..from + HALF / 3 + 400];
-        (0..HALF / 3).map(|i| x[i] * x[i + lag]).sum::<f32>()
+        let x = &x.left[from..from + HALF / 3 + 401];
+        let dot = |a: usize, b: usize| (0..HALF / 3).map(|i| x[i + a] * x[i + b]).sum::<f32>();
+        dot(0, lag) / (dot(0, 0) * dot(lag, lag)).sqrt()
     };
-    let best = (110..400).max_by(|a, b| at(*a).total_cmp(&at(*b))).unwrap();
-    let (a, b, c) = (at(best - 1), at(best), at(best + 1));
+    let all: Vec<f32> = (0..=400)
+        .map(|lag| if lag < 109 { 0.0 } else { at(lag) })
+        .collect();
+    let top = all.iter().copied().fold(0.0, f32::max);
+    let best = (110..400)
+        .find(|&l| all[l] > top - 0.01 && all[l] >= all[l - 1] && all[l] >= all[l + 1])
+        .unwrap();
+    let (a, b, c) = (all[best - 1], all[best], all[best + 1]);
     let lag = best as f32 + 0.5 * (a - c) / (a - 2.0 * b + c);
     69.0 + 12.0 * (SR as f32 / lag / 440.0).log2()
 }
@@ -237,6 +262,17 @@ fn export_and_every_playback_of_a_low_voice_are_the_same_from_the_first_note() {
         println!("Wiedergabe {take}: {apart:?}");
         assert!(apart.iter().all(|d| *d < 1e-3), "{take}: {apart:?}");
     }
+    // Sofort noch einmal, ehe die Kette schlaeft: Tune hoert dann weiter und setzt die
+    // Stimmpulse anders, die Noten stimmen trotzdem vom ersten Ton an.
+    player.play_and_rest(SR as usize / 10);
+    let again = player.play();
+    for (n, want) in NOTES.iter().enumerate() {
+        let got = pitch(&again, n);
+        assert!(
+            (got - *want as f32).abs() < 0.2,
+            "gleich noch einmal, Note {n}: {got}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -252,6 +288,20 @@ fn a_frozen_low_voice_is_right_from_the_first_note() {
         let got = pitch(&file, n);
         assert!((got - *want as f32).abs() < 0.2, "Note {n}: {got}");
     }
+    // Die Datei liegt vor Fader und Pan, sonst ist sie der Export.
+    let mix = export(&p, -0.8);
+    let gain = dot(&mix, &file) / dot(&file, &file);
+    let scaled = AudioBuffer {
+        sample_rate: SR,
+        left: file.left.iter().map(|v| v * gain).collect(),
+        right: file.right.iter().map(|v| v * gain).collect(),
+    };
+    let apart = apart(&mix, &scaled);
+    assert!(apart.iter().all(|d| *d < 1e-3), "{gain}: {apart:?}");
+}
+
+fn dot(a: &AudioBuffer, b: &AudioBuffer) -> f32 {
+    a.left.iter().zip(&b.left).map(|(a, b)| a * b).sum()
 }
 
 /// Play wartet nicht auf den Wert, und nach einer Aenderung kommt ein neuer.
@@ -310,7 +360,10 @@ fn an_edit_while_learning_only_yields_the_new_value() {
     player.load(&p, -0.8);
     let begin = Instant::now();
     while player.inbox.begun() == 0 {
-        assert!(begin.elapsed() < Duration::from_secs(60), "Thread rechnet nicht");
+        assert!(
+            begin.elapsed() < Duration::from_secs(60),
+            "Thread rechnet nicht"
+        );
         std::thread::yield_now();
     }
     player.path = dir.join("neu.wav");
