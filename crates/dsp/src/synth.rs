@@ -8,7 +8,8 @@
 //! [`Synth::change_params`] ist fuer klingende Stimmen da: stetige Werte laufen in
 //! `MORPH_SECONDS` zum Ziel, ein Wechsel von Wellenform, Filtertyp oder Stimmen Modus blendet den
 //! Synth in `DIP_SECONDS` aus und wieder ein. Zeiten der Huellkurven gelten ab ihrem naechsten
-//! Abschnitt.
+//! Abschnitt. Noten, die in der Ausblende eines Moduswechsels beginnen, starten danach im neuen
+//! Modus noch einmal.
 //!
 //! [`Synth::set_params`]: crate::synth::Synth::set_params
 //! [`Synth::change_params`]: crate::synth::Synth::change_params
@@ -205,6 +206,62 @@ enum EventKind {
     Sustain(bool),
 }
 
+/// So viele Tasten aus der Ausblende eines Moduswechsels bleiben erhalten.
+const DIP_KEYS: usize = 32;
+
+/// Eine Taste, die waehrend einer Ausblende begonnen hat.
+#[derive(Clone, Copy, Debug, Default)]
+struct DipKey {
+    note: u8,
+    velocity: f32,
+    /// Schon wieder losgelassen.
+    up: bool,
+}
+
+/// Diese Tasten in Spielreihenfolge. Ein Moduswechsel beendet alle Stimmen, sie beginnen
+/// danach neu.
+#[derive(Clone, Copy, Debug, Default)]
+struct DipKeys {
+    keys: [DipKey; DIP_KEYS],
+    len: usize,
+}
+
+impl DipKeys {
+    /// Merkt eine Taste, bei vollem Platz faellt die aelteste weg.
+    fn press(&mut self, note: u8, velocity: f32) {
+        if let Some(i) = self.as_slice().iter().position(|k| k.note == note) {
+            self.remove(i);
+        } else if self.len == DIP_KEYS {
+            self.remove(0);
+        }
+        if let Some(k) = self.keys.get_mut(self.len) {
+            *k = DipKey {
+                note,
+                velocity,
+                up: false,
+            };
+            self.len += 1;
+        }
+    }
+
+    fn remove(&mut self, i: usize) {
+        if i < self.len {
+            self.keys.copy_within(i + 1..self.len, i);
+            self.len -= 1;
+        }
+    }
+
+    fn lift(&mut self, note: u8) {
+        for k in self.keys.iter_mut().take(self.len) {
+            k.up |= k.note == note;
+        }
+    }
+
+    fn as_slice(&self) -> &[DipKey] {
+        self.keys.get(..self.len).unwrap_or_default()
+    }
+}
+
 /// Eine Stimme mit zwei Oszillatoren, Filter und zwei Huellkurven.
 #[derive(Clone, Debug)]
 struct Voice {
@@ -216,10 +273,11 @@ struct Voice {
     /// Oszillator und Filter fuer die Breite, sie laufen nur, solange sie zu hoeren ist.
     side: Oscillator,
     side_filter: Svf,
-    /// Grundfrequenz der Note in Hz, beim Gleiten unterwegs zu `goal`.
-    freq: f32,
-    goal: f32,
-    glide_ratio: f32,
+    /// Grundfrequenz der Note in Hz, beim Gleiten unterwegs zu `goal`. In f64, weil sich beim
+    /// Aufmultiplizieren je Sample die Rundung in f32 zu mehreren Cent summiert.
+    freq: f64,
+    goal: f64,
+    glide_ratio: f64,
     glide_left: u32,
     /// Rest des Falls der Tonhoehe, 1 am Anfang der Note.
     punch: f32,
@@ -256,25 +314,26 @@ impl Voice {
 
     /// Fuehrt die Stimme in `frames` zur Frequenz `hz`, 0 heisst sofort.
     fn go_to(&mut self, hz: f32, frames: u32) {
+        let hz = f64::from(hz);
         self.goal = hz;
         if frames == 0 || self.freq <= 0.0 {
             self.freq = hz;
             self.glide_left = 0;
         } else {
-            self.glide_ratio = (hz / self.freq).powf(1.0 / frames as f32);
+            self.glide_ratio = (hz / self.freq).powf(1.0 / f64::from(frames));
             self.glide_left = frames;
         }
     }
 
     /// Schaltet Gleiten und Fall der Tonhoehe ein Sample weiter und liefert die Frequenz.
     fn next_freq(&mut self, punch_semitones: f32, punch_coef: f32) -> f32 {
-        let freq = self.freq;
+        let freq = self.freq as f32;
         if self.glide_left > 0 {
             self.glide_left -= 1;
             self.freq = if self.glide_left == 0 {
                 self.goal
             } else {
-                freq * self.glide_ratio
+                self.freq * self.glide_ratio
             };
         }
         if self.punch <= 0.0 {
@@ -333,6 +392,11 @@ pub struct Synth<const N: usize> {
     dip: Option<SynthParams>,
     /// Pegel der Blende um einen solchen Wechsel, sonst 1.
     dip_gain: f32,
+    /// Tasten, die seit dem Beginn der Ausblende gedrueckt wurden.
+    dip_keys: DipKeys,
+    /// Stimmen, deren Taste schon in der Ausblende losging. Sie klingen mit dem Einblenden
+    /// an und erst danach aus, ein Bit je Stimme.
+    dip_releases: u64,
 }
 
 impl<const N: usize> Synth<N> {
@@ -355,6 +419,8 @@ impl<const N: usize> Synth<N> {
             morph: None,
             dip: None,
             dip_gain: 1.0,
+            dip_keys: DipKeys::default(),
+            dip_releases: 0,
         };
         s.set_params(&params);
         s
@@ -371,6 +437,8 @@ impl<const N: usize> Synth<N> {
         self.morph = None;
         self.dip = None;
         self.dip_gain = 1.0;
+        self.dip_keys = DipKeys::default();
+        self.release_dip_keys();
         self.params = p;
         self.apply_steps();
         for v in &mut self.voices {
@@ -455,13 +523,47 @@ impl<const N: usize> Synth<N> {
         if let Some(p) = self.dip {
             self.dip_gain -= step;
             if self.dip_gain <= 0.0 {
-                self.set_params(&p);
+                self.switch_to(&p);
                 self.dip_gain = 0.0;
             }
         } else {
             self.dip_gain = (self.dip_gain + step).min(1.0);
+            if self.dip_gain >= 1.0 {
+                self.release_dip_keys();
+            }
         }
         self.dip_gain
+    }
+
+    /// Uebernimmt am Ende der Ausblende die neuen Werte. Beendet ein neuer Stimmen Modus alle
+    /// Stimmen, beginnen die Tasten aus der Ausblende im neuen Modus noch einmal.
+    fn switch_to(&mut self, p: &SynthParams) {
+        let silenced = p.voice_mode != self.params.voice_mode;
+        let dip_keys = self.dip_keys;
+        self.set_params(p);
+        if !silenced {
+            return;
+        }
+        for key in dip_keys.as_slice() {
+            self.apply(EventKind::NoteOn {
+                note: key.note,
+                velocity: key.velocity,
+            });
+            if key.up {
+                let mask = self.key_up(key.note);
+                for (i, v) in self.voices.iter_mut().enumerate() {
+                    // Losgelassen, die naechste Note gleitet nicht von ihr.
+                    v.held &= mask & (1u64 << i) == 0;
+                }
+                self.dip_releases |= mask;
+            }
+        }
+    }
+
+    /// Laesst die Stimmen ausklingen, deren Taste schon in der Ausblende losging.
+    fn release_dip_keys(&mut self) {
+        let mask = std::mem::take(&mut self.dip_releases);
+        self.release_mask(mask);
     }
 
     /// Ob gerade Werte unterwegs sind.
@@ -473,14 +575,16 @@ impl<const N: usize> Synth<N> {
     fn finish_change(&mut self) {
         let goal = self.dip.or(self.morph.map(|(_, to, _)| to));
         if let Some(p) = goal {
-            self.set_params(&p);
+            self.switch_to(&p);
         }
         self.dip_gain = 1.0;
+        self.release_dip_keys();
     }
 
     /// Beendet alle Stimmen sofort, ohne Ausklang.
     fn silence(&mut self) {
         let _ = self.pool.all_notes_off();
+        self.dip_releases = 0;
         for (i, v) in self.voices.iter_mut().enumerate() {
             v.active = false;
             v.held = false;
@@ -541,8 +645,10 @@ impl<const N: usize> Synth<N> {
     pub fn all_notes_off(&mut self) {
         self.events.clear();
         self.late_offs = [0; 2];
+        self.dip_keys = DipKeys::default();
         let mask = self.pool.all_notes_off();
         self.release_mask(mask);
+        self.release_dip_keys();
     }
 
     /// Laesst alle klingenden Stimmen in `seconds` ausklingen, auch die schon losgelassenen,
@@ -554,6 +660,9 @@ impl<const N: usize> Synth<N> {
         // Gehaltene Stimmen gelten jetzt als losgelassen, freigegeben werden sie wie sonst am
         // Ende ihrer Huellkurve in `render_chunk`.
         let _ = self.pool.all_notes_off();
+        self.dip_keys = DipKeys::default();
+        // Die kurze Ausblende gilt auch fuer diese, ein spaeteres Loslassen verlaengert sie nicht.
+        self.dip_releases = 0;
         for v in self.voices.iter_mut().filter(|v| v.active) {
             v.held = false;
             v.amp.release_in(seconds);
@@ -587,7 +696,11 @@ impl<const N: usize> Synth<N> {
                 if self.pool.active_count() == 0 {
                     self.lfo.retrigger();
                 }
+                if self.dip.is_some() {
+                    self.dip_keys.press(note, velocity);
+                }
                 let a = self.pool.note_on(note);
+                self.dip_releases &= !(1u64 << a.voice);
                 let amount = self.params.velocity_amount;
                 let glide = self.glide_frames();
                 let Some(v) = self.voices.get_mut(a.voice) else {
@@ -616,26 +729,39 @@ impl<const N: usize> Synth<N> {
                     }
                 }
             }
-            EventKind::NoteOff { note } => match self.pool.note_off(note) {
-                NoteOff::Release(voice) => self.release_mask(1u64 << voice),
-                NoteOff::Retarget { voice, note } => {
-                    let legato = self.params.voice_mode == VoiceMode::Legato;
-                    let glide = self.glide_frames();
-                    if let Some(v) = self.voices.get_mut(voice) {
-                        v.go_to(note_to_hz(note), glide);
-                        if !legato {
-                            v.amp.gate_on();
-                            v.fenv.gate_on();
-                        }
-                    }
+            EventKind::NoteOff { note } => {
+                if self.dip.is_some() {
+                    self.dip_keys.lift(note);
                 }
-                NoteOff::Held(_) | NoteOff::Ignored => {}
-            },
+                let mask = self.key_up(note);
+                self.release_mask(mask);
+            }
             EventKind::Sustain(down) => {
                 let mask = self.pool.sustain_pedal(down);
                 self.release_mask(mask);
             }
         }
+    }
+
+    /// Laesst eine Taste los und liefert die Maske der Stimmen, die ausklingen sollen. Mono und
+    /// Legato kehren stattdessen zu einer noch gehaltenen Taste zurueck.
+    fn key_up(&mut self, note: u8) -> u64 {
+        match self.pool.note_off(note) {
+            NoteOff::Release(voice) => return 1u64 << voice,
+            NoteOff::Retarget { voice, note } => {
+                let legato = self.params.voice_mode == VoiceMode::Legato;
+                let glide = self.glide_frames();
+                if let Some(v) = self.voices.get_mut(voice) {
+                    v.go_to(note_to_hz(note), glide);
+                    if !legato {
+                        v.amp.gate_on();
+                        v.fenv.gate_on();
+                    }
+                }
+            }
+            NoteOff::Held(_) | NoteOff::Ignored => {}
+        }
+        0
     }
 
     /// Fuehrt alle Ereignisse aus, die bis `pos` faellig sind, in Eingangsreihenfolge.
@@ -1152,6 +1278,90 @@ mod tests {
         }
     }
 
+    /// Alle sechs Wechsel zwischen den Stimmen Modi.
+    fn mode_changes() -> impl Iterator<Item = (VoiceMode, VoiceMode)> {
+        const MODES: [VoiceMode; 3] = [VoiceMode::Poly, VoiceMode::Mono, VoiceMode::Legato];
+        MODES
+            .into_iter()
+            .flat_map(|a| MODES.into_iter().map(move |b| (a, b)))
+            .filter(|(a, b)| a != b)
+    }
+
+    fn in_mode(voice_mode: VoiceMode) -> SynthParams {
+        SynthParams {
+            voice_mode,
+            ..soft()
+        }
+    }
+
+    #[test]
+    fn a_note_starting_in_the_dip_sounds_after_it() {
+        for (from, to) in mode_changes() {
+            let mut s = held(in_mode(from));
+            let calm = step(&block(&mut s, 4_800).0);
+            s.change_params(&in_mode(to));
+            let mut joined = block(&mut s, 50).0;
+            s.note_on(60, 1.0, 0);
+            joined.extend(block(&mut s, 9_600).0);
+            assert_eq!(s.active_voices(), 1, "{from:?} {to:?}");
+            let pitch = hz(&joined[4_800..]);
+            assert!((pitch - 261.6).abs() < 1.0, "{from:?} {to:?}: {pitch}");
+            assert!(step(&joined) < calm * 3.0, "{from:?} {to:?}: Knacken");
+            s.note_off(60, 0);
+            block(&mut s, 9_600);
+            assert_eq!(s.active_voices(), 0, "{from:?} {to:?}: haengt");
+        }
+    }
+
+    #[test]
+    fn a_note_tapped_in_the_dip_still_sounds_and_ends() {
+        for (from, to) in mode_changes() {
+            let mut s = held(in_mode(from));
+            let calm = step(&block(&mut s, 4_800).0);
+            s.change_params(&in_mode(to));
+            s.note_on(60, 1.0, 20);
+            s.note_off(60, 60);
+            let (x, _) = block(&mut s, 9_600);
+            // Die Blende endet nach 192 Samples, die Release dauert 50 ms.
+            assert!(energy(&x[250..1_500]) > 0.5, "{from:?} {to:?}: stumm");
+            assert!(step(&x) < calm * 3.0, "{from:?} {to:?}: Knacken");
+            assert_eq!(s.active_voices(), 0, "{from:?} {to:?}: haengt");
+        }
+    }
+
+    #[test]
+    fn keys_pressed_in_the_dip_form_a_line_in_the_new_mode() {
+        for to in [VoiceMode::Mono, VoiceMode::Legato] {
+            let mut s = held(soft());
+            s.change_params(&in_mode(to));
+            s.note_on(60, 1.0, 0);
+            s.note_on(64, 1.0, 10);
+            block(&mut s, 2_400);
+            assert_eq!(s.active_voices(), 1, "{to:?}");
+            s.note_off(64, 0);
+            block(&mut s, 2_400);
+            assert_eq!(s.active_voices(), 1, "{to:?}: 60 ist noch gehalten");
+            s.note_off(60, 0);
+            block(&mut s, 9_600);
+            assert_eq!(s.active_voices(), 0, "{to:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_in_the_dip_also_drops_the_new_note() {
+        type Cut = fn(&mut Synth<4>);
+        let cuts: [Cut; 2] = [|s| s.all_notes_off(), |s| s.release_all_in(0.002)];
+        for cut in cuts {
+            let mut s = held(soft());
+            s.change_params(&in_mode(VoiceMode::Mono));
+            s.note_on(60, 1.0, 0);
+            block(&mut s, 50);
+            cut(&mut s);
+            block(&mut s, 9_600);
+            assert_eq!(s.active_voices(), 0);
+        }
+    }
+
     /// Frequenz aus den Nulldurchgaengen.
     fn hz(x: &[f32]) -> f32 {
         let up: Vec<usize> = (1..x.len())
@@ -1183,6 +1393,33 @@ mod tests {
         s.note_on(45, 1.0, 0);
         let (x, _) = block(&mut s, 4_800);
         assert!((hz(&x) - 110.0).abs() < 2.0, "ohne Gleiten: {}", hz(&x));
+    }
+
+    #[test]
+    fn a_long_glide_stays_on_its_path() {
+        for sample_rate in [48_000.0f32, 96_000.0, 192_000.0] {
+            for (from, to) in [(36, 84), (84, 36), (60, 61)] {
+                let (from, to) = (note_to_hz(from), note_to_hz(to));
+                for seconds in [1.0f32, 10.0] {
+                    let frames = (seconds * sample_rate) as u32;
+                    let mut v = Voice::new(sample_rate);
+                    v.go_to(from, 0);
+                    v.go_to(to, frames);
+                    let octaves = (f64::from(to) / f64::from(from)).log2();
+                    let mut worst = 0.0f64;
+                    for i in 0..=frames {
+                        let freq = f64::from(v.next_freq(0.0, 0.0));
+                        let way = f64::from(i) / f64::from(frames);
+                        let ideal = f64::from(from) * (octaves * way).exp2();
+                        worst = worst.max((1_200.0 * (freq / ideal).log2()).abs());
+                    }
+                    assert!(
+                        worst < 0.01,
+                        "{sample_rate} {from} {to} {seconds}: {worst} Cent"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
