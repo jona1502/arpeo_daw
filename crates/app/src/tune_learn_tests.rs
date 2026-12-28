@@ -285,6 +285,42 @@ fn playback_starts_at_once_and_learns_again_after_an_edit() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Ein anderes Projekt kann dieselben Kennungen und Längen haben, nur die Datei ist eine andere.
+#[test]
+fn another_file_behind_the_same_numbers_is_learned_again() {
+    let dir = dir("datei");
+    let p = song();
+    let mut player = Player::new(&dir, -0.8);
+    player.load(&p, -0.8);
+    assert_eq!(player.wait(), Some(-0.8));
+    player.path = dir.join("andere.wav");
+    player.sing(0.4);
+    player.load(&p, 0.4);
+    assert!(!player.inbox.has_learned(), "neu zu fragen");
+    assert_eq!(player.wait(), Some(0.4));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Die Aufnahme ändert sich, während der Thread sie noch rechnet: nur der neue Stand zählt.
+#[test]
+fn an_edit_while_learning_only_yields_the_new_value() {
+    let dir = dir("waehrend");
+    let mut p = song();
+    let mut player = Player::new(&dir, -0.8);
+    player.load(&p, -0.8);
+    let begin = Instant::now();
+    while player.inbox.begun() == 0 {
+        assert!(begin.elapsed() < Duration::from_secs(60), "Thread rechnet nicht");
+        std::thread::yield_now();
+    }
+    player.path = dir.join("neu.wav");
+    player.sing(0.4);
+    p.tracks[0].clips[0].length = Tick(TICKS - 10);
+    player.load(&p, 0.4);
+    assert_eq!(player.wait(), Some(0.4));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn what_cannot_be_known_stays_open() {
     let p = song();
@@ -315,6 +351,16 @@ fn what_cannot_be_known_stays_open() {
     };
     assert_eq!(lane(0, "Grundton"), [None]);
     assert_eq!(lane(0, "Mix"), [Some(-0.8)]);
+}
+
+/// Ein abgebrochener Export lernt nichts mehr.
+#[test]
+fn a_cancelled_pass_learns_nothing() {
+    let p = song();
+    let mut inserts = [(p.tracks[0].id, vec![tune(0)])];
+    let mut audio = memory(voice(-0.8));
+    learn_all(&p, &timing(), SR, &mut inserts, &mut audio, &|| false);
+    assert_eq!(inserts[0].1[0].miss, None);
 }
 
 /// Was hinter Tune liegt und was man nicht hoert, loest kein neues Lernen aus.
