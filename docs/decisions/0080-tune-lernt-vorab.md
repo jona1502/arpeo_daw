@@ -1,6 +1,6 @@
 # 0080 Tune lernt den Versatz vorab
 
-Status: angenommen. Berührt weder `model` noch `protocol`. Ergänzt `dsp` um `RackEffect::set_miss`, `engine` um den Befehl `SetInsertMiss` und `app` um `tune_learn`. Baut auf [0075](0075-tune-melodie.md) auf.
+Status: angenommen. Berührt weder `model` noch `protocol`. Ergänzt `dsp` um `RackEffect::set_miss`, `engine` um den Befehl `SetInsertMiss`, `ui` um `project_replaced` und `app` um `tune_learn`. Baut auf [0075](0075-tune-melodie.md) auf.
 
 Tune lernt beim Hören, wie weit jemand dauerhaft daneben singt. Dafür braucht es ein paar Töne, die bis dahin auf der falschen Note landen. Export und Einfrieren beginnen immer mit einer frischen Instanz und klangen deshalb anders als die zweite Wiedergabe.
 
@@ -10,6 +10,7 @@ Tune lernt beim Hören, wie weit jemand dauerhaft daneben singt. Dafür braucht 
 * **Nichts wird gespeichert.** Der Wert folgt aus Aufnahme und Reglern und wird neu bestimmt. Die Projektdatei bleibt gleich.
 * **Export und Einfrieren** lernen vor dem Rendern. Ein abgebrochener Export bricht auch das Lernen ab.
 * **Wiedergabe** lernt in einem eigenen Thread. Play wartet nicht: bis der Wert da ist, lernt Tune wie bisher. Gefragt wird neu, wenn sich Clips, Dateien, Tempo, Effekte vor Tune oder die Tonart ändern. Ein laufender Durchlauf zum alten Stand bricht ab, seine Antwort zählt nicht. Bei anderen Clips gilt der alte Wert bis zur Antwort, bei anderer Tonart sofort nicht mehr.
+* **Projektwechsel.** Spur und Platz heißen im nächsten Projekt wieder gleich. Die Oberfläche meldet Öffnen, Neu und Demo (`EngineLink::project_replaced`), gelernte Werte und laufende Aufträge fallen sofort weg. Jeder Stand des Songs trägt die Nummer des Projekts, ein noch unterwegs befindlicher alter Stand fragt nicht mehr.
 * **Audio Thread.** Er bekommt nur `SetInsertMiss` mit einer Zahl, ohne Allokation und Sperre.
 * **Kein Wert** bei Tonart "Auto", Melodie als Ziel, einer Lane auf der Tonart, ohne Audio Clips auf der Spur, auf Bussen und Master. Dann bleibt alles beim Lernen beim Hören.
 * **Mehrere Stimmen.** Widerspricht das Gehörte dem Wert klar, gilt das Gehörte.
