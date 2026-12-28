@@ -10,6 +10,7 @@ pub mod eq_plot;
 pub mod fx_layout;
 pub mod gr_meter;
 pub mod preset_panel;
+pub mod sample_view;
 pub mod send;
 pub mod tone_view;
 pub mod track_settings;

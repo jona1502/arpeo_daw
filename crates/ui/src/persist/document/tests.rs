@@ -151,3 +151,27 @@ fn only_the_name_does_not_count_as_a_change() {
     now.assets[0].path = PathBuf::from("/anders.wav");
     assert!(changed(&saved, &now));
 }
+
+#[test]
+fn the_file_of_a_sampler_is_saved_and_kept_even_when_it_is_missing() {
+    use rustdaw_model::{Instrument, InstrumentKind};
+    let mut assets = AssetTable::new();
+    let sample = assets.register(info("/s/Audio Files/808.wav"));
+    let mut p = Project::new("t");
+    let id = p.next_track_id();
+    let mut t = Track::new(id, "808", Rgb(1, 2, 3), TrackKind::Midi);
+    t.instrument = Some(Instrument {
+        kind: InstrumentKind::Sampler,
+        values: vec![1.0],
+        sample: Some(sample),
+    });
+    p.tracks.push(t);
+    let values = FxValues::default();
+    let doc = build(&parts(&p, &assets, &values));
+    assert_eq!(doc.assets.len(), 1, "ohne Clip, nur der Sampler nutzt sie");
+    // Beim Öffnen fehlt die Datei: Eintrag, Pfad und Klang bleiben.
+    let table = asset_table(&doc, Vec::new());
+    let again = build(&parts(&doc.project, &table, &values));
+    assert_eq!(again.assets, doc.assets);
+    assert_eq!(again.project.tracks[0].instrument, p.tracks[0].instrument);
+}
