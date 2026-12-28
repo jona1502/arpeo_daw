@@ -20,13 +20,15 @@ use crate::comp_curve::{self, CURVE_MAX_DB, CURVE_MIN_DB, CompShape};
 use crate::design::POPUP_RADIUS;
 use crate::fx_look::{
     CARD_PAD, CURVE_H, Display, Field, GAP, ITEM_GAP, Item, Plan, REDUCTION_H, SIMPLE_W, Shape,
-    SimplePlan, TITLE_H, Width, shown_order, shown_spec, span_w,
+    SimplePlan, TITLE_H, VOICE_H, Width, shown_order, shown_spec, span_w,
 };
 use crate::fx_params::{Control, EQ_BANDS, FxKind, eq_band_name};
 use crate::fx_values::{FxValues, eq_settings};
 use crate::instrument::is_instrument;
 use crate::layer;
 use crate::midi_learn::ControlTarget;
+use crate::popup::echo_row::EchoRow;
+use crate::popup::effect_cables::SidechainPick;
 use crate::popup::effect_logic::{EQ_WINDOW_H, EQ_WINDOW_W, Key};
 use crate::popup::eq_plot::{EqPlot, EqPlotEvent};
 use crate::popup::fx_layout::{
@@ -34,7 +36,9 @@ use crate::popup::fx_layout::{
     switch,
 };
 use crate::popup::gr_meter::GrMeter;
+use crate::popup::tone_view::tone_curve_view;
 use crate::popup::tune_view::{LiveSwitch, NoteLine, TuneEvent, TuneView};
+use crate::popup::voice_pad_view::{VoicePad, VoicePadEvent};
 use crate::sat_curve::{self, SatShape};
 use crate::shell::Shell;
 use crate::shell::midi_learn::with_midi_menu;
@@ -81,6 +85,10 @@ pub struct KnobSet {
     lists: Vec<Option<Entity<Dropdown>>>,
     /// Beim EQ die Kurve mit Spektrum und Knoten (ADR 0050).
     pub(crate) plot: Option<Entity<EqPlot>>,
+    /// Bei Pitch das XY Feld für Tonhöhe und Formant.
+    pad: Option<Entity<VoicePad>>,
+    /// Bei Delay und Bandecho die Notenwerte für die Zeit.
+    echo: Option<Entity<EchoRow>>,
     /// Die Absenkung bei Effekten mit Dynamik (ADR 0067).
     pub(crate) meter: Option<Entity<GrMeter>>,
     /// Beim Tune Fenster Live Anzeige, Tonart und Klaviatur (ADR 0070).
@@ -89,6 +97,8 @@ pub struct KnobSet {
     pub(crate) note: Option<Entity<NoteLine>>,
     /// Der Schalter "Live" neben der Hauptwahl mit seinem Engine Index.
     live: Option<(usize, Entity<LiveSwitch>)>,
+    /// Die Auswahl der Spur, auf die der Detektor hört.
+    pub(crate) sidechain: Option<SidechainPick>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -202,6 +212,25 @@ impl KnobSet {
             ));
             plot
         });
+        let pad = (plan.display == Display::Voice)
+            .then(|| VoicePad::new(kind, values, *theme))
+            .flatten()
+            .map(|pad| {
+                let pad = cx.new(|_| pad);
+                // Wie bei der Kurve des EQ, damit auch die Regler darunter folgen.
+                subscriptions.push(cx.subscribe(
+                    &pad,
+                    move |shell: &mut Shell, _, event: &VoicePadEvent, cx| {
+                        let VoicePadEvent::Param { index, value } = *event;
+                        shell.set_inspector_param(key, kind, index, value, cx);
+                    },
+                ));
+                pad
+            });
+        let echo = plan
+            .echo
+            .then(|| EchoRow::new(key, kind, &knobs, *theme, cx))
+            .flatten();
         let meter = kind
             .reduction_range()
             .map(|range| cx.new(|_| GrMeter::new(range, *theme)));
@@ -217,10 +246,13 @@ impl KnobSet {
             knobs,
             lists,
             plot,
+            pad,
+            echo,
             meter,
             tune,
             note,
             live,
+            sidechain: kind.takes_key().then(|| SidechainPick::new(key, theme, cx)),
             _subscriptions: subscriptions,
         };
         set.set_advanced(advanced, cx);
@@ -303,13 +335,22 @@ impl KnobSet {
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_theme(*theme, cx));
         }
+        if let Some(pad) = &self.pad {
+            pad.update(cx, |p, cx| p.set_theme(*theme, cx));
+        }
+        if let Some(echo) = &self.echo {
+            echo.update(cx, |e, cx| e.set_theme(*theme, cx));
+        }
         if let Some(meter) = &self.meter {
             meter.update(cx, |m, cx| m.set_theme(*theme, cx));
+        }
+        if let Some(pick) = &self.sidechain {
+            pick.set_theme(theme, cx);
         }
     }
 
     /// Zeigt den Wert `value` des Parameters `index` auch dort, wo kein Drehregler steht: in der
-    /// Kurve des EQ, in der Ansicht von Tune und in einer Liste.
+    /// Kurve des EQ, in der Ansicht von Tune, im XY Feld und in einer Liste.
     pub fn sync_plot(&self, index: usize, value: f32, cx: &mut Context<Shell>) {
         if let Some(Some(list)) = self.lists.get(index) {
             let at = listed(self.kind, index, Some(value));
@@ -320,6 +361,9 @@ impl KnobSet {
         }
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_value(index, value, cx));
+        }
+        if let Some(pad) = &self.pad {
+            pad.update(cx, |p, cx| p.set_value(index, value, cx));
         }
     }
 
@@ -484,9 +528,11 @@ pub fn fx_body(
             .live
             .clone()
             .map(|(index, live)| midi(index, tight(), live.into_any_element()));
+        let echo = set.echo.clone().map(IntoElement::into_any_element);
         let heads = vec![
             main.into_iter().chain(live).collect(),
             tune.into_iter().collect(),
+            echo.into_iter().collect(),
         ];
         let meter = set
             .meter
@@ -522,6 +568,10 @@ pub fn fx_body(
     let width = span_w(plan.width.columns());
     let display = match plan.display {
         Display::Tune => set.tune.as_ref().map(|t| t.clone().into_any_element()),
+        Display::Voice => set.pad.as_ref().map(|pad| {
+            let pad = pad.clone().into_any_element();
+            display(width, VOICE_H, pad, theme)
+        }),
         Display::Compressor => {
             let head = compressor_head(&current, set.meter.as_ref(), theme);
             Some(display(width, CURVE_H, head, theme))
@@ -532,6 +582,10 @@ pub fn fx_body(
         }
         Display::Saturation => {
             let curve = saturation_curve(&current, theme);
+            Some(display(width, CURVE_H, curve, theme))
+        }
+        Display::Tone => {
+            let curve = tone_curve_view(kind, &current, width, theme);
             Some(display(width, CURVE_H, curve, theme))
         }
         Display::Auto => set.meter.as_ref().map(|meter| {
@@ -554,6 +608,7 @@ pub fn fx_body(
         .gap(px(GAP))
         .children(main)
         .children(display)
+        .children(set.echo.clone())
         .children(rows)
         .into_any_element()
 }

@@ -8,6 +8,8 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use rustdaw_plugins::private_fs;
+
 use crate::input_channels::InputChannels;
 
 /// Die gemerkte Auswahl. `None` heißt Standard.
@@ -198,7 +200,7 @@ pub fn default_path() -> Option<PathBuf> {
 /// Liest die Datei. Fehlt sie, ist das die Voreinstellung ohne Warnung. Lässt sie sich nicht
 /// lesen oder ist sie kein Text, ist es die Voreinstellung mit einer Warnung.
 pub fn load(path: &Path) -> Loaded {
-    match std::fs::read_to_string(path) {
+    match private_fs::read_to_string(path) {
         Ok(text) => parse(&text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Loaded::default(),
         Err(err) => Loaded {
@@ -215,8 +217,8 @@ pub fn load(path: &Path) -> Loaded {
 /// [`rustdaw_plugins::private_fs::write_atomic`]. Fremde Zeilen der Datei bleiben erhalten.
 pub fn save(path: &Path, conf: &AudioConf) -> std::io::Result<()> {
     // Eine Datei, die sich nicht lesen lässt, wird ersetzt wie bisher.
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
-    rustdaw_plugins::private_fs::write_atomic(path, render_onto(&existing, conf).as_bytes())
+    let existing = private_fs::read_to_string(path).unwrap_or_default();
+    private_fs::write_atomic(path, render_onto(&existing, conf).as_bytes())
 }
 
 #[cfg(test)]

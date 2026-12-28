@@ -296,6 +296,7 @@ mod tests {
                 cables: Default::default(),
                 instrument: true,
             }),
+            sidechain: None,
         };
         assert_eq!(builtin(&p.tracks[0]), None);
         assert_eq!(name(&p.tracks[0]), Some("Orgel"));

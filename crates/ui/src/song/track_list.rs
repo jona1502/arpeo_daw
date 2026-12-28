@@ -31,6 +31,7 @@ use crate::pages::song::{InsertMenu, SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
+use crate::song::insert_fit;
 use crate::song::inserts::{self, chip_menu, is_bypassed};
 use crate::song::lane_rows::{LanesShown, has_add_row, visible_lanes, visible_master_lanes};
 use crate::song::lane_rows_view;
@@ -774,7 +775,8 @@ fn row(
         .w(px(cols.inserts))
         .h_full()
         .pl(px(INSERTS_PAD_L))
-        .overflow_hidden();
+        .overflow_hidden()
+        .debug_selector(move || format!("insert-cell-{}", id.0));
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
     } else if collapsed {
@@ -786,17 +788,33 @@ fn row(
             .count();
         insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
     } else {
-        for (cell, name) in insert_cells(track, inserts).into_iter().enumerate() {
+        let names = insert_cells(track, inserts);
+        let fit = insert_fit::fit(&names, cols.inserts);
+        if let Some(fit) = fit {
+            insert_cell = insert_cell.pl(px(fit.pad_l)).gap(px(fit.gap));
+        }
+        for (cell, name) in names.into_iter().enumerate() {
             let Some(slot) = inserts::slot_of_cell(inserts, cell) else {
                 continue;
             };
             insert_cell = match name {
                 // Eingefroren wirken die Inserts nicht (ADR 0043), die Chips liegen gedämpft.
                 Some(name) => insert_cell.child(
-                    slot_widgets::insert_chip(id, slot, name, is_bypassed(track, slot), &t, cx)
-                        .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY)),
+                    slot_widgets::insert_chip(
+                        id,
+                        slot,
+                        name,
+                        is_bypassed(track, slot),
+                        fit,
+                        &t,
+                        cx,
+                    )
+                    .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY)),
                 ),
-                None => insert_cell.child(slot_widgets::insert_plus(id, slot, &t, cx)),
+                None => insert_cell.child(slot_widgets::size_plus(
+                    slot_widgets::insert_plus(id, slot, &t, cx),
+                    fit,
+                )),
             };
         }
     }
@@ -1258,6 +1276,7 @@ mod tests {
                     name: (*plugin).to_string(),
                     bypass: false,
                     external: None,
+                    sidechain: None,
                 };
             }
             for (slot, (target, level_db)) in t.sends.iter_mut().zip(sends) {
@@ -1423,11 +1442,13 @@ mod tests {
             name: "Limiter".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         t.inserts[4] = Slot::Plugin {
             name: "Sat".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         assert_eq!(
             insert_cells(&t, SlotWindow::AE),

@@ -1,4 +1,6 @@
 //! Song Seite: oben die Werkzeugleiste, darunter links die Spurliste und rechts die Zeitleiste.
+//! Dieselbe Seite hängt auch oben auf der Beat Seite, dort eingeklappt
+//! ([`SongPage::set_compact`]).
 //!
 //! Die Seite besitzt das Projekt (ADR 0010). Änderungen der Spurliste (M, S, Rec) wendet sie
 //! sofort an und meldet sie als [`SongEvent`], die Shell legt sie in ihre Historie.
@@ -15,7 +17,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -30,7 +32,7 @@ use rustdaw_model::{ClipId, Project, Rgb, Tick, TrackId, TrackKind};
 use rustdaw_protocol::Event;
 
 use crate::design::{CHORD_LANE_H, RULER_H, TEMPO_LANE_H, TRACK_HEADER_H};
-use crate::dnd::is_midi_path;
+use crate::dnd::{is_midi_path, is_song_file};
 use crate::history::{AddTrackEdit, Edit, SetTrackColorEdit, TrackFlag, TrackFlagEdit};
 use crate::midi_learn::ControlTarget;
 use crate::mixer::FADER_RESET_DB;
@@ -41,6 +43,7 @@ use crate::song::clip_load::ClipLoads;
 use crate::song::colors::{next_free_color, set_color_edit};
 use crate::song::comp_guard::{admit, admit_group};
 use crate::song::demo::{empty_project, loaded};
+use crate::song::folders::expand_folders;
 use crate::song::freeze::{FrozenTracks, NoFreezer, TrackFreezer, apply};
 use crate::song::import::{
     Anchor, AssetTable, AudioProbe, DropTarget, ImportAudioEdit, ImportReport, NoProbe,
@@ -61,6 +64,7 @@ use crate::song::retime::{Retimed, Retimer};
 use crate::song::send_overlay::SendsView;
 use crate::song::send_track::new_send_edit;
 use crate::song::sends::{AddSendTrackEdit, SetSendEdit};
+use crate::song::stems::song_files;
 use crate::song::stretch::{
     ClipStretcher, NoStretcher, StretchAlgo, plan_stretch, stretch_ratio, stretched_file_name,
 };
@@ -115,6 +119,7 @@ mod master;
 mod midi;
 mod pads;
 mod project;
+mod stems;
 mod takes;
 mod tempo;
 mod transients;
@@ -368,6 +373,8 @@ pub struct SongPage {
     tempo_bpm: f32,
     /// Führt Audio bei einem Tempo Wechsel nach.
     retimer: Retimer,
+    /// Hinweis zu den Ordnern der letzten Ablage.
+    import_note: Option<String>,
     /// Die Clips des letzten Audio Imports, für die Ausrichtung nach der Tempo Erkennung.
     imported: Vec<ClipId>,
     /// Die gewählte Spur (Klick auf den Spurkopf).
@@ -428,6 +435,8 @@ pub struct SongPage {
     row_control: bool,
     /// Der laufende Druck auf eine Spurzeile und ob er einen Knopf traf, bis zum Klick.
     row_press: Option<(TrackId, bool)>,
+    /// Die Seite steht auf der Beat Seite: Inserts und Sends sind eingeklappt (nur Anzeige).
+    compact: bool,
     /// Erkennt die Einsätze der Audio Dateien, die app speist sie ein. Vorgabe: findet nichts.
     transient_detector: Arc<dyn TransientDetector>,
     /// Ergebnisse der Erkennung je Datei und Empfindlichkeitsstufe.
@@ -506,6 +515,7 @@ impl SongPage {
             freezing: HashSet::new(),
             tempo_bpm: 120.0,
             retimer: Retimer::default(),
+            import_note: None,
             imported: Vec::new(),
             project,
             insert_window: SlotWindow::default(),
@@ -547,6 +557,7 @@ impl SongPage {
             sidebar: Sidebar::default(),
             row_control: false,
             row_press: None,
+            compact: false,
             transient_detector: Arc::new(NoTransientDetector),
             transient_cache: Rc::new(RefCell::new(TransientCache::default())),
             transient_on: false,
@@ -556,6 +567,12 @@ impl SongPage {
             chord_choice: None,
             transient_sensitivity: sensitivity_of(DEFAULT_STEP),
         }
+    }
+
+    /// Die Zeitleiste, damit Tests ihre Lage und Ansicht lesen.
+    #[cfg(test)]
+    pub(crate) fn timeline(&self) -> &Entity<TimelineView> {
+        &self.timeline
     }
 
     /// Das Projekt der Seite.
@@ -731,6 +748,7 @@ impl SongPage {
     /// (`target.keep_track`) kommen die Clips wie früher auf die Zielspur und darunter, MIDI
     /// und Send Spuren lehnen dann ab. Die Dateien werden im Hintergrund gelesen, danach folgt
     /// ein einziger Edit ([`SongEvent::ImportAudio`]) und eine Meldung ([`SongEvent::Status`]).
+    /// Ein Ordner steht für die Audio Dateien darin (siehe [`expand_folders`]).
     /// MIDI Dateien darunter gehen ihren eigenen Weg (siehe [`SongPage::import_midi`]).
     pub fn import_files(
         &mut self,
@@ -750,6 +768,42 @@ impl SongPage {
             cx.emit(SongEvent::Status(ImportReport::default().message()));
             return;
         }
+        self.import_note = None;
+        // Was keine Datei der Song Seite ist, kann ein Ordner sein. Nachsehen braucht die Platte.
+        if paths.iter().all(|p| is_song_file(p)) {
+            self.import_expanded(paths, target, cx);
+            return;
+        }
+        self.background_job(
+            async move { expand_folders(paths) },
+            move |page, found, cx| {
+                page.import_note = found.note;
+                if found.paths.is_empty() {
+                    let note = page.take_import_note().unwrap_or_default();
+                    cx.emit(SongEvent::Status(note));
+                } else {
+                    page.import_expanded(found.paths, target, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Der Hinweis zu den Ordnern der letzten Ablage, einmal: er gehört an ihre letzte Meldung.
+    pub fn take_import_note(&mut self) -> Option<String> {
+        self.import_note.take()
+    }
+
+    /// `message` mit dem Hinweis zu den Ordnern.
+    fn noted(&self, message: String) -> String {
+        match &self.import_note {
+            Some(note) => format!("{message}, {note}"),
+            None => message,
+        }
+    }
+
+    /// Wie [`SongPage::import_files`], ohne Ordner.
+    fn import_expanded(&mut self, paths: Vec<PathBuf>, target: DropTarget, cx: &mut Context<Self>) {
         if paths.iter().any(|p| is_midi_path(p)) {
             let (midi, audio) = paths.into_iter().partition(|p| is_midi_path(p));
             self.import_midi(midi, audio, target, cx);
@@ -921,9 +975,19 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         let first = self.project.tracks.iter().all(|t| t.clips.is_empty());
-        let start = |seconds| drop_start(first, target, seconds);
+        let durations = probed.iter().filter_map(|p| {
+            let info = p.result.as_ref().ok()?;
+            Some((p.path.clone(), info.duration_seconds))
+        });
+        // Stems eines Songs beginnen gemeinsam, auch kurze.
+        let song = song_files(durations, self.bar_beats());
+        let start = |path: &Path, seconds| {
+            let first = first || song.iter().any(|p| p == path);
+            drop_start(first, target, seconds)
+        };
         let report = self.place_audio(probed, target, start, cx);
-        cx.emit(SongEvent::Status(report.message()));
+        // Folgt noch eine Auswertung, hängt die Shell den Hinweis an deren Meldung.
+        cx.emit(SongEvent::Status(self.noted(report.message())));
         if !report.file_paths.is_empty() {
             cx.emit(SongEvent::AudioImported(report.file_paths));
         }
@@ -935,7 +999,7 @@ impl SongPage {
         &mut self,
         probed: Vec<crate::song::import::Probed>,
         target: DropTarget,
-        start: impl Fn(f64) -> Tick,
+        start: impl Fn(&Path, f64) -> Tick,
         cx: &mut Context<Self>,
     ) -> ImportReport {
         let plan = plan_import_at(
@@ -1465,7 +1529,7 @@ impl SongPage {
         }
         let clicked = self
             .sidebar
-            .click(self.view.mode, track, on_control, click_count);
+            .click(self.shown_view().mode, track, on_control, click_count);
         if clicked | self.sidebar.follow_selection(Some(track)) {
             cx.notify();
         }
@@ -1480,6 +1544,24 @@ impl SongPage {
     /// Die Ansicht der Spurliste.
     pub fn track_view(&self) -> TrackView {
         self.view
+    }
+
+    /// Klappt Inserts und Sends für die Beat Seite ein oder stellt die gewählte Ansicht wieder
+    /// her. Nur Anzeige: weder die Wahl noch die Breiten noch die Einstellung ändern sich.
+    pub fn set_compact(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.compact != on {
+            self.compact = on;
+            cx.notify();
+        }
+    }
+
+    /// Die Ansicht, wie sie jetzt gezeichnet wird.
+    fn shown_view(&self) -> TrackView {
+        if self.compact {
+            TrackView::FOLDED
+        } else {
+            self.view
+        }
     }
 
     /// Setzt die Ansicht der Spurliste (gemerkte Einstellung beim Start), ohne Meldung.
@@ -1527,11 +1609,11 @@ impl SongPage {
         self.change_track_view(view, cx);
     }
 
-    /// Die Spur der offenen Seitenleiste.
+    /// Die Spur der offenen Seitenleiste. Auf der Beat Seite ist sie nicht zu sehen.
     pub fn sidebar_track(&self) -> Option<TrackId> {
         self.sidebar
             .track()
-            .filter(|id| self.project.track(*id).is_some())
+            .filter(|id| !self.compact && self.project.track(*id).is_some())
     }
 
     /// Schließt die Seitenleiste (Kreuz in ihrem Kopf).
@@ -1548,7 +1630,7 @@ impl SongPage {
         if event.keystroke.key != "escape" {
             return;
         }
-        let focused = self.list_focus.is_focused(window);
+        let focused = self.list_focus.is_focused(window) && !self.compact;
         if self.sidebar.escape(self.menu.is_open(), focused) {
             cx.stop_propagation();
             cx.notify();
@@ -1869,13 +1951,14 @@ impl SongPage {
     /// Die gemerkten Spaltenbreiten, auf die Seite geklemmt. Ausgeblendete Spalten behalten
     /// ihre Breite.
     fn stored_widths(&self) -> ColumnWidths {
-        self.cols.clamped_shown(self.view.shown(), self.avail_w())
+        self.cols
+            .clamped_shown(self.shown_view().shown(), self.avail_w())
     }
 
     /// Die Spaltenbreiten, wie sie jetzt gezeichnet werden: die gezogenen, auf die Seite
     /// geklemmt, ausgeblendete Spalten 0 breit.
     pub fn column_widths(&self) -> ColumnWidths {
-        self.stored_widths().visible(self.view.shown())
+        self.stored_widths().visible(self.shown_view().shown())
     }
 
     /// Gibt der Zeitleiste die Zeilenhöhen, die zu den eingeklappten Spuren passen, und
@@ -1914,7 +1997,7 @@ impl SongPage {
     /// beginnt das Ziehen.
     fn border_down(&mut self, border: Border, event: &MouseDownEvent, cx: &mut Context<Self>) {
         let current = self.stored_widths();
-        let shown = self.view.shown();
+        let shown = self.shown_view().shown();
         if event.click_count >= 2 {
             self.col_drag = None;
             self.cols = current
@@ -2032,9 +2115,18 @@ impl SongPage {
             .update(cx, |timeline, cx| timeline.set_edit_mode(mode, cx));
     }
 
-    /// Übernimmt eine offene Eingabe der Zeitleiste, bevor die Seite verschwindet. Sonst stünde
-    /// sie beim Zurückkehren ohne Fokus da.
+    /// Übernimmt offene Eingaben und schließt Menüs, bevor die Zeitleiste verschwindet oder auf
+    /// der anderen Seite steht. Sonst stünden sie dort ohne Fokus oder an der falschen Stelle.
     pub fn finish_timeline_input(&mut self, cx: &mut Context<Self>) {
+        self.commit_rename(cx);
+        self.close_menu(cx);
+        self.close_insert_menu(cx);
+        self.close_color_picker(cx);
+        self.close_master_menu(cx);
+        self.close_master_auto_menu(cx);
+        self.close_lane_menu(cx);
+        self.drag = None;
+        self.col_drag = None;
         self.timeline
             .update(cx, |timeline, cx| timeline.finish_editing(cx));
     }
@@ -2265,7 +2357,8 @@ impl Render for SongPage {
         if let Some(focus) = self.pending_focus.take() {
             window.focus(&focus, cx);
         }
-        self.sync_send_overlay(self.menu.is_open(), window, cx);
+        // Auf der Beat Seite gibt es keine Send Felder, ein offenes Send Fenster geht dort zu.
+        self.sync_send_overlay(self.menu.is_open() || self.compact, window, cx);
         let send_ui = self.sends.ui();
         if self.focus_pending {
             self.focus_pending = false;
@@ -2384,7 +2477,7 @@ impl Render for SongPage {
         let dragging = self.col_drag.map(|d| d.border);
         let mut handles = Vec::new();
         let mut separators = Vec::new();
-        for &border in borders(self.view.shown()) {
+        for &border in borders(self.shown_view().shown()) {
             let id = match border {
                 Border::TrackInserts => "track-col-handle-1",
                 Border::InsertsSends => "track-col-handle-2",
@@ -2446,12 +2539,11 @@ impl Render for SongPage {
                 cx.listener(|page, event: &ScrollEvent, _window, cx| page.on_list_wheel(event, cx)),
             )
             // Neben dem Lineal der Zeitleiste: die Schalter der Ansicht.
-            .child(track_sidebar::view_controls(
-                &t,
-                self.view,
-                cols.total(),
-                cx,
-            ))
+            .child(if self.compact {
+                track_sidebar::empty_controls(&t)
+            } else {
+                track_sidebar::view_controls(&t, self.view, cols.total(), cx)
+            })
             .child(header)
             .child(master_row)
             // Die Zeilen liegen in einem Rahmen, der sie abschneidet. Die Scroll Position kommt
@@ -2570,7 +2662,13 @@ impl Render for SongPage {
                             .bg(Hsla::from(t.background))
                             .flex()
                             .flex_col()
-                            .child(div().flex_1().min_h_0().child(self.timeline.clone()))
+                            .child(
+                                div()
+                                    .debug_selector(|| "song-timeline".into())
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(self.timeline.clone()),
+                            )
                             .when(self.overview_on, |d| d.child(self.overview.clone())),
                     ),
             )
@@ -2585,7 +2683,9 @@ impl Render for SongPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::design::INSERTS_W;
     use crate::song::demo::demo_project;
+    use crate::song::track_layout::MIN_INSERTS_W;
     use gpui::TestAppContext;
 
     /// Eine Seite mit dem Demo Projekt und alle Ereignisse, die sie meldet.
@@ -2600,6 +2700,38 @@ mod tests {
             .detach();
         });
         (page, events)
+    }
+
+    /// Fünf Plugins mit langen Namen: auch Platz E liegt ganz in seiner Spalte.
+    #[gpui::test]
+    fn the_fifth_insert_stays_inside_its_column(cx: &mut TestAppContext) {
+        use crate::layout_tests::{assert_apart, assert_inside, bounds};
+
+        let mut project = demo_project();
+        let track = project.tracks[0].id;
+        for (slot, name) in ["Tune", "V Comp", "Telefon", "Bandecho", "FabFilter Pro-Q 3"]
+            .into_iter()
+            .enumerate()
+        {
+            project.tracks[0].inserts[slot] = rustdaw_model::Slot::built_in(name);
+        }
+        let (page, cx) =
+            cx.add_window_view(|_, cx| SongPage::with_project(project, Theme::dark(), cx));
+        for width in [MIN_INSERTS_W, INSERTS_W, 400.0] {
+            page.update(cx, |page, cx| {
+                page.cols.inserts = width;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let column = bounds(cx, &format!("insert-cell-{}", track.0));
+            let chips: Vec<String> = (0..5)
+                .map(|slot| format!("insert-chip-{}-{slot}", track.0))
+                .collect();
+            for chip in &chips {
+                assert_inside(cx, chip, column);
+            }
+            assert_apart(cx, &chips);
+        }
     }
 
     #[gpui::test]

@@ -515,6 +515,21 @@ mod tests {
             }
         }
 
+        /// Eine Wahl der Spur für den Sidechain hat genau, wer in der Engine auf sie hört.
+        #[test]
+        fn effects_with_a_sidechain_are_the_same_in_ui_and_engine() {
+            use rustdaw_engine::InsertKind;
+            for effect in EFFECTS {
+                let listens = match kind_from_name(effect.short).unwrap() {
+                    InsertKind::Compressor | InsertKind::Gate => true,
+                    InsertKind::Rack(kind) => kind.takes_key(),
+                    _ => false,
+                };
+                let ui = FxKind::from_name(effect.short).unwrap();
+                assert_eq!(ui.takes_key(), listens, "{}", effect.short);
+            }
+        }
+
         /// Beide Tabellen der Studio Effekte sagen dasselbe, auch was die Automation nicht sieht.
         #[test]
         fn studio_effects_have_the_same_knobs_in_both_tables() {
@@ -566,6 +581,111 @@ mod tests {
                     let (mut l, mut r) = ([x; 512], [x; 512]);
                     fx.process(&mut l, &mut r);
                     assert!((l[511] - want).abs() < 1e-3, "{threshold} {x}: {}", l[511]);
+                }
+            }
+        }
+
+        /// Ein Studio Effekt bei 48 kHz mit den Vorgaben und den Änderungen `edits` nach Namen,
+        /// dazu dieselben Werte für die Kurve.
+        fn built(kind: RackKind, edits: &[(&str, f32)]) -> (Box<dyn rack::RackEffect>, Vec<f32>) {
+            let mut values: Vec<f32> = kind.params().iter().map(|p| p.default).collect();
+            for (name, value) in edits {
+                let at = kind.params().iter().position(|p| p.name == *name);
+                values[at.expect(name)] = *value;
+            }
+            let mut fx = kind.build(48_000.0);
+            for (i, v) in values.iter().enumerate() {
+                fx.set_param(i, *v);
+            }
+            (fx, values)
+        }
+
+        const TONE_HZ: [f32; 16] = [
+            50.0, 100.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1_100.0, 1_400.0, 1_700.0, 2_400.0,
+            3_400.0, 5_000.0, 8_000.0, 12_000.0, 16_000.0,
+        ];
+
+        /// Vergleicht die Kurve mit dem Gang aus der Impulsantwort, wo sie über -40 dB liegt.
+        fn curve_matches_the_impulse(kind: RackKind, edits: &[(&str, f32)]) {
+            let ui = FxKind::from_name(kind.name()).unwrap();
+            let (mut fx, values) = built(kind, edits);
+            let mut left = vec![0.0f32; 48_000];
+            left[0] = 0.5;
+            let mut right = left.clone();
+            fx.process(&mut left, &mut right);
+            let mut checked = 0;
+            for hz in TONE_HZ {
+                let want = rustdaw_ui::tone_curve::response_db(ui, &values, hz).unwrap();
+                if want <= -40.0 {
+                    continue;
+                }
+                let step = std::f64::consts::TAU * f64::from(hz) / 48_000.0;
+                let (mut re, mut im) = (0.0, 0.0);
+                for (n, v) in left.iter().enumerate() {
+                    let (sin, cos) = (step * n as f64).sin_cos();
+                    re += f64::from(*v) * cos;
+                    im -= f64::from(*v) * sin;
+                }
+                let got = 20.0 * (re.hypot(im) / 0.5).log10() as f32;
+                assert!(
+                    (got - want).abs() <= 0.5,
+                    "{} {edits:?} bei {hz} Hz: {got:.2} statt {want:.2} dB",
+                    kind.name()
+                );
+                checked += 1;
+            }
+            assert!(checked >= 8, "{edits:?}: nur {checked} Punkte");
+        }
+
+        /// Ohne Zerre, Körnung und Rauschen zeichnet das Fenster von Telefon, was er rechnet.
+        #[test]
+        fn the_curve_of_the_telephone_is_the_one_of_the_effect() {
+            for device in [0.0, 1.0, 2.0, 3.0] {
+                for nasal in [0.4, 1.0] {
+                    curve_matches_the_impulse(
+                        RackKind::Phone,
+                        &[
+                            ("Gerät", device),
+                            ("Nasal", nasal),
+                            ("Zerre", 0.0),
+                            ("Körnung", 0.0),
+                            ("Rauschen", 0.0),
+                        ],
+                    );
+                }
+            }
+        }
+
+        /// Über 0 ist Boxig ohne Wände eine feste Glocke, genau die gezeichnete.
+        #[test]
+        fn the_curve_of_boxy_is_the_one_of_the_effect() {
+            for boxy in [0.5, 1.0] {
+                curve_matches_the_impulse(RackKind::Boxy, &[("Boxig", boxy), ("Wände", 0.0)]);
+            }
+        }
+
+        /// Unter 0 ist die Kurve die Obergrenze: ein herausstechender Ton wird höchstens so weit
+        /// gesenkt, in der Mitte des Bandes auch wirklich.
+        #[test]
+        fn boxy_never_cuts_more_than_its_curve() {
+            let ui = FxKind::from_name("Boxig").unwrap();
+            for hz in [200.0, 300.0, 450.0, 600.0, 900.0, 2_000.0] {
+                let (mut fx, values) = built(RackKind::Boxy, &[("Boxig", -1.0), ("Wände", 0.0)]);
+                let tone: Vec<f32> = (0..96_000)
+                    .map(|i| 0.25 * (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin())
+                    .collect();
+                let (mut left, mut right) = (tone.clone(), tone.clone());
+                fx.process(&mut left, &mut right);
+                // Erst nach dem Einschwingen der Messung.
+                let power = |x: &[f32]| x[48_000..].iter().map(|v| v * v).sum::<f32>();
+                let got = 10.0 * (power(&left) / power(&tone)).log10();
+                let want = rustdaw_ui::tone_curve::response_db(ui, &values, hz).unwrap();
+                assert!(
+                    (want - 0.5..=0.5).contains(&got),
+                    "{hz} Hz: {got:.2} dB, Kurve {want:.2} dB"
+                );
+                if hz == 450.0 {
+                    assert!(got < -10.0, "keine Senkung: {got:.2} dB");
                 }
             }
         }

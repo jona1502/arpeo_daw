@@ -30,6 +30,7 @@ use crate::pages::song::{SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
 use crate::song::effect_menu::EffectMenu;
+use crate::song::insert_fit::{self, Fit};
 use crate::song::master_row::{MASTER_LABEL, MASTER_ROW_H, MenuItem, cells, menu_label};
 use crate::song::slot_widgets;
 use crate::song::track_layout::ColumnWidths;
@@ -162,12 +163,20 @@ pub fn row(
         .pl(px(INSERTS_PAD_L))
         .overflow_hidden();
     if cols.inserts > 0.0 {
-        for cell in cells(project, window) {
+        let cells = cells(project, window);
+        let names: Vec<_> = cells.iter().map(|c| c.name).collect();
+        let fit = insert_fit::fit(&names, cols.inserts);
+        if let Some(fit) = fit {
+            insert_cell = insert_cell.pl(px(fit.pad_l)).gap(px(fit.gap));
+        }
+        for cell in cells {
             insert_cell = match cell.name {
                 Some(name) => {
-                    insert_cell.child(insert_chip(cell.slot, name, cell.bypassed, &t, cx))
+                    insert_cell.child(insert_chip(cell.slot, name, cell.bypassed, fit, &t, cx))
                 }
-                None => insert_cell.child(insert_plus(cell.slot, &t, cx)),
+                None => {
+                    insert_cell.child(slot_widgets::size_plus(insert_plus(cell.slot, &t, cx), fit))
+                }
             };
         }
     }
@@ -290,11 +299,12 @@ fn insert_chip(
     slot: usize,
     name: &str,
     bypassed: bool,
+    fit: Option<Fit>,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let tc = *t;
-    let mut c = slot_widgets::chip(name, t)
+    let mut c = slot_widgets::chip_in(name, fit, t)
         .id(format!("master-insert-chip-{slot}"))
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
@@ -308,7 +318,7 @@ fn insert_chip(
         },
         label: name.to_string(),
     };
-    let c = fxdrop::drag_source(c, drag, tc);
+    let c = fxdrop::drag_source(slot_widgets::name_tip(c, name, tc), drag, tc);
     drop_zone(c, slot, &tc, cx)
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(

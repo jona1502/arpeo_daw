@@ -149,6 +149,7 @@ fn the_window_has_no_bypass_and_closes_with_its_instrument(cx: &mut TestAppConte
                         cables: Default::default(),
                         instrument: true,
                     }),
+                    sidechain: None,
                 };
             });
         });
