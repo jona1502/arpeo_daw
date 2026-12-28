@@ -2,8 +2,8 @@
 //! exportieren lässt, ohne gpui. Das Rechnen und Schreiben erledigt die app ([`Exporter`]).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rustdaw_model::{Project, Slot, TrackId};
 
@@ -239,6 +239,7 @@ pub struct ExportProgress(Arc<ProgressState>);
 struct ProgressState {
     fraction: AtomicU32,
     cancelled: AtomicBool,
+    notes: Mutex<Vec<String>>,
 }
 
 impl ExportProgress {
@@ -267,6 +268,20 @@ impl ExportProgress {
         self.0.cancelled.store(true, Ordering::Relaxed);
     }
 
+    /// Merkt sich einen Hinweis zu einem Export, der trotzdem gelingt. Doppelte zählen einmal.
+    pub fn note(&self, text: String) {
+        let mut notes = self.0.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        if !notes.contains(&text) {
+            notes.push(text);
+        }
+    }
+
+    /// Alle Hinweise.
+    pub fn notes(&self) -> Vec<String> {
+        let notes = self.0.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        notes.clone()
+    }
+
     /// Ob abgebrochen wurde.
     pub fn is_cancelled(&self) -> bool {
         self.0.cancelled.load(Ordering::Relaxed)
@@ -293,6 +308,7 @@ pub fn export_blockers(project: &Project, range: ExportRange) -> Vec<String> {
                 name,
                 bypass: false,
                 external: None,
+                ..
             } = slot
                 && FxKind::from_name(name).is_none()
             {
@@ -392,6 +408,7 @@ mod tests {
             name: name.into(),
             bypass,
             external: None,
+            sidechain: None,
         }
     }
 

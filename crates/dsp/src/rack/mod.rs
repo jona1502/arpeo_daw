@@ -30,6 +30,8 @@ pub mod amp;
 pub mod auto_filter;
 /// Bass durch Obertoene auf kleinen Lautsprechern hoerbar machen.
 pub mod bass_enhancer;
+/// Kistigen Klang zugeben oder wegnehmen.
+pub mod boxy;
 /// Atemgeraeusche zwischen den Worten einer Stimme senken.
 pub mod breath;
 /// Hochpass, Gate, EQ und Kompressor in einem.
@@ -64,6 +66,8 @@ pub mod noise_fader;
 pub mod passive_eq;
 /// Verzerrer nach Art von Bodenpedalen.
 pub mod pedal;
+/// Stimme wie aus dem Telefon, Handy, Funkgeraet oder Megafon.
+pub mod phone;
 /// Tonhoehe und Formanten verschieben.
 pub mod pitch_shifter;
 /// Hallplatte.
@@ -285,6 +289,12 @@ pub trait RackEffect: Effect + Send {
         self.process(left, right);
     }
 
+    /// Wie `process`, der Detektor hoert auf den Schluessel `key`. Zaehlt nur bei
+    /// [`RackKind::takes_key`]. Allokiert nicht.
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], _key: (&[f32], &[f32])) {
+        self.process(left, right);
+    }
+
     /// Laengste Stille in ms, nach der noch etwas herauskommen kann.
     fn silent_gap_ms(&self) -> f32 {
         0.0
@@ -315,6 +325,12 @@ macro_rules! kinds {
         impl RackKind {
             /// Alle Arten in der Reihenfolge der Auswahl.
             pub const ALL: &'static [Self] = &[$(Self::$kind,)*];
+
+            /// Ob der Detektor auf eine andere Spur hoeren kann ([`RackEffect::process_keyed`]).
+            #[must_use]
+            pub fn takes_key(self) -> bool {
+                matches!(self, Self::VintageComp)
+            }
 
             /// Kurzname. Er steht im Projekt und aendert sich deshalb nie.
             #[must_use]
@@ -379,6 +395,8 @@ kinds! {
     Refresher = "Frische" in refresher,
     Breath = "Atem" in breath,
     SoftClip = "Soft Clip" in soft_clip,
+    Phone = "Telefon" in phone,
+    Boxy = "Boxig" in boxy,
     Loudness = "Loudness" in loudness,
 }
 

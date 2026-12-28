@@ -313,6 +313,7 @@ fn a_cancelled_or_refused_export_leaves_nothing() {
         name: "Surge XT".into(),
         bypass: false,
         external: None,
+        sidechain: None,
     };
     let bad = ExportRequest {
         project: Arc::new(p),
@@ -383,6 +384,7 @@ fn the_display_at_the_master_the_whole_song_and_the_file_agree() {
             name: name.into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         // Der Messer steht vor einem Effekt, zählen muss trotzdem der Ausgang.
         p.master_inserts[0] = built_in("Loudness");

@@ -703,10 +703,16 @@ mod tests {
         wait_for("erste Messung", || {
             reader.read().integrated_lufs.is_finite()
         });
-        // Erst ausliefern lassen, was noch im Ring liegt, sonst misst der Thread es nach dem Reset.
-        std::thread::sleep(DRAIN_INTERVAL * 3);
+        // Wacht der Thread spaet auf, liegt beim ersten Wunsch noch Ton im Ring, und er misst ihn
+        // danach. Neuer kommt nicht dazu, ein weiterer Wunsch trifft also auf einen leeren Ring.
         reader.request_reset();
-        wait_for("Zuruecksetzen", || reader.read().is_unmeasured());
+        wait_for("Zuruecksetzen", || {
+            let done = reader.read().is_unmeasured();
+            if !done {
+                reader.request_reset();
+            }
+            done
+        });
 
         let (mut fresh, tap) = busy_engine(44_100.0);
         worker.attach(tap);

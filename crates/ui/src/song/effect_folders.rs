@@ -498,13 +498,14 @@ mod tests {
         let names = [
             "Dynamik",
             "EQ",
+            "Boxig",
             "Dyn EQ",
             "EQ",
             "Lin EQ",
             "P1 EQ",
             "Hall und Echo",
         ];
-        assert_eq!(labels(&folders.rows(true, ""))[..7], names);
+        assert_eq!(labels(&folders.rows(true, ""))[..8], names);
         folders.toggle(&FolderKey::top("Master"));
         let rows = folders.rows(true, "");
         assert_eq!(rows.iter().filter(|r| r.depth > 0).count(), 3);
@@ -600,14 +601,14 @@ mod tests {
         assert_eq!(at(&f).as_deref(), Some("EQ"));
         f.enter_folder(&rows(&f));
         f.enter_folder(&rows(&f));
-        assert_eq!(at(&f).as_deref(), Some("Dyn EQ"));
+        assert_eq!(at(&f).as_deref(), Some("Boxig"));
         assert!(f.activate(&rows(&f)).is_some());
         f.leave_folder(&rows(&f));
         assert_eq!(f.selected, Some(RowId::Folder(FolderKey::top("EQ"))));
         f.leave_folder(&rows(&f));
         assert_eq!(rows(&f).len(), 10, "zugeklappt");
         assert_eq!(f.activate(&rows(&f)), None);
-        assert_eq!(rows(&f).len(), 14, "Eingabe klappt auf");
+        assert_eq!(rows(&f).len(), 15, "Eingabe klappt auf");
         let mut f = Folders::default();
         f.step(&rows(&f), false);
         assert_eq!(at(&f).as_deref(), Some("Verzerrung"));

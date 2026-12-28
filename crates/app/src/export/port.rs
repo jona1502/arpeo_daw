@@ -155,6 +155,11 @@ impl Exporter for FileExporter {
             ExportFormat::Mp3 => Some(self.mp3_encoder().ok_or(NO_MP3)?),
             ExportFormat::Wav | ExportFormat::Flac => None,
         };
+        // Reste eines abgebrochenen Exports oder einer Messung. Nur der Export nimmt sie, eine
+        // Messung nebenher nähme ihm sonst seine eigenen.
+        if let Some(rack) = &self.rack {
+            rack.take_refusals();
+        }
         let ready = self.prepare(request, progress)?;
         let job = ready.job(request, self.rack.as_deref());
         let check = || match progress.is_cancelled() {
@@ -222,6 +227,10 @@ impl Exporter for FileExporter {
         let paths = parts
             .publish(&base, settings.format.extension())
             .map_err(|e| folder_error(&settings.dir, &e))?;
+        let refused = self.rack.as_ref().map(|r| r.take_refusals());
+        for note in refused.into_iter().flatten() {
+            progress.note(note);
+        }
         progress.set(1.0);
         Ok(paths)
     }
