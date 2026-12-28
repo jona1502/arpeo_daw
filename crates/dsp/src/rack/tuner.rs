@@ -1769,6 +1769,25 @@ mod tests {
         assert_eq!(asked.get(), 3);
     }
 
+    /// Export, Einfrieren und Wiedergabe setzen verschieden lange vor dem Song ein. Die Stille
+    /// davor darf am Klang nichts aendern, sonst liegen die Stimmpulse jedes Mal anders.
+    #[test]
+    fn silence_before_the_song_changes_nothing() {
+        let take = off_by(-80.0, 4);
+        let after = |lead: usize| {
+            let mut x = vec![0.0; lead];
+            x.extend_from_slice(&take.x);
+            run(&mut build(&FIXED), &x).0.split_off(lead)
+        };
+        let plain = after(0);
+        for lead in [32, 512, 1_000] {
+            let apart = (plain.iter().zip(after(lead)))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(apart < 1.0e-4, "{lead}: {apart}");
+        }
+    }
+
     #[test]
     #[ignore = "Messung"]
     fn bench_table() {
