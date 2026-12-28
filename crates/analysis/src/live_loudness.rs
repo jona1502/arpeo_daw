@@ -89,8 +89,7 @@ pub struct LiveStep {
 /// Laufende Messung eines verschachtelten Stereo Stroms (links, rechts, links, rechts ...).
 pub struct LiveLoudness {
     meter: ebur128::EbuR128,
-    /// Nur fuer den True Peak. ebur128 tastet ab 96 kHz weniger als 4fach ueber, deshalb nennt
-    /// diese Messung immer 48 kHz: ihr Filter rechnet in Samples und kennt die Rate sonst nicht.
+    /// Nur fuer den True Peak, siehe [`true_peak_meter`].
     peaks: ebur128::EbuR128,
     sample_rate: u32,
     /// Bereinigte Kopie der Eingabe, waechst mit dem groessten Stueck.
@@ -116,6 +115,13 @@ impl std::fmt::Debug for LiveLoudness {
             .field("sample_rate", &self.sample_rate)
             .finish_non_exhaustive()
     }
+}
+
+/// Stereo Messung nur fuer den True Peak, bei jeder Abtastrate 4fach ueberabgetastet. ebur128
+/// tastet ab 96 kHz weniger und ab 192 kHz gar nicht ueber, deshalb nennt sie immer 48 kHz: ihr
+/// Filter rechnet in Samples und kennt die Rate sonst nicht.
+pub(crate) fn true_peak_meter() -> Option<ebur128::EbuR128> {
+    ebur128::EbuR128::new(2, 48_000, ebur128::Mode::TRUE_PEAK).ok()
 }
 
 /// Ein Ergebnis von ebur128 in LUFS, ohne Messung `-inf`.
@@ -146,7 +152,7 @@ impl LiveLoudness {
         // lange gemessen wird, und rundet dafuer auf 0,1 LU.
         let mode = Mode::I | Mode::S | Mode::M | Mode::LRA | Mode::SAMPLE_PEAK | Mode::HISTOGRAM;
         let meter = EbuR128::new(2, sample_rate, mode).ok()?;
-        let peaks = EbuR128::new(2, 48_000, Mode::TRUE_PEAK).ok()?;
+        let peaks = true_peak_meter()?;
         let step = (sample_rate / STEPS_PER_SECOND).max(1) as usize;
         Some(Self {
             meter,
