@@ -295,6 +295,9 @@ fn studio_effects_do_not_allocate() {
             let value = range.min + (range.max - range.min) * (i % 5) as f32 / 4.0;
             chain.set_param(0, (p as u8).min(count), value);
             chain.set_bypass(0, i % 17 == 16);
+            // Das Wissen aus dem Lerndurchlauf kommt jederzeit, auch Unsinn, auch in leere Plaetze.
+            chain.set_miss(0, [Some(-0.8), None, Some(f32::NAN), Some(9.0)][i % 4]);
+            chain.set_miss(i, Some(0.4));
             chain.process(l, r);
         }
         chain.reset_light();
