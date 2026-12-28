@@ -1,6 +1,8 @@
 //! Die eingebauten Instrumente: Oberfläche und Klangerzeugung kennen dieselben Regler, und die
 //! Werkspresets sind brauchbar laut (ADR 0077).
 
+#![cfg(feature = "gui")]
+
 use rustdaw_dsp::rack::{Map, Param, Unit as DspUnit};
 use rustdaw_dsp::synth::Synth;
 use rustdaw_dsp::synth_table;

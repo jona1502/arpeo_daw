@@ -9,6 +9,9 @@
 //! `MORPH_SECONDS` zum Ziel, ein Wechsel von Wellenform, Filtertyp oder Stimmen Modus blendet den
 //! Synth in `DIP_SECONDS` aus und wieder ein. Zeiten der Huellkurven gelten ab ihrem naechsten
 //! Abschnitt.
+//!
+//! [`Synth::set_params`]: crate::synth::Synth::set_params
+//! [`Synth::change_params`]: crate::synth::Synth::change_params
 
 use crate::envelope::{Adsr, AdsrParams};
 use crate::events::EventQueue;
