@@ -351,3 +351,99 @@ fn a_flood_of_notes_neither_hangs_nor_breaks() {
         assert!(block(&mut s, 512).iter().all(|v| v.is_finite()));
     }
 }
+
+#[test]
+fn a_released_one_shot_ends_when_the_mode_turns_to_held_or_loop() {
+    let x = sine(90.0, 48_000);
+    use PlayMode::{Held, Loop, OneShot};
+    for modes in [&[Loop][..], &[Held], &[Held, Loop], &[Loop, OneShot, Loop]] {
+        let mut s = player(&x, flat());
+        s.note_on(60, 1.0, 0);
+        s.note_off(60, 100);
+        block(&mut s, 4_800);
+        assert_eq!(s.active_voices(), 1, "One Shot klingt weiter");
+        for &mode in modes {
+            s.change_params(&PlayerParams { mode, ..flat() });
+            block(&mut s, 64);
+        }
+        block(&mut s, 9_600);
+        assert_eq!(s.active_voices(), 0, "{modes:?}");
+    }
+}
+
+#[test]
+fn a_change_of_mode_keeps_held_keys_and_running_releases() {
+    let x = sine(90.0, 9_600);
+    let mut slow = flat();
+    slow.amp_env.release = 5.0;
+    let looped = PlayerParams {
+        mode: PlayMode::Loop,
+        ..slow
+    };
+    let mut s = player(&x, slow);
+    s.note_on(60, 1.0, 0);
+    block(&mut s, 960);
+    s.change_params(&looped);
+    block(&mut s, 48_000);
+    assert_eq!(s.active_voices(), 1, "die Taste ist noch gehalten");
+
+    // Ein schon laufendes kurzes Ausklingen bleibt kurz.
+    let mut s = player(&x, slow);
+    s.note_on(60, 1.0, 0);
+    block(&mut s, 960);
+    s.release_all_in(0.01);
+    block(&mut s, 64);
+    s.change_params(&looped);
+    block(&mut s, 2_000);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn switching_the_mode_at_random_leaves_no_hanging_note() {
+    let x = sine(90.0, 9_600);
+    let modes = [PlayMode::OneShot, PlayMode::Held, PlayMode::Loop];
+    let voice_modes = [VoiceMode::Poly, VoiceMode::Mono, VoiceMode::Legato];
+    let mut seed = 1u32;
+    let mut next = move |n: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) % n
+    };
+    for round in 0..300 {
+        let mut p = PlayerParams {
+            voice_mode: voice_modes[next(3) as usize],
+            ..flat()
+        };
+        let mut s = player(&x, p);
+        let mut down = [false; 6];
+        for _ in 0..40 {
+            let key = next(6) as usize;
+            let note = 57 + key as u8;
+            let at = next(64) as usize;
+            match next(5) {
+                0 | 1 if !down[key] => {
+                    down[key] = s.note_on(note, 1.0, at);
+                }
+                2 if down[key] => {
+                    down[key] = false;
+                    s.note_off(note, at);
+                }
+                3 => {
+                    p.mode = modes[next(3) as usize];
+                    s.change_params(&p);
+                }
+                _ => {}
+            }
+            block(&mut s, next(200) as usize + 64);
+        }
+        for key in 0..6 {
+            if down[key] {
+                s.note_off(57 + key as u8, 0);
+            }
+        }
+        // Nach dem Loslassen aller Tasten endet alles, ein One Shot mit seiner Datei.
+        for _ in 0..24 {
+            block(&mut s, 1_024);
+        }
+        assert_eq!(s.active_voices(), 0, "Runde {round}");
+    }
+}
