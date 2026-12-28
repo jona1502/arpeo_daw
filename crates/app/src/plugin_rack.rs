@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread::JoinHandle;
+use std::thread::{JoinHandle, ThreadId};
 use std::time::{Duration, Instant};
 
 use rustdaw_engine::{ExternalFx, InsertKind};
@@ -194,7 +194,7 @@ struct Inner {
     rate: u32,
     entries: HashMap<u64, Entry>,
     /// Plugins, die beim Rendern in eine Datei ohne ihre Kabel spielten.
-    refusals: Vec<String>,
+    refusals: Vec<(ThreadId, String)>,
 }
 
 /// Sucht die Datei eines Plugins, wenn sie nicht mehr dort liegt, wo das Projekt sie nennt.
@@ -634,9 +634,16 @@ impl PluginRack {
         self.entry(&mut inner, to).shared.lock().state = state;
     }
 
-    /// Hinweise auf Plugins, die beim Rendern ihre Kabel ablehnten, seit dem letzten Aufruf.
+    /// Hinweise auf Plugins, die beim Rendern auf diesem Thread ihre Kabel ablehnten, seit dem
+    /// letzten Aufruf. Export und Messung laufen auf eigenen Threads und nehmen sich so
+    /// nichts weg.
     pub fn take_refusals(&self) -> Vec<String> {
-        std::mem::take(&mut lock(&self.inner).refusals)
+        let own = std::thread::current().id();
+        lock(&self.inner)
+            .refusals
+            .extract_if(.., |(thread, _)| *thread == own)
+            .map(|(_, why)| why)
+            .collect()
     }
 
     /// Startet eine zweite Instanz zum Rendern mit `rate`, mit dem Zustand der laufenden. Der
@@ -678,9 +685,10 @@ impl PluginRack {
                 return Err(why);
             }
             // Wie live spielt es ohne die Kabel weiter.
+            let note = (std::thread::current().id(), why);
             let refusals = &mut lock(&self.inner).refusals;
-            if !refusals.contains(&why) {
-                refusals.push(why);
+            if !refusals.contains(&note) {
+                refusals.push(note);
             }
         }
         let latency = control.latency().map_err(|e| failed(&e))?;

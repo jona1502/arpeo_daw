@@ -184,8 +184,7 @@ impl Exporter for FileExporter {
             true => Err("Abgebrochen".to_owned()),
             false => Ok(()),
         };
-        // Reste eines abgebrochenen Exports oder einer Messung. Nur der Export nimmt sie, eine
-        // Messung nebenher nähme ihm sonst seine eigenen.
+        // Reste eines abgebrochenen Laufs auf diesem Thread.
         if let Some(rack) = &self.rack {
             rack.take_refusals();
         }
@@ -318,7 +317,7 @@ impl Exporter for FileExporter {
         request: &ExportRequest,
         progress: &ExportProgress,
     ) -> Result<SongLoudness, String> {
-        // Reste eines abgebrochenen Exports, wie dort.
+        // Reste eines abgebrochenen Laufs, wie beim Export.
         if let Some(rack) = &self.rack {
             rack.take_refusals();
         }
