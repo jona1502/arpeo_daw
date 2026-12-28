@@ -2,7 +2,7 @@
 //!
 //! Tune lernt das beim Hören, braucht dafür aber ein paar Noten. Bis dahin gingen sie auf die
 //! falsche Note, und ein Export (beginnt ohne Wissen) klänge anders als die zweite Wiedergabe.
-//! [`learn`] rechnet darum das ganze Material der Spur einmal bis vor Tune und misst dort. Den
+//! Die App rechnet darum das ganze Material der Spur einmal bis vor Tune und misst dort. Den
 //! Wert bekommt Tune mit `SetInsertMiss`, dann stimmt schon die erste Note, und Wiedergabe,
 //! Export und Einfrieren rechnen mit demselben Wert.
 //!
