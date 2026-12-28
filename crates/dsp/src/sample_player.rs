@@ -2,7 +2,8 @@
 //! Sperren im Audio Thread.
 //!
 //! **Tonhoehe.** Die Stimme liest das Sample mit einem gefensterten Sinc aus einer Tabelle, die
-//! beim ersten Sample entsteht. Beim Hochspielen wird sein Durchlass enger, damit nichts ueber die halbe Abtastrate geraet und sich zurueck spiegelt.
+//! beim ersten Sample entsteht. Beim Hochspielen wird sein Durchlass enger, damit nichts ueber
+//! die halbe Abtastrate geraet und sich zurueck spiegelt.
 //! Ab dem doppelten Tempo liest sie aus einer Fassung mit halber Rate ([`Sample::new`] rechnet
 //! sie ausserhalb des Audio Threads), so bleibt der Aufwand je Ton begrenzt.
 //!
@@ -16,6 +17,9 @@
 //! Stetige Werte (Lautstaerke, Filter, Drive, Feinstimmung) laufen in `MORPH_SECONDS` zum Ziel.
 //! Anfang und Grundton gelten ab der naechsten Note. Ende, Schleife und Filtertyp gelten sofort,
 //! wo die Stimme dafuer springen muss, blendet sie auf sich selbst ueber.
+//!
+//! [`Sample::new`]: crate::sample_player::Sample::new
+//! [`SamplePlayer::swap_sample`]: crate::sample_player::SamplePlayer::swap_sample
 
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
