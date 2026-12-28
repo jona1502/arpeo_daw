@@ -14,26 +14,33 @@ use rustdaw_model::Tick;
 
 use super::parts::{divider, gap, spacer, tabular_nums};
 use super::popup::{TransportPopup, grid_label};
-use super::popup_view::{anchored_below, auto_bpm_panel, click_panel, grid_panel, panel_if};
+use super::popup_view::{
+    anchored_below, auto_bpm_panel, click_panel, count_in_panel, grid_panel, panel_if,
+};
 use super::state::ChromeState;
 use super::time_display::{bpm_text, format_time, sig_text};
 use super::volume_slider::{self, VolumeProps};
 use crate::assets::{Icon, icon};
 use crate::bpm_ask::BpmAnswer;
 use crate::design::{
-    FONT_CHIP, FONT_SMALL, FONT_TIME, FONT_TITLE, FONT_TRACK, ICON_XL, TRANSPORT_BUTTON,
-    TRANSPORT_H,
+    CHIP_RADIUS, FONT_CHIP, FONT_SMALL, FONT_TIME, FONT_TITLE, FONT_TRACK, ICON_XL,
+    TRANSPORT_BUTTON, TRANSPORT_H,
 };
 use crate::dock::{DockLayout, DockSide};
 use crate::pages::{Page, switcher};
-use crate::shell::Shell;
+use crate::palette::OpenCommandPalette;
+use crate::shell::bpm_entry::BpmEntry;
+use crate::shell::{Redo, Shell, Undo};
 use crate::theme::{Color, Theme};
 use crate::timeline::viewport::Snap;
 use crate::transport::{BPM_STEP, BPM_STEP_FAST, TransportState};
+use crate::widgets::caret::typed;
 use crate::widgets::floating::Floating;
 
 /// Beschriftung unter Play, solange es auf ladende Audio Quellen wartet.
 pub const PLAY_WAITING_LABEL: &str = "Lädt…";
+/// Mindestbreite des Felds zum Eintippen des Tempos, damit die Leiste beim Tippen kaum springt.
+const BPM_INPUT_W: f32 = 72.0;
 
 /// Was die Transportleiste pro Bild braucht, aus der Shell zusammengestellt.
 pub struct TransportBarProps<'a> {
@@ -59,6 +66,8 @@ pub struct TransportBarProps<'a> {
     pub snap: Snap,
     /// Gemerkte Antwort auf "BPM automatisch erkennen?", für das Auto BPM Popup.
     pub bpm_answer: Option<BpmAnswer>,
+    /// Das Tempo wird gerade eingetippt.
+    pub(crate) bpm_entry: Option<&'a BpmEntry>,
     /// Schmale Fenster: Dock Knöpfe nur mit Icon, kürzerer Lautstärkeregler.
     pub compact: bool,
     /// Ob der Vollbild Mixer offen ist, der Knopf Mixer leuchtet dann im Akzent.
@@ -74,6 +83,39 @@ pub fn shown_bpm(engine: f32, at_playhead: f32, playhead: Tick) -> f32 {
     } else {
         at_playhead
     }
+}
+
+/// Das Eingabefeld für das Tempo, in gleicher Schrift und Größe wie die Zahl. Vor dem ersten
+/// Tippen ist der Text markiert.
+fn bpm_input(entry: &BpmEntry, t: &Theme, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
+    let text = if entry.fresh {
+        div()
+            .bg(Hsla::from(t.accent))
+            .text_color(Hsla::from(t.on_accent))
+            .child(entry.text.clone())
+    } else {
+        typed(entry.text.clone())
+    };
+    div()
+        .id("tr-bpm-input")
+        .debug_selector(|| "tr-bpm-input".into())
+        // Leertaste und Tab gehören der Eingabe, siehe `global_key_bindings`.
+        .key_context("ArrangeInput")
+        .track_focus(&entry.focus)
+        .flex()
+        .items_center()
+        .min_w(px(BPM_INPUT_W))
+        .px(px(4.0))
+        .rounded(px(CHIP_RADIUS))
+        .bg(Hsla::from(t.control))
+        .text_size(px(FONT_TITLE))
+        .font_features(tabular_nums())
+        .child(text)
+        .on_key_down(cx.listener(|shell, event, window, cx| shell.on_bpm_key(event, window, cx)))
+        .on_action(cx.listener(|_, _: &Undo, _, _| {}))
+        .on_action(cx.listener(|_, _: &Redo, _, _| {}))
+        .on_action(cx.listener(|_, _: &OpenCommandPalette, _, _| {}))
+        .on_mouse_down_out(cx.listener(|shell, _, window, cx| shell.leave_bpm_entry(window, cx)))
 }
 
 /// Zeichnet die Transportleiste.
@@ -112,11 +154,12 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
     })
     .on_click(cx.listener(|shell, _, _window, cx| shell.play(cx)));
     let pause = icon_button("tr-pause", Icon::Pause, t.text, props.paused, &t)
-        .hint(move || PauseTip(t))
+        .hint(move || Tip("Pause", t))
         .on_click(cx.listener(|shell, _, _window, cx| shell.pause(cx)));
     let stop = icon_button("tr-stop", Icon::Square, t.text, false, &t)
         .on_click(cx.listener(|shell, _, _window, cx| shell.stop(cx)));
     let record = icon_button("tr-rec", Icon::Circle, t.rec, chrome.recording, &t)
+        .debug_selector(|| "tr-rec".into())
         .relative()
         .when(chrome.recording, |b| {
             b.child(
@@ -131,7 +174,24 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         })
         .on_click(cx.listener(|shell, _, _window, cx| {
             shell.toggle_recording(cx);
-        }));
+        }))
+        // Rechtsklick: was vor der Aufnahme gezählt wird.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|shell, _: &MouseDownEvent, window, cx| {
+                shell.open_popup(TransportPopup::CountIn, window, cx);
+            }),
+        )
+        // Über dem offenen Popup stünde der Hinweis nur im Weg.
+        .when(chrome.popup != Some(TransportPopup::CountIn), |b| {
+            b.hint(move || Tip("Aufnahme, Rechtsklick zum Vorzählen", t))
+        });
+    let record = anchored_below(
+        record,
+        panel_if(chrome.popup, TransportPopup::CountIn, || {
+            count_in_panel(chrome.click, &t, cx)
+        }),
+    );
     let punch = text_button("tr-punch", "Punch", chrome.punch, &t)
         .on_click(cx.listener(|shell, _, _window, cx| shell.toggle_punch(cx)));
     let looping = icon_button(
@@ -182,10 +242,13 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         }))
         .child(position);
 
-    // Tempo ändert sich nur per Mausrad: das geht über `nudge_bpm` und damit über
-    // `SetTempoEdit`, ist also rückgängig zu machen.
+    // Ein Klick macht das Tempo zum Eingabefeld, das Mausrad ändert es in Schritten. Beides ist
+    // ein Edit, also rückgängig zu machen.
     let tempo = div()
         .id("tr-bpm")
+        .debug_selector(|| "tr-bpm".into())
+        .cursor_text()
+        .on_click(cx.listener(|shell, _, window, cx| shell.open_bpm_entry(window, cx)))
         .flex()
         .flex_none()
         .items_center()
@@ -215,16 +278,18 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
                 .text_color(Hsla::from(t.text))
                 .child("BPM"),
         )
-        .child(
-            div()
+        .child(match props.bpm_entry {
+            Some(entry) => bpm_input(entry, &t, cx).into_any_element(),
+            None => div()
                 .text_size(px(FONT_TITLE))
                 .font_features(tabular_nums())
                 .child(bpm_text(shown_bpm(
                     props.transport.bpm,
                     props.bpm_at_playhead,
                     props.playhead,
-                ))),
-        );
+                )))
+                .into_any_element(),
+        });
     let tempo = anchored_below(
         tempo,
         panel_if(chrome.popup, TransportPopup::AutoBpm, || {
@@ -362,12 +427,12 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         .child(mixer)
 }
 
-/// Hinweis "Pause" beim Überfahren des Pause Knopfs.
-struct PauseTip(Theme);
+/// Hinweis beim Überfahren eines Knopfs.
+struct Tip(&'static str, Theme);
 
-impl Render for PauseTip {
+impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let t = self.0;
+        let t = self.1;
         div()
             .px(px(6.0))
             .py(px(2.0))
@@ -377,7 +442,7 @@ impl Render for PauseTip {
             .bg(Hsla::from(t.surface))
             .text_size(px(FONT_CHIP))
             .text_color(Hsla::from(t.text))
-            .child("Pause")
+            .child(self.0)
     }
 }
 

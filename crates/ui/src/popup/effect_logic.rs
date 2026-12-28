@@ -6,6 +6,7 @@
 
 use crate::fx_look::{Plan, Width};
 use crate::fx_params::FxKind;
+use crate::popup::effect_cables::Wiring;
 use std::collections::HashMap;
 
 use rustdaw_model::{Project, Slot, TrackId};
@@ -73,14 +74,18 @@ pub fn window_size(effect: &str) -> (f32, f32) {
 pub struct EffectInfo {
     /// Titel samt Spur und Platz, siehe [`effect_title`].
     pub title: String,
-    /// Spur und Platz, in der Titelleiste blass hinter dem Namen, siehe [`effect_place`].
-    pub place: String,
+    /// Spur, in der Titelleiste blass hinter dem Namen und bei Platzmangel gekürzt.
+    pub track: String,
+    /// Platz als Buchstabe, siehe [`slot_letter`]. Er bleibt immer sichtbar.
+    pub slot: char,
     /// Name des Effekts, etwa "EQ".
     pub effect: String,
     /// Ob der Effekt umgangen wird.
     pub bypass: bool,
     /// Die Instanz, wenn es ein Plugin des Systems ist.
     pub instance: Option<u64>,
+    /// Seine Kabel. [`info`] lässt sie leer, die Shell füllt sie zum Zeichnen.
+    pub wiring: Option<Wiring>,
 }
 
 /// Titel des Fensters: "Bass · Insert C · EQ". Der Buchstabe folgt dem Platz (0 ist A, 9 ist J),
@@ -89,13 +94,17 @@ pub fn effect_title(track_name: &str, slot: usize, effect: &str) -> String {
     format!("{} \u{b7} {effect}", effect_place(track_name, slot))
 }
 
-/// Spur und Platz: "Bass · Insert C".
+/// Spur und Platz ausgeschrieben: "Bass · Insert C".
 pub fn effect_place(track_name: &str, slot: usize) -> String {
-    let letter = u8::try_from(slot)
+    format!("{track_name} \u{b7} Insert {}", slot_letter(slot))
+}
+
+/// Der Platz allein, kurz: "C". Die Titelleiste zeigt ihn hinter dem Spurnamen.
+pub fn slot_letter(slot: usize) -> char {
+    u8::try_from(slot)
         .ok()
         .filter(|&i| i < 10)
-        .map_or('?', |i| char::from(b'A' + i));
-    format!("{track_name} \u{b7} Insert {letter}")
+        .map_or('?', |i| char::from(b'A' + i))
 }
 
 /// Beschriftungen der Regler Attrappen für den Effekt `effect`. Unbekannte Effekte bekommen
@@ -142,16 +151,19 @@ pub fn info(project: &Project, key: Key) -> Option<EffectInfo> {
         name,
         bypass,
         external,
+        ..
     } = slots.get(key.1)?
     else {
         return None;
     };
     Some(EffectInfo {
         title: effect_title(owner_name, key.1, name),
-        place: effect_place(owner_name, key.1),
+        track: owner_name.to_owned(),
+        slot: slot_letter(key.1),
         effect: name.clone(),
         bypass: *bypass,
         instance: external.as_ref().map(|p| p.instance),
+        wiring: None,
     })
 }
 
@@ -302,11 +314,13 @@ mod tests {
             name: "EQ".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks[1].inserts[0] = Slot::Plugin {
             name: "Comp".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -322,6 +336,9 @@ mod tests {
             "Drums \u{b7} Insert J \u{b7} Gate"
         );
         assert_eq!(effect_title("X", 10, "EQ"), "X \u{b7} Insert ? \u{b7} EQ");
+        assert_eq!(slot_letter(0), 'A');
+        assert_eq!(slot_letter(9), 'J');
+        assert_eq!(slot_letter(10), '?');
     }
 
     #[test]
@@ -353,7 +370,7 @@ mod tests {
         let p = project();
         let i = info(&p, A).expect("belegt");
         assert_eq!(i.title, "Bass \u{b7} Insert C \u{b7} EQ");
-        assert_eq!(i.place, "Bass \u{b7} Insert C");
+        assert_eq!((i.track.as_str(), i.slot), ("Bass", 'C'));
         assert_eq!(i.effect, "EQ");
         assert!(!i.bypass);
         assert!(info(&p, B).expect("belegt").bypass);
@@ -369,6 +386,7 @@ mod tests {
             name: "Limiter".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         let m: Key = (InsertOwner::Master, 3);
         let i = info(&p, m).expect("belegt");

@@ -1,10 +1,12 @@
 //! Spuren des Songs mit Mixer Zustand, Inserts und Sends.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutoLane;
+use crate::cable::PluginCables;
 use crate::clip::Clip;
 use crate::frozen::FrozenTrack;
 use crate::id::TrackId;
@@ -51,6 +53,14 @@ pub struct PluginRef {
     /// Das Plugin ist ein Instrument und spielt die Noten der Spur.
     #[serde(default)]
     pub instrument: bool,
+    /// Sidechain Quelle und Ziele der weiteren Ausgänge. Ausgelagert, damit leere Plätze klein
+    /// bleiben.
+    #[serde(default, skip_serializing_if = "no_cables")]
+    pub cables: Box<PluginCables>,
+}
+
+fn no_cables(cables: &PluginCables) -> bool {
+    cables.is_empty()
 }
 
 /// Ein Insert Platz: leer, mit einem eingebauten Effekt oder mit einem Plugin des Systems.
@@ -71,6 +81,10 @@ pub enum Slot {
         /// Das Plugin des Systems, `None` bei eingebauten Effekten.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         external: Option<PluginRef>,
+        /// Spur, auf die der Sidechain eines eingebauten Effekts hört. Bei Plugins ohne Wirkung,
+        /// ihre Kabel stehen in [`PluginRef::cables`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sidechain: Option<TrackId>,
     },
 }
 
@@ -82,6 +96,7 @@ impl Slot {
             name: name.into(),
             bypass: false,
             external: None,
+            sidechain: None,
         }
     }
 
@@ -92,6 +107,24 @@ impl Slot {
             Self::Plugin { external, .. } => external.as_ref(),
             Self::Empty => None,
         }
+    }
+
+    /// Die Kabel des Effekts in diesem Platz, `None` bei leer oder wenn keines liegt. Eingebaute
+    /// Effekte kennen nur den Sidechain.
+    #[must_use]
+    pub fn cables(&self) -> Option<Cow<'_, PluginCables>> {
+        let cables = match self {
+            Self::Empty => return None,
+            Self::Plugin {
+                external: Some(plugin),
+                ..
+            } => Cow::Borrowed(plugin.cables.as_ref()),
+            Self::Plugin { sidechain, .. } => Cow::Owned(PluginCables {
+                sidechain: *sidechain,
+                outputs: Vec::new(),
+            }),
+        };
+        (!cables.is_empty()).then_some(cables)
     }
 }
 

@@ -15,7 +15,7 @@
 //! Song Stand. Ein Plugin des Systems zeigt [`crate::popup::effect_plugin`]. Nur Fenster mit einem
 //! unbekannten Namen tragen einen Hinweis, dass nichts wirkt.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
@@ -23,7 +23,7 @@ use gpui::{
     MouseUpEvent, ParentElement, Styled, Subscription, TextOverflow, Window, anchored, deferred,
     div, point, px,
 };
-use rustdaw_model::{KeyMode, Project};
+use rustdaw_model::{KeyMode, Project, TrackId};
 
 use crate::assets::{Icon, icon};
 use crate::design::{FONT_CHIP, FONT_RULER, FONT_SMALL, POPUP_RADIUS};
@@ -34,6 +34,7 @@ use crate::history::InsertState;
 use crate::link::{PitchFrame, SpectrumFrame};
 use crate::mixer::full::insert_move::SlotOrder;
 use crate::plugin_instances::{PluginInstances, PluginView};
+use crate::popup::effect_cables::PluginList;
 use crate::popup::effect_fx::{KnobSet, fx_body};
 use crate::popup::effect_logic::{
     EFFECT_TITLE_H, EffectInfo, EffectWindows, Key, moved_keys, param_labels, window_size,
@@ -68,8 +69,8 @@ pub struct EffectLayer {
     drag: Option<Drag>,
     /// Ein laufender Zug an einem Parameter eines Plugins.
     param_drag: Option<ParamDrag>,
-    /// Instanzen, deren Fenster die Presets statt der Regler zeigt.
-    presets: HashSet<u64>,
+    /// Instanzen, deren Fenster eine Liste statt der Regler zeigt.
+    lists: HashMap<u64, PluginList>,
     /// Ein Öffnen, das die Shell beim nächsten Zeichnen ausführt (dort gibt es das Fenster).
     pending: Option<Key>,
     /// Reglerwerte je Platz, nur für die Sitzung (siehe [`crate::fx_values`]).
@@ -115,7 +116,21 @@ impl EffectLayer {
                     self.knobs.insert(*key, set);
                 }
             }
+            if let Some(pick) = self.knobs.get_mut(key).and_then(|s| s.sidechain.as_mut()) {
+                pick.sync(info.wiring.as_ref(), cx);
+            }
         }
+    }
+
+    /// Die Spur zum Eintrag `at` der Auswahl "Sidechain" im Fenster `key`, siehe
+    /// [`SidechainPick::choice`](crate::popup::effect_cables::SidechainPick::choice).
+    pub fn sidechain_choice(
+        &self,
+        key: Key,
+        at: usize,
+        cx: &mut Context<Shell>,
+    ) -> Option<Option<TrackId>> {
+        self.knobs.get(&key)?.sidechain.as_ref()?.choice(at, cx)
     }
 
     /// Wechselt in allen Fenstern zwischen allen Reglern und der einfachen Ansicht.
@@ -298,10 +313,15 @@ impl EffectLayer {
         }
     }
 
-    /// Zeigt im Fenster der Instanz die Presets oder wieder die Regler.
-    pub fn toggle_presets(&mut self, instance: u64) {
-        if !self.presets.remove(&instance) {
-            self.presets.insert(instance);
+    /// Zeigt im Fenster der Instanz diese Liste.
+    pub fn show_list(&mut self, instance: u64, list: PluginList) {
+        self.lists.insert(instance, list);
+    }
+
+    /// Zeigt im Fenster der Instanz diese Liste oder wieder die Regler.
+    pub fn toggle_list(&mut self, instance: u64, list: PluginList) {
+        if self.lists.remove(&instance) != Some(list) {
+            self.show_list(instance, list);
         }
     }
 
@@ -444,7 +464,7 @@ impl EffectLayer {
             };
             let fx = self.knobs.get(key).map(|set| (set, &self.values));
             let view = info.instance.and_then(|i| plugins.view(i));
-            let open = info.instance.is_some_and(|i| self.presets.contains(&i));
+            let open = info.instance.and_then(|i| self.lists.get(&i).copied());
             let width = self.windows.size(*key).0;
             out.push(effect_window(
                 *key,
@@ -540,7 +560,11 @@ fn effect_window(
     info: &EffectInfo,
     (pos, width): ((f32, f32), f32),
     (focus, panel): (&FocusHandle, Option<&Entity<PresetPanel>>),
-    (fx, plugin, presets_open): (Option<(&KnobSet, &FxValues)>, Option<&PluginView>, bool),
+    (fx, plugin, list): (
+        Option<(&KnobSet, &FxValues)>,
+        Option<&PluginView>,
+        Option<PluginList>,
+    ),
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -634,7 +658,7 @@ fn effect_window(
             }),
         )
         .child(
-            // Der Name steht immer ganz da, gekürzt werden nur Spur und Platz.
+            // Der Name steht immer ganz da, der Platz auch, gekürzt wird nur die Spur.
             div()
                 .flex()
                 .flex_1()
@@ -652,12 +676,24 @@ fn effect_window(
                 )
                 .child(
                     div()
+                        .flex()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_overflow(TextOverflow::Truncate("…".into()))
+                        .gap(px(4.0))
                         .text_color(muted)
-                        .child(info.place.clone()),
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_overflow(TextOverflow::Truncate("…".into()))
+                                .child(info.track.clone()),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "effect-slot".into())
+                                .flex_none()
+                                .child(format!("\u{b7} {}", info.slot)),
+                        ),
                 ),
         )
         .child(header_actions)
@@ -679,6 +715,7 @@ fn effect_window(
         );
     let remove = div()
         .id(format!("effect-remove-{}-{}", key.0, key.1))
+        .debug_selector(|| "effect-remove".into())
         .flex()
         .flex_none()
         .items_center()
@@ -704,11 +741,20 @@ fn effect_window(
             let note = set.note.clone().filter(|_| set.simple().is_some());
             (
                 fx_body(key, set, values, &t, cx),
-                note.map(IntoElement::into_any_element),
+                note.map(IntoElement::into_any_element)
+                    .or_else(|| set.sidechain.as_ref()?.view(&t)),
             )
         }
         None if let Some(instance) = info.instance => (
-            plugin_body(key, instance, &info.title, plugin, presets_open, &t, cx),
+            plugin_body(
+                key,
+                instance,
+                &info.title,
+                (plugin, info.wiring.as_ref()),
+                list,
+                &t,
+                cx,
+            ),
             None,
         ),
         None => (

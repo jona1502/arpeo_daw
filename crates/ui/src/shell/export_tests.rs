@@ -5,7 +5,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use super::*;
 use crate::commands::{FILE_EXPORT, FILE_LOAD_DEMO};
 use crate::mock::{MockEngine, demo_rows};
-use crate::song::export::ExportRange;
+use crate::song::export::{ExportFormat, ExportRange};
 
 /// Merkt sich die Aufträge und antwortet wie eingestellt.
 struct Fake {
@@ -24,6 +24,10 @@ impl Exporter for Fake {
 
     fn default_name(&self, project: &str) -> String {
         format!("{project} heute")
+    }
+
+    fn missing(&self, format: ExportFormat) -> Option<String> {
+        (format == ExportFormat::Mp3).then(|| "MP3 braucht lame".to_owned())
     }
 
     fn export(&self, request: &ExportRequest, _: &ExportProgress) -> Result<Vec<PathBuf>, String> {
@@ -64,6 +68,8 @@ fn the_menu_command_exports_with_the_defaults_and_reports_the_file(cx: &mut Test
         assert_eq!(settings.dir, PathBuf::from("/bounced"));
         assert!(settings.name.ends_with(" heute"), "{}", settings.name);
         assert_eq!(settings.range, ExportRange::Song);
+        let hint = dialog.read(cx).missing(ExportFormat::Mp3);
+        assert_eq!(hint, Some("MP3 braucht lame"));
     });
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -76,6 +82,24 @@ fn the_menu_command_exports_with_the_defaults_and_reports_the_file(cx: &mut Test
         let (text, _) = shell.status.as_ref().expect("Meldung");
         assert!(text.contains("/bounced/x.wav"), "{text}");
     });
+}
+
+/// Ein Hinweis steht hinter der Datei, doppelte einmal.
+#[test]
+fn notes_of_a_successful_export_follow_the_file() {
+    let progress = ExportProgress::new();
+    let file = || super::exported_message(&["/b/x.wav".into()]);
+    assert_eq!(
+        super::with_notes(file(), &progress.notes()),
+        "Exportiert: /b/x.wav"
+    );
+    for _ in 0..2 {
+        progress.note("Plugin „A“ ohne Sidechain".into());
+    }
+    assert_eq!(
+        super::with_notes(file(), &progress.notes()),
+        "Exportiert: /b/x.wav. Plugin „A“ ohne Sidechain"
+    );
 }
 
 #[gpui::test]

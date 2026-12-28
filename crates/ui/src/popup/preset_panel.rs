@@ -18,12 +18,13 @@ use crate::assets::{Icon, icon};
 use crate::design::{FIELD_RADIUS, FONT_CHIP, FONT_SMALL, POPUP_RADIUS};
 use crate::fx_presets::{Preset, PresetEntry, PresetList, clean_name};
 use crate::theme::Theme;
+use crate::widgets::caret::typed;
 use crate::widgets::field_bg;
 
 /// Breite der Liste in Pixeln.
 pub const PANEL_W: f32 = 300.0;
 /// Größte Höhe des Teils, der rollt.
-const LIST_H: f32 = 340.0;
+const LIST_H: f32 = 460.0;
 /// Platz für Überschrift, Meldung, Fußzeile und Rand der Liste. In kleinen Fenstern bleibt er frei.
 const AROUND_LIST: f32 = 170.0;
 const ROW_H: f32 = 24.0;
@@ -464,11 +465,15 @@ impl<T: PresetEntry> PresetPanel<T> {
         let focused = self.focus.is_focused(window);
         let empty = self.name.is_empty();
         let shown = match (empty, focused) {
-            (true, false) => "Name".to_owned(),
-            (_, true) => format!("{}▏", self.name),
-            _ => self.name.clone(),
+            (true, false) => one_line("Name".to_owned()),
+            (_, true) => typed(self.name.clone()),
+            _ => one_line(self.name.clone()),
         };
-        let field = one_line(shown)
+        let field = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .child(shown)
             .debug_selector(|| "preset-name".into())
             .flex()
             .items_center()

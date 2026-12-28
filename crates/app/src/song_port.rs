@@ -16,11 +16,11 @@
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustdaw_engine::{Plan, PlanTrackValue};
 use rustdaw_model::TrackId;
-use rustdaw_ui::song::publish::{SongSink, SongSnapshot};
+use rustdaw_ui::song::publish::{CountIn, SongSink, SongSnapshot};
 
 use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS};
 use crate::clip_status::LoadStatus;
@@ -29,10 +29,11 @@ use crate::insert_model::model_inserts;
 use crate::insert_sync::TrackInserts;
 use crate::master_model::master_slots;
 use crate::master_sync::MasterSlots;
-use crate::metronome::{Click, add_clicks, add_count_in};
-use crate::plan_build::{AssetTiming, PlanIds, build_plan};
+use crate::metronome::{Click, add_clicks, add_count_in, add_three_beats};
+use crate::plan_build::{AssetTiming, PlanIds, build_live_plan};
 use crate::plan_link::PlanOutbox;
 use crate::plan_live::{mix_changes, plan_track_ids};
+use crate::play_heads::PlayHeads;
 use crate::plugin_rack::PluginRack;
 use crate::tune_learn::Material;
 
@@ -100,6 +101,8 @@ pub struct SongOwner {
     /// Der Stand des letzten Plans oder der letzten Live Werte, Grundlage für den Vergleich.
     baseline: Option<SongSnapshot>,
     ids: PlanIds,
+    /// Welche Ströme schon an ihrer Stelle laufen.
+    heads: PlayHeads,
     /// Die zuletzt an die Brücke geschickten Inserts.
     inserts: Option<Vec<TrackInserts>>,
     /// Revision und Rate des zuletzt geschickten Materials.
@@ -119,6 +122,7 @@ impl SongOwner {
             planned: None,
             baseline: None,
             ids: PlanIds::new(),
+            heads: PlayHeads::default(),
             inserts: None,
             material: None,
             master: None,
@@ -177,6 +181,7 @@ impl SongOwner {
             rack.set_rate(sample_rate);
         }
         self.planned = None;
+        self.heads.clear();
     }
 
     /// Der Stand, wenn sich seit dem letzten Aufruf Song (Revision) oder bereite Puffer
@@ -215,7 +220,7 @@ impl SongOwner {
             self.baseline = Some(latest.clone());
             return (!values.is_empty()).then_some(SongUpdate::Live(values));
         }
-        let (plan, tracks) = self.build()?;
+        let (plan, tracks) = self.build(Instant::now())?;
         Some(SongUpdate::Plan { plan, tracks })
     }
 
@@ -262,35 +267,39 @@ impl SongOwner {
     /// Ein neuer Plan, wenn er fällig ist (siehe [`SongOwner::plan_due`]), für die Rate des
     /// Laders und mit allen Quellen, die bereit sind. Kennungen zählen ab 1.
     pub fn next_plan(&mut self) -> Option<Box<Plan>> {
-        self.build().map(|(plan, _)| plan)
+        self.build(Instant::now()).map(|(plan, _)| plan)
     }
 
     /// Wie [`SongOwner::next_plan`], dazu die `TrackId` jeder Plan Spur. Der Stand wird
-    /// Grundlage für den nächsten Vergleich in [`SongOwner::next_update`].
-    fn build(&mut self) -> Option<(Box<Plan>, Vec<TrackId>)> {
+    /// Grundlage für den nächsten Vergleich in [`SongOwner::next_update`]. `now` ist die Uhr, nach
+    /// der die Köpfe an der Spielposition altern ([`PlayHeads::begin`]).
+    fn build(&mut self, now: Instant) -> Option<(Box<Plan>, Vec<TrackId>)> {
         let snapshot = self.plan_due()?.clone();
         let timings = timings(&snapshot);
         let loader = self.sync.loader();
-        let mut plan = build_plan(
+        let playing = snapshot.playing.map(|p| (p.tick, p.at));
+        let mut plan = build_live_plan(
             self.ids.next_id(),
             loader.sample_rate(),
             &snapshot.project,
             &timings,
             |asset| loader.source(asset),
+            self.heads.begin(playing, now),
         );
+        let click = Click {
+            gain: snapshot.click.gain(),
+            accent: snapshot.click.accent,
+        };
         if snapshot.metronome {
-            let click = Click {
-                gain: snapshot.click.gain(),
-                accent: snapshot.click.accent,
-            };
             add_clicks(&mut plan, &snapshot.project, click);
         }
-        if snapshot.click.count_in > 0 {
-            let click = Click {
-                gain: snapshot.click.gain(),
-                accent: snapshot.click.accent,
-            };
-            add_count_in(&mut plan, &snapshot.project, click, snapshot.click.count_in);
+        // Der Plan bringt den Vorzähler immer mit, ob er gezählt wird, entscheidet jedes Play
+        // (`BridgeCore::set_count_in`). So ist er da, bevor eine Aufnahme beginnt.
+        match snapshot.click.count_in {
+            CountIn::Off => {}
+            CountIn::ThreeBeats => add_three_beats(&mut plan, &snapshot.project, click),
+            CountIn::OneBar => add_count_in(&mut plan, &snapshot.project, click, 1),
+            CountIn::TwoBars => add_count_in(&mut plan, &snapshot.project, click, 2),
         }
         let tracks = plan_track_ids(&snapshot.project);
         self.baseline = Some(snapshot);
@@ -402,6 +411,7 @@ fn run(owner: &mut SongOwner, rx: &Receiver<SongMessage>, plans: &PlanOutbox, st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -431,6 +441,7 @@ mod tests {
             assets,
             metronome: false,
             click: ClickSettings::default(),
+            playing: None,
         }
     }
 
@@ -518,6 +529,7 @@ mod tests {
             }],
             metronome: false,
             click: ClickSettings::default(),
+            playing: None,
         }
     }
 
@@ -635,6 +647,97 @@ mod tests {
         thread.join().expect("Thread endet ohne Panic");
     }
 
+    /// Verschiebt einen gestreamten Clip mitten in der Wiedergabe und vergleicht mit demselben Clip
+    /// aus dem Speicher: gleich nach der Überblendung klingt die neue Stelle, ohne Lücke und bis
+    /// weit hinter den Übergang vom Speicher zum Strom.
+    #[test]
+    fn a_moved_stream_sounds_at_once_and_joins_without_a_seam() {
+        use rustdaw_engine::{Command, demo_engine};
+        use rustdaw_io::{AudioBuffer, WavFormat, write_wav};
+        let dir = temp_dir("umzug");
+        // Jeder Frame klingt anders, eine falsche Stelle fällt auf.
+        let wave = |i: usize| 0.05 + ((i * 7919) % 1000) as f32 / 4000.0;
+        let buffer = AudioBuffer {
+            sample_rate: 48_000,
+            left: (0..48_000 * 6).map(wave).collect(),
+            right: (0..48_000 * 6).map(|i| -wave(i)).collect(),
+        };
+        let path = dir.join("lang.wav");
+        write_wav(&path, &buffer, WavFormat::Float32).unwrap();
+        let at = |revision: u64, start: u64, playing: Option<u64>| {
+            let mut snapshot = clip_snapshot(revision, &path);
+            let mut project = (*snapshot.project).clone();
+            let clip = &mut project.tracks[0].clips[0];
+            (clip.start, clip.length) = (Tick(start), Tick(960 * 12));
+            snapshot.project = Arc::new(project);
+            snapshot.assets[0].duration_seconds = 6.0;
+            snapshot.assets[0].nominal_ticks = Tick(960 * 12);
+            snapshot.playing = playing.map(|tick| rustdaw_ui::song::publish::PlayPoint {
+                tick: Tick(tick),
+                at: Instant::now(),
+            });
+            snapshot
+        };
+        let play = |stream_seconds: f64, pace: Duration| {
+            let mut loader = ClipLoader::new(48_000, DEFAULT_WORKERS).unwrap();
+            loader.set_stream_threshold(stream_seconds);
+            let mut o = SongOwner::new(loader);
+            let (mut engine, mut tx) = demo_engine(48_000.0);
+            // Die Köpfe schließen aus der Uhr darauf, wie weit die Wiedergabe ist. Ihre Uhr läuft
+            // deshalb mit der Engine (480 Frames sind 10 ms), nicht mit dem Rechner: sonst
+            // entscheidet die Länge jedes Wartens darüber, ob der letzte Edit noch einen bekommt.
+            let clock = Cell::new(Instant::now());
+            let pass = |ms: u64| clock.set(clock.get() + Duration::from_millis(ms));
+            o.receive(at(1, 0, None));
+            assert!(o.wait_idle(WAIT).is_empty());
+            assert!(tx.set_plan(o.build(clock.get()).expect("Plan").0).is_ok());
+            engine.render(&mut [0.0; 2]);
+            // Der Lese Thread füllt den Strom, dann beginnt die Wiedergabe.
+            std::thread::sleep(pace * 100);
+            tx.send(Command::Play).unwrap();
+            let mut out = Vec::new();
+            let mut render = |engine: &mut rustdaw_engine::Engine, blocks: usize, wait: bool| {
+                for _ in 0..blocks {
+                    let mut block = [0.0f32; 2 * 480];
+                    engine.render(&mut block);
+                    out.extend(block);
+                    pass(10);
+                    if wait {
+                        std::thread::sleep(pace);
+                    }
+                }
+            };
+            render(&mut engine, 100, true);
+            // Eine Sekunde ist gespielt (Tick 1920), der Clip rückt schnell zweimal weiter.
+            for (revision, start, tick) in [(2, 480, 1_920), (3, 240, 1_920), (4, 240, 2_650)] {
+                o.receive(at(revision, start, Some(tick)));
+                assert!(tx.set_plan(o.build(clock.get()).expect("Plan").0).is_ok());
+                // Schneller als der Lese Thread: hier hilft nur das Stück im Speicher.
+                render(&mut engine, 8, false);
+                if revision == 3 {
+                    // Der nächste Edit kommt, während der Strom noch am Ende des Stücks wartet.
+                    render(&mut engine, 22, true);
+                    pass(250);
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+            render(&mut engine, 200, true);
+            out
+        };
+        let memory = play(1e9, Duration::ZERO);
+        let from = 2 * 480 * 100;
+        assert!(memory[from..].iter().any(|v| v.abs() > 0.01));
+        // Braucht der Lese Thread auf einem vollen Rechner länger, spielt die Engine langsamer.
+        let mut bad = Vec::new();
+        let joined = [2, 10].into_iter().any(|ms| {
+            let stream = play(0.0, Duration::from_millis(ms));
+            let first = memory.iter().zip(&stream).position(|(a, b)| a != b);
+            bad.push(first.map(|i| i / 2 / 480));
+            first.is_none()
+        });
+        assert!(joined, "erster Block mit Abweichung: {bad:?}");
+    }
+
     #[test]
     fn a_midi_clip_in_a_snapshot_sounds_in_the_engine() {
         use rustdaw_engine::{Command, demo_engine};
@@ -655,6 +758,7 @@ mod tests {
             assets: Vec::new(),
             metronome: false,
             click: ClickSettings::default(),
+            playing: None,
         });
         let deadline = std::time::Instant::now() + WAIT;
         let plan = loop {
@@ -834,12 +938,18 @@ mod tests {
         let (off, _) = planned(o.next_update());
         assert!(off.count_in.is_empty() && off.count_in_frames == 0);
         let mut counted = clip_snapshot(2, &a);
-        counted.click.count_in = 1;
+        counted.click.count_in = CountIn::OneBar;
         o.receive(counted);
         let (with, _) = planned(o.next_update());
         assert_eq!(with.id, 2, "neuer Plan");
         assert!(with.count_in_frames > 0 && !with.count_in.is_empty());
         assert!(with.clicks.is_empty());
+        let mut three = clip_snapshot(3, &a);
+        three.click.count_in = CountIn::ThreeBeats;
+        o.receive(three);
+        let (three, _) = planned(o.next_update());
+        assert_eq!(three.count_in.len(), 3);
+        assert_eq!(three.count_in_frames, with.count_in_frames / 4 * 3);
     }
 
     #[test]
@@ -879,6 +989,7 @@ mod tests {
                 name: "EQ".into(),
                 bypass: false,
                 external: None,
+                sidechain: None,
             };
         }));
         let second = o.next_inserts().expect("geändert");
@@ -968,6 +1079,7 @@ mod tests {
                 name: "Limiter".into(),
                 bypass: true,
                 external: None,
+                sidechain: None,
             };
         }));
         let slots = o.next_master().expect("geändert");
@@ -988,6 +1100,7 @@ mod tests {
                 name: "Reverb".into(),
                 bypass: false,
                 external: None,
+                sidechain: None,
             };
         }));
         let deadline = std::time::Instant::now() + WAIT;

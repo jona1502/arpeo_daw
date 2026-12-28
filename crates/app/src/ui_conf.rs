@@ -20,8 +20,17 @@ use std::path::{Path, PathBuf};
 /// Die Stufen von `click_db=` (wie `ClickSettings::VOLUMES` in `rustdaw_ui`, das hier ohne Feature
 /// `gui` fehlt).
 const CLICK_DB_STEPS: [i8; 4] = [-12, -6, 0, 6];
-/// Die Stufen von `click_count_in=` (wie `ClickSettings::COUNT_INS`).
-const CLICK_COUNT_INS: [u8; 3] = [0, 1, 2];
+/// Die Stufen von `click_count_in=` (wie `CountIn` in `rustdaw_ui`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CountInSetting {
+    /// So viele Takte, 0 ist aus.
+    Bars(u8),
+    /// Drei Schläge, geschrieben `3-2-1`.
+    ThreeBeats,
+}
+
+/// Schreibweise der drei Schläge in der Datei.
+const THREE_BEATS: &str = "3-2-1";
 
 /// Die gemerkte Antwort in der Datei. Die Oberfläche kennt dafür `BpmAnswer`, das Modul ist ohne
 /// Feature `gui` baubar und testbar, deshalb steht hier ein eigener Typ.
@@ -142,8 +151,10 @@ pub struct UiConf {
     pub click_db: Option<i8>,
     /// Akzent des Metronoms (`click_accent=on` oder `off`), `None` heißt an.
     pub click_accent: Option<bool>,
-    /// Vorzähler in Takten (`click_count_in=`, 0, 1 oder 2), `None` heißt 0.
-    pub click_count_in: Option<u8>,
+    /// Vorzähler (`click_count_in=`, 0, 1 oder 2 Takte oder `3-2-1`), `None` heißt 0.
+    pub click_count_in: Option<CountInSetting>,
+    /// Vorzähler auch beim Abspielen (`click_count_in_play=on` oder `off`), `None` heißt aus.
+    pub click_count_in_play: Option<bool>,
     /// Übersichtsleiste unter der Zeitleiste (`overview_strip=on` oder `off`), `None` heißt an.
     pub overview_strip: Option<bool>,
     /// Minuten des Audio Loggers (`audio_log=5`), `None` und 0 heißen aus.
@@ -242,13 +253,22 @@ pub fn parse(text: &str) -> Loaded {
             }
             "click_count_in" => match (value, value.parse::<u8>()) {
                 ("", _) => loaded.conf.click_count_in = None,
-                (_, Ok(bars)) if CLICK_COUNT_INS.contains(&bars) => {
-                    loaded.conf.click_count_in = Some(bars);
+                (THREE_BEATS, _) => {
+                    loaded.conf.click_count_in = Some(CountInSetting::ThreeBeats);
+                }
+                (_, Ok(bars @ 0..=2)) => {
+                    loaded.conf.click_count_in = Some(CountInSetting::Bars(bars));
                 }
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"click_count_in\" ist 0, 1, 2 oder leer, übergangen"
+                    "ui.conf Zeile {line_no}: \"click_count_in\" ist 0, 1, 2, {THREE_BEATS} oder \
+                     leer, übergangen"
                 )),
             },
+            "click_count_in_play" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| {
+                    &mut c.click_count_in_play
+                });
+            }
             "click_db" => match (value, value.parse::<i8>()) {
                 ("", _) => loaded.conf.click_db = None,
                 (_, Ok(db)) if CLICK_DB_STEPS.contains(&db) => {
@@ -402,8 +422,15 @@ pub fn render(conf: &UiConf) -> String {
     if let Some(on) = conf.click_accent {
         text.push_str(&format!("click_accent={}\n", switch(on)));
     }
-    if let Some(bars) = conf.click_count_in {
-        text.push_str(&format!("click_count_in={bars}\n"));
+    if let Some(count_in) = conf.click_count_in {
+        let value = match count_in {
+            CountInSetting::Bars(bars) => bars.to_string(),
+            CountInSetting::ThreeBeats => THREE_BEATS.to_owned(),
+        };
+        text.push_str(&format!("click_count_in={value}\n"));
+    }
+    if let Some(on) = conf.click_count_in_play {
+        text.push_str(&format!("click_count_in_play={}\n", switch(on)));
     }
     if let Some(on) = conf.overview_strip {
         text.push_str(&format!("overview_strip={}\n", switch(on)));
@@ -438,7 +465,7 @@ pub fn default_path() -> Option<PathBuf> {
 
 /// Liest die Datei. Fehlt sie, ist das die Voreinstellung ohne Warnung.
 pub fn load(path: &Path) -> Loaded {
-    match std::fs::read_to_string(path) {
+    match rustdaw_plugins::private_fs::read_to_string(path) {
         Ok(text) => parse(&text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Loaded::default(),
         Err(err) => Loaded {
@@ -462,12 +489,14 @@ mod file_prefs {
 
     use rustdaw_ui::bpm_ask::BpmAnswer;
     use rustdaw_ui::prefs::Preferences;
-    use rustdaw_ui::song::publish::ClickSettings;
+    use rustdaw_ui::song::publish::{ClickSettings, CountIn};
     use rustdaw_ui::song::track_view::{TrackView, TrackViewMode};
     use rustdaw_ui::theme::ThemeMode;
     use rustdaw_ui::timeline::viewport::Snap;
 
-    use super::{Answer, GridSetting, ThemeSetting, TrackModeSetting, UiConf, load, save};
+    use super::{
+        Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf, load, save,
+    };
 
     /// Das Raster der Oberfläche als Wert der Datei, `None` für [`Snap::Off`].
     fn grid_to_conf(snap: Snap) -> Option<GridSetting> {
@@ -659,7 +688,13 @@ mod file_prefs {
             ClickSettings {
                 volume_db: conf.click_db.unwrap_or(default.volume_db),
                 accent: conf.click_accent.unwrap_or(default.accent),
-                count_in: conf.click_count_in.unwrap_or(default.count_in),
+                count_in: match conf.click_count_in {
+                    None | Some(CountInSetting::Bars(0)) => CountIn::Off,
+                    Some(CountInSetting::ThreeBeats) => CountIn::ThreeBeats,
+                    Some(CountInSetting::Bars(1)) => CountIn::OneBar,
+                    Some(CountInSetting::Bars(_)) => CountIn::TwoBars,
+                },
+                count_in_play: conf.click_count_in_play.unwrap_or(default.count_in_play),
             }
         }
 
@@ -667,7 +702,13 @@ mod file_prefs {
             self.update(|conf| {
                 conf.click_db = Some(click.volume_db);
                 conf.click_accent = Some(click.accent);
-                conf.click_count_in = Some(click.count_in);
+                conf.click_count_in = Some(match click.count_in {
+                    CountIn::Off => CountInSetting::Bars(0),
+                    CountIn::ThreeBeats => CountInSetting::ThreeBeats,
+                    CountIn::OneBar => CountInSetting::Bars(1),
+                    CountIn::TwoBars => CountInSetting::Bars(2),
+                });
+                conf.click_count_in_play = Some(click.count_in_play);
             });
         }
 
@@ -714,6 +755,7 @@ mod file_prefs {
             assert_eq!(FilePreferences::open(Some(path)).bpm_answer(), None);
         }
 
+        #[cfg(unix)]
         #[test]
         fn favorites_and_the_answer_survive_each_others_writes() {
             let dir = TempDir::new("prefs-both");
@@ -733,6 +775,7 @@ mod file_prefs {
             assert!(last.favorites().is_empty());
         }
 
+        #[cfg(unix)]
         #[test]
         fn plugin_dirs_persist_across_a_restart() {
             let dir = TempDir::new("prefs-plugin-dirs");
@@ -810,13 +853,36 @@ mod file_prefs {
             let path = dir.0.join("ui.conf");
             let prefs = FilePreferences::open(Some(path.clone()));
             assert_eq!(prefs.click_settings(), ClickSettings::default());
-            let quiet = ClickSettings {
-                volume_db: -12,
-                accent: false,
-                count_in: 2,
-            };
-            prefs.set_click_settings(quiet);
-            assert_eq!(FilePreferences::open(Some(path)).click_settings(), quiet);
+            for (count_in, count_in_play) in
+                CountIn::ALL.into_iter().zip([true, false, true, false])
+            {
+                let quiet = ClickSettings {
+                    volume_db: -12,
+                    accent: false,
+                    count_in,
+                    count_in_play,
+                };
+                prefs.set_click_settings(quiet);
+                let reopened = FilePreferences::open(Some(path.clone()));
+                assert_eq!(reopened.click_settings(), quiet);
+            }
+        }
+
+        #[test]
+        fn an_older_count_in_stays_for_the_recording_only() {
+            let dir = TempDir::new("prefs-count-in");
+            let path = dir.0.join("ui.conf");
+            for (old, count_in) in [
+                ("0", CountIn::Off),
+                ("1", CountIn::OneBar),
+                ("2", CountIn::TwoBars),
+            ] {
+                let text = format!("click_db=0\nclick_accent=on\nclick_count_in={old}\n");
+                assert!(super::super::parse(&text).warnings.is_empty());
+                std::fs::write(&path, text).unwrap();
+                let click = FilePreferences::open(Some(path.clone())).click_settings();
+                assert_eq!((click.count_in, click.count_in_play), (count_in, false));
+            }
         }
 
         #[test]
@@ -932,10 +998,12 @@ mod tests {
         assert!(loaded.warnings.is_empty());
     }
 
+    #[cfg(unix)]
     fn favs(list: &[&str]) -> Vec<PathBuf> {
         list.iter().map(PathBuf::from).collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn favorites_round_trip_in_order_next_to_the_answer() {
         let original = UiConf {
@@ -948,6 +1016,7 @@ mod tests {
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     }
 
+    #[cfg(unix)]
     #[test]
     fn plugin_dirs_round_trip_apart_from_favorites_and_skip_bad_lines() {
         let original = UiConf {
@@ -963,6 +1032,7 @@ mod tests {
         assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
     }
 
+    #[cfg(unix)]
     #[test]
     fn paths_that_a_line_cannot_hold_are_not_written() {
         let conf = UiConf {
@@ -974,6 +1044,7 @@ mod tests {
         assert_eq!(parse(&text).conf.favorites, favs(&["/ok"]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn recent_projects_round_trip_newest_first() {
         let original = UiConf {
@@ -987,6 +1058,7 @@ mod tests {
         assert_eq!(parse("recent=rel\nrecent=\n").conf.recent, favs(&[]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn favorites_ignore_empty_relative_and_duplicate_lines() {
         let loaded = parse("favorite=/a\nfavorite=\nfavorite=rel\nfavorite=/b\nfavorite=/a\n");
@@ -1001,6 +1073,7 @@ mod tests {
         assert!(loaded.conf.favorites.is_empty());
     }
 
+    #[cfg(unix)]
     fn full() -> UiConf {
         UiConf {
             bpm_answer: Some(Answer::Detect),
@@ -1029,13 +1102,15 @@ mod tests {
         let conf = UiConf {
             click_db: Some(-6),
             click_accent: Some(false),
-            click_count_in: Some(2),
+            click_count_in: Some(CountInSetting::Bars(2)),
+            click_count_in_play: Some(true),
             ..UiConf::default()
         };
         let text = render(&conf);
         assert!(text.contains("click_db=-6\n"), "{text}");
         assert!(text.contains("click_accent=off\n"), "{text}");
         assert!(text.contains("click_count_in=2\n"), "{text}");
+        assert!(text.contains("click_count_in_play=on\n"), "{text}");
         let loaded = parse(&text);
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         assert_eq!(loaded.conf, conf);
@@ -1046,7 +1121,15 @@ mod tests {
         assert_eq!(parse("click_db=laut\n").warnings.len(), 1);
         assert_eq!(parse("click_db=-7\n").conf.click_db, None);
         assert_eq!(parse("click_accent=halb\n").warnings.len(), 1);
-        assert_eq!(parse("click_count_in=1\n").conf.click_count_in, Some(1));
+        let count_in = |text: &str| parse(text).conf.click_count_in;
+        assert_eq!(
+            count_in("click_count_in=1\n"),
+            Some(CountInSetting::Bars(1))
+        );
+        assert_eq!(
+            count_in("click_count_in=3-2-1\n"),
+            Some(CountInSetting::ThreeBeats)
+        );
         assert_eq!(parse("click_count_in=\n").conf.click_count_in, None);
         assert_eq!(parse("click_count_in=3\n").warnings.len(), 1);
         assert_eq!(parse("click_count_in=3\n").conf.click_count_in, None);
@@ -1121,6 +1204,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn every_setting_round_trips() {
         let loaded = parse(&render(&full()));
@@ -1161,6 +1245,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn unknown_lines_survive_a_rewrite_in_order() {
         let text = "farbe=rot\nbpm_answer=skip\nlayout = breit\nfavorite=/a\n";
@@ -1196,6 +1281,7 @@ mod tests {
         assert_eq!(parse("theme=light\ntheme=\n").conf.theme, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn path_prefers_an_absolute_xdg_dir_then_home() {
         let p = conf_path(Some(OsStr::new("/x/cfg")), Some(OsStr::new("/home/u")));
@@ -1262,6 +1348,7 @@ mod tests {
         assert!(load(&path).conf.theme.is_some());
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_makes_the_file_0600_and_the_new_folder_0700() {
         use std::os::unix::fs::PermissionsExt;

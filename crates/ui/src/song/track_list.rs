@@ -24,14 +24,16 @@ use crate::design::{
 use crate::fx_chains::CHAINS_ENTRY;
 use crate::history::{TrackFlag, TrackFlagEdit};
 use crate::mixer::view::NameTip;
+use crate::mixer::{SlotMenu, slot_menu};
 use crate::monitor::{MONITOR_TIP, has_monitor_button};
 use crate::pages::song::{InsertMenu, SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
 use crate::song::colors::swatches;
+use crate::song::effect_menu::EffectMenu;
+use crate::song::insert_fit;
 use crate::song::inserts::{self, chip_menu, is_bypassed};
 use crate::song::lane_rows::{LanesShown, has_add_row, visible_lanes, visible_master_lanes};
 use crate::song::lane_rows_view;
-use crate::song::plugin_choice::{choice, choices};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::{can_have_sends, nth_free_slot};
 use crate::song::slot_widgets;
@@ -770,7 +772,8 @@ fn row(
         .w(px(cols.inserts))
         .h_full()
         .pl(px(INSERTS_PAD_L))
-        .overflow_hidden();
+        .overflow_hidden()
+        .debug_selector(move || format!("insert-cell-{}", id.0));
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
     } else if collapsed {
@@ -782,17 +785,33 @@ fn row(
             .count();
         insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
     } else {
-        for (cell, name) in insert_cells(track, inserts).into_iter().enumerate() {
+        let names = insert_cells(track, inserts);
+        let fit = insert_fit::fit(&names, cols.inserts);
+        if let Some(fit) = fit {
+            insert_cell = insert_cell.pl(px(fit.pad_l)).gap(px(fit.gap));
+        }
+        for (cell, name) in names.into_iter().enumerate() {
             let Some(slot) = inserts::slot_of_cell(inserts, cell) else {
                 continue;
             };
             insert_cell = match name {
                 // Eingefroren wirken die Inserts nicht (ADR 0043), die Chips liegen gedämpft.
                 Some(name) => insert_cell.child(
-                    slot_widgets::insert_chip(id, slot, name, is_bypassed(track, slot), &t, cx)
-                        .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY)),
+                    slot_widgets::insert_chip(
+                        id,
+                        slot,
+                        name,
+                        is_bypassed(track, slot),
+                        fit,
+                        &t,
+                        cx,
+                    )
+                    .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY)),
                 ),
-                None => insert_cell.child(slot_widgets::insert_plus(id, slot, &t, cx)),
+                None => insert_cell.child(slot_widgets::size_plus(
+                    slot_widgets::insert_plus(id, slot, &t, cx),
+                    fit,
+                )),
             };
         }
     }
@@ -872,12 +891,11 @@ const FROZEN_CHIP_OPACITY: f32 = 0.4;
 
 /// Schneeflocke im Spurkopf einer eingefrorenen Spur.
 fn freeze_mark(t: &Theme) -> Div {
-    div()
-        .flex_none()
-        .px(px(3.0))
-        .text_size(px(FONT_LABEL))
-        .text_color(Hsla::from(t.accent))
-        .child(crate::timeline::canvas::FREEZE_MARK)
+    div().flex_none().px(px(3.0)).child(
+        icon(Icon::Snowflake)
+            .size(px(FONT_LABEL))
+            .text_color(Hsla::from(t.accent)),
+    )
 }
 
 /// Abstand des Pfeils vom linken Rand der Zeile.
@@ -1092,7 +1110,33 @@ pub fn insert_menu(
             r.text_color(Hsla::from(t.text_dim))
         }
     };
-    let panel = div()
+    let (owner, at) = (InsertOwner::Track(track.id), menu.at);
+    let place = |panel: gpui::AnyElement| {
+        deferred(
+            anchored()
+                .position(at)
+                .anchor(Anchor::TopLeft)
+                .snap_to_window_with_margin(px(8.0))
+                .child(panel),
+        )
+        .with_priority(4)
+        .into_any_element()
+    };
+    if let SlotMenu::Free { instruments } = slot_menu(track, slot)? {
+        let panel = EffectMenu::new(
+            format!("insert-menu-{}-{slot}", track.id.0),
+            instruments,
+            &t,
+            cx.listener(|page, index: &usize, _, cx| page.pick_effect(*index, cx)),
+            cx.listener(|page, _: &(), _, cx| page.close_insert_menu(cx)),
+        )
+        .with_chains(cx.listener(move |page, _: &(), _, cx| {
+            page.close_insert_menu(cx);
+            cx.emit(SongEvent::OpenChains { owner, at });
+        }));
+        return Some(place(panel.into_any_element()));
+    }
+    let mut panel = div()
         .id("insert-menu")
         .flex()
         .flex_col()
@@ -1108,7 +1152,6 @@ pub fn insert_menu(
         .on_mouse_down_out(cx.listener(|page, _: &MouseDownEvent, _window, cx| {
             page.close_insert_menu(cx);
         }));
-    let (owner, at) = (InsertOwner::Track(track.id), menu.at);
     let chains = row("insert-menu-chains".into(), true)
         .debug_selector(|| "insert-menu-chains".into())
         .child(CHAINS_ENTRY)
@@ -1116,48 +1159,17 @@ pub fn insert_menu(
             page.close_insert_menu(cx);
             cx.emit(SongEvent::OpenChains { owner, at });
         }));
-    let panel = if matches!(track.inserts.get(slot), Some(Slot::Plugin { .. })) {
-        let mut p = panel;
-        for entry in chip_menu(track, slot) {
-            let action = entry.action;
-            let r = row(format!("insert-menu-{action:?}"), entry.enabled).child(entry.label);
-            p = p.child(if entry.enabled {
-                r.on_click(cx.listener(move |page, _, _window, cx| page.chip_action(action, cx)))
-                    .into_any_element()
-            } else {
-                r.into_any_element()
-            });
-        }
-        p.child(chains)
-    } else {
-        let mut p = panel.child(chains);
-        for i in choices(track.kind == TrackKind::Midi) {
-            let Some(effect) = choice(i) else { continue };
-            p = p.child(
-                row(format!("insert-menu-effect-{i}"), true)
-                    .child(effect.short())
-                    .child(
-                        div()
-                            .text_size(px(FONT_SMALL))
-                            .text_color(Hsla::from(t.text_muted))
-                            .child(effect.detail()),
-                    )
-                    .on_click(cx.listener(move |page, _, _window, cx| page.pick_effect(i, cx))),
-            );
-        }
-        p
-    };
-    Some(
-        deferred(
-            anchored()
-                .position(menu.at)
-                .anchor(Anchor::TopLeft)
-                .snap_to_window_with_margin(px(8.0))
-                .child(panel),
-        )
-        .with_priority(4)
-        .into_any_element(),
-    )
+    for entry in chip_menu(track, slot) {
+        let action = entry.action;
+        let r = row(format!("insert-menu-{action:?}"), entry.enabled).child(entry.label);
+        panel = panel.child(if entry.enabled {
+            r.on_click(cx.listener(move |page, _, _window, cx| page.chip_action(action, cx)))
+                .into_any_element()
+        } else {
+            r.into_any_element()
+        });
+    }
+    Some(place(panel.child(chains).into_any_element()))
 }
 
 /// Eine Modellfarbe als gpui Farbe.
@@ -1222,6 +1234,7 @@ mod tests {
                     name: (*plugin).to_string(),
                     bypass: false,
                     external: None,
+                    sidechain: None,
                 };
             }
             for (slot, (target, level_db)) in t.sends.iter_mut().zip(sends) {
@@ -1387,11 +1400,13 @@ mod tests {
             name: "Limiter".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         t.inserts[4] = Slot::Plugin {
             name: "Sat".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         assert_eq!(
             insert_cells(&t, SlotWindow::AE),

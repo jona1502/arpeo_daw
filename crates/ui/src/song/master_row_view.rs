@@ -17,21 +17,21 @@ use gpui::{
 use rustdaw_model::Project;
 
 use crate::design::{
-    CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, FONT_TRACK,
-    INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, MENU_MAX_H, SLIDER_THUMB,
-    SLIDER_THUMB_RING, SLIDER_TRACK_H, TRACK_BUTTON, TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R,
-    TRACK_NAME_GAP, TRACK_SWATCH,
+    CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_SMALL, FONT_TRACK, INSERT_MENU_ITEM_H,
+    INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, MENU_MAX_H, SLIDER_THUMB, SLIDER_THUMB_RING,
+    SLIDER_TRACK_H, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_SWATCH,
 };
 use crate::fx_chains::CHAINS_ENTRY;
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource};
 use crate::midi_learn::ControlTarget;
 use crate::mixer::format_db;
+use crate::mixer::{SlotMenu, slot_menu_of};
 use crate::pages::song::{SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
-use crate::song::master_row::{
-    MASTER_LABEL, MASTER_ROW_H, MenuItem, cells, menu_detail, menu_items, menu_label,
-};
+use crate::song::effect_menu::EffectMenu;
+use crate::song::insert_fit::{self, Fit};
+use crate::song::master_row::{MASTER_LABEL, MASTER_ROW_H, MenuItem, cells, menu_label};
 use crate::song::slot_widgets;
 use crate::song::track_layout::ColumnWidths;
 use crate::song::track_list::{CHEVRON_GAP, CHEVRON_PAD_L, CHEVRON_W, SlotWindow};
@@ -76,28 +76,33 @@ pub fn row(
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let t = *theme;
+    let slider_w = slider_width(cols.track);
+    // Zu schmal für den Regler: der Wert ohne Einheit, sonst reicht es nicht für den Namen.
+    let unit = if slider_w.is_some() { " dB" } else { "" };
     let name = div()
         .flex()
         .items_center()
         .min_w_0()
         .child(
             div()
-                .truncate()
+                .debug_selector(|| "master-label".into())
+                .flex_none()
+                .whitespace_nowrap()
                 .text_size(px(FONT_TRACK))
                 .text_color(Hsla::from(t.text))
                 .child(MASTER_LABEL),
         )
         .child(
             div()
+                .debug_selector(|| "master-value".into())
                 .flex_none()
                 .pl(px(4.0))
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_muted))
                 .whitespace_nowrap()
-                .child(format!("{} dB", format_db(state.db))),
+                .child(format!("{}{unit}", format_db(state.db))),
         );
-    let body = match slider_width(cols.track) {
-        // Zu schmal für den Regler: der Name allein.
+    let body = match slider_w {
         None => div()
             .flex()
             .items_center()
@@ -105,7 +110,7 @@ pub fn row(
             .min_w_0()
             .h_full()
             .ml(px(TRACK_NAME_GAP))
-            .child(name_only(&t)),
+            .child(name),
         Some(width) => div()
             .flex()
             .flex_col()
@@ -121,10 +126,11 @@ pub fn row(
                     .child(slider(state, width, &t, cx)),
             ),
     };
-    // Statt Pfeil und Farbe ein neutrales Quadrat, statt M, S, Rec, I freier Platz: so liegen
-    // Name und Regler genau unter denen der Spuren.
+    // Statt Pfeil und Farbe ein neutrales Quadrat: so liegen Name und Regler genau unter denen der
+    // Spuren. M, S, Rec und I gibt es hier nicht, ihr Platz gehört dem Namen und dem Wert.
     let name_cell = div()
         .id("master-name-cell")
+        .debug_selector(|| "master-name-cell".into())
         .flex()
         .flex_none()
         .items_center()
@@ -145,12 +151,7 @@ pub fn row(
                 .rounded(px(CHIP_RADIUS))
                 .bg(Hsla::from(t.text_dim)),
         )
-        .child(body)
-        .child(
-            div()
-                .flex_none()
-                .w(px(4.0 * TRACK_BUTTON + 3.0 * TRACK_BUTTON_GAP)),
-        );
+        .child(body);
 
     let mut insert_cell = div()
         .flex()
@@ -162,12 +163,20 @@ pub fn row(
         .pl(px(INSERTS_PAD_L))
         .overflow_hidden();
     if cols.inserts > 0.0 {
-        for cell in cells(project, window) {
+        let cells = cells(project, window);
+        let names: Vec<_> = cells.iter().map(|c| c.name).collect();
+        let fit = insert_fit::fit(&names, cols.inserts);
+        if let Some(fit) = fit {
+            insert_cell = insert_cell.pl(px(fit.pad_l)).gap(px(fit.gap));
+        }
+        for cell in cells {
             insert_cell = match cell.name {
                 Some(name) => {
-                    insert_cell.child(insert_chip(cell.slot, name, cell.bypassed, &t, cx))
+                    insert_cell.child(insert_chip(cell.slot, name, cell.bypassed, fit, &t, cx))
                 }
-                None => insert_cell.child(insert_plus(cell.slot, &t, cx)),
+                None => {
+                    insert_cell.child(slot_widgets::size_plus(insert_plus(cell.slot, &t, cx), fit))
+                }
             };
         }
     }
@@ -185,15 +194,6 @@ pub fn row(
         .child(name_cell)
         .when(cols.inserts > 0.0, |d| d.child(insert_cell))
         .when(cols.sends > 0.0, |d| d.child(send_cell))
-}
-
-/// Der Name allein, wenn die Spalte für den Regler zu schmal ist.
-fn name_only(t: &Theme) -> Div {
-    div()
-        .truncate()
-        .text_size(px(FONT_TRACK))
-        .text_color(Hsla::from(t.text))
-        .child(MASTER_LABEL)
 }
 
 /// Der Regler: eine waagrechte Bahn wie im Spurkopf. Ziehen (mit Umschalt fein), Mausrad und
@@ -299,11 +299,12 @@ fn insert_chip(
     slot: usize,
     name: &str,
     bypassed: bool,
+    fit: Option<Fit>,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let tc = *t;
-    let mut c = slot_widgets::chip(name, t)
+    let mut c = slot_widgets::chip_in(name, fit, t)
         .id(format!("master-insert-chip-{slot}"))
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
@@ -317,7 +318,7 @@ fn insert_chip(
         },
         label: name.to_string(),
     };
-    let c = fxdrop::drag_source(c, drag, tc);
+    let c = fxdrop::drag_source(slot_widgets::name_tip(c, name, tc), drag, tc);
     drop_zone(c, slot, &tc, cx)
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(
@@ -365,9 +366,33 @@ pub fn menu(
 ) -> Option<AnyElement> {
     let t = *theme;
     let (slot, at) = state.menu?;
-    let items = menu_items(project, slot);
-    if items.is_empty() {
-        return None;
+    let place = |panel: AnyElement| {
+        deferred(
+            anchored()
+                .position(at)
+                .anchor(Anchor::TopLeft)
+                .snap_to_window_with_margin(px(8.0))
+                .child(panel),
+        )
+        .with_priority(4)
+        .into_any_element()
+    };
+    if let SlotMenu::Free { instruments } = slot_menu_of(&project.master_inserts, slot)? {
+        let owner = InsertOwner::Master;
+        let panel = EffectMenu::new(
+            format!("master-menu-{slot}"),
+            instruments,
+            &t,
+            cx.listener(|page, index: &usize, _, cx| {
+                page.pick_master_item(MenuItem::Effect(*index), cx);
+            }),
+            cx.listener(|page, _: &(), _, cx| page.close_master_menu(cx)),
+        )
+        .with_chains(cx.listener(move |page, _: &(), _, cx| {
+            page.close_master_menu(cx);
+            cx.emit(SongEvent::OpenChains { owner, at });
+        }));
+        return Some(place(panel.into_any_element()));
     }
     let mut panel = div()
         .id("master-menu")
@@ -404,19 +429,15 @@ pub fn menu(
                 cx.emit(SongEvent::OpenChains { owner, at });
             })),
     );
-    for item in items {
-        let id = match item {
-            MenuItem::Effect(i) => format!("master-menu-effect-{i}"),
-            MenuItem::Bypass => "master-menu-bypass".to_string(),
-            MenuItem::Remove => "master-menu-remove".to_string(),
-        };
-        let detail = menu_detail(item);
+    for (id, item) in [
+        ("master-menu-bypass", MenuItem::Bypass),
+        ("master-menu-remove", MenuItem::Remove),
+    ] {
         panel = panel.child(
             div()
                 .id(id)
                 .flex()
                 .items_center()
-                .justify_between()
                 .h(px(INSERT_MENU_ITEM_H))
                 .px(px(INSERT_MENU_PAD_X))
                 .text_size(px(FONT_CHIP))
@@ -424,28 +445,10 @@ pub fn menu(
                 .text_color(Hsla::from(t.text))
                 .hover(move |s| s.bg(Hsla::from(t.control)))
                 .child(menu_label(project, slot, item))
-                .when(!detail.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_size(px(FONT_LABEL.min(FONT_SMALL)))
-                            .text_color(Hsla::from(t.text_muted))
-                            .child(detail),
-                    )
-                })
                 .on_click(cx.listener(move |page, _, _, cx| page.pick_master_item(item, cx))),
         );
     }
-    Some(
-        deferred(
-            anchored()
-                .position(at)
-                .anchor(Anchor::TopLeft)
-                .snap_to_window_with_margin(px(8.0))
-                .child(panel),
-        )
-        .with_priority(4)
-        .into_any_element(),
-    )
+    Some(place(panel.into_any_element()))
 }
 
 /// Das Kontextmenü der Master Zeile: "Automation zeigen" oder "Automation verbergen" (`shown`

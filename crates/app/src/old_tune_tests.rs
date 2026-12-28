@@ -24,6 +24,7 @@ fn loaded(values: &[f32]) -> ProjectDocument {
         name: "Tune".into(),
         bypass: false,
         external: None,
+        sidechain: None,
     };
     for (n, param) in [(1, 2), (2, 6)] {
         let target = AutoTarget::Insert {
@@ -78,7 +79,7 @@ fn the_knobs_of_an_old_project_keep_their_meaning() {
     };
     for (name, want) in [
         ("Grundton", "D"),
-        ("Tonleiter", "Moll"),
+        ("Tonleiter", "Minor"),
         ("Tempo", "80"),
         ("Natürlich", "0.6"),
         ("Feinstimmung", "-15"),

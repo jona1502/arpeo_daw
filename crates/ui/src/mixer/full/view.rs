@@ -49,15 +49,16 @@ use crate::mixer::layout::{fader_pixel, strip_opacity, thumb_top};
 use crate::mixer::meter_view::MeterBars;
 use crate::mixer::meters::MixerMeters;
 use crate::mixer::output::{output_label, output_options};
-use crate::mixer::slot_menu;
 use crate::mixer::strip::is_audible;
 use crate::mixer::view::MixerEvent;
 use crate::mixer::view::NameTip;
 use crate::mixer::{
     FADER_RESET_DB, InsertChoice, PAN_RESET, choice_label, clamp_db, clamp_pan, slot_menu_of,
 };
+use crate::mixer::{SlotMenu, slot_menu};
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
+use crate::song::effect_menu::EffectMenu;
 use crate::song::sends::send_targets;
 use crate::song::track_list::rgb_hsla;
 use crate::theme::Theme;
@@ -201,6 +202,19 @@ enum MenuPick {
     Output(Option<TrackId>),
 }
 
+/// Stellt ein Menü an die Stelle `at`, im Fenster und über allem anderen.
+fn menu_at(at: Point<Pixels>, panel: impl IntoElement) -> AnyElement {
+    deferred(
+        anchored()
+            .position(at)
+            .anchor(gpui::Anchor::TopLeft)
+            .snap_to_window_with_margin(px(8.0))
+            .child(panel),
+    )
+    .with_priority(4)
+    .into_any_element()
+}
+
 /// Ein Eintrag eines offenen Menüs.
 struct MenuEntry {
     pick: MenuPick,
@@ -307,7 +321,7 @@ impl FullMixerView {
             filter: OutputFilter::default(),
             bus: None,
             faders,
-            fader_bounds: HashMap::new(),
+            fader_bounds: HashMap::from([(FaderKey::Master, Default::default())]),
             pans: HashMap::new(),
             fader_h: crate::mixer::full::layout::FADER_MIN_H,
             menu: None,
@@ -369,6 +383,9 @@ impl FullMixerView {
                     SliderState::new(Scale::Level, track.volume_db).with_default(FADER_RESET_DB)
                 })
                 .set_value(track.volume_db);
+            self.fader_bounds
+                .entry(FaderKey::Track(track.id))
+                .or_default();
             self.pans
                 .entry(track.id)
                 .or_insert_with(|| KnobState::new(PAN_SPEC))
@@ -638,7 +655,9 @@ impl FullMixerView {
 
     /// Öffnet ein Menü, ein Menü ohne Einträge (etwa "Bus" ohne Send Spur) bleibt zu.
     fn open_menu(&mut self, kind: MenuKind, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.menu = (!self.menu_entries(kind).is_empty()).then_some(OpenMenu { kind, at });
+        let free = matches!(self.slot_menu(kind), Some(SlotMenu::Free { .. }));
+        let open = free || !self.menu_entries(kind).is_empty();
+        self.menu = open.then_some(OpenMenu { kind, at });
         cx.notify();
     }
 
@@ -685,10 +704,18 @@ impl FullMixerView {
         cx.notify();
     }
 
-    /// Die Einträge des offenen Menüs.
+    /// Was das Menü eines Insert Platzes zeigt, `None` bei anderen Menüs und ohne den Platz.
+    fn slot_menu(&self, kind: MenuKind) -> Option<SlotMenu> {
+        match kind {
+            MenuKind::Insert { track, slot } => slot_menu(self.project.track(track)?, slot),
+            MenuKind::MasterInsert { slot } => slot_menu_of(&self.project.master_inserts, slot),
+            _ => None,
+        }
+    }
+
+    /// Die Einträge des offenen Menüs, leer bei der Auswahl eines Effekts.
     fn menu_entries(&self, kind: MenuKind) -> Vec<MenuEntry> {
         let p = &self.project;
-        let insert = |c: InsertChoice| MenuEntry::new(MenuPick::Insert(c), choice_label(c), false);
         match kind {
             MenuKind::Filter => filter_options(p)
                 .into_iter()
@@ -700,17 +727,14 @@ impl FullMixerView {
                     MenuEntry::new(MenuPick::Bus(b), bus_label(p, Some(b)), Some(b) == self.bus)
                 })
                 .collect(),
-            MenuKind::Insert { track, slot } => p
-                .track(track)
-                .map(|t| slot_menu(t, slot))
-                .unwrap_or_default()
-                .into_iter()
-                .map(insert)
-                .collect(),
-            MenuKind::MasterInsert { slot } => slot_menu_of(&p.master_inserts, slot)
-                .into_iter()
-                .map(insert)
-                .collect(),
+            MenuKind::Insert { .. } | MenuKind::MasterInsert { .. } => match self.slot_menu(kind) {
+                Some(SlotMenu::Taken) => vec![MenuEntry::new(
+                    MenuPick::Insert(InsertChoice::Remove),
+                    choice_label(InsertChoice::Remove),
+                    false,
+                )],
+                _ => Vec::new(),
+            },
             MenuKind::AddSend { .. } => send_targets(p)
                 .into_iter()
                 .map(|t| MenuEntry::new(MenuPick::AddSend(t.id), t.name, false))
@@ -744,6 +768,27 @@ impl FullMixerView {
             MenuKind::MasterInsert { .. } => Some(InsertOwner::Master),
             _ => None,
         };
+        let free = match (owner, self.slot_menu(menu.kind)) {
+            (Some(owner), Some(SlotMenu::Free { instruments })) => Some((owner, instruments)),
+            _ => None,
+        };
+        if let Some((owner, instruments)) = free {
+            let panel = EffectMenu::new(
+                format!("full-mixer-menu-{:?}", menu.kind),
+                instruments,
+                &t,
+                cx.listener(|this, index: &usize, _, cx| {
+                    this.pick(MenuPick::Insert(InsertChoice::Effect(*index)), cx);
+                }),
+                cx.listener(|this, _: &(), _, cx| {
+                    this.close_menu(cx);
+                }),
+            )
+            .with_chains(cx.listener(move |this, _: &(), _, cx| {
+                this.pick(MenuPick::Chains(owner), cx);
+            }));
+            return Some(menu_at(menu.at, panel));
+        }
         if let Some(owner) = owner.filter(|_| !entries.is_empty()) {
             let pick = MenuPick::Chains(owner);
             entries.insert(0, MenuEntry::new(pick, CHAINS_ENTRY.into(), false));
@@ -792,17 +837,7 @@ impl FullMixerView {
                 item
             });
         }
-        Some(
-            deferred(
-                anchored()
-                    .position(menu.at)
-                    .anchor(gpui::Anchor::TopLeft)
-                    .snap_to_window_with_margin(px(8.0))
-                    .child(panel),
-            )
-            .with_priority(4)
-            .into_any_element(),
-        )
+        Some(menu_at(menu.at, panel))
     }
 
     // ---- Fader ----
@@ -869,7 +904,9 @@ impl FullMixerView {
     }
 
     fn fader_up(&mut self, key: FaderKey, cx: &mut Context<Self>) {
-        if let Some(state) = self.faders.get_mut(&key) {
+        if let Some(state) = self.faders.get_mut(&key)
+            && state.is_dragging()
+        {
             state.end_drag();
             cx.notify();
         }
@@ -885,6 +922,11 @@ impl FullMixerView {
         let entity = cx.entity();
         let top = thumb_top(frac, h, FADER_THUMB_H);
         let bar_x = (FADER_THUMB_W - FADER_TRACK_W) / 2.0;
+        let name = match key {
+            FaderKey::Track(id) => id.0.to_string(),
+            FaderKey::Master => "master".to_owned(),
+        };
+        let thumb = format!("full-mixer-thumb-{name}");
         let fader = div()
             .relative()
             .flex_none()
@@ -897,8 +939,18 @@ impl FullMixerView {
                     this.fader_down(key, event, cx);
                 }),
             )
+            // Auch vor dem nächsten Bild losgelassen: erst das Bild meldet den Zug am Fenster an.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.fader_up(key, cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.fader_up(key, cx)),
+            )
             .child(
                 div()
+                    .debug_selector(move || format!("full-mixer-fader-{name}"))
                     .absolute()
                     .left(px(bar_x))
                     .top_0()
@@ -909,6 +961,7 @@ impl FullMixerView {
             )
             .child(
                 div()
+                    .debug_selector(move || thumb)
                     .absolute()
                     .top(px(top))
                     .left_0()
@@ -1041,7 +1094,9 @@ impl FullMixerView {
     }
 
     fn pan_up(&mut self, id: TrackId, cx: &mut Context<Self>) {
-        if let Some(state) = self.pans.get_mut(&id) {
+        if let Some(state) = self.pans.get_mut(&id)
+            && state.is_dragging()
+        {
             state.end_drag();
             cx.notify();
         }
@@ -1128,6 +1183,15 @@ impl FullMixerView {
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     this.pan_down(id, event, cx);
                 }),
+            )
+            // Auch vor dem nächsten Bild losgelassen: erst das Bild meldet den Zug am Fenster an.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.pan_up(id, cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.pan_up(id, cx)),
             )
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                 cx.stop_propagation();

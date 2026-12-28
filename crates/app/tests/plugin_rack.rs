@@ -1,5 +1,6 @@
 //! Die Plugins eines Projekts über den echten Host Prozess, bis in die Engine und in die Datei
 //! (ADR 0057). Host und Test Plugins baut der Test selbst, sie gehören zu `rustdaw-plugins`.
+#![cfg(target_os = "linux")]
 
 use std::path::PathBuf;
 use std::process::Command as Process;
@@ -14,8 +15,8 @@ use rustdaw_app::plugin_rack::{Health, NamedPlugin, PluginRack};
 use rustdaw_engine::{Command, CommandSender, Engine, InsertKind, InsertTarget, demo_engine};
 use rustdaw_model::{
     AutoLane, AutoPoint, AutoTarget, Clip, ClipContent, ClipId, LaneId, Note, PPQ, ParamId,
-    PluginRef, PluginState, PointCurve, Project, Rgb, Slot, StateBlob, Tick, Track, TrackId,
-    TrackKind,
+    PluginCables, PluginRef, PluginState, PointCurve, Project, Rgb, Slot, StateBlob, Tick, Track,
+    TrackId, TrackKind,
 };
 use rustdaw_plugins::client::HostCommand;
 
@@ -26,6 +27,7 @@ const SYNTH: &str = "org.rustdaw.test.synth";
 const LEVEL: u32 = 1;
 const DELAY: u32 = 3;
 const TRACK: TrackId = TrackId(4);
+const OTHER: TrackId = TrackId(5);
 
 /// Der Ordner mit Host und `examples/libtest_plugins.so`.
 fn built() -> &'static PathBuf {
@@ -71,6 +73,7 @@ fn plugin(id: &str, instance: u64) -> PluginRef {
         path: built().join("examples/libtest_plugins.so"),
         instance,
         instrument: id == SYNTH,
+        cables: Default::default(),
     }
 }
 
@@ -79,6 +82,7 @@ fn slot(reference: PluginRef) -> Slot {
         name: "Test".to_owned(),
         bypass: false,
         external: Some(reference),
+        sidechain: None,
     }
 }
 
@@ -223,6 +227,7 @@ fn vst3_gain(instance: u64) -> PluginRef {
         path: bundle,
         instance,
         instrument: false,
+        cables: Default::default(),
     }
 }
 
@@ -421,12 +426,94 @@ fn a_missing_plugin_reports_why_and_leaves_the_track_running() {
     assert_eq!(live.kind(), None);
 }
 
+/// Zwei Spuren: der Synth und dahinter ein VST3 Effekt, verbunden mit `cables`.
+fn with_effect(cables: PluginCables, on_synth: bool) -> Project {
+    let mut effect = vst3_gain(2);
+    effect.cables = Box::new(cables);
+    let first = vec![slot(plugin(SYNTH, 1))];
+    let mut p = project(if on_synth {
+        [first, vec![slot(effect.clone())]].concat()
+    } else {
+        first
+    });
+    p.tracks[0].mute = true;
+    let mut other = Track::new(OTHER, "Zweite", Rgb(1, 2, 3), TrackKind::Audio);
+    if !on_synth {
+        other.inserts[0] = slot(effect);
+    }
+    p.tracks.push(other);
+    p
+}
+
+/// Der stumme Synth ist nur über das Kabel zu hören, live wie im Export.
+#[test]
+fn cables_reach_the_plugin_live_and_in_the_export() {
+    let side = PluginCables {
+        sidechain: Some(TRACK),
+        ..PluginCables::default()
+    };
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    for (cables, on_synth) in [(side, false), (output, true)] {
+        let rack = rack();
+        let without = with_effect(PluginCables::default(), on_synth);
+        rack.sync(&without);
+        ready(&rack, 1);
+        ready(&rack, 2);
+        let silent = exported(Some(&rack), &without).expect("Export");
+        assert_eq!(peak(&silent), 0.0);
+        // Das Kabel kommt im Betrieb dazu, das Plugin läuft weiter.
+        let project = with_effect(cables, on_synth);
+        rack.sync(&project);
+        let mut live = Live::new(project.clone());
+        live.sounds(&rack);
+        let loud = exported(Some(&rack), &project).expect("Export");
+        assert!(peak(&loud) > 0.02, "{}", peak(&loud));
+        // Auch nach einem Neustart des Plugins.
+        let old = rack.kind(2);
+        rack.reload(2);
+        restarted(&rack, 2, old);
+        live.sounds(&rack);
+    }
+}
+
+/// Lehnt das Plugin die Ausgänge ab, spielt es live ohne sie weiter, und der Export auch.
+#[test]
+fn a_refused_cable_does_not_stop_the_export() {
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    let rack = rack();
+    let mut project = with_effect(PluginCables::default(), true);
+    project.tracks[0].mute = false;
+    rack.sync(&project);
+    ready(&rack, 1);
+    ready(&rack, 2);
+    // In der höchsten Stufe gibt es keinen weiteren Ausgang.
+    rack.set_param(2, 7, 3.0);
+    wait("Stufe", || rack.look(2).is_some_and(|l| l.latency == 300));
+    rack.refresh(Duration::from_secs(5));
+    let plain = exported(Some(&rack), &project).expect("ohne Kabel");
+    assert_eq!(rack.take_refusals(), Vec::<String>::new());
+    if let Slot::Plugin {
+        external: Some(plugin),
+        ..
+    } = &mut project.tracks[0].inserts[1]
+    {
+        *plugin.cables = output;
+    }
+    let wired = exported(Some(&rack), &project).expect("mit abgelehntem Kabel");
+    assert!(peak(&plain) > 0.02);
+    assert!((peak(&wired) - peak(&plain)).abs() < 1e-3);
+    let refused = rack.take_refusals();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("Ausgänge"), "{refused:?}");
+    assert!(rack.take_refusals().is_empty(), "einmal gemeldet");
+}
+
 fn exported(rack: Option<&PluginRack>, project: &Project) -> Result<Vec<f32>, String> {
     let plugin = NamedPlugin::of(&project.tracks[0].inserts[0]).expect("Plugin");
-    let inserts = vec![(
-        TRACK,
-        insert_settings(project, TRACK, |_, _| None).expect("Plätze"),
-    )];
+    let settings = |t: &Track| insert_settings(project, t.id, |_, _| None).expect("Plätze");
+    let inserts: Vec<_> = project.tracks.iter().map(|t| (t.id, settings(t))).collect();
     assert_eq!(inserts[0].1[0].plugin.as_ref(), Some(&plugin));
     let job = ExportJob {
         project,

@@ -261,6 +261,7 @@ fn stored(file: &str) -> ProjectDocument {
         name: "EQ".to_owned(),
         bypass: false,
         external: None,
+        sidechain: None,
     };
     let mut values = defaults(FxKind::Eq);
     values[2] = 3.0;
@@ -729,7 +730,9 @@ fn plugin_states_open_and_save_with_the_project(cx: &mut TestAppContext) {
             path: "/p/x.clap".into(),
             instance: 7,
             instrument: false,
+            cables: Default::default(),
         }),
+        sidechain: None,
     };
     document.plugins = vec![plugin_state(7, 1)];
     put(&store, file, document, &[]);
@@ -830,6 +833,8 @@ impl crate::plugin_instances::PluginInstances for OnePlugin {
             }],
             presets: Arc::from(["Weich".to_owned(), "Hart".to_owned()]),
             preset: self.1.get(),
+            sidechain: true,
+            outputs: 1,
             latency: 0,
             misses: 0,
             note: None,
@@ -870,7 +875,9 @@ fn a_plugin_parameter_can_be_automated_and_recorded(cx: &mut TestAppContext) {
             path: "/x.clap".into(),
             instance: 5,
             instrument: false,
+            cables: Default::default(),
         }),
+        sidechain: None,
     };
     let target = AutoTarget::Insert {
         track: track.id,
@@ -937,8 +944,15 @@ fn a_preset_is_picked_in_the_effect_window(cx: &mut TestAppContext) {
             path: "/x.vst3".into(),
             instance: 5,
             instrument: false,
+            cables: Default::default(),
         }),
+        sidechain: None,
     };
+    let mut second = document.project.tracks[0].clone();
+    second.id = document.project.next_track_id();
+    second.clips.clear();
+    second.inserts[3] = Slot::Empty;
+    document.project.tracks.push(second);
     put(&store, "/p.rustdaw", document, &[]);
     let file = PathBuf::from("/p.rustdaw");
     command(&shell, cx, FileCommand::Open(Some(file)));
@@ -956,6 +970,16 @@ fn a_preset_is_picked_in_the_effect_window(cx: &mut TestAppContext) {
     click("plugin-presets");
     click("plugin-preset-1");
     assert_eq!(plugin.1.get(), Some(1));
+    // Der Sidechain auf die andere Spur, danach zeigt das Fenster wieder die Regler.
+    click("plugin-sidechain");
+    click("plugin-cable-1");
+    click("plugin-outputs");
+    click("plugin-cable-0");
+    shell.read_with(cx, |s, cx| {
+        let tracks = &s.song_page.read(cx).project().tracks;
+        let cables = &tracks[0].inserts[3].external().expect("Plugin").cables;
+        assert_eq!(cables.sidechain, Some(tracks[1].id));
+    });
 }
 
 fn midi_map(track: TrackId, more: bool) -> MidiMap {

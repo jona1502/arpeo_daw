@@ -313,6 +313,7 @@ mod tests {
             name: name.into(),
             bypass: false,
             external: None,
+            sidechain: None,
         }
     }
 
@@ -326,7 +327,9 @@ mod tests {
                 path: "/usr/lib/clap/a.clap".into(),
                 instance,
                 instrument: false,
+                cables: Default::default(),
             }),
+            sidechain: None,
         }
     }
 

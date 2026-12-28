@@ -22,9 +22,11 @@ use crate::design::{
     MASTER_METER_H, MASTER_METER_W, STATUS_DOT, TITLEBAR_H, WINDOW_BUTTON_W,
 };
 use crate::meter::MeterState;
+use crate::mixer::view::NameTip;
 use crate::shell::{FileCommand, Shell};
 use crate::system_load::LoadView;
 use crate::theme::{Color, Theme};
+use crate::widgets::floating::Floating;
 
 /// Was die Titelleiste pro Bild braucht, aus der Shell zusammengestellt.
 pub struct TitleBarProps<'a> {
@@ -100,7 +102,12 @@ pub fn view(
             .children(dropdown)
     });
     let status = props.status.map(|text| {
+        // Lange Meldungen werden gekürzt, der Hinweis zeigt sie ganz.
+        let full = text.clone();
         div()
+            .id("status-message")
+            .min_w(px(0.0))
+            .hint(move || NameTip(full.clone(), t))
             .truncate()
             .text_size(px(FONT_STATUS))
             .text_color(Hsla::from(t.text_muted))
