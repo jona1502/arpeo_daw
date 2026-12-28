@@ -47,6 +47,16 @@ const KEPT: f32 = 5.0;
 /// Ab diesem Gewicht darf das Gehoerte einem vorgegebenen Versatz widersprechen, wenn um diesen
 /// Anteil mehr Noten zu seinem eigenen passen.
 const DISPUTE: (f32, f32) = (3.0, 0.4);
+/// Grenzen fuer das Lernen aus der ganzen Aufnahme, im Zweifel nichts. Darunter (Halbtoene) und
+/// bei weniger Noten hoert Tune selbst schnell genug.
+const LEARN: (f32, usize) = (0.55, 4);
+/// So nah an einem Ton des Vorrats passt eine Note (Halbtoene).
+const CLOSE: f32 = 0.3;
+/// So viel Anteil muss in jedem Ausschnitt aus so vielen Noten passen. Eine andere Stimme oder
+/// eine, die wandert, faellt so auf.
+const RUN: (usize, f32) = (5, 0.85);
+/// Um diesen Anteil muessen mehr Noten passen als einen oder zwei Halbtoene daneben.
+const CLEAR: f32 = 0.3;
 /// Ab dieser Dauer zaehlt die laufende Note mit (Sekunden).
 const SOON: f32 = 0.2;
 /// Gewicht einer Note von einer Sekunde und eines Schlusstons.
@@ -122,6 +132,19 @@ fn farther(near: f32, sung: impl Iterator<Item = (Sung, f32)> + Clone, notes: u1
         )
 }
 
+/// Anteil der Noten, die um `off` verschoben auf einen Ton des Vorrats passen.
+fn matching(sung: &[Sung], off: f32, notes: u16) -> f32 {
+    let all: f32 = sung.iter().map(|s| s.weight).sum();
+    let fit: f32 = (sung.iter())
+        .filter(|s| {
+            let at = s.pitch - off;
+            (at - at.round()).abs() < CLOSE && allowed(at.round() as i32, notes)
+        })
+        .map(|s| s.weight)
+        .sum();
+    fit / all
+}
+
 /// Sammelt alle Noten einer Aufnahme, jede zaehlt gleich. Nicht fuer den Audio Thread.
 #[derive(Default)]
 pub struct Whole {
@@ -139,11 +162,26 @@ impl Whole {
         }
     }
 
-    /// Wie [`KeyFinder::lean`], aber ueber alles. `None` ohne klares Ergebnis.
+    /// Wie [`KeyFinder::lean`], aber ueber alles und viel vorsichtiger: ein falscher Wert schadet
+    /// mehr, als ein fehlender kostet. `None`, sobald Zweifel bleiben, immer bei "Chromatic".
     pub fn lean(&self, notes: u16) -> Option<f32> {
+        if notes == ALL || self.sung.len() < LEARN.1 {
+            return None;
+        }
         let sung = || self.sung.iter().map(|s| (*s, s.weight));
-        let near = agreement(sung())?;
-        Some(farther(near, sung(), notes))
+        let best = farther(agreement(sung())?, sung(), notes);
+        if best.abs() < LEARN.0 {
+            return None;
+        }
+        let own = matching(&self.sung, best, notes);
+        let rival = [-2.0, -1.0, 1.0, 2.0]
+            .map(|step| best + step)
+            .into_iter()
+            .filter(|other| other.abs() < 1.5)
+            .any(|other| own - matching(&self.sung, other, notes) < CLEAR);
+        let mixed = (self.sung.windows(RUN.0.min(self.sung.len())))
+            .any(|run| matching(run, best, notes) < RUN.1);
+        (!rival && !mixed).then_some(best)
     }
 }
 
