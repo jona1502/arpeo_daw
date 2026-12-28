@@ -1681,7 +1681,7 @@ mod tests {
         for off in [-120.0, -80.0, -50.0, 0.0, 80.0] {
             let take = off_by(off, 4);
             let mut fx = build(&FIXED);
-            let found = miss(&take.x, &take.x, SR, &fx.values.to_vec());
+            let found = miss(&take.x, &take.x, SR, &fx.values, &|| true);
             println!("{off} Cent: gefunden {found:?}");
             assert!(found.is_some_and(|m| (f64::from(m) - off / 100.0).abs() < 0.06));
             fx.set_miss(found);
@@ -1715,12 +1715,38 @@ mod tests {
     #[test]
     fn nothing_is_told_without_a_fixed_scale_or_a_clear_voice() {
         let take = off_by(-80.0, 4);
-        let told =
-            |knobs: &[(usize, f32)], x: &[f32]| miss(x, x, SR, &build(knobs).values.to_vec());
+        let told = |knobs: &[(usize, f32)], x: &[f32]| {
+            miss(x, x, SR, &build(knobs).values.to_vec(), &|| true)
+        };
         assert_eq!(told(&[AUTO], &take.x), None);
         assert_eq!(told(&[(GOAL, 1.0)], &take.x), None);
         assert_eq!(told(&FIXED, &noise(48_000, 3)), None);
         assert_eq!(told(&FIXED, &[]), None);
+    }
+
+    /// Ohne fragen zu muessen weiss die App, wann es nichts zu lernen gibt.
+    #[test]
+    fn there_is_nothing_to_learn_with_auto_or_a_melody() {
+        let ask = |knobs: &[(usize, f32)]| learns(&build(knobs).values);
+        assert!(ask(&FIXED));
+        assert!(!ask(&[AUTO]));
+        assert!(!ask(&[(GOAL, 1.0)]));
+        // Fehlende Regler stehen auf ihrer Vorgabe.
+        assert_eq!(learns(&[]), ask(&[]));
+    }
+
+    /// Ein abgebrochener Durchlauf hoert gleich auf und liefert nichts.
+    #[test]
+    fn a_cancelled_pass_stops_at_once() {
+        let take = off_by(-80.0, 4);
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() < 3
+        };
+        let values = build(&FIXED).values;
+        assert_eq!(miss(&take.x, &take.x, SR, &values, &stop), None);
+        assert_eq!(asked.get(), 3);
     }
 
     #[test]
