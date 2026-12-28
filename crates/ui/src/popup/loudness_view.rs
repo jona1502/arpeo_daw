@@ -192,6 +192,12 @@ impl LoudnessView {
         }
     }
 
+    /// Zeigt nichts mehr, nach "Zurücksetzen".
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.frame = LoudnessFrame::default();
+        cx.notify();
+    }
+
     /// Der Stand der Messung des ganzen Songs.
     pub fn set_whole(&mut self, whole: SongState, cx: &mut Context<Self>) {
         if self.whole != whole {

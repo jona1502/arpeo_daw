@@ -173,7 +173,7 @@ impl KnobSet {
                         let target = ControlTarget::Effect { key, kind, index };
                         shell.open_midi_menu(target, at, cx);
                     }
-                    LoudnessEvent::Reset => shell.reset_loudness_of(key),
+                    LoudnessEvent::Reset => shell.reset_loudness_of(key, cx),
                     LoudnessEvent::Measure => shell.measure_song(cx),
                     LoudnessEvent::Abort => shell.abort_measuring(),
                     LoudnessEvent::Jump(tick) => shell.jump_keeping_loudness(tick, cx),

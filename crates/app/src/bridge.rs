@@ -1020,7 +1020,9 @@ impl BridgeCore {
         if let Ok(mut slot) = self.live_slot.lock() {
             *slot = handle.live;
         }
-        // Neue Engine, neue Rate: die Lautheit beginnt von vorn.
+        // Neue Engine, neue Rate: die Lautheit beginnt von vorn. Ihre Messer kommen mit den
+        // Plätzen neu, die der alten zählen ab jetzt nicht mehr.
+        self.slot_meters.clear();
         self.loudness.request_reset();
         match (&self.loudness_worker, handle.tap) {
             (Some(worker), Some(tap)) => worker.attach(tap),

@@ -4,9 +4,7 @@
 use super::*;
 use crate::loudness::{SongLoudness, is_loudness};
 use crate::popup::effect_logic;
-#[cfg(test)]
-use crate::popup::loudness_view::LoudnessView;
-use crate::popup::loudness_view::{SongInfo, SongState};
+use crate::popup::loudness_view::{LoudnessView, SongInfo, SongState};
 use crate::song::export::{ExportProgress, ExportSettings};
 use crate::song::playhead::song_length;
 
@@ -103,8 +101,12 @@ impl Shell {
     }
 
     /// Verwirft die Messwerte im Platz `key`.
-    pub(crate) fn reset_loudness_of(&mut self, key: Key) {
+    pub(crate) fn reset_loudness_of(&mut self, key: Key, cx: &mut Context<Self>) {
         self.state.reset_insert_loudness(key);
+        // Im Bypass liest das Fenster nicht mehr, es leert sich deshalb selbst.
+        for (_, view) in self.effects.open_loudness().filter(|(k, _)| *k == key) {
+            view.update(cx, LoudnessView::clear);
+        }
     }
 
     /// Springt an `tick`, ohne dass dabei eine neue Messung beginnt.
