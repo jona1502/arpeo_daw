@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rustdaw_model::{Project, Slot, TrackId};
 
 use crate::fx_params::FxKind;
+use crate::loudness::SongLoudness;
 use crate::song::freeze::SlotValues;
 use crate::song::publish::AssetSource;
 
@@ -482,6 +483,22 @@ pub trait Exporter: Send + Sync {
         request: &ExportRequest,
         progress: &ExportProgress,
     ) -> Result<Vec<PathBuf>, String>;
+
+    /// Die Rate, mit der "Ganzen Song messen" rechnet.
+    fn measure_rate(&self) -> u32 {
+        self.default_rate()
+    }
+
+    /// Rendert den Mix wie [`Exporter::export`], misst ihn aber nur (ADR 0076). Es entsteht keine
+    /// Datei.
+    fn measure(
+        &self,
+        request: &ExportRequest,
+        progress: &ExportProgress,
+    ) -> Result<SongLoudness, String> {
+        let _ = (request, progress);
+        Err("Messung nicht verfügbar".to_owned())
+    }
 }
 
 /// Vorgabe ohne app: exportiert nichts.

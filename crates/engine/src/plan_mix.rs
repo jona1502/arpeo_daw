@@ -1057,13 +1057,15 @@ impl PlanMixer {
                 seconds: pos as f64 / f64::from(plan.sample_rate.max(1)),
             }
         };
-        for chain in plan.tracks.iter().filter_map(|t| t.inserts) {
-            if let Some(chain) = self.chains.get_mut(chain) {
-                chain.set_transport(transport);
+        let frames = at.map_or(0, |(_, frames)| usize::try_from(frames).unwrap_or(0));
+        for (i, chain) in (0..).zip(plan.tracks.iter().map(|t| t.inserts)) {
+            if let Some(chain) = chain.and_then(|c| self.chains.get_mut(c)) {
+                chain.set_transport(transport, self.comp.arrival(i, false), frames);
             }
         }
+        // Die Kette des Masters schlaeft nie.
         if let Some(master) = master {
-            master.set_transport(transport);
+            master.set_transport(transport, self.comp.longest(), 0);
         }
     }
 
@@ -1390,7 +1392,9 @@ impl PlanMixer {
                 if is_used || cables.has_key(i, n) {
                     wake(ch, asleep, quiet, stale);
                 }
-                if !ch.is_idle() && !*asleep {
+                // Nur wegen eines Messers laeuft keine Fahne, die Spur bliebe sonst "mit
+                // Inhalt" und ihr Fader fuehre, wo er ohne Messer springt.
+                if !ch.is_idle() && !*asleep && (is_used || !ch.only_meters()) {
                     chain = Some((ch, quiet, asleep, stale));
                 }
             }

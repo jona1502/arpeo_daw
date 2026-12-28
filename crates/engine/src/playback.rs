@@ -74,7 +74,46 @@ struct Tail {
     gain: f32,
 }
 
+/// So viele Spruenge je Stueck werden gemerkt, mehr gibt es nur bei Schleifen unter 32 Frames.
+const JUMPS: usize = 8;
+
+/// Ab `off` im Stueck steht die Wiedergabe bei `pos` und laeuft oder steht.
+#[derive(Clone, Copy, Debug, Default)]
+struct Jump {
+    off: usize,
+    pos: u64,
+    runs: bool,
+}
+
+/// Die Spruenge eines Stuecks, fest angelegt.
+#[derive(Debug, Default)]
+struct Jumps {
+    list: [Jump; JUMPS],
+    len: usize,
+}
+
+impl Jumps {
+    /// Merkt `pos` ab `off`, wenn es sich nicht aus dem vorigen ergibt. Ist alles voll, ersetzt
+    /// es den letzten: danach stimmt die Stelle wieder.
+    fn add(&mut self, off: usize, pos: u64, runs: bool) {
+        let last = self.len.checked_sub(1).and_then(|i| self.list.get(i));
+        let runs_on = last.is_some_and(|j| {
+            let moved = if j.runs { off.saturating_sub(j.off) } else { 0 };
+            j.runs == runs && pos == j.pos.saturating_add(moved as u64)
+        });
+        if runs_on {
+            return;
+        }
+        if let Some(slot) = self.list.get_mut(self.len.min(JUMPS - 1)) {
+            *slot = Jump { off, pos, runs };
+            self.len = (self.len + 1).min(JUMPS);
+        }
+    }
+}
+
 pub(crate) struct Playback {
+    /// Wo die Wiedergabe im letzten Stueck nicht einfach weiterlief, siehe [`Self::song_marks`].
+    jumps: Jumps,
     plan: Option<Box<Plan>>,
     pos: u64,
     loop_on: bool,
@@ -129,6 +168,7 @@ impl Playback {
             mixer: PlanMixer::new(sample_rate),
             master_lane: None,
             step_hold: 0,
+            jumps: Jumps::default(),
             moving: false,
             run_from: 0,
             moved: 0,
@@ -219,6 +259,26 @@ impl Playback {
         self.moved += len as u64;
     }
 
+    /// Die Stellen des letzten Stuecks fuer die Marken des Abgriffs: Tick, Ticks je Frame (0,
+    /// solange der Song steht) und Versatz im Stueck. Eine am Anfang und eine je Sprung darin,
+    /// etwa am Schleifen- oder Songende. Ohne Plan eine im Stillstand.
+    pub(crate) fn song_marks(&self, mut each: impl FnMut(f64, f64, usize)) {
+        let jumps = self.jumps.list.get(..self.jumps.len).unwrap_or_default();
+        let Some(plan) = self.plan.as_ref().filter(|_| !jumps.is_empty()) else {
+            each(0.0, 0.0, 0);
+            return;
+        };
+        for jump in jumps {
+            let (tick, samples_per_tick) = plan.tempo.at_sample(jump.pos);
+            let speed = if jump.runs {
+                1.0 / samples_per_tick
+            } else {
+                0.0
+            };
+            each(tick, speed, jump.off);
+        }
+    }
+
     /// Position in Ticks des aktuellen Plans, ohne Plan `(0, 0)`.
     pub(crate) fn position(&self) -> SongPosition {
         self.plan
@@ -262,6 +322,7 @@ impl Playback {
         self.notes.release_all(&mut self.mixer);
         let mut new = new;
         hand_over_streams(self.plan.as_deref_mut(), &mut new, playing);
+        self.notes.take_samples(&mut new);
         let old = self.plan.replace(new);
         self.notes.instruments_changed();
         // Andere Lanes im Feld: alle Effekt Werte neu senden.
@@ -502,6 +563,7 @@ impl Playback {
         rx: &mut CommandReceiver,
     ) {
         self.master_lane = None;
+        self.jumps.len = 0;
         if self.plan.is_none() {
             self.moving = false;
             return;
@@ -550,6 +612,7 @@ impl Playback {
                     );
                     self.master_lane = self.mixer.master_gain_end();
                 }
+                self.jumps.add(off, self.pos, false);
                 // Der erste Ton nach dem Vorzaehler steht schon fest.
                 self.clock
                     .play(None, Some((self.count_in_left, self.pos, u64::MAX)));
@@ -614,6 +677,7 @@ impl Playback {
             };
 
             let start = self.pos;
+            self.jumps.add(off, start, playing);
             if let Some(plan) = self.plan.as_deref() {
                 // Lanes ab der Position, bei stehendem Transport mit Laenge 0 (Wert an der Stelle).
                 let frames = if playing { len as u64 } else { 0 };

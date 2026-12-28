@@ -1,10 +1,14 @@
 //! Der Klang des eingebauten Instruments je Plan Spur (ADR 0077).
 
+use rustdaw_dsp::player_table::player_params;
+use rustdaw_dsp::sample_player::Sample;
 use rustdaw_dsp::synth_table::{PARAMS, synth_params};
 use rustdaw_engine::{
     Command, CommandSender, Engine, LiveNote, NOTE_RELEASE_SECONDS, NoteEvent, Plan,
     PlanInstrument, PlanTrack, PlanTrackValue, TempoTable, demo_engine,
 };
+
+use std::sync::{Arc, Weak};
 
 const SR: usize = 48_000;
 
@@ -161,4 +165,96 @@ fn live_notes_use_the_sound_too_without_playing() {
     let sub = run(sound(&[("Osz 1", 0.0), ("Mischung", 0.0)]));
     assert!(peak(&sub) > 0.05);
     assert_ne!(sub, run(None));
+}
+
+/// Der Sampler mit den ersten Werten der Tabelle: Abspielart, Grundton.
+fn sampler(values: &[f32]) -> Option<PlanInstrument> {
+    Some(PlanInstrument::Sampler(player_params(values)))
+}
+
+/// Eine Sekunde Sinus mit `hz`.
+fn tone(hz: f32) -> Arc<Sample> {
+    let step = std::f32::consts::TAU * hz / SR as f32;
+    let x: Vec<f32> = (0..SR).map(|i| 0.5 * (step * i as f32).sin()).collect();
+    Arc::new(Sample::new(&x, &x, 1.0, x.len()))
+}
+
+fn with_sample(mut p: Box<Plan>, sample: &Arc<Sample>) -> Box<Plan> {
+    p.samples = vec![Some(Arc::clone(sample))];
+    p
+}
+
+fn upward(x: &[f32]) -> usize {
+    x.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count()
+}
+
+#[test]
+fn a_sampler_plays_its_file_at_the_pitch_of_the_notes() {
+    let file = tone(100.0);
+    let notes = [(0, 24_000, 72)];
+    let (mut engine, _tx) = playing(with_sample(plan(1, sampler(&[]), &notes), &file));
+    let out = left(&mut engine, 25_000);
+    // Eine Oktave ueber dem Grundton, die Datei endet nach der halben Zeit.
+    assert!((98..=101).contains(&upward(&out[..24_000])));
+    assert!(peak(&out[..20_000]) > 0.2);
+    // Ohne Datei bleibt die Spur still, der Synth springt nicht ein.
+    let (mut engine, _tx) = playing(plan(1, sampler(&[]), &notes));
+    assert_eq!(peak(&left(&mut engine, 24_000)), 0.0);
+}
+
+#[test]
+fn switching_between_synth_and_sampler_neither_clicks_nor_hangs() {
+    let file = tone(110.0);
+    let held = [(0, 60_000, 45), (30_000, 40_000, 57)];
+    let sine = sound(&[("Osz 1", 0.0), ("Mischung", 0.0)]);
+    let (mut engine, mut tx) = playing(with_sample(plan(1, sine, &held), &file));
+    let mut out = left(&mut engine, 10_000);
+    set(&mut tx, sampler(&[1.0, 57.0]));
+    out.extend(left(&mut engine, 25_000));
+    assert!(
+        peak(&out[32_000..]) > 0.05,
+        "der Sampler spielt die naechste Note"
+    );
+    set(&mut tx, sine);
+    out.extend(left(&mut engine, 25_000));
+    assert!(step(&out) < 0.03, "{}", step(&out));
+    assert_eq!(peak(&left(&mut engine, 20_000)), 0.0);
+}
+
+/// Die Engine haelt ein Sample, solange der Plan es nennt, und gibt es mit einem Plan zurueck.
+#[test]
+fn samples_leave_the_engine_with_a_plan() {
+    let (first, second) = (tone(100.0), tone(200.0));
+    let old: Weak<Sample> = Arc::downgrade(&first);
+    let notes = [(0, 10_000, 60), (20_500, 48_000, 60)];
+    let (mut engine, mut tx) = playing(with_sample(plan(1, sampler(&[]), &notes), &first));
+    drop(first);
+    left(&mut engine, 4_000);
+    for id in 2..6 {
+        let next = with_sample(plan(id, sampler(&[]), &notes), &second);
+        tx.set_plan(next).unwrap();
+        left(&mut engine, 4_000);
+        tx.reclaim();
+    }
+    assert_eq!(old.strong_count(), 0, "das alte Sample ist frei");
+    assert!(peak(&left(&mut engine, 4_000)) > 0.1);
+}
+
+#[test]
+fn a_live_note_right_after_a_switch_of_the_instrument_sounds() {
+    let file = tone(110.0);
+    let (synth, sampled) = (sound(&[]), sampler(&[1.0, 57.0]));
+    for (from, to) in [(synth, sampled), (sampled, synth)] {
+        let (mut engine, mut tx) = demo_engine(SR as f32);
+        tx.send(Command::SetMaster(1.0)).unwrap();
+        let mut live = engine.take_live_notes().expect("Ring");
+        tx.set_plan(with_sample(plan(1, from, &[]), &file)).unwrap();
+        left(&mut engine, 1_024);
+        // Wechsel und Taste kommen im selben Block an.
+        set(&mut tx, to);
+        assert!(live.push(LiveNote::on(0, 57, 100)));
+        let out = left(&mut engine, 4_096);
+        assert!(peak(&out) > 0.05, "nach {to:?} stumm");
+        assert!(peak(&out[2_048..]) > 0.05, "nach {to:?} verstummt");
+    }
 }

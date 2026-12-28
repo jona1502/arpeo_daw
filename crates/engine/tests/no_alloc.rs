@@ -307,6 +307,90 @@ fn studio_effects_do_not_allocate() {
 }
 
 #[test]
+fn a_meter_with_its_tap_does_not_allocate() {
+    use rustdaw_dsp::rack::RackKind;
+    use rustdaw_engine::{InsertKind, InsertTarget, TAP_FRAMES};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    tx.collect_meters();
+    tx.send(Command::SetInsertKind {
+        target: InsertTarget::Track(0),
+        slot: 0,
+        kind: Some(InsertKind::Rack(RackKind::Loudness)),
+    })
+    .unwrap();
+    tx.send(Command::Play).unwrap();
+    let mut meter = tx.take_meters().remove(0);
+    let mut buf = vec![0.0f32; 2 * 512];
+    let before = (allocs(), frees());
+    // Weiter, als der Ring reicht: auch das Verwerfen kostet nichts.
+    for _ in 0..TAP_FRAMES / 512 + 50 {
+        engine.render(&mut buf);
+    }
+    assert_eq!((allocs(), frees()), before);
+    assert!(meter.tap.dropped_frames() > 0);
+    assert_eq!(meter.tap.read(&mut buf), 512);
+}
+
+#[test]
+fn a_meter_marks_places_in_the_song_without_allocating() {
+    use rustdaw_dsp::rack::RackKind;
+    use rustdaw_engine::{InsertKind, InsertTarget, Plan, PlanTrack, TempoTable};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    tx.collect_meters();
+    let mut plan = Plan::new(1, 48_000);
+    plan.tempo = TempoTable::constant(25.0);
+    plan.tracks = vec![PlanTrack {
+        inserts: Some(0),
+        ..PlanTrack::default()
+    }];
+    tx.set_plan(Box::new(plan)).unwrap();
+    for target in [InsertTarget::Plan(0), InsertTarget::Master] {
+        tx.send(Command::SetInsertKind {
+            target,
+            slot: 0,
+            kind: Some(InsertKind::Rack(RackKind::Loudness)),
+        })
+        .unwrap();
+    }
+    let mut meters = tx.take_meters();
+    let mut master = engine.take_master_tap().unwrap();
+    tx.send(Command::Play).unwrap();
+    let mut buf = vec![0.0f32; 2 * 512];
+    // Der erste Block übernimmt Plan und Instanzen.
+    engine.render(&mut buf);
+    let before = (allocs(), frees());
+    for block in 0..60u64 {
+        unmeasured(|| {
+            let command = match block % 10 {
+                2 => Command::Seek { tick: 100 * block },
+                4 => Command::Stop,
+                5 => Command::Play,
+                _ => return,
+            };
+            tx.send(command).unwrap();
+        });
+        unmeasured(|| {
+            if block % 20 == 7 || block % 20 == 9 {
+                tx.send(Command::SetInsertBypass {
+                    target: InsertTarget::Master,
+                    slot: 0,
+                    bypass: block % 20 == 7,
+                })
+                .unwrap();
+            }
+        });
+        engine.render(&mut buf);
+    }
+    assert_eq!((allocs(), frees()), before);
+    assert!(master.take_mark(u64::MAX).is_some());
+    for meter in &mut meters {
+        meter.tap.read(&mut buf);
+    }
+}
+
+#[test]
 fn graph_process_does_not_allocate() {
     use rustdaw_engine::graph::{Edge, Graph, GraphProcessor, Node, Ports, Sidechain};
 
@@ -2528,6 +2612,64 @@ fn external_instruments_neither_allocate_nor_free() {
     }
     assert_eq!((allocated, freed), (0, 0));
     assert!(sum > 0.0);
+    unmeasured(|| tx.reclaim());
+}
+
+/// Sampler mit Noten, Werten im Betrieb und Plaenen, die ein anderes Sample bringen.
+#[test]
+fn samplers_neither_allocate_nor_free() {
+    use rustdaw_dsp::player_table::player_params;
+    use rustdaw_dsp::sample_player::Sample;
+    use rustdaw_engine::{PlanInstrument, PlanTrackValue};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let files: Vec<_> = (1..4)
+        .map(|k| {
+            let x: Vec<f32> = (0..9_000)
+                .map(|i| (i as f32 * 0.02 * k as f32).sin())
+                .collect();
+            std::sync::Arc::new(Sample::new(&x, &x, 1.0, x.len()))
+        })
+        .collect();
+    let next = |id: u32| {
+        let mut p = note_plan(id);
+        for (i, t) in p.tracks.iter_mut().enumerate() {
+            let mode = (i % 3) as f32;
+            t.instrument = Some(PlanInstrument::Sampler(player_params(&[mode])));
+            // Mal ein neues, mal dasselbe, mal keines.
+            let file = files.get((id as usize + i) % 5).cloned();
+            p.samples.push(file);
+        }
+        p
+    };
+    unmeasured(|| tx.set_plan(next(1))).unwrap();
+    tx.send(Command::SetLoop { on: true }).unwrap();
+    tx.send(Command::Play).unwrap();
+    let mut out = vec![0.0f32; 2 * 700];
+    engine.render(&mut out);
+    let (mut allocated, mut freed, mut sum) = (0, 0, 0.0);
+    for i in 0..300u32 {
+        unmeasured(|| {
+            if i % 3 == 0 {
+                tx.set_plan(next(i / 2 + 2)).unwrap();
+            }
+            let x = (i % 7) as f32 / 7.0;
+            let knobs = player_params(&[(i % 3) as f32, 50.0, 0.0, x * 0.5, 1.0 - x * 0.4]);
+            let sampler = Some(PlanInstrument::Sampler(knobs));
+            let value = PlanTrackValue::Instrument(sampler.filter(|_| i % 5 > 0));
+            let track = (i % 4) as usize;
+            tx.send(Command::SetPlanTrack { track, value }).unwrap();
+        });
+        let (a, f) = (allocs(), frees());
+        engine.render(&mut out);
+        allocated += allocs() - a;
+        freed += frees() - f;
+        sum += out.iter().map(|s| s.abs()).sum::<f32>();
+        unmeasured(|| tx.reclaim());
+    }
+    assert_eq!(allocated, 0);
+    assert_eq!(freed, 0);
+    assert!(sum > 0.0, "die Sampler klingen");
     unmeasured(|| tx.reclaim());
 }
 

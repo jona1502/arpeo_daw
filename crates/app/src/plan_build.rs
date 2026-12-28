@@ -36,10 +36,14 @@
 //!   dieselbe Tempo Tabelle in Samples. Clips, deren Quelle noch lädt, zählen mit, das Ende
 //!   stimmt also mit der Zeitleiste überein. Ohne Clips gibt es kein Songende.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::clip_loader::Source;
 use crate::play_heads::{HeadPlan, PlayHeads};
+use crate::sampler_source::sample_of;
+use rustdaw_dsp::player_table::player_params;
+use rustdaw_dsp::sample_player::Sample;
 use rustdaw_dsp::synth_table::synth_params;
 use rustdaw_engine::{
     AudioRegion, FadeShape, Guide, MAX_SENDS, NoteEvent, Plan, PlanInstrument, PlanKey, PlanSend,
@@ -211,6 +215,7 @@ pub fn build_live_plan(
             });
         }
     }
+    plan.samples = samples(project, sample_rate, &mut audio);
     plan.guides = guides(project, sample_rate, &plan.tempo);
     plan.song_end = project
         .tracks
@@ -276,6 +281,25 @@ fn region_fade(
     }
 }
 
+/// Die Datei, die der Sampler der Spur spielt, `None` ohne Sampler.
+pub fn sampler_asset(track: &Track) -> Option<AssetId> {
+    let instrument = track.instrument.as_ref()?;
+    let plays = track.kind == TrackKind::Midi && instrument.kind == InstrumentKind::Sampler;
+    instrument.sample.filter(|_| plays)
+}
+
+/// Das Sample jeder Spur, Index wie `Project::tracks`. Was noch lädt oder fehlt, bleibt `None`.
+fn samples(
+    project: &Project,
+    sample_rate: u32,
+    audio: &mut impl FnMut(AssetId) -> Option<Source>,
+) -> Vec<Option<Arc<Sample>>> {
+    let tracks = project.tracks.iter();
+    tracks
+        .map(|t| sample_of(&audio(sampler_asset(t)?)?, sample_rate))
+        .collect()
+}
+
 /// Klang des eingebauten Instruments (ADR 0077), `None` für die Vorgabe. Nur MIDI Spuren haben eines.
 pub fn plan_instrument(track: &Track) -> Option<PlanInstrument> {
     let instrument = track.instrument.as_ref()?;
@@ -284,6 +308,7 @@ pub fn plan_instrument(track: &Track) -> Option<PlanInstrument> {
     }
     match instrument.kind {
         InstrumentKind::Synth => Some(PlanInstrument::Synth(synth_params(&instrument.values))),
+        InstrumentKind::Sampler => Some(PlanInstrument::Sampler(player_params(&instrument.values))),
         InstrumentKind::Unknown => None,
     }
 }
@@ -451,7 +476,6 @@ pub(crate) mod tests {
     use super::*;
     use rustdaw_engine::{AudioRegion, ClipAudio, NoteEvent};
     use rustdaw_model::{Clip, ClipContent, Note, Rgb, Track, TrackKind};
-    use std::sync::Arc;
 
     const SR: u32 = 48_000;
 

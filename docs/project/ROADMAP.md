@@ -135,7 +135,7 @@ Zuständig für alles, was man sieht und bedient.
 **Ziel** In fünf Minuten steht ein Beat. Aufwand je Spur L.
 
 ### Spur A
-* [ ] Sampler Instrument mit Tonhöhe, Hüllkurve, One Shot und Loop Modus
+* [x] Sampler Instrument mit Tonhöhe, Hüllkurve, One Shot und Loop Modus (ADR 0077)
 * [x] Subtraktiver Synth mit Oszillatoren, Filter, ADSR und LFO (ADR 0077)
 * [ ] Stimmen Verwaltung ohne Allokation
 * [ ] Grund Effekte Gain, Filter, EQ, Delay, Hall und Limiter
@@ -250,7 +250,7 @@ Zuständig für alles, was man sieht und bedient.
 * [ ] Aux Spuren, Sends, VCA und Gruppen
 * [ ] Freeze und Track Commit
 * [x] Windows VST über yabridge nutzbar machen
-* [ ] Lautheit nach LUFS und True Peak Messung
+* [x] Lautheit nach LUFS und True Peak Messung
 
 ### Spur B
 * [ ] Vollständiger Mixer mit Inserts, Sends, Aux, VCA, Gruppen, Ordnern und Farben

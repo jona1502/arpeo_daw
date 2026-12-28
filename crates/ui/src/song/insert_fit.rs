@@ -17,7 +17,7 @@ const ROOMY_CELL: f32 = 24.0;
 const FONT_NARROW: f32 = 10.0;
 
 /// Kürzel der eingebauten Effekte: Name, bis vier Zeichen, zwei Zeichen.
-const CODES: [(&str, &str, &str); 50] = [
+const CODES: [(&str, &str, &str); 51] = [
     ("EQ", "EQ", "EQ"),
     ("Comp", "Comp", "Co"),
     ("Sat", "Sat", "Sa"),
@@ -68,6 +68,7 @@ const CODES: [(&str, &str, &str); 50] = [
     ("Atem", "Atem", "At"),
     ("Telefon", "Tel", "Te"),
     ("Boxig", "Box", "Bx"),
+    ("Loudness", "LUFS", "LU"),
 ];
 
 /// Gleich breite Plätze: Maße der Insert Zelle, wenn die ganzen Namen nicht passen.

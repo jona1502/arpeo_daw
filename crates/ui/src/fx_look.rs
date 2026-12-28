@@ -11,8 +11,9 @@
 
 use crate::design::DROPDOWN_H;
 use crate::fx_params::{Control, FxKind, FxParam};
-use crate::instrument::SYNTH;
+use crate::instrument::{SAMPLER, SYNTH};
 use crate::popup::effect_logic::EFFECT_TITLE_H;
+use crate::popup::loudness_view;
 use crate::tune::TuneMap;
 use crate::widgets::knob::{KNOB_H, KNOB_LARGE_H, KNOB_STAR_H, KnobSpec, Unit};
 
@@ -46,6 +47,8 @@ pub const SWITCH_H: f32 = 26.0;
 pub const REDUCTION_H: f32 = 76.0;
 /// Höhe der Kennlinien von Kompressor, Sättigung und Clipper samt Karte.
 pub const CURVE_H: f32 = 152.0;
+/// Höhe der Datei des Samplers samt Karte.
+pub const SAMPLE_H: f32 = 156.0;
 /// Höhe der Live Anzeige von Tune.
 pub const TUNE_LIVE_H: f32 = 176.0;
 /// Höhe der Karten mit Tonart und Klaviatur.
@@ -133,10 +136,14 @@ pub enum Display {
     Clip,
     /// Note, Verlauf, Tonart und Klaviatur.
     Tune,
+    /// Die Datei des Samplers, auch in der einfachen Ansicht.
+    Sample,
     /// Frequenzgang von Telefon und Boxig.
     Tone,
     /// XY Feld für Tonhöhe und Formant.
     Voice,
+    /// Spitze, Lautheit und Verlauf des Lautheitsmessers, in beiden Ansichten.
+    Loudness,
 }
 
 /// Beschreibung eines Fensters. Alle Namen stehen so in der Reglertabelle.
@@ -173,6 +180,8 @@ pub struct Simple {
     /// Hörbare Regler, die dort fehlen, leer heißt alle übrigen. Steht einer nicht auf seiner
     /// Vorgabe, trägt der Umschalter eine Marke.
     pub noted: &'static [&'static str],
+    /// Eine zweite Wahl rechts neben der Hauptwahl.
+    pub second: Option<&'static str>,
 }
 
 const PLAIN: Look = Look {
@@ -189,7 +198,11 @@ const PLAIN: Look = Look {
 
 /// Eine einfache Ansicht, deren Marke auf jeden übrigen Regler hinweist.
 const fn simple(knobs: &'static [(&'static str, &'static str)]) -> Option<Simple> {
-    Some(Simple { knobs, noted: &[] })
+    Some(Simple {
+        knobs,
+        noted: &[],
+        second: None,
+    })
 }
 
 /// Eine Beschreibung nur aus der einfachen Ansicht.
@@ -202,6 +215,45 @@ const fn plain(knobs: &'static [(&'static str, &'static str)]) -> Look {
 
 /// Die Beschreibungen, nach dem Kurznamen des Effekts.
 const LOOKS: &[(&str, Look)] = &[
+    (
+        SAMPLER,
+        Look {
+            width: Some(Width::Large),
+            choice: Some("Abspielen"),
+            hints: &[
+                ("One Shot", "Spielt immer bis zum Ende"),
+                ("Gehalten", "Klingt, solange die Note dauert"),
+                ("Loop", "Wiederholt den Bereich, solange die Note dauert"),
+            ],
+            display: Display::Sample,
+            idle: &[
+                ("One Shot", &["Release", "Loop Anfang", "Loop Blende"]),
+                ("Gehalten", &["Loop Anfang", "Loop Blende"]),
+            ],
+            main: &["Grundton"],
+            groups: &[
+                ("Sample", &["Grundton", "Feinstimmung", "Anfang", "Ende"]),
+                ("Loop", &["Loop Anfang", "Loop Blende"]),
+                ("Hüllkurve", &["Attack", "Decay", "Sustain", "Release"]),
+                ("Filter", &["Filtertyp", "Cutoff", "Resonanz"]),
+                ("Spielweise", &["Stimmen", "Gleiten", "Dynamik"]),
+                (OUTPUT, &["Drive", "Lautstärke"]),
+            ],
+            simple: Some(Simple {
+                knobs: &[
+                    ("Grundton", "Grundton"),
+                    ("Gleiten", "Gleiten"),
+                    ("Lautstärke", "Lautstärke"),
+                    ("Cutoff", "Helligkeit"),
+                    ("Drive", "Drive"),
+                    ("Release", "Ausklang"),
+                ],
+                noted: &["Feinstimmung", "Attack", "Sustain", "Filtertyp", "Resonanz"],
+                second: Some("Stimmen"),
+            }),
+            ..PLAIN
+        },
+    ),
     (
         SYNTH,
         Look {
@@ -240,6 +292,7 @@ const LOOKS: &[(&str, Look)] = &[
                     ("Release", "Ausklang"),
                 ],
                 noted: &["Punch", "Drive", "Gleiten", "LFO Tonhöhe", "LFO Filter"],
+                second: Some("Stimmen"),
             }),
             ..PLAIN
         },
@@ -295,6 +348,7 @@ const LOOKS: &[(&str, Look)] = &[
                     "Feinstimmung",
                     "Mix",
                 ],
+                second: None,
             }),
             narrow: false,
         },
@@ -339,6 +393,33 @@ const LOOKS: &[(&str, Look)] = &[
                 ("Clipper", &["Eingang", "Schwelle"]),
                 (OUTPUT, &["Ausgang"]),
             ],
+            ..PLAIN
+        },
+    ),
+    (
+        "Loudness",
+        Look {
+            width: Some(Width::Large),
+            choice: Some("Vorgabe"),
+            hints: &[
+                ("Streaming", "-14 LUFS, -1 dBTP"),
+                ("Streaming laut", "-9 LUFS, -1 dBTP"),
+                ("Rundfunk", "-23 LUFS, -1 dBTP"),
+                ("Eigene", "Ziel und Grenze selbst stellen"),
+            ],
+            display: Display::Loudness,
+            idle: &[
+                ("Streaming", &["Lautheit", "Grenze"]),
+                ("Streaming laut", &["Lautheit", "Grenze"]),
+                ("Rundfunk", &["Lautheit", "Grenze"]),
+            ],
+            groups: &[("Eigene Vorgabe", &["Lautheit", "Grenze"])],
+            // Die Anzeige hat keine Regler, "Werte behalten" steht in ihr.
+            simple: Some(Simple {
+                second: None,
+                knobs: &[],
+                noted: &["Lautheit", "Grenze"],
+            }),
             ..PLAIN
         },
     ),
@@ -676,6 +757,8 @@ pub fn shown_spec(name: &str, spec: KnobSpec) -> KnobSpec {
     let unit = match spec.unit {
         Unit::None if CENT_NAMES.contains(&name) => Unit::Cent,
         Unit::None if name == "Vibrato" && spec.min < 0.0 => Unit::Steps,
+        Unit::Db if name == "Lautheit" => Unit::Lufs,
+        Unit::Db if name == "Grenze" => Unit::Dbtp,
         Unit::None if SEMITONE_NAMES.contains(&name) => Unit::Semitones,
         unit => unit,
     };
@@ -817,6 +900,12 @@ pub struct SimplePlan {
     pub goal: bool,
     /// Ob dazwischen der Balken der Absenkung steht.
     pub reduction: bool,
+    /// Höhe einer eigenen Anzeige, die statt der großen Regler unter der flachen Zeile steht.
+    body: Option<f32>,
+    /// Die zweite Wahl neben der Hauptwahl.
+    pub second: Option<usize>,
+    /// Ob dazwischen die Datei des Samplers steht.
+    pub sample: bool,
     /// Ob über den Reglern die Notenwerte stehen.
     pub echo: bool,
 }
@@ -832,18 +921,24 @@ impl SimplePlan {
             .iter()
             .filter_map(|(name, label)| Some((find(name)?, *label)))
             .collect();
-        let shown = |i: usize| Some(i) == head || knobs.iter().any(|(k, _)| *k == i);
+        let second = simple.second.and_then(find);
+        let shown =
+            |i: usize| Some(i) == head || Some(i) == second || knobs.iter().any(|(k, _)| *k == i);
         let noted = params.iter().enumerate().filter(|(i, param)| {
             simple.noted.contains(&param.name) || simple.noted.is_empty() && !shown(*i)
         });
         let noted = noted.map(|(i, param)| (i, param.name, param.default_value()));
         let noted = noted.collect();
-        (!knobs.is_empty()).then_some(Self {
+        let own = look.display == Display::Loudness && !params.is_empty();
+        (own || !knobs.is_empty()).then_some(Self {
             knobs,
             noted,
             head: head.is_some(),
             goal: look.display == Display::Tune,
             reduction,
+            body: own.then_some(loudness_view::SIMPLE_H),
+            second,
+            sample: look.display == Display::Sample,
             echo: false,
         })
     }
@@ -875,10 +970,10 @@ impl SimplePlan {
         let head = part(self.head, SIMPLE_ROW_H)
             + part(self.goal, SIMPLE_ROW_H)
             + part(self.echo, SIMPLE_ROW_H);
-        let top = head + part(self.reduction, REDUCTION_H);
+        let top = head + part(self.reduction, REDUCTION_H) + part(self.sample, SAMPLE_H);
         let rows = self.knob_rows().count() as f32;
         let knobs = rows * (KNOB_STAR_H + STAR_PAD) + STAR_PAD;
-        let content = top + knobs + GAP;
+        let content = top + self.body.unwrap_or(knobs) + GAP;
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
         (width, height)
     }
@@ -913,6 +1008,7 @@ impl Plan {
             .iter()
             .find(|(name, _)| match kind {
                 FxKind::Synth => *name == SYNTH,
+                FxKind::Sampler => *name == SAMPLER,
                 _ => FxKind::from_name(name) == Some(kind),
             })
             .map_or(PLAIN, |(_, look)| *look);
@@ -940,8 +1036,12 @@ impl Plan {
             });
         // Die Ansicht von Tune bedient Tonart und Noten selbst.
         let own = (look.display == Display::Tune).then(|| TuneMap::new(params.to_vec()));
+        // Den Schalter des Lautheitsmessers trägt seine Anzeige.
+        let meter = look.display == Display::Loudness;
         let groups = groups(look, params, |i| {
-            Some(i) == choice || own.as_ref().is_some_and(|map| map.claims(i))
+            Some(i) == choice
+                || meter && i == crate::loudness::KEEP
+                || own.as_ref().is_some_and(|map| map.claims(i))
         });
         let entries = choice.and_then(|i| params.get(i)).map_or(&[][..], labels);
         let idle: Vec<(usize, Vec<usize>)> = look
@@ -1017,7 +1117,9 @@ impl Plan {
             Display::Auto => 0.0,
             Display::Compressor | Display::Saturation | Display::Clip | Display::Tone => CURVE_H,
             Display::Tune => TUNE_LIVE_H + GAP + TUNE_KEY_H,
+            Display::Sample => SAMPLE_H,
             Display::Voice => VOICE_H,
+            Display::Loudness => loudness_view::FULL_H,
         }
     }
 
@@ -1262,7 +1364,9 @@ mod tests {
                     .flat_map(|c| c.lines.iter().flatten())
                     .filter(|item| item.index == i)
                     .count();
-                let elsewhere = plan.choice == Some(i) || own.as_ref().is_some_and(|m| m.claims(i));
+                let keep = plan.display == Display::Loudness && i == crate::loudness::KEEP;
+                let elsewhere =
+                    plan.choice == Some(i) || keep || own.as_ref().is_some_and(|m| m.claims(i));
                 assert_eq!(shown + usize::from(elsewhere), 1, "{name} {i}");
             }
         }
@@ -1324,7 +1428,9 @@ mod tests {
     #[test]
     fn effects_with_more_than_six_knobs_have_a_simple_view() {
         for (name, kind, plan) in plans() {
-            assert_eq!(plan.simple.is_some(), kind.param_count() > 6, "{name}");
+            // Der Lautheitsmesser hat wenige Regler, aber viele Werte.
+            let wanted = kind.param_count() > 6 || plan.display == Display::Loudness;
+            assert_eq!(plan.simple.is_some(), wanted, "{name}");
             if let Some(simple) = &plan.simple {
                 assert!(simple.size().1 < 400.0, "{name}");
                 // Sonst verdrängt der Umschalter den Namen aus der Titelleiste.

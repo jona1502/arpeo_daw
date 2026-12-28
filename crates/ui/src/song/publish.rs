@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rustdaw_model::{AssetId, ClipContent, Project, Tick};
+use rustdaw_model::{AssetId, Project, Tick};
 
 use crate::song::import::AssetTable;
 
@@ -305,11 +305,7 @@ pub fn build_snapshot(
     let used: BTreeSet<AssetId> = project
         .tracks
         .iter()
-        .flat_map(|t| &t.clips)
-        .filter_map(|c| match c.content {
-            ClipContent::Audio { asset, .. } => Some(asset),
-            ClipContent::Midi { .. } => None,
-        })
+        .flat_map(|t| t.played_assets())
         .collect();
     let assets = used
         .into_iter()
