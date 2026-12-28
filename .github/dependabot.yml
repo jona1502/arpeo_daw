@@ -20,6 +20,12 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint (8.77.0) und eslint-config-next (16.5.3) verlangen
+      # typescript <6.1.0, npm ci bricht mit ERESOLVE ab. Entfernen, sobald
+      # beide TypeScript 7 erlauben.
+      - dependency-name: typescript
+        versions: ["7.x"]
     groups:
       npm-patch:
         update-types: [patch]
