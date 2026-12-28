@@ -4,7 +4,7 @@
 use rustdaw_dsp::rack::RackKind;
 use rustdaw_engine::{
     AudioRegion, ClipAudio, Command, CommandSender, Engine, InsertKind, InsertTarget, MasterTap,
-    Plan, PlanTrack, SongMark, TempoTable, demo_engine,
+    Plan, PlanTrack, PlanTrackValue, SongMark, TempoTable, demo_engine,
 };
 use std::sync::Arc;
 
@@ -126,6 +126,112 @@ fn a_meter_that_arrives_bypassed_keeps_every_bit() {
         let differ = with.iter().zip(&without).filter(|(a, b)| a != b).count();
         assert_eq!(differ, 0, "{target:?}");
     }
+}
+
+/// Zwei Stuecke Ton mit `pause` Frames dazwischen auf einer Spur.
+fn paused(pause: u64) -> (Box<Plan>, u64) {
+    const PART: u64 = 24_000;
+    let mut p = plan(noise(PART as usize), &[None]);
+    let second = AudioRegion {
+        stream_slot: None,
+        fade: Default::default(),
+        start_sample: PART + pause,
+        ..p.regions[0].clone()
+    };
+    p.regions.push(second);
+    (p, 2 * PART + pause)
+}
+
+/// Spielt `plan` mit den Effekten `chain`, `live` greift vor jedem Block ein.
+fn play_chain(
+    plan: Box<Plan>,
+    chain: &[(usize, InsertKind)],
+    frames: u64,
+    mut live: impl FnMut(&mut CommandSender, usize),
+) -> (Vec<u32>, Vec<rustdaw_engine::SlotMeter>) {
+    let (mut e, mut tx) = engine(plan);
+    for &(slot, kind) in chain {
+        set(&mut tx, InsertTarget::Plan(0), slot, Some(kind));
+    }
+    let meters = tx.take_meters();
+    tx.send(Command::Play).unwrap();
+    let mut out = vec![0.0f32; 2 * frames as usize];
+    for (i, b) in out.chunks_mut(2 * 256).enumerate() {
+        live(&mut tx, i);
+        e.render(b);
+    }
+    (out.iter().map(|v| v.to_bits()).collect(), meters)
+}
+
+fn differing(a: &[u32], b: &[u32]) -> usize {
+    a.iter().zip(b).filter(|(a, b)| a != b).count()
+}
+
+/// Hielte der Messer die Kette wach, liefe das LFO davor in der Pause weiter.
+#[test]
+fn a_meter_does_not_change_how_a_chain_sleeps_in_a_pause() {
+    let run = |chain: &[(usize, InsertKind)]| {
+        let (plan, frames) = paused(72_000);
+        play_chain(plan, chain, frames, |_, _| {}).0
+    };
+    let without = run(&[(0, InsertKind::Phaser)]);
+    let with = run(&[(0, InsertKind::Phaser), (1, METER)]);
+    assert!(without.iter().any(|v| *v != 0));
+    assert_eq!(differing(&with, &without), 0);
+}
+
+/// Eine Spur, die nur einen Messer traegt, verhaelt sich wie eine ohne Effekte: nach der Pause
+/// springt ein in ihr geaenderter Fader, statt zu fahren.
+#[test]
+fn a_track_with_only_a_meter_keeps_every_bit_after_a_pause() {
+    const PAUSE: u64 = 38 * 256;
+    let run = |chain: &[(usize, InsertKind)]| {
+        let (plan, frames) = paused(PAUSE);
+        let restart = ((24_000 + PAUSE) / 256) as usize;
+        play_chain(plan, chain, frames, |tx, block| {
+            if block == restart {
+                let value = PlanTrackValue::Gain(0.25);
+                tx.send(Command::SetPlanTrack { track: 0, value }).unwrap();
+            }
+        })
+        .0
+    };
+    assert_eq!(differing(&run(&[(1, METER)]), &run(&[])), 0);
+}
+
+/// In Pausen schlaeft die Kette, der Messer bekommt trotzdem jedes Frame des Songs, als Stille.
+#[test]
+fn a_meter_hears_the_silence_of_a_sleeping_chain() {
+    for chain in [&[(1, METER)][..], &[(0, InsertKind::Phaser), (1, METER)]] {
+        let (plan, frames) = paused(192_000);
+        let (_, mut meters) = play_chain(plan, chain, frames, |_, _| {});
+        let (heard, marks) = drain(&mut meters[0].tap);
+        // Der Ring fasst nicht alles, der Rest ist gezaehlt.
+        let lost = meters[0].tap.dropped_frames();
+        assert_eq!(heard.len() as u64 + lost, frames, "{chain:?}");
+        assert!(heard[30_000..].iter().all(|f| *f == [0.0; 2]));
+        let at = heard.len() - 1;
+        assert_eq!(tick_of(&marks, at), Some(at as f64 / SPT), "{chain:?}");
+    }
+}
+
+/// Im Bypass bleiben die Werte stehen, auch in einer Pause.
+#[test]
+fn a_bypassed_meter_hears_nothing_in_a_pause() {
+    let (plan, frames) = paused(48_000);
+    let target = InsertTarget::Plan(0);
+    let (_, mut meters) = play_chain(plan, &[(1, METER)], frames, |tx, block| {
+        if block == 0 {
+            let bypass = true;
+            tx.send(Command::SetInsertBypass {
+                target,
+                slot: 1,
+                bypass,
+            })
+            .unwrap();
+        }
+    });
+    assert_eq!(drain(&mut meters[0].tap).0.len(), 0);
 }
 
 /// Alles, was im Abgriff liegt, und seine Marken.
