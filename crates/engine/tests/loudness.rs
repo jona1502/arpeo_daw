@@ -98,6 +98,36 @@ fn inserting_bypassing_and_removing_a_meter_keeps_every_bit() {
     }
 }
 
+/// Undo, Verschieben und eine geladene Kette setzen den Messer und seinen Bypass im selben
+/// Block.
+#[test]
+fn a_meter_that_arrives_bypassed_keeps_every_bit() {
+    for target in [InsertTarget::Plan(0), InsertTarget::Master] {
+        let run = |meter: bool| {
+            let (mut e, mut tx) = engine(plan(noise(60_000), &[None]));
+            set(&mut tx, target, 5, Some(InsertKind::Saturation));
+            tx.send(Command::Play).unwrap();
+            let mut out = vec![0.0f32; 2 * 20_000];
+            for (i, b) in out.chunks_mut(2 * 500).enumerate() {
+                if meter && i == 10 {
+                    set(&mut tx, target, 2, Some(METER));
+                    tx.send(Command::SetInsertBypass {
+                        target,
+                        slot: 2,
+                        bypass: true,
+                    })
+                    .unwrap();
+                }
+                e.render(b);
+            }
+            out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        };
+        let (with, without) = (run(true), run(false));
+        let differ = with.iter().zip(&without).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "{target:?}");
+    }
+}
+
 /// Alles, was im Abgriff liegt, und seine Marken.
 fn drain(tap: &mut MasterTap) -> (Vec<[f32; 2]>, Vec<SongMark>) {
     let mut buf = vec![0.0; 2 * 4_096];
