@@ -378,6 +378,17 @@ mod tests {
     }
 
     #[test]
+    fn moving_left_never_moves_a_note_to_the_right() {
+        // Die erste Linie des Songs liegt 40 Ticks nach dem Clipanfang.
+        let g = Grid {
+            phase: Tick(200),
+            ..grid(Snap::Div(16))
+        };
+        let notes = [n(0, 100, 60)];
+        assert_eq!(move_notes(&notes, &[0], -240, 0, g), notes);
+    }
+
+    #[test]
     fn a_clip_inside_a_bar_snaps_to_the_lines_of_the_song() {
         // Der Clip beginnt 100 Ticks nach einer Taktlinie: Sechzehntel liegen bei 140, 380, ...
         let g = Grid {

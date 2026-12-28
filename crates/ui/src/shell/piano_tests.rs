@@ -572,3 +572,41 @@ fn a_new_note_in_a_deleted_clip_leaves_no_undo_step(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(undo_len(&shell, cx), before);
 }
+
+#[gpui::test]
+fn splitting_from_the_menu_brings_the_piano_roll_in_front(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(vec![clip(1, 0, BAR, quarters())], cx);
+    for (hide, parts) in [(VIEW_MIXER_FULL, 8), (VIEW_PAGE_BEAT, 16)] {
+        shell.update(cx, |s, cx| s.run_command(hide, cx));
+        draw(cx);
+        shell.update(cx, |s, cx| s.run_command(EDIT_SPLIT_NOTES, cx));
+        draw(cx);
+        assert!(shell.read_with(cx, |s, cx| s.piano_shown(cx)), "{hide:?}");
+        keys("enter", cx);
+        assert_eq!(stored(&shell, cx, 0).1.len(), parts, "{hide:?}");
+    }
+}
+
+#[gpui::test]
+fn on_the_beat_page_a_tone_ends_when_the_piano_roll_disappears(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(vec![clip(1, 0, BAR, quarters())], cx);
+    shell.update(cx, |s, cx| {
+        s.set_page(Page::Beat, cx);
+        s.open_piano_roll(cx);
+    });
+    draw(cx);
+    // Der Editor ist niedriger als das Dock, "f" holt die Noten ins Bild.
+    keys("f", cx);
+    let spot = key(&shell, cx, 62);
+    cx.simulate_mouse_down(spot, MouseButton::Left, Modifiers::default());
+    shell.update(cx, |s, cx| s.sync_typing(cx));
+    cx.run_until_parked();
+    assert_eq!(live(&probe), ["1+62"], "sie ist zu sehen");
+    shell.update(cx, |s, cx| {
+        s.set_page(Page::Song, cx);
+        s.docks.bottom.visible = false;
+        s.sync_typing(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(live(&probe), ["1+62", "1-62"]);
+}
