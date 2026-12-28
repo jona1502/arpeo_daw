@@ -1803,6 +1803,109 @@ mod tests {
         }
     }
 
+    /// Ein Abschnitt einer Spur: Verstimmung in Cent, erste Note und Zahl der Noten.
+    type Part = (f64, usize, usize);
+
+    fn section((off, from, notes): Part, seed: u32) -> bench::Take {
+        let plain = bench::untrained()[0].1;
+        let melody: Vec<_> = (bench::tune(57.0).into_iter().cycle())
+            .skip(from)
+            .take(notes)
+            .collect();
+        bench::sing(&melody, Style { off, ..plain }, seed)
+    }
+
+    /// Lernt aus der ganzen Spur und spielt sie ab dem ersten und ab dem letzten Abschnitt, einmal
+    /// mit und einmal ohne den Wert. Kein Abschnitt darf mit ihm mehr als 2 Punkte mehr falsche
+    /// Noten haben. Liefert den gelernten Wert.
+    fn never_worse(knobs: &[(usize, f32)], parts: &[Part]) -> Option<f32> {
+        let takes: Vec<_> = (parts.iter().zip(11..))
+            .map(|(&part, seed)| section(part, seed))
+            .collect();
+        let x: Vec<f32> = takes.iter().flat_map(|t| t.x.clone()).collect();
+        let found = miss(&x, &x, SR, &build(knobs).values, &|| true);
+        for start in [0, takes.len() - 1] {
+            let wrong = |given| {
+                let mut fx = build(knobs);
+                fx.set_miss(given);
+                let each = |take| {
+                    let wrong = bench::judge(&mut fx, take).0.wrong_note;
+                    fx.reset();
+                    wrong
+                };
+                takes[start..].iter().map(each).collect::<Vec<_>>()
+            };
+            let (without, with) = (wrong(None), wrong(found));
+            println!("{parts:?} ab {start}: {found:?} ohne {without:.0?} mit {with:.0?}");
+            let worse = without.iter().zip(&with).any(|(a, b)| *b > a + 2.0);
+            assert!(
+                !worse,
+                "{parts:?} ab {start}: {found:?} {without:.0?} {with:.0?}"
+            );
+        }
+        found
+    }
+
+    /// Bei "Chromatic", der Vorgabe, passt jeder Halbton gleich gut: es gibt nichts zu wissen, was
+    /// Tune nicht selbst hoert.
+    #[test]
+    fn learning_stays_out_of_the_chromatic_scale() {
+        let knobs = [HARD];
+        for parts in [
+            &[(45.0, 0, 6), (45.0, 6, 6), (-30.0, 0, 6)][..],
+            &[(-45.0, 0, 6), (-45.0, 6, 6), (30.0, 0, 6)],
+            &[(50.0, 0, 10)],
+            &[(55.0, 0, 10)],
+            &[(-80.0, 0, 10)],
+        ] {
+            assert_eq!(never_worse(&knobs, parts), None, "{parts:?}");
+        }
+    }
+
+    /// Um einen halben Halbton ist offen, ob die Stimme zu tief oder zu hoch liegt.
+    #[test]
+    fn learning_stays_out_around_half_a_semitone() {
+        for knobs in [&FIXED[..], &[HARD]] {
+            for off in [
+                45.0, 47.0, 50.0, 53.0, 55.0, -45.0, -47.0, -50.0, -53.0, -55.0,
+            ] {
+                for (from, notes) in [(0, 4), (0, 10), (3, 10), (6, 8)] {
+                    never_worse(knobs, &[(off, from, notes)]);
+                }
+            }
+        }
+    }
+
+    /// Zwei Stimmen auf einer Spur: ein Wert, der nur zu einer passt, darf die andere nicht
+    /// treffen.
+    #[test]
+    fn learning_never_hurts_a_second_voice_on_the_track() {
+        for (first, times, other) in [
+            (-80.0, 3, 25.0),
+            (80.0, 2, -15.0),
+            (-45.0, 2, 30.0),
+            (45.0, 2, -30.0),
+            (-60.0, 2, 20.0),
+            (-80.0, 2, 0.0),
+            (-80.0, 2, 20.0),
+            (80.0, 2, 0.0),
+            (30.0, 2, -30.0),
+        ] {
+            let mut parts: Vec<Part> = (0..times).map(|i| (first, 6 * i, 6)).collect();
+            parts.push((other, 0, 6));
+            never_worse(&FIXED, &parts);
+            // Die andere Stimme zuerst und nur kurz.
+            never_worse(&FIXED, &[(other, 0, 4), (first, 0, 10), (first, 5, 10)]);
+        }
+    }
+
+    /// Wer klar mehr als einen halben Halbton danebenliegt, soll seinen Wert weiter bekommen.
+    #[test]
+    fn learning_still_helps_a_voice_far_off() {
+        let found = never_worse(&FIXED, &[(-80.0, 0, 15), (-80.0, 3, 10)]);
+        assert!(found.is_some_and(|m| (m + 0.8).abs() < 0.06), "{found:?}");
+    }
+
     #[test]
     #[ignore = "Messung"]
     fn bench_table() {
