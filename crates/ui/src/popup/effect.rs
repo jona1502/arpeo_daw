@@ -696,7 +696,8 @@ fn effect_window(
             }),
         )
         .child(
-            // Der Name steht immer ganz da, der Platz auch, gekürzt wird nur die Spur.
+            // Der Name steht immer ganz da, der Platz auch, gekürzt wird nur die Spur. Beim
+            // Instrument nennt ihn der Umschalter rechts, dort steht nur die Spur.
             div()
                 .flex()
                 .flex_1()
@@ -705,20 +706,20 @@ fn effect_window(
                 .gap(px(8.0))
                 .whitespace_nowrap()
                 .text_size(px(FONT_RULER))
-                .child(
+                .children(info.slot.map(|_| {
                     div()
                         .debug_selector(|| "effect-name".into())
                         .flex_none()
                         .font_weight(FontWeight::BOLD)
-                        .child(info.effect.clone()),
-                )
+                        .child(info.effect.clone())
+                }))
                 .child(
                     div()
                         .flex()
                         .flex_1()
                         .min_w_0()
                         .gap(px(4.0))
-                        .text_color(muted)
+                        .text_color(if info.slot.is_some() { muted } else { text })
                         .child(
                             div()
                                 .min_w_0()
@@ -726,15 +727,12 @@ fn effect_window(
                                 .text_overflow(TextOverflow::Truncate("…".into()))
                                 .child(info.track.clone()),
                         )
-                        .child(
+                        .children(info.slot.map(|letter| {
                             div()
                                 .debug_selector(|| "effect-slot".into())
                                 .flex_none()
-                                .child(match info.slot {
-                                    Some(letter) => format!("\u{b7} {letter}"),
-                                    None => "\u{b7} Instrument".to_owned(),
-                                }),
-                        ),
+                                .child(format!("\u{b7} {letter}"))
+                        })),
                 ),
         )
         .child(header_actions)

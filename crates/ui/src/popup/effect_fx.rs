@@ -548,11 +548,15 @@ pub fn fx_body(
         }
     };
     if let Some(simple) = set.simple() {
+        // Stehen zwei Wahlen nebeneinander, teilen sie sich die Zeile.
+        let count = |index: Option<usize>| index.and_then(choice).map_or(0, |c| c.1.len());
+        let fields = count(plan.choice) + count(simple.second);
+        let each = SIMPLE_CHOICE_W.min((SIMPLE_W - GAP) / fields.max(1) as f32);
         let mut flat = |index: Option<usize>| {
             let index = index?;
             let (name, labels, options, active) = choice(index)?;
             let set = pick(index, options);
-            let width = SIMPLE_CHOICE_W * labels.len() as f32;
+            let width = each * labels.len() as f32;
             let main = segmented_sized(name, labels, active, width, theme, set);
             Some(midi(index, tight(), main.into_any_element()))
         };
