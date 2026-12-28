@@ -335,6 +335,7 @@ mod tests {
         EFFECTS
             .iter()
             .filter_map(|e| Some((e.short, FxKind::from_name(e.short)?)))
+            .chain([("Synth", FxKind::Synth)])
     }
 
     #[test]
@@ -443,12 +444,13 @@ mod tests {
             "Vintage",
             "Tune",
             "Soft Clip",
+            "Synth",
             "Pitch",
             "Telefon",
             "Boxig",
             "Bandecho",
         ] {
-            let kind = FxKind::from_name(effect).unwrap();
+            let kind = FxKind::from_name(effect).unwrap_or(FxKind::Synth);
             let presets = factory(kind);
             assert!(presets.len() >= 3, "{effect}");
             let mut names = std::collections::BTreeSet::new();

@@ -9,7 +9,7 @@ use super::*;
 use crate::link::RecordingLink;
 use crate::loudness::{KEEP, LoudnessFrame, PRESET, TRACE_TICKS, TracePoint};
 use crate::mock::demo_rows;
-use crate::song::export::{ExportRequest, Exporter};
+use crate::song::export::{ExportRequest, Exporter, StemChoice};
 
 const KEY: Key = (InsertOwner::Master, 0);
 
@@ -196,6 +196,10 @@ impl Exporter for Fake {
 
     fn default_name(&self, _: &str) -> String {
         String::new()
+    }
+
+    fn stem_choices(&self, _: &ExportRequest) -> Vec<StemChoice> {
+        Vec::new()
     }
 
     fn export(&self, _: &ExportRequest, _: &ExportProgress) -> Result<Vec<PathBuf>, String> {

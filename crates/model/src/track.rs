@@ -11,6 +11,7 @@ use crate::clip::Clip;
 use crate::frozen::FrozenTrack;
 use crate::id::TrackId;
 use crate::input::InputChannels;
+use crate::instrument::Instrument;
 use crate::serde_util::{db, slots};
 use crate::take::TakeGroup;
 use crate::time::Tick;
@@ -212,6 +213,10 @@ pub struct Track {
     /// Takes mit ihrem Comp (ADR 0038), Standard leer.
     #[serde(default)]
     pub take_groups: Vec<TakeGroup>,
+    /// Klang des eingebauten Instruments (ADR 0077), nur bei MIDI Spuren. `None` ist die Vorgabe,
+    /// dann fehlt das Feld in der Datei.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<Instrument>,
 }
 
 impl Track {
@@ -237,6 +242,7 @@ impl Track {
             input: None,
             frozen: None,
             take_groups: Vec::new(),
+            instrument: None,
         }
     }
 
