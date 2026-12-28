@@ -375,6 +375,8 @@ pub struct Tuner {
     roam: f32,
     /// Noten in Benutzung, Bit 0 ist C.
     notes: u16,
+    /// Seit `reset` kam schon ein Signal. Erst dann laeuft die Zeit.
+    started: bool,
     /// Die letzten Tonhoehen, der mittlere Wert zaehlt.
     heard: [f32; 3],
     /// Mitte des korrigierten Tons nach der ersten und zweiten Glaettung.
@@ -450,6 +452,7 @@ impl Tuner {
             roam: 0.0,
             notes: SCALE_BITS[0],
             heard: [0.0; 3],
+            started: false,
             centre: (0.0, 0.0),
             apart: 0.0,
             lean: 0.0,
@@ -940,6 +943,7 @@ impl Effect for Tuner {
         self.now = 0;
         self.live = f32::from(self.is_live());
         self.dry = Dry::On;
+        self.started = false;
         // Wie weit die Stimme danebenliegt, bleibt bekannt.
         if self.auto() {
             self.finder.reset();
@@ -988,9 +992,21 @@ impl Effect for Tuner {
 
 impl Tuner {
     fn run(&mut self, left: &mut [f32], right: &mut [f32], cue: Option<&Cue>) {
-        self.primed = true;
         for ((l, r), at) in left.iter_mut().zip(right.iter_mut()).zip(0..) {
             let x = [*l, *r].map(|v| sanitize(v).clamp(-MAX_INPUT, MAX_INPUT));
+            // Die Stille vor dem Song zaehlt nicht: Export und Wiedergabe setzen verschieden lange
+            // davor ein, Erkennung und Stimmpulse sollen trotzdem gleich liegen. Bis dahin ist
+            // alles leer, der Ausgang also still.
+            if !self.started {
+                if x == [0.0; 2] {
+                    (*l, *r) = (0.0, 0.0);
+                    continue;
+                }
+                (self.started, self.primed) = (true, true);
+                // Die Zeit beginnt ein Sample davor, ein Ton setzt oft bei null an.
+                self.tracker.push(0.0);
+                self.now += 1;
+            }
             for (line, v) in self.lines.iter_mut().zip(x) {
                 line.put(self.now, v);
             }
@@ -1611,6 +1627,33 @@ mod tests {
         for notes in [1, 3] {
             let wrong = phrases(notes, &[0.0; 6]);
             assert!(wrong.iter().all(|w| *w < 3.0), "{notes}: {wrong:.0?}");
+        }
+    }
+
+    /// Feste Tonart A-Moll, hart.
+    const FIXED: [(usize, f32); 3] = [HARD, (ROOT, 9.0), (SCALE, 1.0)];
+
+    fn off_by(off: f64, seed: u32) -> bench::Take {
+        let plain = bench::untrained()[0].1;
+        bench::sing(&bench::tune(57.0), Style { off, ..plain }, seed)
+    }
+
+    /// Export, Einfrieren und Wiedergabe setzen verschieden lange vor dem Song ein. Die Stille
+    /// davor darf am Klang nichts aendern, sonst liegen die Stimmpulse jedes Mal anders.
+    #[test]
+    fn silence_before_the_song_changes_nothing() {
+        let take = off_by(-80.0, 4);
+        let after = |lead: usize| {
+            let mut x = vec![0.0; lead];
+            x.extend_from_slice(&take.x);
+            run(&mut build(&FIXED), &x).0.split_off(lead)
+        };
+        let plain = after(0);
+        for lead in [32, 512, 1_000] {
+            let apart = (plain.iter().zip(after(lead)))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(apart < 1.0e-4, "{lead}: {apart}");
         }
     }
 
