@@ -1169,6 +1169,9 @@ impl InsertChain {
         // arbeitet der Vorgaenger weiter, ohne ihn bleibt das Trockensignal.
         let fade = self.declick.len as usize;
         let working = s.leaving.as_mut().filter(|old| old.left == fade);
+        // Ein Messgeraet aendert nichts, es gibt nichts einzublenden. Sonst hielte ein Bypass im
+        // selben Block die Blende fuer hoerbar und glaettete einen Sprung, den es nicht gibt.
+        let meter = matches!(s.fx.as_deref(), Some(InsertFx::Loudness(_)));
         if latency > 0 {
             if self.primed {
                 s.mix.feed_in(latency, working.is_none());
@@ -1178,7 +1181,7 @@ impl InsertChain {
             } else if self.primed {
                 s.mix.hold_back(0, latency);
             }
-        } else if self.primed && !s.mix.bypass {
+        } else if self.primed && !s.mix.bypass && !meter {
             s.mix.wet.set_target(0.0);
             s.mix.wet.snap();
             s.mix.wet.set_target(1.0);
