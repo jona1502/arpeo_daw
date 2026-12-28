@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rustdaw_io::{AudioBuffer, load_audio};
-use rustdaw_model::{AssetId, Rgb, Tick, Track, TrackKind};
+use rustdaw_model::{AssetId, ClipContent, Rgb, Tick, Track, TrackKind};
 use rustdaw_ui::song::export::ExportFormat;
 use rustdaw_ui::song::publish::AssetSource;
 
@@ -132,6 +132,32 @@ fn the_file_holds_the_offline_render_sample_for_sample() {
     let again = run(&r).unwrap();
     assert_eq!(again, [dir.join("out/Lied 48kHz 32float (2).wav")]);
     assert_eq!(names(&dir.join("out")).len(), 2);
+}
+
+/// Nur ein Sampler nutzt die Datei, kein Clip: sie muss trotzdem in den Export.
+#[test]
+fn a_sampler_is_heard_in_the_exported_file() {
+    use rustdaw_model::{Instrument, InstrumentKind, Note};
+    let dir = tmp("sampler");
+    let mut r = request(&dir, tone);
+    let p = Arc::make_mut(&mut r.project);
+    p.tracks.truncate(1);
+    p.tracks[0].kind = TrackKind::Midi;
+    p.tracks[0].clips[0].content = ClipContent::Midi {
+        notes: vec![Note {
+            start: Tick(0),
+            length: Tick(960),
+            pitch: 60,
+            velocity: 127,
+        }],
+    };
+    p.tracks[0].instrument = Some(Instrument {
+        kind: InstrumentKind::Sampler,
+        values: Vec::new(),
+        sample: Some(AssetId(1)),
+    });
+    let files = run(&r).unwrap();
+    assert!(read(&files[0]).left.iter().any(|s| s.abs() > 0.05));
 }
 
 #[test]
