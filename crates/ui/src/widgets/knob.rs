@@ -44,6 +44,10 @@ pub enum Unit {
     Semitones,
     /// Ganze Stufen mit Vorzeichen ohne Einheit.
     Steps,
+    /// Lautheit in LUFS.
+    Lufs,
+    /// True Peak in dBTP.
+    Dbtp,
     /// MIDI Note, angezeigt mit ihrem Namen ("C4").
     Note,
 }
@@ -173,6 +177,8 @@ impl KnobSpec {
             Unit::Cent => format!("{} ct", decimal(v.round() + 0.0, 0, false)),
             Unit::Semitones => format!("{} HT", signed((v * 10.0).round() / 10.0)),
             Unit::Steps => signed(v.round()),
+            Unit::Lufs => format!("{} LUFS", decimal(v + 0.0, 1, false)),
+            Unit::Dbtp => format!("{} dBTP", decimal(v + 0.0, 1, false)),
             Unit::Note => pitch_name(v.round() as u8),
             Unit::None if v.abs() >= 10.0 => decimal(v, 1, false),
             Unit::None => decimal(v, 2, false),

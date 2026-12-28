@@ -510,6 +510,49 @@ fn a_refused_cable_does_not_stop_the_export() {
     assert!(rack.take_refusals().is_empty(), "einmal gemeldet");
 }
 
+/// "Ganzen Song messen" meldet das abgelehnte Kabel wie der Export.
+#[cfg(feature = "gui")]
+#[test]
+fn measuring_the_song_reports_a_refused_cable() {
+    use rustdaw_app::export::FileExporter;
+    use rustdaw_ui::song::export::{ExportProgress, ExportRequest, ExportSettings, Exporter};
+
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    let rack = Arc::new(rack());
+    let mut project = with_effect(PluginCables::default(), true);
+    project.tracks[0].mute = false;
+    rack.sync(&project);
+    ready(&rack, 1);
+    ready(&rack, 2);
+    // In der höchsten Stufe gibt es keinen weiteren Ausgang.
+    rack.set_param(2, 7, 3.0);
+    wait("Stufe", || rack.look(2).is_some_and(|l| l.latency == 300));
+    rack.refresh(Duration::from_secs(5));
+    if let Slot::Plugin {
+        external: Some(plugin),
+        ..
+    } = &mut project.tracks[0].inserts[1]
+    {
+        *plugin.cables = output;
+    }
+    let request = ExportRequest {
+        project: Arc::new(project),
+        assets: Vec::new(),
+        params: Vec::new(),
+        master_params: Vec::new(),
+        master_gain: 1.0,
+        settings: ExportSettings::new(PathBuf::new(), String::new(), RATE),
+    };
+    let progress = ExportProgress::new();
+    let exporter = FileExporter::new(None).with_rack(rack.clone());
+    exporter.measure(&request, &progress).expect("Messung");
+    let notes = progress.notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("Ausgänge"), "{notes:?}");
+    assert!(rack.take_refusals().is_empty(), "nichts bleibt liegen");
+}
+
 fn exported(rack: Option<&PluginRack>, project: &Project) -> Result<Vec<f32>, String> {
     let plugin = NamedPlugin::of(&project.tracks[0].inserts[0]).expect("Plugin");
     let settings = |t: &Track| insert_settings(project, t.id, |_, _| None).expect("Plätze");

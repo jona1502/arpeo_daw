@@ -21,7 +21,7 @@ use gpui::{
     Anchor, AnyElement, App, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Styled, Subscription, TextOverflow, Window, anchored, deferred,
-    div, point, px,
+    div, point, prelude::FluentBuilder as _, px,
 };
 use rustdaw_model::{KeyMode, Project, TrackId};
 
@@ -42,6 +42,7 @@ use crate::popup::effect_logic::{
 };
 use crate::popup::effect_plugin::{ParamDrag, plugin_body};
 use crate::popup::fx_layout::{footer, small, view_switch};
+use crate::popup::loudness_view::LoudnessView;
 use crate::popup::preset_panel::PresetPanel;
 use crate::popup::sample_view::SampleView;
 use crate::popup::tune_view::TuneView;
@@ -225,6 +226,14 @@ impl EffectLayer {
                 t.tick(frame, project_key, dt, cx);
             });
         }
+    }
+
+    /// Die offenen Fenster des Lautheitsmessers.
+    pub(crate) fn open_loudness(&self) -> impl Iterator<Item = (Key, &Entity<LoudnessView>)> {
+        self.windows
+            .keys()
+            .iter()
+            .filter_map(|&key| Some((key, self.knobs.get(&key)?.loudness.as_ref()?)))
     }
 
     /// Was die Anzeige der Absenkung im Fenster `key` zeigt, `None` ohne Anzeige.
@@ -668,12 +677,15 @@ fn effect_window(
                     }),
                 ),
             )
-            .child(button("effect-reset", "Zurücksetzen", false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
-                    shell.reset_effect_params(key, cx);
-                }),
-            ));
+            // Beim Lautheitsmesser hieße das die Messwerte, dafür hat er seinen eigenen Knopf.
+            .when(fx.is_some_and(|(set, _)| set.loudness.is_none()), |d| {
+                d.child(button("effect-reset", "Zurücksetzen", false).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
+                        shell.reset_effect_params(key, cx);
+                    }),
+                ))
+            });
     }
     let title_bar = div()
         .id(format!("effect-title-{}-{}", key.0, key.1))
@@ -778,11 +790,11 @@ fn effect_window(
         // Die Werte erreichen den Klang, bei Spuren und Master: kein Hinweis.
         Some((set, values)) => {
             let note = set.note.clone().filter(|_| set.simple().is_some());
-            (
-                fx_body(key, set, values, &t, cx),
-                note.map(IntoElement::into_any_element)
-                    .or_else(|| set.sidechain.as_ref()?.view(&t)),
-            )
+            let source = set.loudness.as_ref().map(|l| l.read(cx).source());
+            let hint = note.map(IntoElement::into_any_element);
+            let hint = hint.or_else(|| set.sidechain.as_ref()?.view(&t));
+            let hint = hint.or_else(|| Some(small(source?, &t).into_any_element()));
+            (fx_body(key, set, values, &t, cx), hint)
         }
         None if let Some(instance) = info.instance => (
             plugin_body(
