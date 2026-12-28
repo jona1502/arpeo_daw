@@ -9,21 +9,23 @@
 //! * **Export und Einfrieren** rufen [`learn_all`] vor dem Rendern.
 //! * **Wiedergabe.** [`TuneLearner`] rechnet in einem eigenen Thread. Play wartet nie darauf: bis
 //!   der Wert da ist, lernt Tune beim Hören. Ändern sich Clips, Dateien, Effekte davor oder die
-//!   Tonart, rechnet er neu und bricht den alten Lauf ab.
-//! * **Ohne Wert** bleibt es beim Lernen beim Hören: Aufnahme und Mithören ohne Material, Tonart
-//!   "Auto", Melodie als Ziel, eine Lane auf der Tonart, MIDI Spuren, Busse und der Master.
+//!   Tonart, gilt der alte Wert sofort nicht mehr, er rechnet neu und bricht den alten Lauf ab.
+//! * **Ohne Wert** bleibt es beim Lernen beim Hören: immer, sobald Zweifel bleiben
+//!   (`tuner::miss`), etwa bei "Chromatic", dazu Aufnahme und Mithören ohne Material, Tonart
+//!   "Auto", Melodie als Ziel, eine Lane auf der Tonart, MIDI Spuren, Busse, der Master und
+//!   Spuren über [`LONGEST`] Sekunden.
 //! * **Mehrere Stimmen auf einer Spur.** Widerspricht das Gehörte dem Wert klar, gilt in Tune das
 //!   Gehörte.
 //! * **Plugins des Systems** vor Tune rechnen beim Lernen nicht mit, sie ändern die Tonhöhe kaum
 //!   je, und ihre Instanzen gehören der Wiedergabe.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustdaw_dsp::rack::{RackKind, tuner};
 use rustdaw_engine::InsertKind;
@@ -38,6 +40,11 @@ use crate::plan_build::AssetTiming;
 const QUIET: Duration = Duration::from_millis(250);
 /// So lange wartet der Thread höchstens auf das Laden der Dateien.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
+/// So oft fragt er dabei, ob der Auftrag noch gilt.
+const LOAD_POLL: Duration = Duration::from_millis(20);
+/// Längere Spuren lernen nicht: ihre Dateien und die gerechnete Spur liegen dafür ganz im
+/// Speicher, je Minute gut 45 MB. Zählt für die Länge der Spur und für die Summe ihrer Dateien.
+const LONGEST: f64 = 6.0 * 60.0;
 
 fn is_tune(insert: &InsertSetting) -> bool {
     insert.kind == InsertKind::Rack(RackKind::Tuner) && insert.plugin.is_none()
@@ -135,7 +142,18 @@ impl Question {
         })
     }
 
-    /// Rechnet das Material und misst. `None` ohne klares Ergebnis oder wenn `go_on` abbricht.
+    /// Ob die Dateien der Spur zusammen länger als [`LONGEST`] sind.
+    fn too_large(&self, assets: &[AssetTiming]) -> bool {
+        let used: HashSet<AssetId> = self.assets().collect();
+        let seconds: f64 = (assets.iter())
+            .filter(|a| used.contains(&a.id))
+            .map(|a| a.duration_seconds)
+            .sum();
+        seconds > LONGEST
+    }
+
+    /// Rechnet das Material und misst. `None` ohne klares Ergebnis, bei zu langen Spuren oder
+    /// wenn `go_on` abbricht.
     fn measure(
         &self,
         assets: &[AssetTiming],
@@ -153,6 +171,9 @@ impl Question {
             rack: None,
         };
         let range = span(&job, false).ok()?;
+        if self.too_large(assets) || range.1 as f64 > LONGEST * f64::from(self.sample_rate) {
+            return None;
+        }
         let length = Length::Exact(usize::try_from(range.1).ok()?);
         let x = render(&job, None, range, length, audio, &|_| go_on()).ok()?;
         tuner::miss(
@@ -285,11 +306,8 @@ impl TuneLearner {
                     asked.insert(place, (id, old));
                     continue;
                 }
-                // Andere Clips singt meist dieselbe Stimme, bis zur Antwort hilft der alte Wert.
-                // Bei einer anderen Tonart gilt er nicht.
-                if old.knobs != question.knobs {
-                    stale.push(place);
-                }
+                // Neues Material kann eine andere Stimme sein, bis zur Antwort hört Tune selbst.
+                stale.push(place);
             }
             self.next += 1;
             asked.insert(place, (self.next, question.clone()));
@@ -422,8 +440,24 @@ fn start(
     Some((tx, rx))
 }
 
+/// Wartet, bis die Dateien da sind. `false` bei Abbruch und nach [`LOAD_TIMEOUT`].
+fn wait_loaded(loader: &mut ClipLoader, go_on: &dyn Fn() -> bool) -> bool {
+    let begin = Instant::now();
+    while !loader.is_idle() {
+        if !go_on() || begin.elapsed() > LOAD_TIMEOUT {
+            return false;
+        }
+        loader.wait_idle(LOAD_POLL);
+    }
+    true
+}
+
 /// Lädt die Dateien der Spur ganz in den Speicher und rechnet.
 fn work(job: &Job, go_on: &dyn Fn() -> bool) -> Option<f32> {
+    // Gar nicht erst laden, was nicht gelernt wird.
+    if job.question.too_large(&job.material.assets) {
+        return None;
+    }
     // Gedehnte Dateien darf bis zum Ende kein Aufräumen löschen.
     #[cfg(any(feature = "gui", test))]
     let _held = crate::stretch_refs::hold(job.question.files.iter().map(|(_, p)| p.clone()));
@@ -432,7 +466,9 @@ fn work(job: &Job, go_on: &dyn Fn() -> bool) -> Option<f32> {
     for (asset, path) in &job.question.files {
         loader.request(*asset, path);
     }
-    loader.wait_idle(LOAD_TIMEOUT);
+    if !wait_loaded(&mut loader, go_on) {
+        return None;
+    }
     let mut audio = |a| loader.source(a);
     (job.question).measure(&job.material.assets, &mut audio, go_on)
 }
