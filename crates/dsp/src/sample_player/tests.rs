@@ -435,10 +435,8 @@ fn switching_the_mode_at_random_leaves_no_hanging_note() {
             }
             block(&mut s, next(200) as usize + 64);
         }
-        for key in 0..6 {
-            if down[key] {
-                s.note_off(57 + key as u8, 0);
-            }
+        for (note, _) in (57u8..).zip(down).filter(|(_, held)| *held) {
+            s.note_off(note, 0);
         }
         // Nach dem Loslassen aller Tasten endet alles, ein One Shot mit seiner Datei.
         for _ in 0..24 {
