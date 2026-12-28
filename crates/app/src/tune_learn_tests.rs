@@ -320,12 +320,12 @@ fn playback_starts_at_once_and_learns_again_after_an_edit() {
     assert!(first.left.iter().any(|v| v.abs() > 0.05));
     assert_eq!(player.wait(), Some(-0.8));
 
-    // Anderes Material, der alte Wert hilft bis zur Antwort.
-    player.sing(0.4);
+    // Anderes Material kann eine andere Stimme sein, der alte Wert gilt sofort nicht mehr.
+    player.sing(-0.65);
     p.tracks[0].clips[0].length = Tick(TICKS - 10);
-    player.load(&p, 0.4);
-    assert_eq!(player.inbox.miss(p.tracks[0].id, 0), Some(-0.8));
-    assert_eq!(player.wait(), Some(0.4));
+    player.load(&p, -0.65);
+    assert_eq!(player.inbox.miss(p.tracks[0].id, 0), None);
+    assert_eq!(player.wait(), Some(-0.65));
 
     // Eine andere Tonart: der alte Wert gilt sofort nicht mehr. Bei "Auto" kommt keiner.
     let key = u8::try_from(index("Tonart")).unwrap();
@@ -348,10 +348,10 @@ fn another_file_behind_the_same_numbers_is_learned_again() {
     player.load(&p, -0.8);
     assert_eq!(player.wait(), Some(-0.8));
     player.path = dir.join("andere.wav");
-    player.sing(0.4);
-    player.load(&p, 0.4);
+    player.sing(-0.65);
+    player.load(&p, -0.65);
     assert!(!player.inbox.has_learned(), "neu zu fragen");
-    assert_eq!(player.wait(), Some(0.4));
+    assert_eq!(player.wait(), Some(-0.65));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -371,10 +371,10 @@ fn an_edit_while_learning_only_yields_the_new_value() {
         std::thread::yield_now();
     }
     player.path = dir.join("neu.wav");
-    player.sing(0.4);
+    player.sing(-0.65);
     p.tracks[0].clips[0].length = Tick(TICKS - 10);
-    player.load(&p, 0.4);
-    assert_eq!(player.wait(), Some(0.4));
+    player.load(&p, -0.65);
+    assert_eq!(player.wait(), Some(-0.65));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -465,7 +465,7 @@ fn what_cannot_be_known_stays_open() {
     // Das zweite Tune hoert schon das Ergebnis des ersten.
     assert_eq!(
         learned(&p, vec![tune(0), tune(3)], -0.8),
-        [Some(-0.8), Some(0.0)]
+        [Some(-0.8), None]
     );
     assert_eq!(learned(&project(120.0), vec![tune(0)], -0.8), [None]);
 
@@ -521,4 +521,60 @@ fn only_what_matters_asks_again() {
     let mut key = tune(1);
     key.values[index("Grundton")] = 2.0;
     assert!(ask(&p, &[key]) != base);
+}
+
+/// Zum Lernen liegen Dateien und gerechnete Spur ganz im Speicher, je Minute gut 45 MB. Sehr lange
+/// Spuren bleiben deshalb beim Lernen beim Hören.
+#[test]
+fn a_very_long_take_is_left_to_the_ear() {
+    let p = song();
+    // Eine lange Datei, auch wenn nur ein Stück davon klingt.
+    let mut long = timing();
+    long[0].duration_seconds = 7.0 * 60.0;
+    // Ein kurzer Clip, aber erst nach sieben Minuten: die Spur davor wäre Stille.
+    let mut late = p.clone();
+    late.tracks[0].clips[0].start = Tick(7 * 60 * 2 * 960);
+    for (p, assets) in [(&p, long), (&late, timing())] {
+        let mut inserts = [(p.tracks[0].id, vec![tune(0)])];
+        let mut audio = memory(voice(-0.8));
+        learn_all(p, &assets, SR, &mut inserts, &mut audio, &|| true);
+        assert_eq!(inserts[0].1[0].miss, None);
+    }
+}
+
+/// Auch während die Dateien noch laden, bricht ein veralteter Auftrag ab. Die Datei hier ist eine
+/// Pipe ohne Schreiber, sie lädt nie fertig.
+#[cfg(unix)]
+#[test]
+fn loading_can_be_cancelled() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = dir("pipe");
+    let path = dir.join("pipe.wav");
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let p = song();
+    let mut question = Question::new(&p, p.tracks[0].id, SR, &[tune(0)], 0).unwrap();
+    question.files = vec![(AssetId(1), path.clone())];
+    let job = Job {
+        place: (p.tracks[0].id, 0),
+        id: 1,
+        question,
+        material: Material {
+            epoch: 0,
+            project: Arc::new(p),
+            assets: Arc::new(timing()),
+            paths: Arc::new(HashMap::from([(AssetId(1), path)])),
+            sample_rate: SR,
+        },
+    };
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let asked = AtomicUsize::new(0);
+        let go_on = || asked.fetch_add(1, Ordering::SeqCst) < 3;
+        let _ = done.send(work(&job, &go_on));
+    });
+    let got = finished.recv_timeout(Duration::from_secs(60));
+    assert_eq!(got, Ok(None), "der Auftrag hängt am Laden");
+    let _ = std::fs::remove_dir_all(&dir);
 }
