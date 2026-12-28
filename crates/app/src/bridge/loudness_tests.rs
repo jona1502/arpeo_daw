@@ -19,6 +19,13 @@ fn setup(master: bool) -> (BridgeCore, Engine, PlanOutbox) {
     let (mut core, engine) = BridgeCore::demo(SR as f32);
     let (out, inbox) = plan_channel();
     core.connect_plans(inbox);
+    send_song(&out, master);
+    core.poll(&mut |_| {});
+    (core, engine, out)
+}
+
+/// Plätze und Plan des Songs, wie sie auch eine neue Engine bekommt.
+fn send_song(out: &PlanOutbox, master: bool) {
     let mut slots = [None; INSERT_SLOTS];
     slots[2] = Some((METER, false));
     let track = TRACK;
@@ -44,8 +51,6 @@ fn setup(master: bool) -> (BridgeCore, Engine, PlanOutbox) {
         audio,
     }];
     out.send_plan(Box::new(plan), vec![TRACK]);
-    core.poll(&mut |_| {});
-    (core, engine, out)
 }
 
 fn render(engine: &mut Engine, seconds: f32) {
@@ -157,7 +162,7 @@ fn a_meter_on_the_master_reads_the_output_behind_the_master_volume() {
 }
 
 #[test]
-fn a_removed_meter_is_gone_and_a_new_engine_gets_a_new_one() {
+fn a_removed_meter_is_gone() {
     let (mut core, mut engine, out) = setup(false);
     core.send(Command::Play);
     render(&mut engine, 0.5);
@@ -205,4 +210,23 @@ fn the_values_survive_stop_and_the_return_to_the_start() {
     let after = core.loudness().read();
     assert!((after.integrated_lufs - master.integrated_lufs).abs() <= 0.1);
     assert!((after.true_peak_dbtp - master.true_peak_dbtp).abs() < 0.05);
+}
+
+#[test]
+fn a_new_engine_forgets_the_old_meters_and_measures_with_new_ones() {
+    let (mut core, mut old, out) = setup(true);
+    core.send(Command::Play);
+    render(&mut old, 0.5);
+    wait("Messung", || peak(&core, Some(TRACK), 2) > -7.0);
+    // Die alte Engine lebt noch, ihre Messer zählen trotzdem nicht mehr.
+    let (mut engine, handle) = new_engine(SR as f32);
+    core.adopt(handle);
+    assert!(core.insert_loudness(Some(TRACK), 2).is_none());
+    assert!(core.insert_loudness(None, 1).is_none());
+    send_song(&out, true);
+    core.poll(&mut |_| {});
+    let fresh = core.insert_loudness(Some(TRACK), 2).unwrap();
+    assert_eq!(fresh.reading.true_peak_dbtp, f64::NEG_INFINITY);
+    render(&mut engine, 0.5);
+    wait("neue Messung", || peak(&core, Some(TRACK), 2) > -7.0);
 }

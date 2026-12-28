@@ -165,6 +165,20 @@ fn in_bypass_the_last_values_stay(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), LoudnessFrame::default());
 }
 
+#[gpui::test]
+fn reset_empties_the_window_even_in_bypass(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(false, cx);
+    probe.set_loudness(measured());
+    tick(&shell, cx);
+    shell.update(cx, |s, cx| s.effect_bypass(KEY, cx));
+    cx.run_until_parked();
+    // Im Bypass liest das Fenster nicht mehr, die alten Werte blieben sonst trotz Knopf stehen.
+    click(cx, "loudness-reset");
+    tick(&shell, cx);
+    let shown = view(&shell, cx).read_with(cx, |v, _| v.frame().clone());
+    assert_eq!(shown, LoudnessFrame::default());
+}
+
 /// Misst sofort und merkt sich den Auftrag.
 struct Fake {
     seen: Mutex<Vec<ExportRequest>>,
