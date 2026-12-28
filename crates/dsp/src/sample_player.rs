@@ -11,8 +11,9 @@
 //! `FADE_SECONDS` in einem festen Feld aus, die neue Note beginnt sample genau daneben.
 //!
 //! **Neues Sample.** [`SamplePlayer::swap_sample`] tauscht nur Zeiger. Das alte bleibt liegen, bis
-//! seine Stimmen ausgeblendet sind, und geht mit dem naechsten Tausch an den Aufrufer zurueck, der
-//! es ausserhalb des Audio Threads freigibt.
+//! seine Stimmen ausgeblendet sind, und geht mit einem spaeteren Tausch an den Aufrufer zurueck,
+//! der es ausserhalb des Audio Threads freigibt. Kommt der naechste Tausch schon waehrend der
+//! Ausblendung, liegen zwei alte bereit.
 //!
 //! Stetige Werte (Lautstaerke, Filter, Drive, Feinstimmung) laufen in `MORPH_SECONDS` zum Ziel.
 //! Anfang und Grundton gelten ab der naechsten Note. Ende, Schleife und Filtertyp gelten sofort,
@@ -412,8 +413,8 @@ struct Voice {
     /// Blende von 0 bis 1, mit `fading` faellt sie, sonst steigt sie.
     fade: f32,
     fading: bool,
-    /// Liest noch das vorige Sample.
-    old: bool,
+    /// Welches Sample sie liest: 0 das aktuelle, 1 das vorige, 2 das davor.
+    age: u8,
 }
 
 impl Voice {
@@ -434,7 +435,7 @@ impl Voice {
             region: Region::default(),
             fade: 1.0,
             fading: false,
-            old: false,
+            age: 0,
         }
     }
 
@@ -571,6 +572,8 @@ pub struct SamplePlayer<const N: usize> {
     sample: Option<Arc<Sample>>,
     /// Das vorige Sample, solange seine Stimmen ausblenden.
     previous: Option<Arc<Sample>>,
+    /// Das davor, falls zwei Tausche kurz nacheinander kamen.
+    older: Option<Arc<Sample>>,
     voices: [Voice; N],
     /// Verdraengte Stimmen, ein Platz je Stimme: ein Wechsel kann alle auf einmal treffen.
     fading: [Voice; N],
@@ -596,6 +599,7 @@ impl<const N: usize> SamplePlayer<N> {
             morph: None,
             sample: None,
             previous: None,
+            older: None,
             voices: std::array::from_fn(|_| Voice::new(sample_rate)),
             fading: std::array::from_fn(|_| Voice::new(sample_rate)),
             pool: VoicePool::new(params.voice_mode, StealPolicy::Oldest),
@@ -663,23 +667,39 @@ impl<const N: usize> SamplePlayer<N> {
             _ => false,
         };
         if same {
-            // Ein geteilter Zeiger weniger, das Sample selbst haelt `self`.
-            if !self.fading.iter().any(|v| v.active && v.old) {
+            // Ein abgeloestes Sample, das niemand mehr liest, geht an Stelle dieses geteilten
+            // Zeigers zurueck, das Sample selbst haelt `self`.
+            if self.older.is_some() && !self.sounds(2) {
+                *slot = self.older.take();
+            } else if self.previous.is_some() && !self.sounds(1) {
                 *slot = self.previous.take();
             }
             return;
         }
         self.retire_all();
-        // Aelter als das vorige ist keine Stimme mehr: ihr Rest von wenigen ms faellt weg.
-        for v in &mut self.fading {
-            if v.old {
-                v.stop();
+        if self.sounds(1) {
+            // Stimmen lesen noch das vorige: es rueckt nach hinten. Was davor noch klingt, faellt
+            // weg, das braucht drei Tausche in wenigen ms.
+            for v in &mut self.fading {
+                match v.age {
+                    1 => v.age = 2,
+                    2 => v.stop(),
+                    _ => {}
+                }
             }
-            v.old = true;
+            std::mem::swap(&mut self.previous, &mut self.older);
+        }
+        for v in self.fading.iter_mut().filter(|v| v.age == 0) {
+            v.age = 1;
         }
         let new = slot.take();
         let current = std::mem::replace(&mut self.sample, new);
         *slot = std::mem::replace(&mut self.previous, current);
+    }
+
+    /// Ob eine ausblendende Stimme das Sample dieses Alters liest.
+    fn sounds(&self, age: u8) -> bool {
+        self.fading.iter().any(|v| v.active && v.age == age)
     }
 
     /// Note an, siehe [`crate::synth::Synth::note_on`].
@@ -819,7 +839,7 @@ impl<const N: usize> SamplePlayer<N> {
         v.vel_gain = 1.0 - amount + amount * velocity;
         v.fade = 1.0;
         v.fading = false;
-        v.old = false;
+        v.age = 0;
         v.active = true;
         v.held = true;
         v.semis = from.unwrap_or(semis);
@@ -910,7 +930,7 @@ impl<const N: usize> SamplePlayer<N> {
                 }
             }
         }
-        let sources = [self.sample.as_deref(), self.previous.as_deref()];
+        let sources = [&self.sample, &self.previous, &self.older].map(Option::as_deref);
         for (i, v) in self.voices.iter_mut().enumerate().filter(|(_, v)| v.active) {
             match sources[0] {
                 Some(sample) => v.render(sample, &p, fade_step, left, right),
@@ -922,7 +942,7 @@ impl<const N: usize> SamplePlayer<N> {
             }
         }
         for v in self.fading.iter_mut().filter(|v| v.active) {
-            match sources[usize::from(v.old)] {
+            match sources.get(usize::from(v.age)).copied().flatten() {
                 Some(sample) => v.render(sample, &p, fade_step, left, right),
                 None => v.stop(),
             }
