@@ -693,6 +693,26 @@ mod tests {
     }
 
     #[test]
+    fn true_peak_is_found_at_every_sample_rate() {
+        // Ton bei einem Viertel der Rate, Phase 45 Grad: die Abtastwerte liegen bei -9 dBFS,
+        // die Kurve dazwischen erreicht -6 dB.
+        for sample_rate in [44_100u32, 48_000, 88_200, 96_000, 176_400, 192_000] {
+            let ch: Vec<f32> = (0..sample_rate as usize)
+                .map(|i| {
+                    let phase =
+                        std::f64::consts::FRAC_PI_4 + std::f64::consts::FRAC_PI_2 * i as f64;
+                    (0.5 * phase.sin()) as f32
+                })
+                .collect();
+            let l = loudness(&ch, &ch, sample_rate);
+            assert!(
+                (l.true_peak_dbtp + 6.02).abs() <= 0.3,
+                "{sample_rate}: {l:?}"
+            );
+        }
+    }
+
+    #[test]
     fn loudness_range_reflects_quiet_and_loud_sections() {
         let mut ch = sine(997.0, -40.0, 48_000, 12.0);
         ch.extend(sine(997.0, -20.0, 48_000, 12.0));
