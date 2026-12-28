@@ -18,11 +18,14 @@ use crate::design::{
     SEND_CHIP_GAP, SEND_CHIP_H, SEND_CHIP_PAD_X,
 };
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
+use crate::mixer::view::NameTip;
+use crate::song::insert_fit::{self, Fit};
 use crate::song::inserts::ChipAction;
 use crate::song::send_overlay::ChipBounds;
 use crate::song::track_list::SendChip;
 use crate::song::track_view::InsertRow;
 use crate::theme::Theme;
+use crate::widgets::floating::Floating;
 
 /// Buchstaben der Plätze A bis J, ohne Allokation beim Zeichnen.
 const LETTERS: [&str; 10] = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
@@ -122,6 +125,46 @@ pub fn chip(name: &str, t: &Theme) -> Div {
         .child(div().min_w_0().truncate().child(name.to_string()))
 }
 
+/// Der Chip eines Platzes der Spurliste. Mit `fit` ist er so breit wie sein Platz, zeigt
+/// notfalls das Kürzel und schneidet hart ab statt mit drei Punkten.
+pub fn chip_in(name: &str, fit: Option<Fit>, t: &Theme) -> Div {
+    let Some(fit) = fit else {
+        return chip(name, t);
+    };
+    let (text, size) = insert_fit::label(name, fit);
+    div()
+        .flex()
+        .flex_none()
+        .w(px(fit.cell))
+        .overflow_hidden()
+        .items_center()
+        .justify_center()
+        .h(px(CHIP_H))
+        .px(px(fit.chip_pad))
+        .rounded(px(CHIP_RADIUS))
+        .border_1()
+        .border_color(Hsla::from(t.border))
+        .bg(Hsla::from(t.control))
+        .whitespace_nowrap()
+        .text_size(px(size))
+        .text_color(Hsla::from(t.text))
+        .child(text)
+}
+
+/// Das Plus Feld eines Platzes der Spurliste, mit `fit` so breit wie die Chips daneben.
+pub fn size_plus(plus: Stateful<Div>, fit: Option<Fit>) -> Stateful<Div> {
+    match fit {
+        Some(fit) => plus.flex_none().w(px(fit.cell)).min_w(px(0.0)),
+        None => plus,
+    }
+}
+
+/// Der volle Name am Chip, er bleibt lesbar, wenn dort nur das Kürzel steht.
+pub fn name_tip(chip: Stateful<Div>, name: &str, t: Theme) -> Stateful<Div> {
+    let name = name.to_string();
+    chip.hint(move || NameTip(name.clone().into(), t))
+}
+
 /// Das Plus Feld für einen freien Platz. Es schrumpft, wenn die Chips den Platz brauchen.
 pub fn plus(t: &Theme) -> Div {
     div()
@@ -166,12 +209,14 @@ pub fn insert_chip<H: SlotHost>(
     slot: usize,
     name: &str,
     bypassed: bool,
+    fit: Option<Fit>,
     t: &Theme,
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
     let tc = *t;
-    let mut c = chip(name, t)
+    let mut c = chip_in(name, fit, t)
         .id(format!("insert-chip-{}-{slot}", track.0))
+        .debug_selector(move || format!("insert-chip-{}-{slot}", track.0))
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
     if bypassed {
@@ -184,7 +229,7 @@ pub fn insert_chip<H: SlotHost>(
         },
         label: name.to_string(),
     };
-    let c = fxdrop::drag_source(c, drag, tc);
+    let c = fxdrop::drag_source(name_tip(c, name, tc), drag, tc);
     let c = slot_drop_zone(c, track, slot, &tc, cx);
     c.on_click(cx.listener(move |host, _: &ClickEvent, window, cx| {
         host.open_insert_effect(track, slot, window, cx);
@@ -349,7 +394,7 @@ pub fn insert_slot_row<H: SlotHost>(
         .border_2()
         .border_color(Hsla::from(if active { t.accent } else { t.text_dim }))
         .when(active, |d| d.bg(Hsla::from(t.accent)));
-    base.child(insert_chip(track, slot, name, row.bypassed, t, cx).flex_1())
+    base.child(insert_chip(track, slot, name, row.bypassed, None, t, cx).flex_1())
         .child(
             row_button(format!("insert-bypass-{}-{slot}", track.0), t)
                 .child(ring)

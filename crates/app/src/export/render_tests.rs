@@ -504,6 +504,7 @@ fn wired(sidechain: Option<TrackId>, output: Option<TrackId>) -> rustdaw_model::
             instrument: false,
             cables: Box::new(cables),
         }),
+        sidechain: None,
     }
 }
 

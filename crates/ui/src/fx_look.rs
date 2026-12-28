@@ -49,6 +49,8 @@ pub const CURVE_H: f32 = 152.0;
 pub const TUNE_LIVE_H: f32 = 176.0;
 /// Höhe der Karten mit Tonart und Klaviatur.
 pub const TUNE_KEY_H: f32 = 142.0;
+/// Höhe des XY Felds von Pitch samt Karte.
+pub const VOICE_H: f32 = 230.0;
 
 /// Platz eines Reglers in der einfachen Ansicht, so viele passen nebeneinander.
 const STAR_W: f32 = 142.0;
@@ -71,6 +73,9 @@ const SEGMENTS_MAX: f32 = COLUMN_W - 2.0 * CARD_PAD;
 const CHOICE_MAX: usize = 5;
 /// Höher sollen die Karten eines Effekts ohne feste Breite nicht werden.
 const CARDS_H: f32 = 300.0;
+
+/// Effekte mit einer Echozeit, über die Notenwerte im Tempo stehen.
+const ECHOES: [&str; 2] = ["Delay", "Bandecho"];
 
 const OUTPUT: &str = "Ausgang";
 const OTHERS: &str = "Weitere";
@@ -125,6 +130,10 @@ pub enum Display {
     Clip,
     /// Note, Verlauf, Tonart und Klaviatur.
     Tune,
+    /// Frequenzgang von Telefon und Boxig.
+    Tone,
+    /// XY Feld für Tonhöhe und Formant.
+    Voice,
 }
 
 /// Beschreibung eines Fensters. Alle Namen stehen so in der Reglertabelle.
@@ -547,6 +556,61 @@ const LOOKS: &[(&str, Look)] = &[
             ("Luft", "Luft"),
         ]),
     ),
+    (
+        "Pitch",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Voice,
+            main: &["Halbtöne", "Formant"],
+            groups: &[
+                ("Stimme", &["Halbtöne", "Formant", "Cent"]),
+                (OUTPUT, &["Mix"]),
+            ],
+            ..PLAIN
+        },
+    ),
+    (
+        "Telefon",
+        Look {
+            width: Some(Width::Medium),
+            choice: Some("Gerät"),
+            display: Display::Tone,
+            main: &["Nasal", "Zerre"],
+            groups: &[
+                ("Klang", &["Nasal", "Zerre"]),
+                ("Band", &["Hochpass", "Tiefpass"]),
+                ("Störung", &["Körnung", "Rauschen"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Nasal", "Nasal"),
+                ("Zerre", "Zerre"),
+                ("Körnung", "Körnung"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
+        "Boxig",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Tone,
+            main: &["Boxig"],
+            groups: &[
+                ("Klang", &["Boxig", "Frequenz", "Breite"]),
+                ("Kiste", &["Wände", "Größe", "Dämpfung"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Boxig", "Boxig"),
+                ("Frequenz", "Frequenz"),
+                ("Wände", "Wände"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
 ];
 
 /// Regler, deren Einheit die Tabelle der Engine nicht nennt.
@@ -704,6 +768,8 @@ pub struct SimplePlan {
     pub goal: bool,
     /// Ob dazwischen der Balken der Absenkung steht.
     pub reduction: bool,
+    /// Ob über den Reglern die Notenwerte stehen.
+    pub echo: bool,
 }
 
 impl SimplePlan {
@@ -729,6 +795,7 @@ impl SimplePlan {
             head: head.is_some(),
             goal: look.display == Display::Tune,
             reduction,
+            echo: false,
         })
     }
 
@@ -745,7 +812,9 @@ impl SimplePlan {
     pub fn size(&self) -> (f32, f32) {
         let width = STARS * STAR_W + 2.0 * PAD + 2.0;
         let part = |on: bool, height: f32| if on { height + GAP } else { 0.0 };
-        let head = part(self.head, SIMPLE_ROW_H) + part(self.goal, SIMPLE_ROW_H);
+        let head = part(self.head, SIMPLE_ROW_H)
+            + part(self.goal, SIMPLE_ROW_H)
+            + part(self.echo, SIMPLE_ROW_H);
         let top = head + part(self.reduction, REDUCTION_H);
         let content = top + KNOB_STAR_H + 2.0 * STAR_PAD + GAP;
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
@@ -771,6 +840,8 @@ pub struct Plan {
     /// Die einfache Ansicht, wenn der Effekt eine hat.
     pub simple: Option<SimplePlan>,
     reduction: bool,
+    /// Ob über den Karten die Notenwerte für die Echozeit stehen.
+    pub echo: bool,
 }
 
 impl Plan {
@@ -783,7 +854,14 @@ impl Plan {
         let params: Vec<FxParam> = (0..kind.param_count())
             .filter_map(|i| kind.param(i))
             .collect();
-        Self::new(&look, &params, kind.reduction_range().is_some())
+        let mut plan = Self::new(&look, &params, kind.reduction_range().is_some());
+        plan.echo = ECHOES
+            .iter()
+            .any(|name| FxKind::from_name(name) == Some(kind));
+        if let Some(simple) = &mut plan.simple {
+            simple.echo = plan.echo;
+        }
+        plan
     }
 
     /// Der Aufbau nach `look` für die Regler `params`.
@@ -831,6 +909,7 @@ impl Plan {
                 rows: arrange(cards.collect(), columns),
                 simple: simple.clone(),
                 reduction,
+                echo: false,
             }
         };
         match look.width {
@@ -871,8 +950,9 @@ impl Plan {
         match self.display {
             Display::Auto if self.reduction => REDUCTION_H,
             Display::Auto => 0.0,
-            Display::Compressor | Display::Saturation | Display::Clip => CURVE_H,
+            Display::Compressor | Display::Saturation | Display::Clip | Display::Tone => CURVE_H,
             Display::Tune => TUNE_LIVE_H + GAP + TUNE_KEY_H,
+            Display::Voice => VOICE_H,
         }
     }
 
@@ -888,7 +968,10 @@ impl Plan {
             self.display_height(),
             self.cards_height(),
         ];
-        let content: f32 = parts.iter().filter(|&&h| h > 0.0).map(|h| h + GAP).sum();
+        let mut content: f32 = parts.iter().filter(|&&h| h > 0.0).map(|h| h + GAP).sum();
+        if self.echo {
+            content += SIMPLE_ROW_H + GAP;
+        }
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
         (self.width.window(), height)
     }
@@ -1267,6 +1350,14 @@ mod tests {
     }
 
     #[test]
+    fn telephone_and_boxy_show_their_frequency_response() {
+        for name in ["Telefon", "Boxig"] {
+            let plan = Plan::of(FxKind::from_name(name).unwrap());
+            assert_eq!(plan.display_height(), CURVE_H, "{name}");
+        }
+    }
+
+    #[test]
     fn knobs_and_choices_side_by_side_have_the_same_height() {
         let plan = Plan::of(FxKind::from_name("Vintage").unwrap());
         let items = plan.rows[0].1.iter().flat_map(|c| &c.lines[0]);
@@ -1357,9 +1448,28 @@ mod tests {
     }
 
     #[test]
+    fn pitch_has_the_pad_above_two_large_knobs_and_cent() {
+        let plan = Plan::of(FxKind::from_name("Pitch").unwrap());
+        assert_eq!(plan.display, Display::Voice);
+        assert_eq!(plan.width, Width::Medium);
+        assert_eq!(plan.display_height(), VOICE_H);
+        assert!(plan.size().1 > VOICE_H && plan.size().1 <= 790.0);
+        assert_eq!(titles("Pitch"), [vec![("Stimme", 2), (OUTPUT, 1)]]);
+        let items = cards(&plan).flat_map(|c| c.lines.iter().flatten());
+        let got: Vec<_> = items.map(|i| (i.label, i.shape)).collect();
+        let want = [
+            ("Halbtöne", Shape::Main),
+            ("Formant", Shape::Main),
+            ("Cent", Shape::Knob),
+            ("Mix", Shape::Knob),
+        ];
+        assert_eq!(got, want);
+    }
+
+    #[test]
     fn an_effect_without_a_description_gets_knobs_and_output() {
-        // Drei Regler brauchen beide Spalten, der Ausgang steht darunter.
-        assert_eq!(titles("Pitch"), [vec![(ALL, 2)], vec![(OUTPUT, 2)]]);
+        // Fünf Regler brauchen beide Spalten, der Ausgang steht darunter.
+        assert_eq!(titles("Plate"), [vec![(ALL, 2)], vec![(OUTPUT, 2)]]);
     }
 
     #[test]

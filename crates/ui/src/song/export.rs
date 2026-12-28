@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rustdaw_model::{Project, Slot, TrackId};
 
@@ -352,6 +352,7 @@ struct ProgressState {
     cancelled: AtomicBool,
     step: Mutex<String>,
     stems_lowered: AtomicU32,
+    notes: Mutex<Vec<String>>,
 }
 
 impl ExportProgress {
@@ -377,12 +378,12 @@ impl ExportProgress {
 
     /// Sagt, woran gerade gerechnet wird, etwa "Stem 2 von 5: Kick".
     pub fn set_step(&self, step: String) {
-        *self.0.step.lock().unwrap_or_else(|e| e.into_inner()) = step;
+        *self.0.step.lock().unwrap_or_else(PoisonError::into_inner) = step;
     }
 
     /// Woran gerade gerechnet wird, leer am Anfang.
     pub fn step(&self) -> String {
-        let step = self.0.step.lock().unwrap_or_else(|e| e.into_inner());
+        let step = self.0.step.lock().unwrap_or_else(PoisonError::into_inner);
         step.clone()
     }
 
@@ -400,6 +401,20 @@ impl ExportProgress {
     /// Bittet den Export aufzuhören.
     pub fn cancel(&self) {
         self.0.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    /// Merkt sich einen Hinweis zu einem Export, der trotzdem gelingt. Doppelte zählen einmal.
+    pub fn note(&self, text: String) {
+        let mut notes = self.0.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        if !notes.contains(&text) {
+            notes.push(text);
+        }
+    }
+
+    /// Alle Hinweise.
+    pub fn notes(&self) -> Vec<String> {
+        let notes = self.0.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        notes.clone()
     }
 
     /// Ob abgebrochen wurde.
@@ -428,6 +443,7 @@ pub fn export_blockers(project: &Project, range: ExportRange) -> Vec<String> {
                 name,
                 bypass: false,
                 external: None,
+                ..
             } = slot
                 && FxKind::from_name(name).is_none()
             {
@@ -522,6 +538,7 @@ mod tests {
             name: name.into(),
             bypass,
             external: None,
+            sidechain: None,
         }
     }
 

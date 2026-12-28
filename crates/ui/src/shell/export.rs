@@ -256,10 +256,11 @@ impl Shell {
         let text = match result {
             Ok(files) => {
                 let done = exported_message(&files);
-                match lowered_message(progress.stems_lowered()) {
+                let done = match lowered_message(progress.stems_lowered()) {
                     Some(lowered) => format!("{lowered}. {done}"),
                     None => done,
-                }
+                };
+                with_notes(done, &progress.notes())
             }
             Err(_) if progress.is_cancelled() => "Export abgebrochen".to_owned(),
             Err(e) => {
@@ -299,6 +300,14 @@ fn exported_message(files: &[PathBuf]) -> String {
             format!("Exportiert: {} Stems in {folder}", files.len())
         }
     }
+}
+
+/// Hängt Hinweise an die Meldung.
+fn with_notes(text: String, notes: &[String]) -> String {
+    std::iter::once(text.as_str())
+        .chain(notes.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(". ")
 }
 
 /// Ordnerauswahl des Systems für das Fenster `dialog`.

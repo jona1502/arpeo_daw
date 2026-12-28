@@ -188,6 +188,8 @@ impl Exporter for FileExporter {
         check()?;
         if let Some(rack) = &self.rack {
             rack.refresh(REFRESH);
+            // Reste eines abgebrochenen Exports.
+            rack.take_refusals();
         }
 
         // Gedehnte Dateien darf bis zum Ende kein Aufräumen löschen.
@@ -325,6 +327,10 @@ impl Exporter for FileExporter {
             .publish(&named.file_stem(), &named.stem_folder())
             .map_err(failed)?;
         progress.set_stems_lowered(lowered);
+        let refused = self.rack.as_ref().map(|r| r.take_refusals());
+        for note in refused.into_iter().flatten() {
+            progress.note(note);
+        }
         progress.set(1.0);
         Ok(paths)
     }
