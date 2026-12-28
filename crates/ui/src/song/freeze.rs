@@ -158,7 +158,8 @@ impl FrozenTracks {
 }
 
 /// Hash über das, was die gerenderte Datei bestimmt: Art und Clips der Spur (Lage, Länge,
-/// Offset, Inhalt, ohne Name und Farbe), ihre Insert Plätze und die Tempo Karte. Fader, Pan,
+/// Offset, Inhalt, ohne Name und Farbe), ihre Insert Plätze, der eigene Klang ihres
+/// Instruments (ADR 0077) und die Tempo Karte. Fader, Pan,
 /// Mute, Solo, Ausgang und Sends bleiben draußen, sie wirken auch eingefroren live. Folgt Tune
 /// einer Melodie (`leads`), zählen auch deren Noten (ADR 0075), sonst bleibt der Hash, wie er war.
 /// `None` für eine Spur, die es nicht gibt.
@@ -169,6 +170,10 @@ pub fn track_hash(project: &Project, track: TrackId, leads: &Leads) -> Option<u6
     let mut text = format!("{FORMAT}|{:?}|{inserts}|{:?}", t.kind, project.tempo_map);
     for c in &t.clips {
         text.push_str(&format!("|{:?}", (c.start, c.length, c.offset, &c.content)));
+    }
+    // Nur mit eigenem Klang, sonst taute jede früher eingefrorene Spur auf.
+    if let Some(instrument) = t.instrument.as_ref().filter(|_| t.kind == TrackKind::Midi) {
+        text.push_str(&format!("|instrument:{instrument:?}"));
     }
     // Regler der Effekte stecken in der Datei, die Automation des Mixers wirkt live.
     let baked =
@@ -539,6 +544,25 @@ mod tests {
         assert_ne!(hash(&insert), hash(&p));
         insert.tracks[0].lanes[0].mode = AutoMode::Off;
         assert_eq!(hash(&insert), hash(&p), "ausgeschaltet wirkt sie nicht");
+    }
+
+    #[test]
+    fn the_hash_follows_the_sound_of_the_instrument() {
+        let hash = |p: &Project| track_hash(p, TrackId(1), &Leads::default());
+        let mut p = project();
+        p.tracks[0].kind = TrackKind::Midi;
+        let base = hash(&p);
+        let mut own = p.clone();
+        own.tracks[0].instrument = Some(rustdaw_model::Instrument {
+            values: vec![2.0],
+            ..Default::default()
+        });
+        assert_ne!(hash(&own), base);
+        let mut turned = own.clone();
+        turned.tracks[0].instrument.as_mut().unwrap().values[0] = 3.0;
+        assert_ne!(hash(&turned), hash(&own));
+        own.tracks[0].instrument = None;
+        assert_eq!(hash(&own), base, "Undo friert sie wieder ein");
     }
 
     #[test]

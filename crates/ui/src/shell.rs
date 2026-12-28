@@ -70,11 +70,13 @@ use crate::chords_view::{ChordsEvent, ChordsView};
 use crate::dnd::{DragPayload, DropZone, accepts};
 use crate::dock::{self, DockDrag, DockLayout, DockSide};
 use crate::fx_params::FxKind;
+use crate::fx_values;
 use crate::history::{
     Commands, Edit, History, HistoryJump, HistoryListCache, HistoryNav, SetTempoEdit,
     ToggleStepEdit,
 };
 use crate::history_panel::{history_panel, reveal_current};
+use crate::instrument::{SoundChange, is_instrument};
 use crate::link::{EngineLink, Landing};
 use crate::live_route::{LiveRouter, target_of};
 use crate::master_loudness::{LoudnessPoll, MasterLoudness};
@@ -805,6 +807,7 @@ mod font_tests;
 mod full_mixer_tests;
 mod insert_move;
 mod insert_open;
+mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
 mod midi;
@@ -1147,6 +1150,7 @@ impl Shell {
                 SongEvent::OpenEffect { track, slot } => {
                     shell.effects.request((InsertOwner::Track(*track), *slot))
                 }
+                SongEvent::OpenInstrument(track) => shell.open_instrument(*track, cx),
                 SongEvent::OpenChains { owner, at } => shell.request_chains(*owner, *at, cx),
                 SongEvent::Seek(tick) => shell.seek(*tick, cx),
                 SongEvent::TrackView(view) => shell.prefs.set_track_view(*view),
@@ -3165,6 +3169,10 @@ impl Shell {
         value: f32,
         cx: &mut Context<Self>,
     ) {
+        if is_instrument(key) {
+            self.turn_instrument(key, kind, index, value, cx);
+            return;
+        }
         if let Some(value) = self.effects.set_param(key, kind, index, value, cx) {
             self.rec_insert(key, kind, index, value, cx);
             self.state.set_insert_param(key, kind, index, value);
@@ -3210,6 +3218,12 @@ impl Shell {
 
     /// Setzt die Regler eines Effektfensters zurück, auch in der Engine.
     pub(crate) fn reset_effect_params(&mut self, key: Key, cx: &mut Context<Self>) {
+        if is_instrument(key) {
+            if let Some((_, kind)) = self.effect_at(key, cx) {
+                self.set_instrument(key, SoundChange::Reset, &fx_values::defaults(kind), cx);
+            }
+            return;
+        }
         if let Some(kind) = self.effects.reset_params(key, cx) {
             self.state.reset_insert_params(key, kind);
         }
@@ -3273,6 +3287,7 @@ impl Shell {
                 self.effects.open(key, window, cx);
             }
         }
+        self.sync_instruments(cx);
         // Liegt im Platz ein anderer Effekt, passt die Liste seiner Presets nicht mehr.
         if let Some((key, kind)) = self.effects.preset_target()
             && self.effect_at(key, cx).map(|(_, k)| k) != Some(kind)
