@@ -316,6 +316,41 @@ fn every_tap_names_the_place_in_the_song_whatever_delays_the_signal() {
     }
 }
 
+/// Schleife und Songende liegen mitten in einem Block: ab dem ersten Frame danach gilt die
+/// neue Stelle.
+#[test]
+fn the_master_tap_jumps_back_on_the_very_frame_the_song_does() {
+    const END: usize = 10_100;
+    for looped in [true, false] {
+        let mut p = plan(noise(END), &[None]);
+        if looped {
+            p.loop_range = Some((0, END as u64));
+        } else {
+            p.song_end = Some(END as u64);
+        }
+        let (mut e, mut tx) = engine(p);
+        let mut tap = e.take_master_tap().unwrap();
+        tx.send(Command::SetLoop { on: looped }).unwrap();
+        tx.send(Command::Play).unwrap();
+        let mut out = vec![0.0; 2 * 25_000];
+        out.chunks_mut(2 * 512).for_each(|b| e.render(b));
+        let late = e.latency_samples();
+        let (frames, marks) = drain(&mut tap);
+        let wrong: Vec<usize> = (late..frames.len())
+            .filter(|&i| {
+                let want = ((i - late) % END) as f64 / SPT;
+                tick_of(&marks, i).is_none_or(|tick| (tick - want).abs() > 0.2)
+            })
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "Schleife {looped}: {} Frames, ab {:?}",
+            wrong.len(),
+            wrong.first()
+        );
+    }
+}
+
 #[test]
 fn without_a_listener_no_meter_gets_a_ring() {
     let (mut e, mut tx) = demo_engine(SR as f32);
