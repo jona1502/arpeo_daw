@@ -397,33 +397,42 @@ fn discarding_starts_an_empty_project_without_history(cx: &mut TestAppContext) {
     );
 }
 
-/// Neu und Demo: Die app erfährt den Wechsel, ehe die Regler des neuen Projekts kommen, und jeder
-/// Stand des Songs trägt seine Nummer.
+/// Öffnen, Neu und Demo: Die app erfährt den Wechsel, ehe die Regler des neuen Projekts kommen,
+/// und jeder Stand des Songs trägt seine Nummer.
 #[gpui::test]
 fn another_project_is_announced_before_its_knobs(cx: &mut TestAppContext) {
     let link = crate::link::RecordingLink::new();
-    let port = link.clone();
+    let store = Arc::new(FakeStore::default());
+    let file = "/projects/Lied/Lied.rustdaw";
+    // Mit einem EQ auf dem Master, seine Regler gehen beim Öffnen an die app.
+    put(&store, file, stored("/a/take.wav"), &[]);
+    let (port, files) = (link.clone(), store.clone());
     let (shell, cx) = cx.add_window_view(|_, cx| {
         let mut shell = Shell::new(Box::new(port), crate::mock::demo_rows(), cx);
-        shell.set_project_store(Arc::new(FakeStore::default()));
+        shell.set_project_store(files);
+        shell.set_audio_probe(Arc::new(FakeProbe), cx);
         shell
     });
     cx.run_until_parked();
     assert!(link.projects().is_empty());
+    let announced = || link.projects().iter().map(|p| p.0).collect::<Vec<_>>();
+    let knobs = || link.insert_params().len() + link.master_params().len();
 
     command(&shell, cx, FileCommand::New);
-    assert_eq!(link.projects().iter().map(|p| p.0).collect::<Vec<_>>(), [1]);
     command(&shell, cx, FileCommand::Demo);
-    let announced = link.projects();
-    assert_eq!(announced.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2]);
-    assert!(announced[1].1 < link.insert_params().len(), "Regler danach");
+    assert_eq!(announced(), [1, 2]);
+    let before = knobs();
+    command(&shell, cx, FileCommand::Open(Some(PathBuf::from(file))));
+    assert_eq!(announced(), [1, 2, 3]);
+    assert_eq!(link.projects()[2].1, before, "vor den Reglern");
+    assert!(knobs() > before, "Regler danach");
 
     let epoch = shell.read_with(cx, |s, cx| {
         let page = s.song_page.read(cx);
-        page.song_snapshot(1, 120.0, false, ClickSettings::default(), cx)
+        page.song_snapshot(1, 120.0, false, Default::default(), cx)
             .epoch
     });
-    assert_eq!(epoch, 2);
+    assert_eq!(epoch, 3);
 }
 
 #[gpui::test]

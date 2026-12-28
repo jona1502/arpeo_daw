@@ -185,6 +185,8 @@ pub struct PlanInbox {
     learner: TuneLearner,
     /// Ob seit der letzten Frage neues Material kam.
     new_material: bool,
+    /// Nummer des Projekts, für das gelernt wird, siehe [`PlanInbox::new_project`].
+    epoch: u64,
     /// Abgleich der Master Inserts mit der Engine.
     master: MasterMirror,
     /// Lanes des zuletzt übergebenen Plans.
@@ -210,6 +212,7 @@ pub fn plan_channel() -> (PlanOutbox, PlanInbox) {
             inserts: InsertMirror::new(),
             learner: TuneLearner::default(),
             new_material: false,
+            epoch: 0,
             master: MasterMirror::new(),
             lanes: Vec::new(),
             overrides: Vec::new(),
@@ -256,7 +259,10 @@ impl PlanInbox {
                     self.live.extend(values);
                 }
                 Message::Inserts(tracks) => self.inserts.set_model(tracks),
+                // Ein Stand des vorigen Projekts war beim Wechsel noch unterwegs.
+                Message::Material(material) if material.epoch < self.epoch => {}
                 Message::Material(material) => {
+                    self.forget_older(material.epoch);
                     self.learner.set_material(material);
                     self.new_material = true;
                 }
@@ -315,6 +321,22 @@ impl PlanInbox {
         delivered
     }
 
+    /// Die Oberfläche hat ein anderes Projekt geladen. Gelernte Werte und laufende Aufträge
+    /// fallen sofort weg, Spur und Platz heißen dort wieder gleich.
+    pub fn new_project(&mut self, epoch: u64) {
+        self.receive();
+        self.forget_older(epoch);
+    }
+
+    fn forget_older(&mut self, epoch: u64) {
+        if epoch > self.epoch {
+            self.epoch = epoch;
+            self.new_material = false;
+            self.learner.forget();
+            self.inserts.forget_misses();
+        }
+    }
+
     /// Fragt den [`TuneLearner`], wenn sich etwas geändert hat, und übernimmt seine Antworten.
     fn learn(&mut self) {
         let mut again = std::mem::take(&mut self.new_material);
@@ -340,6 +362,12 @@ impl PlanInbox {
     #[cfg(test)]
     pub(crate) fn begun(&self) -> usize {
         self.learner.begun()
+    }
+
+    /// So viele Läufe hat der [`TuneLearner`] beantwortet.
+    #[cfg(test)]
+    pub(crate) fn finished(&self) -> usize {
+        self.learner.finished()
     }
 
     /// Was Tune im Platz über die Stimme weiß.

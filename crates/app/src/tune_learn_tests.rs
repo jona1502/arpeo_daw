@@ -425,7 +425,10 @@ fn an_answer_for_the_old_project_never_arrives() {
     player.load(&p, -0.8);
     let begin = Instant::now();
     while player.inbox.begun() < 2 {
-        assert!(begin.elapsed() < Duration::from_secs(60), "Thread rechnet nicht");
+        assert!(
+            begin.elapsed() < Duration::from_secs(60),
+            "Thread rechnet nicht"
+        );
         std::thread::yield_now();
     }
     player.inbox.new_project(2);

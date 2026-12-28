@@ -100,6 +100,9 @@ impl Default for ClickSettings {
 pub struct SongSnapshot {
     /// Steigt mit jeder Meldung, beginnt bei 1.
     pub revision: u64,
+    /// Zählt die Projektwechsel wie [`crate::link::EngineLink::project_replaced`]. Kennungen
+    /// wiederholen sich zwischen Projekten.
+    pub epoch: u64,
     /// Das Projekt. Die Tempo Karte trägt bei Tick 0 das Tempo der Transportleiste, und
     /// `loop_range` ist der Schleifenbereich der Zeitleiste (auch bei ausgeschalteter Schleife,
     /// ein und aus schaltet die Engine selbst).
@@ -322,6 +325,7 @@ pub fn build_snapshot(
         .collect();
     SongSnapshot {
         revision,
+        epoch: 0,
         project: Arc::new(project),
         assets,
         metronome: false,
@@ -408,6 +412,7 @@ mod tests {
     fn named(revision: u64, name: &str) -> SongSnapshot {
         SongSnapshot {
             revision,
+            epoch: 0,
             project: Arc::new(Project::new(name)),
             assets: Vec::new(),
             metronome: false,

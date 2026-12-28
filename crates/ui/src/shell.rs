@@ -335,6 +335,11 @@ impl ShellState {
         }
     }
 
+    /// Meldet der Engine ein anderes Projekt (siehe [`EngineLink::project_replaced`]).
+    pub fn project_replaced(&mut self, epoch: u64) {
+        self.link.project_replaced(epoch);
+    }
+
     /// Gibt einen Reglerwert eines Insert Effekts an die Engine (siehe
     /// [`EngineLink::set_insert_param`]). Wird nicht aufgezeichnet, die Werte sind Zustand der
     /// Sitzung ([`crate::fx_values`]).

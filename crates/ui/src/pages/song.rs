@@ -1149,6 +1149,7 @@ impl SongPage {
             snapshot.project = Arc::new(project);
         }
         SongSnapshot {
+            epoch: self.epoch,
             metronome,
             click,
             ..snapshot

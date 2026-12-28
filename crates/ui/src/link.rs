@@ -290,6 +290,13 @@ pub trait EngineLink: 'static {
         let _ = (controls, learning);
     }
 
+    /// Die Oberfläche hat ein anderes Projekt geladen (Öffnen, Neu, Demo), `epoch` zählt die
+    /// Wechsel. Was je Spur und Platz über das alte Projekt bekannt ist, gilt nicht mehr, die
+    /// Kennungen kommen wieder vor. Wer nichts merkt, ignoriert es (Voreinstellung).
+    fn project_replaced(&mut self, epoch: u64) {
+        let _ = epoch;
+    }
+
     /// Teilt der Engine einen Reglerwert eines Insert Effekts mit: Spur `track`, Platz `slot`
     /// (0 ist A), Art `kind` und Parameter `index` in der Reihenfolge der Engine
     /// ([`crate::fx_params`]), `value` schon geklemmt.
@@ -349,6 +356,7 @@ mod recording {
         order: Vec<String>,
         audio_log: Vec<u32>,
         audio_log_saves: usize,
+        projects: Vec<(u64, usize)>,
         recorded: Vec<Recorded>,
         live_takes: VecDeque<LiveTake>,
         analyzers: Vec<Option<(InsertOwner, usize)>>,
@@ -385,6 +393,11 @@ mod recording {
         /// Alle bisher mitgeteilten Schleifenbereiche in Reihenfolge.
         pub(crate) fn loop_ranges(&self) -> Vec<Option<(Tick, Tick)>> {
             self.0.borrow().loop_ranges.clone()
+        }
+
+        /// Die gemeldeten Projektwechsel, je mit der Zahl der bis dahin mitgeteilten Regler.
+        pub(crate) fn projects(&self) -> Vec<(u64, usize)> {
+            self.0.borrow().projects.clone()
         }
 
         /// Alle bisher mitgeteilten Reglerwerte der Inserts in Reihenfolge.
@@ -515,6 +528,12 @@ mod recording {
     }
 
     impl EngineLink for RecordingLink {
+        fn project_replaced(&mut self, epoch: u64) {
+            let mut inner = self.0.borrow_mut();
+            let knobs = inner.insert_params.len() + inner.master_params.len();
+            inner.projects.push((epoch, knobs));
+        }
+
         fn send(&mut self, cmd: Command) {
             let mut inner = self.0.borrow_mut();
             inner.order.push(format!("{cmd:?}"));

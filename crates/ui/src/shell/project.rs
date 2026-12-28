@@ -472,6 +472,9 @@ impl Shell {
             .replace(&document.project, &document.plugins);
         self.song_page
             .update(cx, |page, cx| page.replace_document(document, assets, cx));
+        // Vor den Reglern des neuen Projekts: Gelerntes über das alte gilt nicht mehr.
+        let epoch = self.song_page.read(cx).epoch();
+        self.state.project_replaced(epoch);
         self.state.clear_history();
         self.load_beat(&document.beat, cx);
         let values = fx_values(self.song_page.read(cx).project(), &document.inserts);

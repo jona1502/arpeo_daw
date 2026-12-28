@@ -1523,6 +1523,13 @@ impl BridgeCore {
             .send(EngineCommand::SetMasterLive(self.master_fader));
     }
 
+    /// Ein anderes Projekt ist geladen (siehe [`PlanInbox::new_project`]).
+    pub fn project_replaced(&mut self, epoch: u64) {
+        if let Some(plans) = &mut self.plans {
+            plans.new_project(epoch);
+        }
+    }
+
     /// Ein Reglerwert eines Insert Effekts der Song Spur `track` im Platz `slot` mit der Art
     /// `kind` (Parameter Index wie in der Engine). Geht sofort an die Engine, wenn der Platz
     /// diese Art trägt, sonst sobald das Modell sie bringt. Ohne Song (Mock, ohne Plan Kanal)
@@ -2346,6 +2353,10 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
             );
         }
         self.core.borrow_mut().poll(sink);
+    }
+
+    fn project_replaced(&mut self, epoch: u64) {
+        self.core.borrow_mut().project_replaced(epoch);
     }
 
     fn set_insert_param(

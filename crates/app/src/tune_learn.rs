@@ -200,6 +200,8 @@ pub struct Material {
     pub paths: Arc<HashMap<AssetId, PathBuf>>,
     /// Abtastrate der Engine.
     pub sample_rate: u32,
+    /// Zählt die Projektwechsel (`SongSnapshot::epoch`).
+    pub epoch: u64,
 }
 
 /// Spur und Platz eines Tune.
@@ -230,9 +232,9 @@ pub struct TuneLearner {
     /// Fragen ohne Antwort.
     #[cfg(test)]
     waiting: std::collections::HashSet<Place>,
-    /// So oft hat der Thread angefangen zu rechnen.
+    /// Angefangene und beantwortete Läufe des Threads.
     #[cfg(test)]
-    begun: Arc<AtomicUsize>,
+    runs: Arc<Runs>,
     /// Der Thread, gestartet mit der ersten Frage.
     worker: Option<(Sender<Job>, Receiver<Answer>)>,
 }
@@ -241,6 +243,16 @@ impl TuneLearner {
     /// Ein neuer Stand des Songs, wirkt mit dem nächsten [`TuneLearner::ask`].
     pub fn set_material(&mut self, material: Material) {
         self.material = Some(material);
+    }
+
+    /// Vergisst Material und Fragen, etwa beim Projektwechsel: laufende Aufträge brechen ab, und
+    /// ihre Antworten zählen nicht mehr. Die Nummern der Fragen zählen weiter.
+    pub fn forget(&mut self) {
+        self.material = None;
+        self.asked.clear();
+        lock(&self.wanted).clear();
+        #[cfg(test)]
+        self.waiting.clear();
     }
 
     /// Fragt nach jedem Tune in `tunes` (Spur, Platz, alle Inserts der Spur), wenn sich seit der
@@ -299,11 +311,11 @@ impl TuneLearner {
         if !jobs.is_empty() {
             if self.worker.is_none() {
                 #[cfg(test)]
-                let begun = Arc::clone(&self.begun);
+                let runs = Arc::clone(&self.runs);
                 self.worker = start(
                     Arc::clone(&self.wanted),
                     #[cfg(test)]
-                    begun,
+                    runs,
                 );
             }
             if let Some((tx, _)) = &self.worker {
@@ -338,7 +350,12 @@ impl TuneLearner {
 
     #[cfg(test)]
     pub(crate) fn begun(&self) -> usize {
-        self.begun.load(Ordering::SeqCst)
+        self.runs.begun.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finished(&self) -> usize {
+        self.runs.finished.load(Ordering::SeqCst)
     }
 }
 
@@ -352,10 +369,17 @@ fn lock(wanted: &Mutex<HashMap<Place, u64>>) -> std::sync::MutexGuard<'_, HashMa
     wanted.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(test)]
+#[derive(Default)]
+struct Runs {
+    begun: AtomicUsize,
+    finished: AtomicUsize,
+}
+
 /// Startet den Thread. Er endet, wenn der [`TuneLearner`] fällt.
 fn start(
     wanted: Arc<Mutex<HashMap<Place, u64>>>,
-    #[cfg(test)] begun: Arc<AtomicUsize>,
+    #[cfg(test)] runs: Arc<Runs>,
 ) -> Option<(Sender<Job>, Receiver<Answer>)> {
     let (tx, jobs) = mpsc::channel::<Job>();
     let (done, rx) = mpsc::channel();
@@ -384,12 +408,14 @@ fn start(
                     continue;
                 }
                 #[cfg(test)]
-                begun.fetch_add(1, Ordering::SeqCst);
+                runs.begun.fetch_add(1, Ordering::SeqCst);
                 let miss = work(&job, &go_on);
                 let (place, id) = (job.place, job.id);
                 if done.send(Answer { place, id, miss }).is_err() {
                     break;
                 }
+                #[cfg(test)]
+                runs.finished.fetch_add(1, Ordering::SeqCst);
             }
         })
         .ok()?;

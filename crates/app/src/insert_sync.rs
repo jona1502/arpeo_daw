@@ -213,6 +213,12 @@ impl InsertMirror {
         self.dirty |= old != miss;
     }
 
+    /// Verwirft alles Wissen über die Stimmen, der nächste Abgleich sagt es der Engine.
+    pub fn forget_misses(&mut self) {
+        self.dirty |= !self.misses.is_empty();
+        self.misses.clear();
+    }
+
     #[cfg(test)]
     pub(crate) fn miss(&self, place: Place) -> Option<f32> {
         self.misses.get(&place).copied()

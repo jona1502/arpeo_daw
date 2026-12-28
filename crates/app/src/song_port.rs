@@ -246,6 +246,7 @@ impl SongOwner {
         self.material = Some(key);
         let paths = latest.assets.iter().map(|a| (a.id, a.path.clone()));
         Some(Material {
+            epoch: latest.epoch,
             project: Arc::clone(&latest.project),
             assets: Arc::new(timings(latest)),
             paths: Arc::new(paths.collect()),
@@ -437,6 +438,7 @@ mod tests {
     fn snapshot(revision: u64, assets: Vec<AssetSource>) -> SongSnapshot {
         SongSnapshot {
             revision,
+            epoch: 0,
             project: Arc::new(Project::new("t")),
             assets,
             metronome: false,
@@ -520,6 +522,7 @@ mod tests {
         crate::plan_build::tests::add_clip(&mut project, 0, 1, (960, 1_920, 0), 0.0);
         SongSnapshot {
             revision,
+            epoch: 0,
             project: Arc::new(project),
             assets: vec![AssetSource {
                 id: AssetId(1),
@@ -754,6 +757,7 @@ mod tests {
         let (sink, thread) = spawn(48_000, plans).unwrap();
         sink.publish(SongSnapshot {
             revision: 1,
+            epoch: 0,
             project: Arc::new(project),
             assets: Vec::new(),
             metronome: false,
