@@ -1,6 +1,7 @@
 //! Das Fenster "Loudness" in der Shell (ADR 0076): Messwerte verteilen, zurücksetzen, springen und
 //! den ganzen Song im Hintergrund messen.
 
+use super::export::with_notes;
 use super::*;
 use crate::loudness::{SongLoudness, is_loudness};
 use crate::popup::effect_logic;
@@ -124,7 +125,7 @@ impl Shell {
             return;
         }
         let port = self.export.port.clone();
-        let settings = ExportSettings::new(PathBuf::new(), String::new(), port.default_rate());
+        let settings = ExportSettings::new(PathBuf::new(), String::new(), port.measure_rate());
         let request = self.export_request(settings, cx);
         let key = self.sound_key(cx);
         let progress = ExportProgress::new();
@@ -137,6 +138,11 @@ impl Shell {
                 shell.meters.job = None;
                 // Nach einem Abbruch gilt die Messung davor weiter.
                 if !progress.is_cancelled() {
+                    let notes = progress.notes();
+                    if result.is_ok() && !notes.is_empty() {
+                        let text = with_notes("Ganzer Song gemessen".to_owned(), &notes);
+                        shell.status = Some((text.into(), Instant::now()));
+                    }
                     shell.meters.whole = Some((result, key));
                 }
                 cx.notify();

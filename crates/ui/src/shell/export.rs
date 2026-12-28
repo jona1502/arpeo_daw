@@ -303,7 +303,7 @@ fn exported_message(files: &[PathBuf]) -> String {
 }
 
 /// Hängt Hinweise an die Meldung.
-fn with_notes(text: String, notes: &[String]) -> String {
+pub(super) fn with_notes(text: String, notes: &[String]) -> String {
     std::iter::once(text.as_str())
         .chain(notes.iter().map(String::as_str))
         .collect::<Vec<_>>()

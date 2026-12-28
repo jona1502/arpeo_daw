@@ -103,7 +103,7 @@ fn the_file_holds_the_offline_render_sample_for_sample() {
     assert_eq!(progress.get(), 1.0);
     assert_eq!(names(&dir.join("out")), ["Lied 48kHz 32float.wav"]);
 
-    let loader = load(&r, &ExportProgress::new()).unwrap();
+    let loader = load(&r, SR, &ExportProgress::new()).unwrap();
     let timings = [AssetTiming {
         id: AssetId(1),
         duration_seconds: 1.0,
@@ -767,9 +767,9 @@ fn the_display_at_the_master_the_whole_song_and_the_file_agree() {
         assert_eq!(progress.get(), 1.0);
 
         // Live: eine Engine mit demselben Plan, gemessen am Abgriff hinter der Lautstärke.
-        let loader = load(&r, &ExportProgress::new()).unwrap();
+        let loader = load(&r, SR, &ExportProgress::new()).unwrap();
         let ready = FileExporter::new(None)
-            .prepare(&r, &ExportProgress::new())
+            .prepare(&r, SR, &ExportProgress::new())
             .unwrap();
         let mut audio = |a| loader.source(a);
         let plan = crate::plan_build::build_plan(1, SR, &r.project, &ready.timings, &mut audio);
@@ -849,4 +849,29 @@ fn measuring_the_song_writes_nothing_and_stops_when_asked() {
     r.project = Arc::new(p);
     let err = exporter.measure(&r, &ExportProgress::new()).unwrap_err();
     assert_eq!(err, "Der Song ist leer");
+}
+
+/// Raten, die der Export nicht anbietet, misst "Ganzen Song messen" trotzdem.
+#[test]
+fn the_song_is_measured_at_rates_no_file_offers() {
+    let dir = tmp("rates");
+    let mut r = request(&dir, hidden_peak);
+    let mut measured = |rate| {
+        r.settings.sample_rate = rate;
+        let progress = ExportProgress::new();
+        FileExporter::new(None).measure(&r, &progress).unwrap()
+    };
+    let usual = measured(SR);
+    for rate in [88_200, 176_400, 192_000] {
+        let got = measured(rate);
+        let near = |a: Option<f32>, b: Option<f32>| (a.unwrap() - b.unwrap()).abs() < 0.2;
+        assert!(near(got.integrated, usual.integrated), "{rate} {got:?}");
+        assert!(near(got.true_peak, usual.true_peak), "{rate} {got:?}");
+        let ticks = got
+            .peak_tick
+            .unwrap()
+            .0
+            .abs_diff(usual.peak_tick.unwrap().0);
+        assert!(ticks < 40, "{rate} {got:?}");
+    }
 }

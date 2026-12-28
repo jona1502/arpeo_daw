@@ -189,7 +189,7 @@ impl Exporter for FileExporter {
         if let Some(rack) = &self.rack {
             rack.take_refusals();
         }
-        let ready = self.prepare(request, progress)?;
+        let ready = self.prepare(request, rate, progress)?;
         let job = ready.job(request, self.rack.as_deref());
         let mut audio = |a| ready.loader.source(a);
         let range = span(&job, settings.range == ExportRange::Loop).map_err(|e| e.to_string())?;
@@ -308,12 +308,21 @@ impl Exporter for FileExporter {
         Ok(paths)
     }
 
+    /// Die Messung schreibt keine Datei, sie ist nicht an die Raten der Formate gebunden.
+    fn measure_rate(&self) -> u32 {
+        engine_rate().unwrap_or_else(|| self.default_rate())
+    }
+
     fn measure(
         &self,
         request: &ExportRequest,
         progress: &ExportProgress,
     ) -> Result<SongLoudness, String> {
-        let ready = self.prepare(request, progress)?;
+        // Reste eines abgebrochenen Exports, wie dort.
+        if let Some(rack) = &self.rack {
+            rack.take_refusals();
+        }
+        let ready = self.prepare(request, request.settings.sample_rate, progress)?;
         let job = ready.job(request, self.rack.as_deref());
         let mut audio = |a| ready.loader.source(a);
         let range = span(&job, false).map_err(|e| e.to_string())?;
@@ -330,6 +339,10 @@ impl Exporter for FileExporter {
             let seconds = (range.0 + frame) as f64 / f64::from(job.sample_rate);
             request.project.tempo_map.seconds_to_tick(seconds)
         });
+        let refused = self.rack.as_ref().map(|r| r.take_refusals());
+        for note in refused.into_iter().flatten() {
+            progress.note(note);
+        }
         let finite = |v: f64| v.is_finite().then_some(v as f32);
         Ok(SongLoudness {
             integrated: finite(measured.reading.integrated_lufs),
@@ -341,6 +354,8 @@ impl Exporter for FileExporter {
 
 /// Alles, was Export und Messung vor dem Rendern brauchen.
 struct Prepared {
+    /// Rate, mit der gerendert wird.
+    rate: u32,
     loader: ClipLoader,
     timings: Vec<AssetTiming>,
     inserts: Vec<(TrackId, Vec<InsertSetting>)>,
@@ -358,7 +373,7 @@ impl Prepared {
         ExportJob {
             project: &request.project,
             assets: &self.timings,
-            sample_rate: request.settings.rate(),
+            sample_rate: self.rate,
             inserts: &self.inserts,
             master_inserts: &self.master_inserts,
             master_gain: request.master_gain,
@@ -372,6 +387,7 @@ impl FileExporter {
     fn prepare(
         &self,
         request: &ExportRequest,
+        rate: u32,
         progress: &ExportProgress,
     ) -> Result<Prepared, String> {
         let project = &*request.project;
@@ -386,12 +402,13 @@ impl FileExporter {
             rack.refresh(REFRESH);
         }
         let held = crate::stretch_refs::hold(request.assets.iter().map(|a| a.path.clone()));
-        let loader = load(request, progress)?;
+        let loader = load(request, rate, progress)?;
         let inserts = project.tracks.iter().map(|t| {
             let knobs = request.params.iter().filter(|(id, _)| *id == t.id);
             (t.id, settings_of(&t.inserts, knobs.map(|(_, v)| v)))
         });
         Ok(Prepared {
+            rate,
             loader,
             timings: timings(request),
             inserts: inserts.collect(),
@@ -569,9 +586,12 @@ fn folder_error(dir: &Path, e: &std::io::Error) -> String {
 
 /// Alle Dateien der Audio Clips ganz im Speicher, auf die Rate des Exports. Ein Strom braucht
 /// den Lese Thread und hat beim schnellen Rendern Lücken.
-fn load(request: &ExportRequest, progress: &ExportProgress) -> Result<ClipLoader, String> {
-    let mut loader =
-        ClipLoader::new(request.settings.rate(), DEFAULT_WORKERS).map_err(|e| e.to_string())?;
+fn load(
+    request: &ExportRequest,
+    rate: u32,
+    progress: &ExportProgress,
+) -> Result<ClipLoader, String> {
+    let mut loader = ClipLoader::new(rate, DEFAULT_WORKERS).map_err(|e| e.to_string())?;
     loader.set_stream_threshold(f64::INFINITY);
     for asset in used_assets(&request.project) {
         // Ohne Datei bleibt der Clip still, wie live.
