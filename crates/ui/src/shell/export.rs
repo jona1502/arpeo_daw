@@ -9,7 +9,9 @@ use gpui::{PathPromptOptions, Subscription};
 use super::*;
 use crate::chrome::volume::db_to_gain;
 use crate::export_dialog::{ExportDialog, ExportDialogEvent};
-use crate::song::export::{ExportProgress, ExportRequest, ExportSettings, Exporter, NoExporter};
+use crate::song::export::{
+    ExportFormat, ExportProgress, ExportRequest, ExportSettings, Exporter, NoExporter,
+};
 
 /// Wie oft der Fortschritt ins Fenster geht.
 const PROGRESS_POLL: Duration = Duration::from_millis(100);
@@ -127,8 +129,13 @@ impl Shell {
             name: port.default_name(&project.name),
             ..settings
         };
+        let missing = ExportFormat::ALL
+            .into_iter()
+            .filter_map(|format| Some((format, port.missing(format)?)))
+            .collect();
         let theme = self.theme;
-        let dialog = cx.new(|cx| ExportDialog::new(settings, project, theme, cx));
+        let dialog =
+            cx.new(|cx| ExportDialog::new(settings, project, theme, cx).with_missing(missing));
         let sub = cx.subscribe_in(
             &dialog,
             window,
@@ -215,7 +222,7 @@ impl Shell {
     ) {
         self.export.job = None;
         let text = match result {
-            Ok(files) => exported_message(&files),
+            Ok(files) => with_notes(exported_message(&files), &progress.notes()),
             Err(_) if progress.is_cancelled() => "Export abgebrochen".to_owned(),
             Err(e) => {
                 if let Some((dialog, _)) = &self.export.dialog {
@@ -239,6 +246,14 @@ fn exported_message(files: &[PathBuf]) -> String {
         [one] => format!("Exportiert: {}", one.display()),
         [first, rest @ ..] => format!("Exportiert: {} und {} Stems", first.display(), rest.len()),
     }
+}
+
+/// Hängt Hinweise an die Meldung.
+fn with_notes(text: String, notes: &[String]) -> String {
+    std::iter::once(text.as_str())
+        .chain(notes.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(". ")
 }
 
 /// Ordnerauswahl des Systems für das Fenster `dialog`.

@@ -61,6 +61,10 @@ pub fn factory(kind: FxKind) -> &'static [FactoryPreset] {
             Some("Vintage") => &VINTAGE,
             Some("Tune") => &TUNE,
             Some("Soft Clip") => &SOFT_CLIP,
+            Some("Pitch") => &PITCH,
+            Some("Telefon") => &PHONE,
+            Some("Boxig") => &BOXY,
+            Some("Bandecho") => &TAPE_ECHO,
             _ => &[],
         },
         _ => &[],
@@ -179,7 +183,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("Release", 90.0),
             ("Stimmen", 2.0),
             ("Gleiten", 45.0),
-            ("Lautstärke", 2.0),
+            ("Lautstärke", 4.0),
         ],
     ),
     preset(
@@ -210,7 +214,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("Mischung", 0.4),
             ("Halbtöne", 0.0),
             ("Verstimmung", 6.0),
-            ("Cutoff", 220.0),
+            ("Cutoff", 300.0),
             ("Resonanz", 0.35),
             ("Hüllkurve", 3.5),
             ("F Attack", 1.0),
@@ -221,7 +225,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("Sustain", 0.3),
             ("Release", 120.0),
             ("Stimmen", 1.0),
-            ("Lautstärke", 3.0),
+            ("Lautstärke", 10.0),
         ],
     ),
     preset(
@@ -298,7 +302,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("Release", 2_200.0),
             ("Breite", 1.0),
             ("Dynamik", 0.4),
-            ("Lautstärke", -2.0),
+            ("Lautstärke", -3.0),
         ],
     ),
     preset(
@@ -317,6 +321,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("Stimmen", 2.0),
             ("Gleiten", 55.0),
             ("Breite", 0.25),
+            ("Lautstärke", 4.0),
         ],
     ),
     preset(
@@ -332,7 +337,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("LFO Tonhöhe", 14.0),
             ("Stimmen", 2.0),
             ("Gleiten", 90.0),
-            ("Lautstärke", 2.0),
+            ("Lautstärke", 5.0),
         ],
     ),
     preset(
@@ -349,6 +354,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("Drive", 0.35),
             ("Breite", 0.2),
             ("Dynamik", 0.95),
+            ("Lautstärke", -3.0),
         ],
     ),
     preset(
@@ -364,6 +370,7 @@ const SYNTH: [FactoryPreset; 14] = [
             ("LFO Tonhöhe", 5.0),
             ("Drive", 0.25),
             ("Dynamik", 0.2),
+            ("Lautstärke", -2.0),
         ],
     ),
     preset(
@@ -387,7 +394,7 @@ const SYNTH: [FactoryPreset; 14] = [
     ),
 ];
 
-const COMPRESSOR: [FactoryPreset; 5] = [
+const COMPRESSOR: [FactoryPreset; 6] = [
     preset(
         "Stimme gleichmäßig",
         &[
@@ -447,6 +454,17 @@ const COMPRESSOR: [FactoryPreset; 5] = [
             ("Auto Release", 1.0),
             ("Detektor", 1.0),
             ("Hochpass", 100.0),
+        ],
+    ),
+    // Dazu im Fenster unter "Sidechain" die Spur mit der Kick wählen.
+    preset(
+        "Pumpen zur Kick",
+        &[
+            ("Schwelle", -32.0),
+            ("Ratio", 8.0),
+            ("Knie", 6.0),
+            ("Attack", 2.0),
+            ("Release", 180.0),
         ],
     ),
 ];
@@ -611,4 +629,150 @@ const SOFT_CLIP: [FactoryPreset; 4] = [
     preset("Drums", &[("Eingang", 3.5), ("Schwelle", -6.0)]),
     preset("808", &[("Eingang", 2.0), ("Schwelle", -2.0)]),
     preset("Sehr laut", &[("Eingang", 6.5), ("Schwelle", -6.0)]),
+];
+
+const PITCH: [FactoryPreset; 10] = [
+    preset("Stimme tiefer", &[("Halbtöne", -3.0), ("Formant", -2.0)]),
+    preset("Riese", &[("Halbtöne", -7.0), ("Formant", -6.0)]),
+    preset("Dämon", &[("Halbtöne", -12.0), ("Formant", -8.0)]),
+    preset("Stimme heller", &[("Halbtöne", 2.0), ("Formant", 2.0)]),
+    preset("Kleine Stimme", &[("Halbtöne", 7.0), ("Formant", 6.0)]),
+    preset("Chipmunk", &[("Halbtöne", 12.0), ("Formant", 9.0)]),
+    preset("Nur Klangfarbe dunkel", &[("Formant", -4.0)]),
+    preset("Nur Klangfarbe hell", &[("Formant", 4.0)]),
+    preset("Oktave darunter", &[("Halbtöne", -12.0), ("Mix", 0.35)]),
+    preset("Quinte darüber", &[("Halbtöne", 7.0), ("Mix", 0.3)]),
+];
+
+const PHONE: [FactoryPreset; 6] = [
+    preset(
+        "Festnetz",
+        &[("Körnung", 0.05), ("Rauschen", 0.08), ("Zerre", 0.15)],
+    ),
+    preset(
+        "Handy schlechter Empfang",
+        &[
+            ("Gerät", 1.0),
+            ("Hochpass", 400.0),
+            ("Tiefpass", 2800.0),
+            ("Zerre", 0.4),
+            ("Körnung", 0.8),
+            ("Rauschen", 0.15),
+        ],
+    ),
+    preset(
+        "Funkgerät",
+        &[
+            ("Gerät", 2.0),
+            ("Hochpass", 500.0),
+            ("Tiefpass", 3000.0),
+            ("Nasal", 0.5),
+            ("Zerre", 0.6),
+            ("Rauschen", 0.3),
+            ("Ausgang", -3.0),
+        ],
+    ),
+    preset(
+        "Megafon",
+        &[
+            ("Gerät", 3.0),
+            ("Hochpass", 500.0),
+            ("Tiefpass", 4500.0),
+            ("Nasal", 0.8),
+            ("Zerre", 0.7),
+            ("Körnung", 0.0),
+            ("Ausgang", -3.0),
+        ],
+    ),
+    preset(
+        "Altes Radio",
+        &[
+            ("Hochpass", 200.0),
+            ("Tiefpass", 4500.0),
+            ("Nasal", 0.2),
+            ("Zerre", 0.35),
+            ("Körnung", 0.0),
+            ("Rauschen", 0.25),
+        ],
+    ),
+    preset(
+        "Adlib im Hintergrund",
+        &[
+            ("Hochpass", 450.0),
+            ("Tiefpass", 3000.0),
+            ("Zerre", 0.3),
+            ("Ausgang", -3.0),
+            ("Mix", 0.6),
+        ],
+    ),
+];
+
+const BOXY: [FactoryPreset; 5] = [
+    preset(
+        "Karton",
+        &[
+            ("Boxig", 0.8),
+            ("Frequenz", 500.0),
+            ("Breite", 0.3),
+            ("Wände", 0.4),
+            ("Größe", 0.2),
+            ("Dämpfung", 0.7),
+        ],
+    ),
+    preset(
+        "Kleiner Schrank",
+        &[
+            ("Boxig", 0.6),
+            ("Frequenz", 350.0),
+            ("Wände", 0.55),
+            ("Größe", 0.15),
+            ("Dämpfung", 0.8),
+        ],
+    ),
+    preset(
+        "Badezimmer eng",
+        &[
+            ("Boxig", 0.3),
+            ("Frequenz", 600.0),
+            ("Wände", 0.8),
+            ("Größe", 0.3),
+            ("Dämpfung", 0.1),
+            ("Mix", 0.7),
+        ],
+    ),
+    preset("Boxig entfernen", &[("Boxig", -0.7), ("Wände", 0.0)]),
+    preset(
+        "Nasal dämpfen",
+        &[
+            ("Boxig", -0.5),
+            ("Frequenz", 1000.0),
+            ("Breite", 0.25),
+            ("Wände", 0.0),
+        ],
+    ),
+];
+
+const TAPE_ECHO: [FactoryPreset; 3] = [
+    preset(
+        "Adlib Wurf",
+        &[
+            ("Feedback", 0.45),
+            ("Ping Pong", 1.0),
+            ("Hochpass", 300.0),
+            ("Tiefpass", 4000.0),
+            ("Mix", 0.35),
+        ],
+    ),
+    preset("Slapback", &[("Zeit", 110.0), ("Feedback", 0.1)]),
+    preset(
+        "Dub Fahne",
+        &[
+            ("Zeit", 500.0),
+            ("Feedback", 0.7),
+            ("Hochpass", 250.0),
+            ("Tiefpass", 2500.0),
+            ("Sättigung", 0.6),
+            ("Mix", 0.3),
+        ],
+    ),
 ];

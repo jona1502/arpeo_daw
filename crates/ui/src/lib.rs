@@ -18,6 +18,7 @@ pub mod comp_curve;
 pub mod design;
 pub mod dnd;
 pub mod dock;
+pub mod echo_sync;
 pub mod eq_curve;
 pub mod eq_view;
 pub mod export_dialog;
@@ -31,7 +32,6 @@ pub mod fxdrop;
 pub mod history;
 pub mod history_panel;
 pub mod history_size;
-/// Klang des eingebauten Instruments einer MIDI Spur.
 pub mod instrument;
 pub mod keys_piano;
 pub mod layer;
@@ -68,10 +68,12 @@ pub mod system_load;
 pub mod tempo_detect;
 pub mod theme;
 pub mod timeline;
+pub mod tone_curve;
 pub mod transients;
 pub mod transport;
 pub mod tune;
 pub mod tune_melody;
+pub mod voice_pad;
 pub mod widgets;
 
 use std::rc::Rc;
@@ -120,6 +122,10 @@ pub fn global_key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("space", gpui::NoAction, Some("BrowserFilter")),
         KeyBinding::new("tab", gpui::NoAction, Some("BrowserFilter")),
         KeyBinding::new("ctrl-tab", gpui::NoAction, Some("BrowserFilter")),
+        // Dasselbe in der Suche der Effekte.
+        KeyBinding::new("space", gpui::NoAction, Some("EffectMenu")),
+        KeyBinding::new("tab", gpui::NoAction, Some("EffectMenu")),
+        KeyBinding::new("ctrl-tab", gpui::NoAction, Some("EffectMenu")),
         // Und beim Namen eines Presets, sonst startet die Leertaste die Wiedergabe.
         KeyBinding::new("space", gpui::NoAction, Some("PresetPanel")),
         // Effektfenster liegen neben dem Shell Kontext, brauchen aber Transport und Undo.
@@ -504,7 +510,7 @@ mod tests {
     fn text_inputs_in_the_shell_keep_tab_and_ctrl_tab() {
         // Beim Tippen darf weder der Mixer aufgehen noch die Seite wechseln.
         let bindings = global_key_bindings();
-        for input in ["ArrangeInput", "BrowserFilter"] {
+        for input in ["ArrangeInput", "BrowserFilter", "EffectMenu"] {
             for keys in ["tab", "ctrl-tab"] {
                 assert_eq!(
                     action_in(&bindings, keys, &["Shell", input]),

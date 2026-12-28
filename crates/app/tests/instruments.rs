@@ -1,6 +1,8 @@
 //! Die eingebauten Instrumente: Oberfläche und Klangerzeugung kennen dieselben Regler, und die
 //! Werkspresets sind brauchbar laut (ADR 0077).
 
+#![cfg(feature = "gui")]
+
 use rustdaw_dsp::rack::{Map, Param, Unit as DspUnit};
 use rustdaw_dsp::synth::Synth;
 use rustdaw_dsp::{player_table, synth_table};
@@ -90,4 +92,77 @@ fn factory_presets_are_equally_loud_and_leave_headroom() {
         bad += usize::from(!(-22.0..=-10.0).contains(&rms) || peak > 1.0);
     }
     assert_eq!(bad, 0, "\n{report}");
+}
+
+/// Größter Sprung von einem Sample zum nächsten.
+fn step(x: &[f32]) -> f32 {
+    x.windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+/// Hält zwei Töne und stellt nacheinander die Klänge ein, je `frames` lang. Liefert den linken
+/// Kanal.
+fn held(sounds: &[&[f32]], frames: usize) -> Vec<f32> {
+    let mut synth = Synth::<16>::new(SR as f32);
+    synth.set_params(&synth_table::synth_params(sounds[0]));
+    synth.note_on(45, 0.8, 0);
+    synth.note_on(52, 0.8, 0);
+    let mut out = Vec::new();
+    for values in sounds {
+        synth.change_params(&synth_table::synth_params(values));
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        synth.render(&mut l, &mut r);
+        out.extend(l);
+    }
+    out
+}
+
+/// Preset Wechsel bei gehaltenen Tönen, von jedem Klang zu jedem anderen.
+#[test]
+fn switching_between_factory_presets_does_not_click() {
+    let sounds: Vec<(&str, Vec<f32>)> = factory(FxKind::Synth)
+        .iter()
+        .map(|p| (p.name, p.resolve(FxKind::Synth, &[])))
+        .collect();
+    // Wie steil ein Klang für sich ist, samt Anschlag.
+    let own: Vec<f32> = sounds
+        .iter()
+        .map(|(_, v)| step(&held(&[v], SR / 2)))
+        .collect();
+    let mut report = String::new();
+    for (a, (from, x)) in sounds.iter().enumerate() {
+        for (b, (to, y)) in sounds.iter().enumerate() {
+            let worst = step(&held(&[x, y], SR / 4));
+            let allowed = 1.3 * own[a].max(own[b]) + 0.002;
+            if worst > allowed {
+                report += &format!("{from} nach {to}: {worst} statt {allowed}\n");
+            }
+        }
+    }
+    assert!(report.is_empty(), "\n{report}");
+}
+
+/// Wer durch die Liste klickt, bevor der letzte Wechsel zu Ende ist, hört auch kein Knacken. Nur
+/// die weichen Klänge, neben den steilen fiele ein Knacken nicht auf.
+#[test]
+fn running_through_the_soft_presets_does_not_click() {
+    let sounds: Vec<Vec<f32>> = factory(FxKind::Synth)
+        .iter()
+        .map(|p| p.resolve(FxKind::Synth, &[]))
+        .filter(|v| step(&held(&[v], SR / 2)) < 0.12)
+        .collect();
+    assert!(sounds.len() >= 5);
+    let steepest = sounds
+        .iter()
+        .map(|v| step(&held(&[v], SR / 2)))
+        .fold(0.0, f32::max);
+    for frames in [64, 256, 1_024] {
+        let list: Vec<&[f32]> = sounds.iter().chain(&sounds).map(Vec::as_slice).collect();
+        let worst = step(&held(&list, frames));
+        assert!(
+            worst < 1.3 * steepest,
+            "alle {frames}: {worst} statt {steepest}"
+        );
+    }
 }

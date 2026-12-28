@@ -188,7 +188,25 @@ impl Playback {
             moving: self.moving,
             held: rendered.saturating_sub(self.moved),
             from: self.run_from,
+            count_in: self.count_in_beat(),
         }
+    }
+
+    /// Schlaege des Vorzaehlers, die noch klingen, der gerade laufende eingerechnet (3, 2, 1).
+    /// 0 ohne Vorzaehler. Je Klick ein Schlag, die Liste ist nach Beginn sortiert.
+    fn count_in_beat(&self) -> u32 {
+        let Some(plan) = self.plan.as_ref().filter(|_| self.count_in_left > 0) else {
+            return 0;
+        };
+        let clicks = &plan.count_in;
+        let begun = clicks.partition_point(|c| c.start_sample < self.count_in_done);
+        let left = (clicks.len() - begun) + usize::from(begun > 0);
+        u32::try_from(left).unwrap_or(u32::MAX)
+    }
+
+    /// Wie viele der naechsten `n` Frames noch zum Vorzaehler gehoeren.
+    pub(crate) fn count_in_frames_left(&self, n: usize) -> usize {
+        usize::try_from(self.count_in_left).map_or(n, |left| left.min(n))
     }
 
     /// Ein Stueck von `len` Frames laeuft ab `pos`. Vor dem Vorschieben aufrufen: am Beginn
@@ -243,23 +261,26 @@ impl Playback {
         // Spuren des neuen (seine Startwerte ersetzen alle Live Werte, siehe `plan_mix`).
         self.notes.release_all(&mut self.mixer);
         let mut new = new;
-        hand_over_streams(self.plan.as_deref_mut(), &mut new);
+        hand_over_streams(self.plan.as_deref_mut(), &mut new, playing);
         self.notes.take_samples(&mut new);
         let old = self.plan.replace(new);
         self.notes.instruments_changed();
         // Andere Lanes im Feld: alle Effekt Werte neu senden.
         self.mixer.invalidate_lanes();
         self.begin_fade(gain, old, old_pos, rx);
+        // Uebergebene Stroeme stehen, wo ihr Bereich vorher war.
+        self.preseek_due = true;
         !had_content && self.has_content()
     }
 
-    /// `Play`: blendet ab der stehenden Position ein.
-    pub(crate) fn play(&mut self, was_playing: bool, rx: &mut CommandReceiver) {
+    /// `Play`: blendet ab der stehenden Position ein, mit `count_in` erst nach dem Vorzaehler.
+    pub(crate) fn play(&mut self, was_playing: bool, count_in: bool, rx: &mut CommandReceiver) {
         if !was_playing {
             // Ein neuer Lauf, auch wenn Stop und Play im selben Block kamen.
             self.moving = false;
             // Aus dem Stand: erst der Vorzaehler des Plans, falls er einen hat.
-            self.count_in_left = self.plan.as_ref().map_or(0, |p| p.count_in_frames);
+            let plan = self.plan.as_ref().filter(|_| count_in);
+            self.count_in_left = plan.map_or(0, |p| p.count_in_frames);
             self.count_in_done = 0;
             self.begin_fade(0.0, None, self.pos, rx);
         }
@@ -317,7 +338,7 @@ impl Playback {
             }
             let src = region.source_offset_samples + pos.saturating_sub(region.start_sample);
             if let Some(cell) = stream_cell(streams, region) {
-                cell.preseek(src);
+                cell.preseek(src, pos > region.start_sample);
             }
         }
     }
@@ -729,7 +750,7 @@ pub(crate) struct MonitorBlock<'a> {
 /// Zahl der Zellen. Doppelte Schluessel paaren sich der Reihe nach. Eine Zelle von `new` ohne
 /// Gegenstueck (neuer Bereich, anderer Offset, oder kein alter Plan) wird auf ihren Offset
 /// gestellt, damit sie bereit steht, wenn der Bereich beginnt.
-fn hand_over_streams(old: Option<&mut Plan>, new: &mut Plan) {
+fn hand_over_streams(old: Option<&mut Plan>, new: &mut Plan, playing: bool) {
     let mut olds = old
         .into_iter()
         .flat_map(|p| p.streams.iter_mut())
@@ -737,7 +758,7 @@ fn hand_over_streams(old: Option<&mut Plan>, new: &mut Plan) {
     for n in &mut new.streams {
         while olds.next_if(|o| o.key() < n.key()).is_some() {}
         match olds.next_if(|o| o.key() == n.key()) {
-            Some(o) => n.swap_inner(o),
+            Some(o) => n.hand_over(o, playing),
             None => n.start(),
         }
     }
@@ -1004,7 +1025,7 @@ mod tests {
         p.wrap_to(0, true, &mut rx);
         assert_eq!(p.step_hold, 0, "Schleife und Songende");
         held(&mut p);
-        p.play(false, &mut rx);
+        p.play(false, true, &mut rx);
         assert_eq!(p.step_hold, 0, "Play aus dem Stand");
         held(&mut p);
         p.stop(true, &mut rx);

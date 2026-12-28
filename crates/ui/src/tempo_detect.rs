@@ -25,6 +25,9 @@ pub struct BeatInfo {
     pub confidence: f32,
     /// Wie klar die Zählzeit 1 gewählt ist, in `0..=1`.
     pub downbeat_confidence: f32,
+    /// Zahl der Schläge vom ersten bis zum letzten gespielten. Zwei Schläge können sicher sitzen
+    /// und doch nichts über das Tempo sagen.
+    pub beat_count: u32,
 }
 
 /// Erkennt das Tempo einer Audio Datei. Der Aufruf darf lange blockieren, die Oberfläche ruft
@@ -239,6 +242,7 @@ mod tests {
                 bar_seconds: 2.0,
                 confidence: 0.9,
                 downbeat_confidence: 0.8,
+                beat_count: 100,
             })
         }
     }
@@ -281,6 +285,7 @@ mod tests {
             bar_seconds: 2.0,
             confidence: 0.9,
             downbeat_confidence: 0.8,
+            beat_count: 100,
         };
         let targets = [
             (ClipId(1), PathBuf::from("/m/pad.wav")),

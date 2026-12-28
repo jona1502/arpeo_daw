@@ -1,6 +1,8 @@
 //! Dateien für den Sampler einer Spur (ADR 0077): im Hintergrund lesen und in die Datei Tabelle
 //! eintragen. Den Klang der Spur setzt die Shell, sie führt den Verlauf.
 
+use rustdaw_model::AssetId;
+
 use super::*;
 use crate::song::import::{AssetInfo, AudioInfo, Probed, length_in_ticks};
 use crate::tempo_detect::TempoDetector;

@@ -62,6 +62,13 @@ impl Default for TrackView {
 }
 
 impl TrackView {
+    /// Nur die Spalte TRACK, so steht die Spurliste auf der Beat Seite.
+    pub const FOLDED: Self = Self {
+        inserts: false,
+        sends: false,
+        mode: TrackViewMode::Columns,
+    };
+
     /// Die Spalten, die neben TRACK gezeichnet werden. In der Seitenleiste keine.
     pub fn shown(&self) -> Shown {
         match self.mode {
@@ -387,11 +394,13 @@ mod tests {
             name: "EQ".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks[0].inserts[7] = Slot::Plugin {
             name: "Comp".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         let rows = insert_rows(&p.tracks[0]);
         assert_eq!(rows.len(), SLOT_COUNT);

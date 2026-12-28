@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use rustdaw_engine::MasterTap;
+use rustdaw_engine::{MasterTap, TAP_FRAMES};
 
 use crate::record;
 use crate::take_feed::TakeFeed;
@@ -106,6 +106,8 @@ pub struct CaptureCore {
     /// Die laufende Aufnahme des Masters: Seite des Abgriffs und Schreiber.
     /// Vorlauf und laufende Aufnahme des Masters.
     feed: TakeFeed,
+    /// Vom Abgriff verworfene Frames, die der Zulauf schon kennt.
+    lost: u64,
     rate: u32,
     buf: Vec<f32>,
 }
@@ -136,6 +138,7 @@ impl CaptureCore {
     /// Nimmt den Abgriff einer neuen Engine, mit deren Rate. Der Ring beginnt von vorn.
     pub fn attach(&mut self, mut tap: MasterTap) {
         while tap.read(&mut self.buf) == CHUNK_FRAMES {}
+        self.lost = tap.dropped_frames();
         self.feed.reset(tap.next_frame());
         // `as` sättigt, die Rate der Engine ist immer endlich und positiv.
         self.rate = tap.sample_rate().round() as u32;
@@ -163,24 +166,47 @@ impl CaptureCore {
     /// Leert den Abgriff in den Ring (oder verwirft, solange der Mitschnitt aus ist). Liefert die
     /// gelesenen Frames.
     pub fn step(&mut self) -> usize {
+        let mut history = self.history.take();
+        let total = self.drain(|frames| {
+            if let Some(history) = &mut history {
+                history.push(frames);
+            }
+        });
+        self.history = history;
+        total
+    }
+
+    /// Leert den Abgriff in den Zulauf der Aufnahme und gibt jedes Stück auch an `keep`.
+    fn drain(&mut self, mut keep: impl FnMut(&[f32])) -> usize {
         let Some(tap) = &mut self.tap else {
             return 0;
         };
+        // Verworfen wird nur bei vollem Ring, und seit dem letzten Leeren hat ihn niemand
+        // gelesen: die Lücke folgt auf so viele Frames, wie er fasst.
+        let lost = tap.dropped_frames();
+        if lost > self.lost {
+            self.feed.lose(TAP_FRAMES, lost - self.lost);
+            self.lost = lost;
+        }
         let mut total = 0;
         loop {
             let n = tap.read(&mut self.buf);
             if let Some(frames) = self.buf.get(..2 * n) {
-                if let Some(history) = &mut self.history {
-                    history.push(frames);
-                }
+                keep(frames);
                 self.feed.push(frames);
             }
             total += n;
             if n < CHUNK_FRAMES {
-                self.feed.resync(tap.next_frame());
                 return total;
             }
         }
+    }
+
+    /// Nur für Tests: die Nummer des Frames, bis zu dem der Abgriff gelesen und die laufende
+    /// Aufnahme geschrieben ist.
+    #[cfg(all(test, feature = "gui"))]
+    fn settled_frame(&self) -> u64 {
+        self.feed.settled_frame()
     }
 
     /// Beginnt eine Aufnahme des Masters nach `path` (ADR 0030, Resampling): ab dem Frame `from`
@@ -201,8 +227,10 @@ impl CaptureCore {
         // Der Vorlauf des Zulaufs passt ganz hinein.
         let capacity = (self.rate as usize).saturating_mul(4);
         let (sink, recording) = record::start(path, format, capacity)?;
-        self.step();
+        // Erst beginnen, dann leeren: was sich beim Anlegen der Datei im Abgriff gestaut hat,
+        // fließt direkt in die Datei und nicht nur in den kurzen Vorlauf.
         self.feed.begin(sink, recording, from);
+        self.step();
         Ok(())
     }
 
@@ -260,19 +288,7 @@ impl CaptureCore {
                 writer.write_sample(s).map_err(|e| fail(&e))?;
             }
             // Lange Platte, kurzer Ring: nebenher weiter leeren.
-            if let Some(tap) = &mut self.tap {
-                loop {
-                    let n = tap.read(&mut self.buf);
-                    if let Some(frames) = self.buf.get(..2 * n) {
-                        pending.extend_from_slice(frames);
-                        self.feed.push(frames);
-                    }
-                    if n < CHUNK_FRAMES {
-                        self.feed.resync(tap.next_frame());
-                        break;
-                    }
-                }
-            }
+            self.drain(|frames| pending.extend_from_slice(frames));
         }
         writer.finalize().map_err(|e| fail(&e))?;
         Ok(history.frames() as u64)
@@ -305,6 +321,9 @@ pub struct CaptureWorker {
     done: Receiver<Result<Saved, String>>,
     takes: Receiver<Result<record::Finished, String>>,
     thread: Option<JoinHandle<()>>,
+    /// Nur für Tests: [`CaptureCore::settled_frame`] nach der letzten Runde.
+    #[cfg(all(test, feature = "gui"))]
+    settled: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl CaptureWorker {
@@ -318,6 +337,10 @@ impl CaptureWorker {
         if let Some(tap) = tap {
             core.attach(tap);
         }
+        #[cfg(all(test, feature = "gui"))]
+        let settled = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        #[cfg(all(test, feature = "gui"))]
+        let publish = std::sync::Arc::clone(&settled);
         let thread = std::thread::Builder::new()
             .name("arpeo-capture".into())
             .spawn(move || {
@@ -342,6 +365,8 @@ impl CaptureWorker {
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                     core.step();
+                    #[cfg(all(test, feature = "gui"))]
+                    publish.store(core.settled_frame(), std::sync::atomic::Ordering::Release);
                 }
             })?;
         Ok(Self {
@@ -349,7 +374,16 @@ impl CaptureWorker {
             done,
             takes,
             thread: Some(thread),
+            #[cfg(all(test, feature = "gui"))]
+            settled,
         })
+    }
+
+    /// Nur für Tests: bis zu diesem Frame hat der Thread alles verarbeitet. Damit wartet ein
+    /// Test, der schneller als in Echtzeit rendert, auf den Stand statt auf Zeit.
+    #[cfg(all(test, feature = "gui"))]
+    pub(crate) fn settled_frame(&self) -> u64 {
+        self.settled.load(std::sync::atomic::Ordering::Acquire)
     }
 
     fn send(&self, msg: Msg) {
@@ -626,11 +660,17 @@ mod tests {
         let saved = saved.unwrap();
         assert!(saved.path.starts_with(&dir) && saved.frames > 0);
         assert_eq!(saved.sample_rate, 48_000);
+        // Der Thread arbeitet der Reihe nach: davor können noch Antworten auf frühere Bitten
+        // kommen, die letzte gehört zu dieser.
         worker.set_minutes(0);
-        std::thread::sleep(Duration::from_millis(150));
         worker.save(dir.clone());
-        std::thread::sleep(Duration::from_millis(150));
-        assert!(matches!(worker.take_saved().as_slice(), [Err(_)]));
+        let mut answers = Vec::new();
+        while !matches!(answers.last(), Some(Err(_))) {
+            assert!(std::time::Instant::now() < until, "{answers:?}");
+            answers.extend(worker.take_saved());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(answers.iter().filter(|a| a.is_err()).count(), 1);
         drop(worker);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
@@ -707,6 +747,79 @@ mod tests {
         }
     }
 
+    /// Rendert `frames` Frames, ohne dass der Abgriff geleert wird: der Capture Thread hängt.
+    fn stall(e: &mut Engine, frames: usize) -> Vec<f32> {
+        let mut out = vec![0.0f32; 2 * frames];
+        for block in out.chunks_mut(2 * 512) {
+            e.render(block);
+        }
+        out
+    }
+
+    /// So viele Frames gehen verloren, wenn der Thread so viel mehr verpasst, als der Abgriff fasst.
+    const OVERFLOW: usize = 4_800;
+
+    #[test]
+    fn a_master_take_counts_what_the_tap_dropped_and_keeps_its_place() {
+        let (mut e, tap) = busy_engine();
+        let mut core = CaptureCore::new();
+        core.attach(tap);
+        let dir = tmp("overflow");
+        let path = dir.join("t.wav");
+        let from = latency(&e) as usize;
+        core.start_take(&path, from as u64).unwrap();
+        let mut out = render(&mut e, 0.2);
+        core.step();
+        // Der Abgriff fasst die ersten `TAP_FRAMES`, der Rest dieses Stücks ist verloren.
+        let lost = out.len() / 2 + TAP_FRAMES..out.len() / 2 + TAP_FRAMES + OVERFLOW;
+        out.extend(stall(&mut e, TAP_FRAMES + OVERFLOW));
+        core.step();
+        out.extend(render(&mut e, 0.1));
+        let done = core.finish_take().unwrap();
+        assert_eq!(done.dropped, 2 * OVERFLOW as u64);
+        assert!(out[2 * lost.start..2 * lost.end].iter().any(|s| *s != 0.0));
+        out[2 * lost.start..2 * lost.end].fill(0.0);
+        let (_, got) = read(&path);
+        assert_eq!(
+            got.len(),
+            out.len() - 2 * from,
+            "die Datei behält ihre Länge"
+        );
+        assert!(
+            got == out[2 * from..],
+            "vor und nach der Lücke steht alles an seinem Platz"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_master_take_keeps_its_start_when_creating_the_file_outlasts_the_tap() {
+        let (mut e, tap) = busy_engine();
+        let position = e.position();
+        let mut core = CaptureCore::new();
+        core.attach(tap);
+        let mut out = render(&mut e, 0.2);
+        core.step();
+        // Die Bitte, danach braucht das Anlegen der Datei länger, als der Abgriff fasst.
+        let from = position.anchor().frame as usize;
+        let lost = out.len() / 2 + TAP_FRAMES..out.len() / 2 + TAP_FRAMES + OVERFLOW;
+        out.extend(stall(&mut e, TAP_FRAMES + OVERFLOW));
+        let dir = tmp("slow-create");
+        let path = dir.join("t.wav");
+        core.start_take(&path, from as u64).unwrap();
+        out.extend(render(&mut e, 0.1));
+        let done = core.finish_take().unwrap();
+        assert_eq!(done.dropped, 2 * OVERFLOW as u64);
+        out[2 * lost.start..2 * lost.end].fill(0.0);
+        let (_, got) = read(&path);
+        assert_eq!(got.len(), out.len() - 2 * from);
+        assert!(
+            got == out[2 * from..],
+            "der Anfang der Aufnahme ist erhalten"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_master_take_and_the_logger_see_the_same_frames() {
         let (mut e, tap) = busy_engine();
@@ -753,7 +866,9 @@ mod tests {
         );
         // Zweimal stoppen ist harmlos, ein Start ohne Ordner meldet den Fehler.
         worker.stop_take();
-        worker.start_take(PathBuf::from("/proc/no/such/dir"), 0);
+        let file = dir.join("datei");
+        std::fs::write(&file, b"").unwrap();
+        worker.start_take(file.join("kein-ordner"), 0);
         std::thread::sleep(Duration::from_millis(200));
         assert!(matches!(worker.take_takes().as_slice(), [Err(_)]));
         drop(worker);

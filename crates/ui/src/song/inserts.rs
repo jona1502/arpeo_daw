@@ -9,6 +9,8 @@ use rustdaw_model::{INSERT_SLOTS, Project, Slot, Track, TrackId};
 
 use crate::history::{Commands, Edit};
 use crate::mixer::full::insert_move::SlotOrder;
+use crate::popup::effect_logic::InsertOwner;
+use crate::song::effect_folders::Folder;
 use crate::song::plugin_choice::fits;
 use crate::song::track_list::{SlotWindow, VISIBLE_SLOTS};
 
@@ -19,6 +21,8 @@ pub struct Effect {
     pub short: &'static str,
     /// Langer Name in der Liste.
     pub long: &'static str,
+    /// Ordner in der Auswahl.
+    pub folder: Folder,
 }
 
 impl From<&Effect> for Slot {
@@ -29,198 +33,256 @@ impl From<&Effect> for Slot {
 
 /// Die eingebauten Effekte in der Reihenfolge der Auswahl. Dahinter kommen die installierten
 /// Plugins, siehe [`crate::song::plugin_choice`].
-pub const EFFECTS: [Effect; 48] = [
+pub const EFFECTS: [Effect; 50] = [
     Effect {
         short: "EQ",
         long: "Equalizer",
+        folder: Folder::Eq,
     },
     Effect {
         short: "Comp",
         long: "Kompressor",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "Sat",
         long: "Sättigung",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "DeEss",
         long: "De-Esser",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "Reverb",
         long: "Hall",
+        folder: Folder::Space,
     },
     Effect {
         short: "Delay",
         long: "Echo",
+        folder: Folder::Space,
     },
     Effect {
         short: "Gate",
         long: "Noise Gate",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "Limiter",
         long: "Limiter",
+        folder: Folder::Master,
     },
     Effect {
         short: "Chorus",
         long: "Chorus",
+        folder: Folder::Modulation,
     },
     Effect {
         short: "Flanger",
         long: "Flanger",
+        folder: Folder::Modulation,
     },
     Effect {
         short: "Phaser",
         long: "Phaser",
+        folder: Folder::Modulation,
     },
     Effect {
         short: "Bitcrusher",
         long: "Bit Crusher",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Denoise",
         long: "Rauschunterdrückung",
+        folder: Folder::Repair,
     },
     Effect {
         short: "Pre 73",
         long: "Vorverstärker mit EQ",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Kanal E",
         long: "Kanalzug",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "P1 EQ",
         long: "Passiver Röhren EQ",
+        folder: Folder::Eq,
     },
     Effect {
         short: "Dyn EQ",
         long: "Dynamischer Equalizer",
+        folder: Folder::Eq,
     },
     Effect {
         short: "Vintage",
         long: "Kompressor, vier Bauarten",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "V Comp",
         long: "Kompressor für Stimme",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "Rider",
         long: "Pegel der Stimme halten",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "Multi 4",
         long: "Kompressor, vier Bänder",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "MV Lift",
         long: "Leises anheben",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "Maxi",
         long: "Maximizer",
+        folder: Folder::Master,
     },
     Effect {
         short: "Soft Clip",
         long: "Fängt Spitzen weich ab",
+        folder: Folder::Master,
     },
     Effect {
         short: "Trans",
         long: "Transienten formen",
+        folder: Folder::Dynamics,
     },
     Effect {
         short: "NS Eins",
         long: "Rauschen senken",
+        folder: Folder::Repair,
     },
     Effect {
         short: "X Brumm",
         long: "Netzbrummen entfernen",
+        folder: Folder::Repair,
     },
     Effect {
         short: "X Klick",
         long: "Knackser entfernen",
+        folder: Folder::Repair,
     },
     Effect {
         short: "Tune",
         long: "Tonhöhen Korrektur",
+        folder: Folder::Pitch,
     },
     Effect {
         short: "Pitch",
         long: "Tonhöhe und Formanten",
+        folder: Folder::Pitch,
     },
     Effect {
         short: "Doubler",
         long: "Stimmen verdoppeln",
+        folder: Folder::Modulation,
     },
     Effect {
         short: "Vocoder",
         long: "Vocoder",
+        folder: Folder::Pitch,
     },
     Effect {
         short: "Band",
         long: "Bandmaschine",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Konsole",
         long: "Mischpult Wärme",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Amp",
         long: "Verstärker und Box",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Exciter",
         long: "Obertöne für Höhen",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "R Bass",
         long: "Obertöne für Bass",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "S Breite",
         long: "Stereo Breite",
+        folder: Folder::Stereo,
     },
     Effect {
         short: "Tremolo",
         long: "Tremolo und Auto Pan",
+        folder: Folder::Modulation,
     },
     Effect {
         short: "Filter",
         long: "Auto Filter",
+        folder: Folder::Modulation,
     },
     Effect {
         short: "Bandecho",
         long: "Echo mit Bandklang",
+        folder: Folder::Space,
     },
     Effect {
         short: "Plate",
         long: "Hallplatte",
+        folder: Folder::Space,
     },
     Effect {
         short: "Lin EQ",
         long: "EQ mit wenig Phasendrehung",
+        folder: Folder::Eq,
     },
     Effect {
         short: "Raum",
         long: "Berechneter Raumhall",
+        folder: Folder::Space,
     },
     Effect {
         short: "Stereo M",
         long: "Stereo aus Mono",
+        folder: Folder::Stereo,
     },
     Effect {
         short: "Pedal",
         long: "Verzerrer Pedale",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Frische",
         long: "Obertöne in fünf Bändern",
+        folder: Folder::Distortion,
     },
     Effect {
         short: "Atem",
         long: "Atem leiser machen",
+        folder: Folder::Repair,
+    },
+    Effect {
+        short: "Telefon",
+        long: "Telefon, Funk und Megafon",
+        folder: Folder::Distortion,
+    },
+    Effect {
+        short: "Boxig",
+        long: "Kistigen Klang formen",
+        folder: Folder::Eq,
     },
 ];
 
@@ -307,7 +369,7 @@ pub struct MoveSlotEdit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InsertEdit {
     /// Einsetzen, Entfernen oder Bypass.
-    Set(SetSlotEdit),
+    Set(Box<SetSlotEdit>),
     /// Verschieben.
     Move(MoveSlotEdit),
 }
@@ -321,6 +383,13 @@ impl SetSlotEdit {
         {
             *slot = value.clone();
         }
+    }
+}
+
+fn plugin_name(slot: &Slot) -> &str {
+    match slot {
+        Slot::Plugin { name, .. } => name,
+        Slot::Empty => "",
     }
 }
 
@@ -346,6 +415,9 @@ impl Edit for SetSlotEdit {
             (Slot::Plugin { name: plugin, .. }, Slot::Empty) => {
                 format!("{plugin} aus {name} entfernen")
             }
+            (old, new) if old.cables() != new.cables() => {
+                format!("{} in {name} verkabeln", plugin_name(new))
+            }
             (Slot::Plugin { name: plugin, .. }, Slot::Plugin { bypass: false, .. }) => {
                 format!("{plugin} in {name} nicht mehr umgehen")
             }
@@ -360,7 +432,7 @@ impl Edit for SetSlotEdit {
 impl MoveSlotEdit {
     /// Der Tausch der beiden Plätze, hin und zurück derselbe.
     fn order(&self) -> SlotOrder {
-        SlotOrder::new(self.track, |slots| {
+        SlotOrder::new(InsertOwner::Track(self.track), |slots| {
             if self.from < slots.len() && self.to < slots.len() {
                 slots.swap(self.from, self.to);
             }
@@ -506,8 +578,12 @@ pub fn action_edit(
     action: ChipAction,
 ) -> Option<InsertEdit> {
     match action {
-        ChipAction::ToggleBypass => bypass_edit(project, track, slot).map(InsertEdit::Set),
-        ChipAction::Remove => remove_edit(project, track, slot).map(InsertEdit::Set),
+        ChipAction::ToggleBypass => {
+            bypass_edit(project, track, slot).map(|e| InsertEdit::Set(Box::new(e)))
+        }
+        ChipAction::Remove => {
+            remove_edit(project, track, slot).map(|e| InsertEdit::Set(Box::new(e)))
+        }
         ChipAction::MoveLeft => move_edit(project, track, slot, Shift::Left).map(InsertEdit::Move),
         ChipAction::MoveRight => {
             move_edit(project, track, slot, Shift::Right).map(InsertEdit::Move)
@@ -535,6 +611,7 @@ mod tests {
             name: name.to_string(),
             bypass,
             external: None,
+            sidechain: None,
         }
     }
 
@@ -559,11 +636,13 @@ mod tests {
             path: "/p/x.clap".into(),
             instance: 7,
             instrument: false,
+            cables: Default::default(),
         };
         let slot = Slot::Plugin {
             name: "X".into(),
             bypass: false,
             external: Some(reference.clone()),
+            sidechain: None,
         };
         let mut p = project_with(TrackKind::Audio, &[(1, slot)]);
         let edit = bypass_edit(&p, T, 1).expect("Edit");

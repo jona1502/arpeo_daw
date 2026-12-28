@@ -33,6 +33,9 @@ pub const SAMPLER: &str = "Sampler";
 /// Die eingebauten Instrumente in der Reihenfolge des Umschalters.
 pub const BUILTIN: [FxKind; 2] = [FxKind::Synth, FxKind::Sampler];
 
+/// Ihre Namen, in derselben Reihenfolge.
+pub const BUILTIN_NAMES: [&str; 2] = [SYNTH, SAMPLER];
+
 const WAVES: &[&str] = &["Sinus", "Dreieck", "Säge", "Rechteck"];
 const WAVE_VALUES: &[f32] = &[0.0, 1.0, 2.0, 3.0];
 
@@ -413,8 +416,10 @@ mod tests {
                 id: "orgel".into(),
                 path: "/orgel.clap".into(),
                 instance: 1,
+                cables: Default::default(),
                 instrument: true,
             }),
+            sidechain: None,
         };
         assert_eq!(builtin(&p.tracks[0]), None);
         assert_eq!(name(&p.tracks[0]), Some("Orgel"));
