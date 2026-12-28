@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use rustdaw_analysis::{LiveLoudness, LiveReading};
 use rustdaw_io::{AudioBuffer, FlacDepth, WavFormat, WriteOptions, write_flac, write_wav_with};
-use rustdaw_model::{ClipContent, Project, Slot, TrackId};
+use rustdaw_model::{Project, Slot, TrackId};
 use rustdaw_ui::fx_params::FxKind;
 use rustdaw_ui::fx_values::defaults;
 use rustdaw_ui::loudness::SongLoudness;
@@ -630,15 +630,12 @@ fn load(
     }
 }
 
+/// Die Dateien, die im Export klingen können.
 fn used_assets(project: &Project) -> std::collections::BTreeSet<rustdaw_model::AssetId> {
     project
         .tracks
         .iter()
-        .flat_map(|t| &t.clips)
-        .filter_map(|c| match c.content {
-            ClipContent::Audio { asset, .. } => Some(asset),
-            ClipContent::Midi { .. } => None,
-        })
+        .flat_map(|t| t.played_assets())
         .collect()
 }
 

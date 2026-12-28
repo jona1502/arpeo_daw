@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use crate::design::{FONT_CHIP, FONT_SMALL};
+use crate::piano_roll::notes::pitch_name;
 use crate::theme::Theme;
 
 /// Kennlinie vom Wert auf den Weg des Reglers.
@@ -47,6 +48,8 @@ pub enum Unit {
     Lufs,
     /// True Peak in dBTP.
     Dbtp,
+    /// MIDI Note, angezeigt mit ihrem Namen ("C4").
+    Note,
 }
 
 /// Wegstrecke in Pixeln für den ganzen Bereich beim Ziehen.
@@ -176,6 +179,7 @@ impl KnobSpec {
             Unit::Steps => signed(v.round()),
             Unit::Lufs => format!("{} LUFS", decimal(v + 0.0, 1, false)),
             Unit::Dbtp => format!("{} dBTP", decimal(v + 0.0, 1, false)),
+            Unit::Note => pitch_name(v.round() as u8),
             Unit::None if v.abs() >= 10.0 => decimal(v, 1, false),
             Unit::None => decimal(v, 2, false),
         }

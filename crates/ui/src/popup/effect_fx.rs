@@ -38,6 +38,7 @@ use crate::popup::fx_layout::{
 };
 use crate::popup::gr_meter::GrMeter;
 use crate::popup::loudness_view::{LoudnessEvent, LoudnessView};
+use crate::popup::sample_view::{SampleEvent, SampleView};
 use crate::popup::tone_view::tone_curve_view;
 use crate::popup::tune_view::{LiveSwitch, NoteLine, TuneEvent, TuneView};
 use crate::popup::voice_pad_view::{VoicePad, VoicePadEvent};
@@ -97,6 +98,8 @@ pub struct KnobSet {
     pub(crate) tune: Option<Entity<TuneView>>,
     /// Beim Lautheitsmesser seine Anzeige (ADR 0076).
     pub(crate) loudness: Option<Entity<LoudnessView>>,
+    /// Beim Sampler seine Datei (ADR 0077).
+    pub(crate) sample: Option<Entity<SampleView>>,
     /// Die Noten am Rand der einfachen Ansicht.
     pub(crate) note: Option<Entity<NoteLine>>,
     /// Der Schalter "Live" neben der Hauptwahl mit seinem Engine Index.
@@ -237,6 +240,21 @@ impl KnobSet {
             ));
             plot
         });
+        let sample = (kind == FxKind::Sampler).then(|| {
+            let view = cx.new(|_| SampleView::new(values, *theme));
+            subscriptions.push(cx.subscribe(
+                &view,
+                move |shell: &mut Shell, _, event: &SampleEvent, cx| match event {
+                    SampleEvent::Param { index, value } => {
+                        shell.set_effect_param(key, kind, *index, *value, cx);
+                    }
+                    SampleEvent::Pick => shell.pick_sample(key, cx),
+                    SampleEvent::Detect => shell.detect_root(key, cx),
+                    SampleEvent::Files(paths) => shell.drop_samples(key, paths, cx),
+                },
+            ));
+            view
+        });
         let pad = (plan.display == Display::Voice)
             .then(|| VoicePad::new(kind, values, *theme))
             .flatten()
@@ -276,6 +294,7 @@ impl KnobSet {
             meter,
             tune,
             loudness,
+            sample,
             note,
             live,
             sidechain: kind.takes_key().then(|| SidechainPick::new(key, theme, cx)),
@@ -303,6 +322,13 @@ impl KnobSet {
                 (None, None) => (KNOB_SIZE, KNOB_H, param.name),
             };
             knob.update(cx, |k, cx| k.dress(face, height, label, cx));
+        }
+        if let Some(sample) = &self.sample {
+            let width = match simple {
+                Some(_) => SIMPLE_W,
+                None => span_w(self.plan.width.columns()),
+            };
+            sample.update(cx, |s, cx| s.set_width(width, cx));
         }
         if let Some(tune) = &self.tune {
             let simple = simple.is_some();
@@ -365,6 +391,9 @@ impl KnobSet {
         if let Some(loudness) = &self.loudness {
             loudness.update(cx, |l, cx| l.set_theme(*theme, cx));
         }
+        if let Some(sample) = &self.sample {
+            sample.update(cx, |s, cx| s.set_theme(*theme, cx));
+        }
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_theme(*theme, cx));
         }
@@ -394,6 +423,9 @@ impl KnobSet {
         }
         if let Some(loudness) = &self.loudness {
             loudness.update(cx, |l, cx| l.set_value(index, value, cx));
+        }
+        if let Some(sample) = &self.sample {
+            sample.update(cx, |s, cx| s.set_value(index, value, cx));
         }
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_value(index, value, cx));
@@ -552,17 +584,24 @@ pub fn fx_body(
         }
     };
     if let Some(simple) = set.simple() {
-        let main = plan.choice.and_then(|index| {
+        // Stehen zwei Wahlen nebeneinander, teilen sie sich die Zeile.
+        let count = |index: Option<usize>| index.and_then(choice).map_or(0, |c| c.1.len());
+        let fields = count(plan.choice) + count(simple.second);
+        let each = SIMPLE_CHOICE_W.min((SIMPLE_W - GAP) / fields.max(1) as f32);
+        let mut flat = |index: Option<usize>| {
+            let index = index?;
             let (name, labels, options, active) = choice(index)?;
             // Der Lautheitsmesser hat in der Zeile nichts daneben und lange Namen.
             let width = match set.loudness {
                 Some(_) => SIMPLE_W,
-                None => SIMPLE_CHOICE_W * labels.len() as f32,
+                None => each * labels.len() as f32,
             };
             let set = pick(index, options);
             let main = segmented_sized(name, labels, active, width, theme, set);
             Some(midi(index, tight(), main.into_any_element()))
-        });
+        };
+        let main = flat(plan.choice);
+        let second = flat(simple.second);
         let tune = set.tune.as_ref().map(|t| t.clone().into_any_element());
         let live = set
             .live
@@ -570,7 +609,7 @@ pub fn fx_body(
             .map(|(index, live)| midi(index, tight(), live.into_any_element()));
         let echo = set.echo.clone().map(IntoElement::into_any_element);
         let heads = vec![
-            main.into_iter().chain(live).collect(),
+            main.into_iter().chain(second).chain(live).collect(),
             tune.into_iter().collect(),
             echo.into_iter().collect(),
         ];
@@ -587,12 +626,13 @@ pub fn fx_body(
                 .child(loudness)
                 .into_any_element();
         }
+        let sample = set.sample.clone().map(IntoElement::into_any_element);
         let knobs = simple.knob_rows().map(|row| {
             let cell =
                 |&(index, _): &(usize, _)| Some(midi(index, tight(), fade(index, knob(index)?)));
             row.iter().filter_map(cell).collect()
         });
-        return simple_view(heads, meter, knobs.collect());
+        return simple_view(heads, meter.or(sample), knobs.collect());
     }
     let main = plan.choice.and_then(|index| {
         let (_, labels, options, active) = choice(index)?;
@@ -618,6 +658,7 @@ pub fn fx_body(
     let display = match plan.display {
         Display::Tune => set.tune.as_ref().map(|t| t.clone().into_any_element()),
         Display::Loudness => set.loudness.as_ref().map(|l| l.clone().into_any_element()),
+        Display::Sample => set.sample.clone().map(IntoElement::into_any_element),
         Display::Voice => set.pad.as_ref().map(|pad| {
             let pad = pad.clone().into_any_element();
             display(width, VOICE_H, pad, theme)
