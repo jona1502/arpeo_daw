@@ -447,3 +447,67 @@ fn switching_the_mode_at_random_leaves_no_hanging_note() {
         assert_eq!(s.active_voices(), 0, "Runde {round}");
     }
 }
+
+/// Alle 16 Stimmen auf verschiedenen Tasten.
+fn chord(x: &[f32], p: PlayerParams) -> SamplePlayer<16> {
+    let mut s = SamplePlayer::new(SR);
+    s.set_params(&p);
+    s.swap_sample(&mut sample(x));
+    for note in 52..68 {
+        s.note_on(note, 1.0, 0);
+    }
+    s
+}
+
+fn take(s: &mut SamplePlayer<16>, len: usize) -> Vec<f32> {
+    let (mut l, mut r) = (vec![0.0; len], vec![0.0; len]);
+    s.render(&mut l, &mut r);
+    l
+}
+
+#[test]
+fn a_full_chord_changes_without_clicks() {
+    let x = sine(90.0, 96_000);
+    let looped = PlayerParams {
+        mode: PlayMode::Loop,
+        loop_start: 0.2,
+        end: 0.6,
+        loop_fade_seconds: 0.03,
+        ..flat()
+    };
+    type Turn = fn(&mut PlayerParams);
+    let turns: [(&str, Turn); 6] = [
+        ("end", |p| p.end = 0.31),
+        ("loop start", |p| p.loop_start = 0.15),
+        ("loop fade", |p| p.loop_fade_seconds = 0.001),
+        ("filter", |p| p.filter_mode = FilterMode::HighPass),
+        ("voices", |p| p.voice_mode = VoiceMode::Mono),
+        ("twice at once", |p| p.filter_mode = FilterMode::BandPass),
+    ];
+    let calm = max_step(&take(&mut chord(&x, looped), 24_000));
+    // Kurz nach dem Anschlag liegen die Wellen noch fast übereinander, da fällt ein harter
+    // Schnitt am meisten auf.
+    for at in [250, 1_900, 9_000] {
+        for (name, turn) in turns {
+            let mut s = chord(&x, looped);
+            let mut out = take(&mut s, at);
+            let mut p = looped;
+            turn(&mut p);
+            s.change_params(&p);
+            if name == "twice at once" {
+                // Ein zweiter Wert, bevor etwas gerechnet ist.
+                p.end = 0.31;
+                s.change_params(&p);
+            }
+            out.extend(take(&mut s, 3_000));
+            let worst = max_step(&out);
+            assert!(worst < 1.5 * calm, "{name} bei {at}: {worst} statt {calm}");
+        }
+        let mut s = chord(&x, looped);
+        let mut out = take(&mut s, at);
+        s.swap_sample(&mut sample(&sine(120.0, 96_000)));
+        out.extend(take(&mut s, 3_000));
+        let worst = max_step(&out);
+        assert!(worst < 1.5 * calm, "Sample bei {at}: {worst} statt {calm}");
+    }
+}
