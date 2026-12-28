@@ -386,6 +386,7 @@ fn a_stem_keeps_the_sidechain_of_its_track() {
         bypass: false,
         values: vec![-40.0, 100.0, 0.0, 0.01, 50.0, 24.0],
         plugin: None,
+        miss: None,
     };
     let ins = vec![(member, vec![gate])];
     let j = job(&p, &t, &ins, &[], 1.0);
