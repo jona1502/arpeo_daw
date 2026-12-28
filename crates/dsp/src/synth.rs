@@ -1152,6 +1152,90 @@ mod tests {
         }
     }
 
+    /// Alle sechs Wechsel zwischen den Stimmen Modi.
+    fn mode_changes() -> impl Iterator<Item = (VoiceMode, VoiceMode)> {
+        const MODES: [VoiceMode; 3] = [VoiceMode::Poly, VoiceMode::Mono, VoiceMode::Legato];
+        MODES
+            .into_iter()
+            .flat_map(|a| MODES.into_iter().map(move |b| (a, b)))
+            .filter(|(a, b)| a != b)
+    }
+
+    fn in_mode(voice_mode: VoiceMode) -> SynthParams {
+        SynthParams {
+            voice_mode,
+            ..soft()
+        }
+    }
+
+    #[test]
+    fn a_note_starting_in_the_dip_sounds_after_it() {
+        for (from, to) in mode_changes() {
+            let mut s = held(in_mode(from));
+            let calm = step(&block(&mut s, 4_800).0);
+            s.change_params(&in_mode(to));
+            let mut joined = block(&mut s, 50).0;
+            s.note_on(60, 1.0, 0);
+            joined.extend(block(&mut s, 9_600).0);
+            assert_eq!(s.active_voices(), 1, "{from:?} {to:?}");
+            let pitch = hz(&joined[4_800..]);
+            assert!((pitch - 261.6).abs() < 1.0, "{from:?} {to:?}: {pitch}");
+            assert!(step(&joined) < calm * 3.0, "{from:?} {to:?}: Knacken");
+            s.note_off(60, 0);
+            block(&mut s, 9_600);
+            assert_eq!(s.active_voices(), 0, "{from:?} {to:?}: haengt");
+        }
+    }
+
+    #[test]
+    fn a_note_tapped_in_the_dip_still_sounds_and_ends() {
+        for (from, to) in mode_changes() {
+            let mut s = held(in_mode(from));
+            let calm = step(&block(&mut s, 4_800).0);
+            s.change_params(&in_mode(to));
+            s.note_on(60, 1.0, 20);
+            s.note_off(60, 60);
+            let (x, _) = block(&mut s, 9_600);
+            // Die Blende endet nach 192 Samples, die Release dauert 50 ms.
+            assert!(energy(&x[250..1_500]) > 0.5, "{from:?} {to:?}: stumm");
+            assert!(step(&x) < calm * 3.0, "{from:?} {to:?}: Knacken");
+            assert_eq!(s.active_voices(), 0, "{from:?} {to:?}: haengt");
+        }
+    }
+
+    #[test]
+    fn keys_pressed_in_the_dip_form_a_line_in_the_new_mode() {
+        for to in [VoiceMode::Mono, VoiceMode::Legato] {
+            let mut s = held(soft());
+            s.change_params(&in_mode(to));
+            s.note_on(60, 1.0, 0);
+            s.note_on(64, 1.0, 10);
+            block(&mut s, 2_400);
+            assert_eq!(s.active_voices(), 1, "{to:?}");
+            s.note_off(64, 0);
+            block(&mut s, 2_400);
+            assert_eq!(s.active_voices(), 1, "{to:?}: 60 ist noch gehalten");
+            s.note_off(60, 0);
+            block(&mut s, 9_600);
+            assert_eq!(s.active_voices(), 0, "{to:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_in_the_dip_also_drops_the_new_note() {
+        type Cut = fn(&mut Synth<4>);
+        let cuts: [Cut; 2] = [|s| s.all_notes_off(), |s| s.release_all_in(0.002)];
+        for cut in cuts {
+            let mut s = held(soft());
+            s.change_params(&in_mode(VoiceMode::Mono));
+            s.note_on(60, 1.0, 0);
+            block(&mut s, 50);
+            cut(&mut s);
+            block(&mut s, 9_600);
+            assert_eq!(s.active_voices(), 0);
+        }
+    }
+
     /// Frequenz aus den Nulldurchgaengen.
     fn hz(x: &[f32]) -> f32 {
         let up: Vec<usize> = (1..x.len())
