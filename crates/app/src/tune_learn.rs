@@ -13,7 +13,7 @@
 //! * **Ohne Wert** bleibt es beim Lernen beim Hören: immer, sobald Zweifel bleiben
 //!   (`tuner::miss`), etwa bei "Chromatic", dazu Aufnahme und Mithören ohne Material, Tonart
 //!   "Auto", Melodie als Ziel, eine Lane auf der Tonart, MIDI Spuren, Busse, der Master und
-//!   Spuren über [`LONGEST`] Sekunden.
+//!   Spuren über sechs Minuten.
 //! * **Mehrere Stimmen auf einer Spur.** Widerspricht das Gehörte dem Wert klar, gilt in Tune das
 //!   Gehörte.
 //! * **Plugins des Systems** vor Tune rechnen beim Lernen nicht mit, sie ändern die Tonhöhe kaum
