@@ -19,7 +19,8 @@
 //! Stimme pendelt es um eine halbe Periode um seinen Platz, unter 130 Hz im Mittel eine halbe
 //! Periode hinter dem Eingang. Bei Akkorden liegt der Lesekopf zwischen 1 und rund 40 ms zurueck.
 //! Ein deutlicher Anschlag holt ihn sofort auf die gemeldete Latenz zurueck und klingt die ersten
-//! 10 ms unverschoben, damit er nicht doppelt kommt.
+//! 10 ms unverschoben, damit er nicht doppelt kommt. Nach oben blendet er danach in 2 bis 5 ms auf die
+//! Verschiebung, denn ein harter Wechsel des Tempos knackst in einem gehaltenen Ton.
 //!
 //! Grenze: Bei dichten Akkorden passt kein Sprung fuer alle Toene genau. Drei Toene einer Orgel
 //! bleiben sauber, ein obertonreicher Vierklang (Saegezahn) klingt rauer als mit einem Verfahren,
@@ -62,8 +63,16 @@ const SPLICE_SECS: f64 = 0.010;
 const SNAP_SECS: f64 = 0.001;
 /// So lange klingt ein Anschlag unverschoben.
 const HOLD_SECS: f64 = 0.010;
+/// Blende vom unverschobenen Anschlag zurueck auf die Verschiebung nach oben, bei kleiner und bei
+/// grosser Verschiebung. Klein loescht eine lange Blende gehaltene Toene kurz aus, gross liest der
+/// erste Sprung unter einer kurzen einen Schlag hoerbar ein zweites Mal.
+const RELEASE_SECS: (f64, f64) = (0.002, 0.005);
+/// Tempo, bis zu dem die kurze gilt, und ab dem die lange: rund +7 und +9 Halbtoene.
+const RELEASE_RATIO: (f64, f64) = (1.5, 1.68);
 /// Blende zwischen den Verfahren und zum Original.
 const FADE_SECS: f32 = 0.02;
+/// Kehrt die Blende zwischen den Verfahren auf halbem Weg um, braucht die Umkehr so lange.
+const TURN_SECS: f32 = 0.005;
 /// Groesste Abweichung des Tempos, mit der der Lesekopf auf das Original zuwandert.
 const DRIFT: f64 = 0.01;
 /// Anstieg der Leistung, ab dem ein Anschlag gilt.
@@ -178,7 +187,9 @@ struct Head {
 struct Splice {
     old: Head,
     done: f64,
+    /// Dauer der Blende. Der naechste Sprung ist erst nach `busy` moeglich.
     len: f64,
+    busy: f64,
     /// Aehnlichkeit beider Stellen von 0 bis 1, haelt den Pegel in der Mitte.
     alike: f32,
 }
@@ -215,6 +226,9 @@ pub struct PitchShifter {
     /// Stelle des letzten Anschlags und Samples, die er noch unverschoben klingt.
     onset: f64,
     hold: u64,
+    /// Erstes Sample nach einem unverschobenen Anschlag und die Stelle, an der ein Kopf mit Tempo 1
+    /// dann liest, dazu die Laenge der Blende.
+    release: Option<(u64, f64, f64)>,
     /// Leistung im laufenden Stueck und in den Stuecken davor.
     burst: f32,
     burst_fill: u64,
@@ -231,6 +245,8 @@ pub struct PitchShifter {
     voiced: bool,
     /// Anteil der Koerner, 0 ist nur der Lesekopf.
     trust: f32,
+    /// Schritt von `trust` je Sample.
+    turn: f32,
     /// Anteil des gerechneten Signals, 0 ist das verzoegerte Original.
     active: f32,
     fade: f32,
@@ -272,6 +288,7 @@ impl PitchShifter {
             patience: 0,
             onset: f64::MIN,
             hold: 0,
+            release: None,
             burst: 0.0,
             burst_fill: 0,
             burst_len: 1,
@@ -284,6 +301,7 @@ impl PitchShifter {
             votes: (0, 0),
             voiced: false,
             trust: 0.0,
+            turn: 0.0,
             active: 0.0,
             fade: 1.0,
         };
@@ -402,6 +420,7 @@ impl PitchShifter {
             old: self.head,
             done: 0.0,
             len: len.max(1.0),
+            busy: len.max(1.0),
             alike,
         });
         self.head.at = at;
@@ -432,6 +451,13 @@ impl PitchShifter {
             };
             let (jump, score) = self.best_jump(self.head.at, low, high.max(low + 8.0), false);
             self.jump_to(self.head.at - jump, len, 1.0 - score);
+            // Nach einem unverschobenen Anschlag liegt der Kopf naeher am Eingang als sonst. Die
+            // Blende endet dann, bevor der alte Kopf beim neuesten Sample ankommt und stehen
+            // bliebe. Der Takt der Spruenge bleibt.
+            let room = (lag - margin).max(1.0) / (ratio - 1.0);
+            if let Some(splice) = &mut self.splice {
+                splice.len = splice.len.min(room).max(1.0);
+            }
         } else if ratio < 1.0 {
             let base = self.latency as f64;
             let level = [0.006, 0.012, 0.020, JUMP_SECS][self.patience.min(3)];
@@ -470,8 +496,32 @@ impl PitchShifter {
         let b = t * t * (3.0 - 2.0 * t);
         let a = 1.0 - b;
         let level = (a * a + b * b + 2.0 * a * b * splice.alike.clamp(0.0, 1.0)).sqrt();
-        self.splice = (t < 1.0).then_some(splice);
+        let busy = ((splice.done / splice.busy) as f32) < 1.0;
+        self.splice = busy.then_some(splice);
         [0, 1].map(|i| (old[i] * a + new[i] * b) / level)
+    }
+
+    /// Blendet nach einem unverschobenen Anschlag vom Lauf mit Tempo 1 auf den Lesekopf `y`. Hart
+    /// gewechselt knickt die Wellenform, bei einem gehaltenen Ton hoert man das.
+    fn release(&self, y: [f32; 2]) -> [f32; 2] {
+        let Some((start, from, len)) = self.release else {
+            return y;
+        };
+        let Some(age) = self.now.checked_sub(start) else {
+            return y;
+        };
+        let t = (age + 1) as f64 / len;
+        if t >= 1.0 {
+            return y;
+        }
+        let (whole, frac) = split(from + age as f64);
+        let kernel = self.reader.kernel(frac, 1.0);
+        let t = t as f32;
+        let b = t * t * (3.0 - 2.0 * t);
+        [0, 1].map(|i| {
+            let plain = read(&self.input[i], whole, &kernel);
+            plain + (y[i] - plain) * b
+        })
     }
 
     /// Misst die Leistung in kurzen Stuecken und holt den Kopf bei einem Anschlag zurueck.
@@ -688,6 +738,12 @@ impl PitchShifter {
         if self.hold > 0 {
             self.hold -= 1;
             if self.ratio > 1.0 {
+                if self.hold == 0 {
+                    let ((from, to), (short, long)) = (RELEASE_RATIO, RELEASE_SECS);
+                    let wide = ((self.ratio - from) / (to - from)).clamp(0.0, 1.0);
+                    let len = self.samples(short + (long - short) * wide);
+                    self.release = Some((self.now + 1, self.head.at + 1.0, len));
+                }
                 return 1.0;
             }
         }
@@ -713,13 +769,23 @@ impl PitchShifter {
 
     fn wet(&mut self) -> [f32; 2] {
         let goal = if self.voiced { self.fade } else { -self.fade };
-        self.trust = (self.trust + goal).clamp(0.0, 1.0);
+        // An den Enden steht die Kurve der Blende still, dort gilt die Richtung sofort. Dazwischen
+        // knickte der Anteil beim harten Umkehren, etwa wenn ein beginnender tiefer Ton kurz als
+        // Stimme gilt.
+        self.turn = if self.trust <= 0.0 || self.trust >= 1.0 {
+            goal
+        } else {
+            let step = 2.0 * self.fade / (TURN_SECS * self.sr);
+            self.turn + (goal - self.turn).clamp(-step, step)
+        };
+        self.trust = (self.trust + self.turn).clamp(0.0, 1.0);
         let t = self.trust * self.trust * (3.0 - 2.0 * self.trust);
         let mut out = [0.0; 2];
         if t < 1.0 {
             let tempo = self.tempo();
             self.steer(tempo);
             let y = self.head_tick(tempo);
+            let y = self.release(y);
             out = y.map(|v| v * (1.0 - t));
         }
         if t > 0.0 {
@@ -761,12 +827,14 @@ impl Effect for PitchShifter {
         self.head.at = -(self.latency as f64);
         self.splice = None;
         (self.patience, self.hold, self.onset) = (0, 0, f64::MIN);
+        self.release = None;
         (self.burst, self.burst_fill, self.bursts) = (0.0, 0, [0.0; 24]);
         self.grains = [Grain::default(); GRAINS];
         self.next_mark = 0.0;
         (self.period, self.held) = (None, 1.0);
         (self.checks, self.votes) = (0, (0, 0));
         (self.voiced, self.trust, self.active) = (false, 0.0, 0.0);
+        self.turn = 0.0;
         self.mix.snap();
         self.pitch.snap();
         self.formant.snap();
@@ -1282,6 +1350,71 @@ mod tests {
         assert_eq!(run(&mut fx, &x).0[d..], x[..x.len() - d]);
     }
 
+    /// Wie sehr das Signal an seiner schlimmsten Stelle knackst, wie in `chain_clicks` der App: die
+    /// dritte Ableitung gegen das Staerkste in den 25 ms davor und danach. Ton und Stimme liegen
+    /// bei 1 bis 2.
+    fn worst_click(signal: &[f32]) -> f32 {
+        let bend: Vec<f32> = signal
+            .windows(4)
+            .map(|w| (w[3] - 3.0 * w[2] + 3.0 * w[1] - w[0]).abs())
+            .collect();
+        let max = |x: &[f32]| x.iter().copied().fold(0.0, f32::max);
+        let peaks: Vec<f32> = bend.chunks(12).map(max).collect();
+        let around = |from: usize, to: usize| {
+            let to = to.min(peaks.len());
+            max(&peaks[from.min(to)..to])
+        };
+        let score = |(i, peak): (usize, &f32)| {
+            let before = around(i.saturating_sub(100), i.saturating_sub(1));
+            peak / before.max(around(i + 2, i + 101)).max(1.0e-4)
+        };
+        peaks.iter().enumerate().map(score).fold(0.0, f32::max)
+    }
+
+    /// In ein laufendes Signal eingesetzt wie von der Engine: der Eingang des Effekts blendet in
+    /// 10 ms ein, das verzoegerte Trockene nach der Latenz aus.
+    fn inserted(shift: f32, signal: &[f32], at: usize) -> Vec<f32> {
+        let mut fx = PitchShifter::new(SR);
+        fx.set_param(0, shift);
+        let ease = |i: usize| {
+            let g = (i as f32 / 480.0).min(1.0);
+            g * g * (3.0 - 2.0 * g)
+        };
+        let fed: Vec<f32> = (0..4_800).map(|i| signal[at + i] * ease(i + 1)).collect();
+        let (wet, _) = run(&mut fx, &fed);
+        let d = fx.latency_samples();
+        let mut out = signal[at - d - 1_200..at - d].to_vec();
+        let dry = |i: usize| signal[at + i - d] * (1.0 - ease(i.saturating_sub(d)));
+        out.extend(wet.iter().enumerate().map(|(i, y)| y + dry(i)));
+        out
+    }
+
+    /// Kein Knack beim Einsetzen: nicht am Ende des unverschoben klingenden Anschlags und nicht,
+    /// wenn ein beginnender tiefer Ton kurz als Stimme gilt.
+    #[test]
+    fn inserted_into_a_running_tone_it_does_not_click() {
+        let tone = |f: f64| -> Vec<f32> {
+            (0..12_000)
+                .map(|i| (0.25 * (TAU * f * f64::from(i) / f64::from(SR)).sin()) as f32)
+                .collect()
+        };
+        let sines = [82.4, 110.0, 220.0, 330.0, 440.0, 1_000.0].map(|f| (f, tone(f)));
+        let voices = [45.0, 57.0, 69.0].map(|n| (note_hz(n), voice(SR, 0.25, |_| note_hz(n))));
+        let mut found = Vec::new();
+        for (f, x) in sines.iter().chain(&voices) {
+            for shift in [-7.0, -1.0, 3.0, 5.0, 7.0, 9.0, 12.0] {
+                // Verschiedene Phasen beim Einsetzen.
+                let worst = (0..8)
+                    .map(|k| worst_click(&inserted(shift, x, 2_400 + 149 * k)))
+                    .fold(0.0, f32::max);
+                if worst > 4.0 {
+                    found.push(format!("{f:.0} Hz {shift:+}: {worst:.1}"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
     #[test]
     fn moving_a_knob_does_not_click() {
         check_knobs(|| Box::new(PitchShifter::new(SR)));
@@ -1295,5 +1428,91 @@ mod tests {
             fx.set_param(0, 7.0);
             Box::new(fx)
         });
+    }
+
+    /// Der Uebergang vom Anschlag auf die Verschiebung mischt zwei verschieden schnelle Laeufe. Kurz
+    /// genug bleibt der Einbruch klein, mit 5 ms sind es bis zu 14 dB.
+    #[test]
+    fn a_tone_keeps_its_level_after_its_attack() {
+        let level = 0.3 / 2f64.sqrt();
+        let mut found = Vec::new();
+        for f in (1..60).map(|k| 80.0 * 1.055f64.powi(k)) {
+            for shift in [1.0, 3.0, 5.0, 7.0, 12.0] {
+                for start in [2_400, 2_434] {
+                    let x: Vec<f32> = (0..4_200)
+                        .map(|i| if i < start { 0.0 } else { 0.3 })
+                        .zip((0..).map(|i| (TAU * f * f64::from(i) / f64::from(SR)).sin()))
+                        .map(|(amp, sine)| (amp * sine) as f32)
+                        .collect();
+                    let mut fx = PitchShifter::new(SR);
+                    fx.set_param(0, shift);
+                    let (l, _) = run(&mut fx, &x);
+                    // Eine Periode lang, mindestens 1 ms, bis 19 ms nach dem Anschlag.
+                    let window = ((f64::from(SR) / f) as usize).max(48);
+                    let from = start + fx.latency_samples();
+                    let quietest = (from + 300..from + 900)
+                        .step_by(12)
+                        .map(|at| rms(&l[at..at + window]))
+                        .fold(f64::MAX, f64::min);
+                    let drop = -db(quietest / level);
+                    if drop > 9.0 {
+                        found.push(format!("{f:.0} Hz {shift:+}: -{drop:.1} dB"));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}: {found:#?}", found.len());
+    }
+
+    /// Ein reset mitten im Uebergang nach einem Anschlag laesst nichts zurueck.
+    #[test]
+    fn a_reset_right_after_an_attack_leaves_nothing_behind() {
+        let tone = |amp: f64| -> Vec<f32> {
+            (0..4_800)
+                .map(|i| (amp * (TAU * 330.0 * f64::from(i) / f64::from(SR)).sin()) as f32)
+                .collect()
+        };
+        // Zu leise fuer einen Anschlag, der den Rest ueberschriebe.
+        let quiet = tone(1.0e-4);
+        let fresh = || {
+            let mut fx = PitchShifter::new(SR);
+            fx.set_param(0, 7.0);
+            fx
+        };
+        let want = run(&mut fresh(), &quiet).0;
+        // Der Anschlag endet bei rund 540 Samples.
+        for cut in [480, 576, 704] {
+            let mut fx = fresh();
+            run(&mut fx, &tone(0.25)[..cut]);
+            fx.reset();
+            assert_eq!(run(&mut fx, &quiet).0, want, "{cut}");
+        }
+    }
+
+    /// Ein kurzer Schlag kommt auch weit nach oben verschoben nicht hoerbar doppelt: der erste
+    /// Sprung nach ihm liest ihn hoechstens leise noch einmal, wo immer er beginnt.
+    #[test]
+    fn a_short_hit_does_not_come_twice_far_up() {
+        let peak = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let mut found = Vec::new();
+        for (len, seed) in [(24, 1), (96, 1), (96, 2), (96, 3)] {
+            for offset in (0..420).step_by(35) {
+                let on = 4_800 + offset;
+                let mut x = vec![0.0f32; 7_200];
+                x[on..on + len].copy_from_slice(&crate::testutil::noise(len, seed));
+                for shift in [8.0, 10.0, 12.0] {
+                    let mut fx = PitchShifter::new(SR);
+                    fx.set_param(0, shift);
+                    let (l, _) = run(&mut fx, &x);
+                    let at = on + fx.latency_samples();
+                    let first = peak(&l[at - 24..at + len + 24]);
+                    let again = 20.0 * (peak(&l[at + len + 72..]) / first).log10();
+                    if again > -15.0 {
+                        found.push(format!("{shift:+}, {len} ab {on}: {again:.1} dB"));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}: {found:#?}", found.len());
     }
 }

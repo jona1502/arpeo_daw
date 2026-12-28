@@ -23,7 +23,7 @@ use gpui::{
     MouseUpEvent, ParentElement, Styled, Subscription, TextOverflow, Window, anchored, deferred,
     div, point, px,
 };
-use rustdaw_model::{KeyMode, Project};
+use rustdaw_model::{KeyMode, Project, TrackId};
 
 use crate::assets::{Icon, icon};
 use crate::design::{FONT_CHIP, FONT_RULER, FONT_SMALL, POPUP_RADIUS};
@@ -116,7 +116,21 @@ impl EffectLayer {
                     self.knobs.insert(*key, set);
                 }
             }
+            if let Some(pick) = self.knobs.get_mut(key).and_then(|s| s.sidechain.as_mut()) {
+                pick.sync(info.wiring.as_ref(), cx);
+            }
         }
+    }
+
+    /// Die Spur zum Eintrag `at` der Auswahl "Sidechain" im Fenster `key`, siehe
+    /// [`SidechainPick::choice`](crate::popup::effect_cables::SidechainPick::choice).
+    pub fn sidechain_choice(
+        &self,
+        key: Key,
+        at: usize,
+        cx: &mut Context<Shell>,
+    ) -> Option<Option<TrackId>> {
+        self.knobs.get(&key)?.sidechain.as_ref()?.choice(at, cx)
     }
 
     /// Wechselt in allen Fenstern zwischen allen Reglern und der einfachen Ansicht.
@@ -644,7 +658,7 @@ fn effect_window(
             }),
         )
         .child(
-            // Der Name steht immer ganz da, gekürzt werden nur Spur und Platz.
+            // Der Name steht immer ganz da, der Platz auch, gekürzt wird nur die Spur.
             div()
                 .flex()
                 .flex_1()
@@ -662,12 +676,24 @@ fn effect_window(
                 )
                 .child(
                     div()
+                        .flex()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_overflow(TextOverflow::Truncate("…".into()))
+                        .gap(px(4.0))
                         .text_color(muted)
-                        .child(info.place.clone()),
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_overflow(TextOverflow::Truncate("…".into()))
+                                .child(info.track.clone()),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "effect-slot".into())
+                                .flex_none()
+                                .child(format!("\u{b7} {}", info.slot)),
+                        ),
                 ),
         )
         .child(header_actions)
@@ -689,6 +715,7 @@ fn effect_window(
         );
     let remove = div()
         .id(format!("effect-remove-{}-{}", key.0, key.1))
+        .debug_selector(|| "effect-remove".into())
         .flex()
         .flex_none()
         .items_center()
@@ -714,7 +741,8 @@ fn effect_window(
             let note = set.note.clone().filter(|_| set.simple().is_some());
             (
                 fx_body(key, set, values, &t, cx),
-                note.map(IntoElement::into_any_element),
+                note.map(IntoElement::into_any_element)
+                    .or_else(|| set.sidechain.as_ref()?.view(&t)),
             )
         }
         None if let Some(instance) = info.instance => (

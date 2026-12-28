@@ -252,6 +252,7 @@ mod tests {
                 instrument,
                 cables: Default::default(),
             }),
+            sidechain: None,
         };
         // Ein Effekt spielt keine Noten, das Instrument dahinter schon.
         p.tracks[0].inserts[0] = slot("Hall", false);
