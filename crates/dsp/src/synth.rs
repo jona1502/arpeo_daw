@@ -273,10 +273,11 @@ struct Voice {
     /// Oszillator und Filter fuer die Breite, sie laufen nur, solange sie zu hoeren ist.
     side: Oscillator,
     side_filter: Svf,
-    /// Grundfrequenz der Note in Hz, beim Gleiten unterwegs zu `goal`.
-    freq: f32,
-    goal: f32,
-    glide_ratio: f32,
+    /// Grundfrequenz der Note in Hz, beim Gleiten unterwegs zu `goal`. In f64, weil sich beim
+    /// Aufmultiplizieren je Sample die Rundung in f32 zu mehreren Cent summiert.
+    freq: f64,
+    goal: f64,
+    glide_ratio: f64,
     glide_left: u32,
     /// Rest des Falls der Tonhoehe, 1 am Anfang der Note.
     punch: f32,
@@ -313,25 +314,26 @@ impl Voice {
 
     /// Fuehrt die Stimme in `frames` zur Frequenz `hz`, 0 heisst sofort.
     fn go_to(&mut self, hz: f32, frames: u32) {
+        let hz = f64::from(hz);
         self.goal = hz;
         if frames == 0 || self.freq <= 0.0 {
             self.freq = hz;
             self.glide_left = 0;
         } else {
-            self.glide_ratio = (hz / self.freq).powf(1.0 / frames as f32);
+            self.glide_ratio = (hz / self.freq).powf(1.0 / f64::from(frames));
             self.glide_left = frames;
         }
     }
 
     /// Schaltet Gleiten und Fall der Tonhoehe ein Sample weiter und liefert die Frequenz.
     fn next_freq(&mut self, punch_semitones: f32, punch_coef: f32) -> f32 {
-        let freq = self.freq;
+        let freq = self.freq as f32;
         if self.glide_left > 0 {
             self.glide_left -= 1;
             self.freq = if self.glide_left == 0 {
                 self.goal
             } else {
-                freq * self.glide_ratio
+                self.freq * self.glide_ratio
             };
         }
         if self.punch <= 0.0 {
