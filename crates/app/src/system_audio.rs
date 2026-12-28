@@ -388,6 +388,10 @@ mod tests {
         }
     }
 
+    /// Grenze für Tests, die nicht die Zeit prüfen. Auf einem ausgelasteten Windows Rechner
+    /// braucht schon der Start von `head` oder `false` manchmal mehr als 5 s.
+    const PATIENT: Duration = Duration::from_secs(60);
+
     #[test]
     fn a_missing_tool_is_reported_as_missing() {
         let err = run_tool("rustdaw-gibt-es-nicht", &[], Duration::from_secs(1)).unwrap_err();
@@ -406,18 +410,13 @@ mod tests {
     #[test]
     fn a_tool_delivers_its_whole_output_even_when_it_is_large() {
         // Größer als der Puffer einer Pipe, wie die Ausgabe von pw-dump.
-        let out = run_tool(
-            "head",
-            &["-c", "300000", "/dev/zero"],
-            Duration::from_secs(5),
-        )
-        .unwrap();
+        let out = run_tool("head", &["-c", "300000", "/dev/zero"], PATIENT).unwrap();
         assert_eq!(out.len(), 300_000);
     }
 
     #[test]
     fn a_tool_that_fails_is_a_failure() {
-        let err = run_tool("false", &[], Duration::from_secs(5)).unwrap_err();
+        let err = run_tool("false", &[], PATIENT).unwrap_err();
         assert!(matches!(err, ToolError::Failed(_)), "{err:?}");
     }
 }
