@@ -1105,24 +1105,44 @@ pub fn tells(param: usize) -> bool {
     matches!(param, ROOT | SCALE | FINE | RANGE | KEY | GOAL) || (OWN..OWN + 12).contains(&param)
 }
 
+/// Ob [`miss`] mit diesen Reglern ueberhaupt etwas finden kann: nur bei fester Tonart und ohne
+/// Melodie als Ziel. Fehlende Regler gelten als Vorgabe.
+#[must_use]
+pub fn learns(values: &[f32]) -> bool {
+    let choice = |i: usize| values.get(i).map_or(PARAMS[i].default, |&v| v) as usize;
+    choice(KEY) != 0 && choice(GOAL) != 1
+}
+
+/// So oft fragt [`miss`], ob es weiterhoeren soll, in Samples.
+const ASK: usize = 4_096;
+
 /// Wie weit eine ganze Aufnahme durchweg neben den Noten der festen Tonart liegt, in Halbtoenen
 /// und auf ein Cent gerundet. Mit [`RackEffect::set_miss`] stimmt dann schon der erste Ton, egal
-/// wo die Wiedergabe beginnt. `None` bei "Auto", bei einer Melodie als Ziel und ohne klares
-/// Ergebnis. `values` sind alle Regler. Alloziert, nicht fuer den Audio Thread.
+/// wo die Wiedergabe beginnt. `None`, wenn [`learns`] nein sagt, ohne klares Ergebnis und wenn
+/// `go_on` abbricht. `values` sind alle Regler. Alloziert, nicht fuer den Audio Thread.
 #[must_use]
-pub fn miss(left: &[f32], right: &[f32], sample_rate: f32, values: &[f32]) -> Option<f32> {
+pub fn miss(
+    left: &[f32],
+    right: &[f32],
+    sample_rate: f32,
+    values: &[f32],
+    go_on: &dyn Fn() -> bool,
+) -> Option<f32> {
+    if !learns(values) {
+        return None;
+    }
     let mut fx = Tuner::new(sample_rate);
     for (index, &v) in values.iter().enumerate() {
         fx.set_param(index, v);
-    }
-    if fx.auto() || fx.choice(GOAL) == 1 {
-        return None;
     }
     let tuning = fx.values[FINE] / 100.0;
     let mut whole = Whole::default();
     // Stille am Ende schliesst den letzten Ton ab.
     let rest = std::iter::repeat_n((&0.0, &0.0), (0.1 * sample_rate) as usize);
-    for (l, r) in left.iter().zip(right).chain(rest) {
+    for (i, (l, r)) in left.iter().zip(right).chain(rest).enumerate() {
+        if i % ASK == 0 && !go_on() {
+            return None;
+        }
         let x = [*l, *r].map(|v| sanitize(v).clamp(-MAX_INPUT, MAX_INPUT));
         if fx.hear(x) {
             fx.follow(tuning);
