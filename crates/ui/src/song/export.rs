@@ -484,6 +484,11 @@ pub trait Exporter: Send + Sync {
         progress: &ExportProgress,
     ) -> Result<Vec<PathBuf>, String>;
 
+    /// Die Rate, mit der "Ganzen Song messen" rechnet.
+    fn measure_rate(&self) -> u32 {
+        self.default_rate()
+    }
+
     /// Rendert den Mix wie [`Exporter::export`], misst ihn aber nur (ADR 0076). Es entsteht keine
     /// Datei.
     fn measure(

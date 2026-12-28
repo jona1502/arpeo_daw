@@ -183,6 +183,8 @@ fn reset_empties_the_window_even_in_bypass(cx: &mut TestAppContext) {
 struct Fake {
     seen: Mutex<Vec<ExportRequest>>,
     answer: Result<SongLoudness, String>,
+    /// Ein Hinweis, den die Messung hinterlässt.
+    note: Option<&'static str>,
 }
 
 impl Exporter for Fake {
@@ -192,6 +194,10 @@ impl Exporter for Fake {
 
     fn default_rate(&self) -> u32 {
         96_000
+    }
+
+    fn measure_rate(&self) -> u32 {
+        176_400
     }
 
     fn default_name(&self, _: &str) -> String {
@@ -212,6 +218,9 @@ impl Exporter for Fake {
         progress: &ExportProgress,
     ) -> Result<SongLoudness, String> {
         self.seen.lock().unwrap().push(request.clone());
+        if let Some(note) = self.note {
+            progress.note(note.to_owned());
+        }
         if progress.is_cancelled() {
             return Err("Abgebrochen".to_owned());
         }
@@ -230,6 +239,7 @@ fn the_whole_song_is_measured_and_grows_stale_with_the_sound(cx: &mut TestAppCon
     let fake = Arc::new(Fake {
         seen: Mutex::default(),
         answer: Ok(result),
+        note: None,
     });
     shell.update(cx, |s, _| s.set_exporter(fake.clone()));
     let whole = |cx: &mut VisualTestContext| {
@@ -243,7 +253,7 @@ fn the_whole_song_is_measured_and_grows_stale_with_the_sound(cx: &mut TestAppCon
     {
         let seen = fake.seen.lock().unwrap();
         assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0].settings.sample_rate, 96_000);
+        assert_eq!(seen[0].settings.sample_rate, 176_400);
         assert!(!seen[0].project.tracks.is_empty());
     }
     // Ein anderes Ziel ändert den Klang nicht, ein leiserer Master schon.
@@ -265,6 +275,7 @@ fn a_cancelled_measurement_leaves_the_old_result(cx: &mut TestAppContext) {
     let failing = Fake {
         seen: Mutex::default(),
         answer: Err("Der Song ist leer".to_owned()),
+        note: None,
     };
     shell.update(cx, |s, cx| {
         s.set_exporter(Arc::new(failing));
@@ -282,4 +293,25 @@ fn a_cancelled_measurement_leaves_the_old_result(cx: &mut TestAppContext) {
     assert_eq!(whole(cx), SongState::Idle);
     click(cx, "loudness-song");
     assert_eq!(whole(cx), SongState::Failed("Der Song ist leer".to_owned()));
+}
+
+/// Wie beim Export: ein abgelehntes Kabel ändert den Klang, das muss dastehen.
+#[gpui::test]
+fn notes_of_the_measurement_are_shown_like_those_of_an_export(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(false, cx);
+    let fake = Fake {
+        seen: Mutex::default(),
+        answer: Ok(SongLoudness::default()),
+        note: Some("Plugin „A“ ohne Sidechain"),
+    };
+    shell.update(cx, |s, _| s.set_exporter(Arc::new(fake)));
+    tick(&shell, cx);
+    click(cx, "loudness-song");
+    let status = shell.read_with(cx, |s, _| {
+        s.status.as_ref().map(|(text, _)| text.to_string())
+    });
+    assert_eq!(
+        status.as_deref(),
+        Some("Ganzer Song gemessen. Plugin „A“ ohne Sidechain")
+    );
 }
