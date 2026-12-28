@@ -1394,6 +1394,33 @@ mod tests {
     }
 
     #[test]
+    fn a_long_glide_stays_on_its_path() {
+        for sample_rate in [48_000.0f32, 96_000.0, 192_000.0] {
+            for (from, to) in [(36, 84), (84, 36), (60, 61)] {
+                let (from, to) = (note_to_hz(from), note_to_hz(to));
+                for seconds in [1.0f32, 10.0] {
+                    let frames = (seconds * sample_rate) as u32;
+                    let mut v = Voice::new(sample_rate);
+                    v.go_to(from, 0);
+                    v.go_to(to, frames);
+                    let octaves = (f64::from(to) / f64::from(from)).log2();
+                    let mut worst = 0.0f64;
+                    for i in 0..=frames {
+                        let freq = f64::from(v.next_freq(0.0, 0.0));
+                        let way = f64::from(i) / f64::from(frames);
+                        let ideal = f64::from(from) * (octaves * way).exp2();
+                        worst = worst.max((1_200.0 * (freq / ideal).log2()).abs());
+                    }
+                    assert!(
+                        worst < 0.01,
+                        "{sample_rate} {from} {to} {seconds}: {worst} Cent"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn punch_starts_high_and_falls_to_the_note() {
         let p = SynthParams {
             punch_semitones: 24.0,
