@@ -260,11 +260,12 @@ impl LiveLoudness {
         let samples = [0, 1].map(|c| self.meter.sample_peak(c).unwrap_or(0.0));
         let recent = self.recent.iter().copied().fold(self.step_peak, f64::max);
         let range = self.meter.loudness_range().ok();
-        let short = lufs(self.meter.loudness_shortterm());
         let momentary = lufs(self.meter.loudness_momentary());
         LiveReading {
             integrated_lufs: lufs(self.meter.loudness_global()),
-            short_term_lufs: short,
+            // Die aus den Schritten, hoechstens 40 ms alt: ebur128 summiert dafuer jedes Mal
+            // sein ganzes Fenster von 3 s, bei 192 kHz je Platz rund 5 % eines Kerns.
+            short_term_lufs: self.short,
             momentary_lufs: momentary,
             max_short_term_lufs: self.max_short,
             max_momentary_lufs: self.max_momentary,

@@ -299,7 +299,7 @@ impl LoudnessCore {
         self.trace.clear();
         self.trace_fresh = true;
         self.publish(LoudnessReading::NONE);
-        self.publish_report();
+        self.publish_report(Some(LiveReading::NONE));
         self.tap = Some(tap);
     }
 
@@ -349,27 +349,29 @@ impl LoudnessCore {
                 break;
             }
         }
-        if fed > 0 || reset {
+        // Nur einmal rechnen, beide Ausgaben bekommen dieselben Werte.
+        let live = (fed > 0 || reset).then(|| meter.reading());
+        if let Some(live) = live {
             let dropped = tap.dropped_frames().saturating_sub(self.dropped_base);
-            let reading = reading_of(meter.reading(), dropped);
             self.trace_fresh = true;
-            self.publish(reading);
+            self.publish(reading_of(live, dropped));
         }
-        if fed > 0 || reset || self.trace_fresh {
-            self.publish_report();
-        }
+        self.publish_report(live);
         fed
     }
 
     /// Stellt alle Werte bereit, den Verlauf nur, wenn ihn jemand liest und er faellig ist.
-    fn publish_report(&mut self) {
+    /// `live` fehlt ohne neue Frames, dann kommt höchstens noch der Verlauf nach.
+    fn publish_report(&mut self, live: Option<LiveReading>) {
         let Some(meter) = &self.meter else {
             return;
         };
-        let reading = meter.reading();
         let due = self.traced.is_none_or(|at| at.elapsed() >= TRACE_INTERVAL);
         let empty = self.trace.points().is_empty();
         let copy = self.trace_fresh && (empty || due && self.shared.wanted.load(Ordering::Relaxed));
+        if live.is_none() && !copy {
+            return;
+        }
         let trace: Option<Arc<[TracePoint]>> = copy.then(|| self.trace.points().into());
         if copy {
             self.trace_fresh = false;
@@ -378,9 +380,11 @@ impl LoudnessCore {
         }
         let report = self.shared.report.lock();
         let mut report = report.unwrap_or_else(PoisonError::into_inner);
-        report.reading = reading;
-        report.peak_tick = self.trace.top_tick();
-        report.distribution = *meter.distribution();
+        if let Some(reading) = live {
+            report.reading = reading;
+            report.peak_tick = self.trace.top_tick();
+            report.distribution = *meter.distribution();
+        }
         if let Some(trace) = trace {
             report.trace = trace;
         }
