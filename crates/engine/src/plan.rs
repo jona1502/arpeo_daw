@@ -1276,6 +1276,7 @@ mod tests {
             out_len: 200,
             out_from: 800,
             shape: FadeShape::Linear,
+            ..RegionFade::NONE
         };
         assert_eq!(f.gain(0), 0.0);
         assert!((f.gain(50) - 0.5).abs() < 1e-6);
@@ -1313,11 +1314,45 @@ mod tests {
             out_len: u64::MAX,
             out_from: u64::MAX,
             shape: FadeShape::EqualPower,
+            skip: u64::MAX,
+            seam_in: u64::MAX,
+            seam_out: u64::MAX,
+            seam_end: u64::MAX,
         };
         for p in [0, 1, u64::MAX - 1, u64::MAX] {
             let g = f.gain(p);
             assert!((0.0..=1.0).contains(&g), "{p}: {g}");
         }
+    }
+
+    #[test]
+    fn region_fade_skip_continues_the_clip_fades_and_seams_end_at_zero() {
+        let whole = RegionFade {
+            in_len: 1000,
+            out_len: 400,
+            out_from: 2000,
+            ..RegionFade::NONE
+        };
+        let part = RegionFade {
+            skip: 600,
+            ..whole
+        };
+        for p in [0, 1, 399, 400, 1399, 1400, 1600, 1799, 1800, 5000] {
+            assert_eq!(part.gain(p), whole.gain(p + 600), "{p}");
+        }
+        let seam = RegionFade {
+            seam_in: 100,
+            seam_out: 100,
+            seam_end: 1000,
+            ..RegionFade::NONE
+        };
+        assert!(!seam.is_none());
+        assert_eq!(seam.gain(0), 0.0);
+        assert!((seam.gain(50) - (std::f32::consts::FRAC_PI_4).sin()).abs() < 1e-6);
+        assert_eq!(seam.gain(100), 1.0);
+        assert_eq!(seam.gain(899), 1.0);
+        assert!(seam.gain(900) < 1.0);
+        assert_eq!(seam.gain(999), 0.0);
     }
 
     fn region(start: u64, len: u64, track: usize, gain: f32) -> AudioRegion {
