@@ -17,7 +17,7 @@ const ROOMY_CELL: f32 = 24.0;
 const FONT_NARROW: f32 = 10.0;
 
 /// Kürzel der eingebauten Effekte: Name, bis vier Zeichen, zwei Zeichen.
-const CODES: [(&str, &str, &str); 51] = [
+const CODES: [(&str, &str, &str); 52] = [
     ("EQ", "EQ", "EQ"),
     ("Comp", "Comp", "Co"),
     ("Sat", "Sat", "Sa"),
@@ -39,6 +39,7 @@ const CODES: [(&str, &str, &str); 51] = [
     ("V Comp", "VCmp", "VC"),
     ("Rider", "Ride", "Ri"),
     ("Multi 4", "Mul4", "M4"),
+    ("Multi 6", "Mul6", "M6"),
     ("MV Lift", "Lift", "Lf"),
     ("Maxi", "Maxi", "Mx"),
     ("Soft Clip", "Clip", "SC"),

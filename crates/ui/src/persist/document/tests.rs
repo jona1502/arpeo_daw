@@ -114,6 +114,33 @@ fn insert_values_of_tracks_and_master_round_trip() {
     assert_eq!(back.len(), 2);
 }
 
+/// Ein Projekt von vor den Reglern je Band nennt 14 Werte, der Rest steht auf der Vorgabe.
+#[test]
+fn a_multiband_stored_with_fourteen_values_keeps_the_defaults_of_the_rest() {
+    let mut assets = AssetTable::new();
+    let (mut p, id) = project(&mut assets);
+    let kind = FxKind::from_name("Multi 4").unwrap();
+    p.tracks[0].inserts[1] = Slot::Plugin {
+        name: "Multi 4".to_owned(),
+        bypass: false,
+        external: None,
+        sidechain: None,
+    };
+    let old = vec![
+        200.0, 900.0, 4000.0, -30.0, -28.0, -26.0, -24.0, 1.0, -1.0, 3.0, -3.0, 4.0, 2.0, 0.5,
+    ];
+    let stored = [InsertValues {
+        track: Some(id),
+        slot: 1,
+        effect: "Multi 4".into(),
+        values: old.clone(),
+    }];
+    let got = fx_values(&p, &stored).values((InsertOwner::Track(id), 1), kind);
+    assert_eq!(got.len(), kind.param_count());
+    assert_eq!(got[..14], old[..]);
+    assert_eq!(got[14..], crate::fx_values::defaults(kind)[14..]);
+}
+
 #[test]
 fn values_of_another_effect_in_the_slot_are_dropped() {
     let mut assets = AssetTable::new();

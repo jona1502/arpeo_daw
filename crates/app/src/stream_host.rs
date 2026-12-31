@@ -9,6 +9,8 @@
 //! Dieser Thread ist kein Audio Thread: er darf allokieren und sperren. Die Audio Callbacks
 //! laufen in Threads von cpal und unterliegen den Regeln aus dem Audio Thread.
 
+use crate::input_buffer::{Gaps, InputSize, open_with_fallback};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
@@ -347,9 +349,10 @@ impl Slot {
 /// Wiedergabe des ersten Samples, wie der Treiber sie meldet, `None` ohne Angabe.
 pub type Callback = Box<dyn FnMut(&mut [f32], Option<std::time::Duration>) + Send>;
 
-/// Der Eingabe Callback: bekommt einen Block interleaved f32 und die Zeit vom Erfassen des
-/// ersten Samples bis zum Aufruf, wie der Treiber sie meldet (`None` ohne Angabe).
-pub type InputCallback = Box<dyn FnMut(&[f32], Option<std::time::Duration>) + Send>;
+/// Der Eingabe Callback: bekommt einen Block interleaved f32, die Zeit vom Erfassen des
+/// ersten Samples bis zum Aufruf, wie der Treiber sie meldet (`None` ohne Angabe), und wie
+/// viele Frames vor dem Block bei einem Aussetzer verloren gingen.
+pub type InputCallback = Box<dyn FnMut(&[f32], Option<std::time::Duration>, usize) + Send>;
 
 /// Was tatsächlich geöffnet wurde.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -664,12 +667,19 @@ pub fn input_channel_counts(input: Option<&str>) -> Result<(Option<u16>, u16), S
 ///
 /// Der Callback läuft im Audio Thread von cpal: er darf nur in den Ring der Aufnahme schreiben
 /// (siehe [`crate::record::InputSink`]). Nur im Thread des Hosts aufrufen.
+///
+/// `buffer` sind die verlangten Frames je Block, 0 für den Standard des Geräts
+/// ([`crate::input_buffer`]). `size` merkt Aussetzer und womit der Strom wirklich lief. Lehnt das
+/// Gerät die Größe ab, öffnet er mit dem Standard. Der Callback bekommt dazu, wie viele Frames
+/// vor seinem Block verloren gingen.
 pub fn open_input<T>(
     input: Option<&str>,
     rate: Option<u32>,
+    buffer: u32,
+    size: &std::sync::Arc<InputSize>,
     need: impl FnOnce(u16) -> u16,
     make: impl FnOnce(u32, u16, u16) -> (InputCallback, T),
-    on_error: impl FnMut(cpal::Error) + Send + 'static,
+    on_error: impl FnMut(cpal::Error) + Send + Clone + 'static,
 ) -> Result<(cpal::Stream, T), String> {
     use cpal::traits::{DeviceTrait, StreamTrait};
 
@@ -698,26 +708,63 @@ pub fn open_input<T>(
         .or_else(|_| pick_format(&ranges, default, &plan(None)))?;
     let device_max = max_channels(&ranges, format.sample_rate).max(format.channels);
     let format = widen_format(&ranges, format, need(device_max));
-    let config = cpal::StreamConfig {
-        channels: format.channels,
-        sample_rate: format.sample_rate,
-        buffer_size: cpal::BufferSize::Default,
-    };
-    let (mut callback, extra) = make(format.sample_rate, format.channels, device_max);
-    let stream = device
-        .build_input_stream(
-            config,
-            move |data: &[f32], info: &cpal::InputCallbackInfo| {
-                let stamp = info.timestamp();
-                callback(data, stamp.callback.checked_duration_since(stamp.capture));
-            },
-            on_error,
-            None,
-        )
-        .map_err(|e| build_error_text(&e))?;
-    stream
-        .play()
-        .map_err(|e| format!("Stream startet nicht: {e}"))?;
+    let wished = size.next(buffer);
+    let (callback, extra) = make(format.sample_rate, format.channels, device_max);
+    let channels = usize::from(format.channels).max(1);
+    let rate = format.sample_rate;
+    let (stream, opened) = open_with_fallback(callback, wished, |frames, mut relay| {
+        set_latency(&match (kind_of(input), frames) {
+            (OutputKind::PipeWire, n) if n > 0 => latency_value(n, rate),
+            _ => String::new(),
+        });
+        let config = cpal::StreamConfig {
+            channels: format.channels,
+            sample_rate: rate,
+            buffer_size: cpal_buffer((frames > 0).then_some(frames)),
+        };
+        let mut realtime = crate::rt_priority::guard(rate);
+        // Fehler und Daten kommen aus demselben Thread, der Fehler zuerst.
+        let xrun = std::sync::Arc::new(AtomicBool::new(false));
+        let (seen, size) = (std::sync::Arc::clone(&xrun), std::sync::Arc::clone(size));
+        let mut report = on_error.clone();
+        let on_error = move |error: cpal::Error| {
+            if error.kind() == cpal::ErrorKind::Xrun {
+                seen.store(true, Ordering::Relaxed);
+                size.xrun();
+            }
+            report(error);
+        };
+        let mut gaps = Gaps::new(rate);
+        let mut origin = None;
+        let stream = device
+            .build_input_stream(
+                config,
+                move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                    // Bei kleinen Blöcken braucht auch dieser Thread Echtzeit, wie der des
+                    // Ausgangs.
+                    realtime.tick((data.len() / channels) as u32);
+                    let stamp = info.timestamp();
+                    let origin = *origin.get_or_insert(stamp.capture);
+                    let lost = gaps.block(
+                        stamp.capture.checked_duration_since(origin),
+                        data.len() / channels,
+                        xrun.swap(false, Ordering::Relaxed),
+                    );
+                    if let Some(callback) = relay.get() {
+                        let latency = stamp.callback.checked_duration_since(stamp.capture);
+                        callback(data, latency, lost);
+                    }
+                },
+                on_error,
+                None,
+            )
+            .map_err(|e| build_error_text(&e))?;
+        stream
+            .play()
+            .map_err(|e| format!("Stream startet nicht: {e}"))?;
+        Ok::<_, String>(stream)
+    })?;
+    size.opened(opened);
     Ok((stream, extra))
 }
 

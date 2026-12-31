@@ -238,8 +238,10 @@ fn a_singer_who_hears_the_song_late_gets_the_notes_late() {
         out.extend(render(&mut e, 256, 256));
     }
     let first = out.iter().position(|v| v.abs() > 0.2 * LEVEL).unwrap();
-    // Einmal vom Song bis zum Ohr, einmal vom Mikrofon bis zum Ausgang.
-    let want = notes()[0].0 as usize + 2 * latency;
+    // Einmal vom Song bis zum Ohr, einmal vom Mikrofon bis zum Ausgang. Dort wartet die Stimme
+    // nicht auf die andere Spur, es bleibt der Begrenzer (ADR 0074).
+    let limiter = demo_engine(SR as f32).0.latency_samples();
+    let want = notes()[0].0 as usize + latency + limiter;
     assert_eq!(first, want, "Latenz {latency}");
 }
 

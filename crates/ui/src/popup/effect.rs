@@ -35,6 +35,7 @@ use crate::instrument::{BUILTIN, BUILTIN_NAMES, is_instrument};
 use crate::link::{BandLevels, PitchFrame, SpectrumFrame};
 use crate::mixer::full::insert_move::SlotOrder;
 use crate::plugin_instances::{PluginInstances, PluginView};
+use crate::popup::band_window::BandWindow;
 use crate::popup::effect_cables::PluginList;
 use crate::popup::effect_fx::{KnobSet, fx_body};
 use crate::popup::effect_logic::{
@@ -171,14 +172,13 @@ impl EffectLayer {
         value
     }
 
-    /// Das oberste offene Fenster mit EQ Kurve, dessen Spektrum die Engine liefern soll.
+    /// Das oberste offene Fenster mit Kurve, dessen Spektrum die Engine liefern soll.
     pub fn spectrum_key(&self) -> Option<Key> {
-        self.windows
-            .keys()
-            .iter()
-            .rev()
-            .copied()
-            .find(|k| self.knobs.get(k).is_some_and(|set| set.plot.is_some()))
+        self.windows.keys().iter().rev().copied().find(|k| {
+            self.knobs
+                .get(k)
+                .is_some_and(|set| set.plot.is_some() || set.bands_shown())
+        })
     }
 
     /// Gibt den offenen Fenstern mit Anzeige der Absenkung den Wert, den `read` für ihren Platz
@@ -191,13 +191,39 @@ impl EffectLayer {
         }
     }
 
-    /// Liest für jedes offene Fenster die Bänder, die `read` für seinen Platz liefert. Hier
-    /// wird nichts gezeichnet: wer die Werte zeigt, meldet seine Änderung selbst.
-    pub fn tick_bands(&mut self, read: impl Fn(Key) -> Option<BandLevels>) {
+    /// Liest für jedes offene Fenster die Bänder, die `read` für seinen Platz liefert, und gibt
+    /// sie an gezeigte Bandfenster. Diese zeichnen sich nur bei einer Änderung neu.
+    pub fn tick_bands(
+        &mut self,
+        read: impl Fn(Key) -> Option<BandLevels>,
+        cx: &mut Context<Shell>,
+    ) {
         self.bands.clear();
         let open = self.windows.keys().iter();
         self.bands
             .extend(open.filter_map(|&key| Some((key, read(key)?))));
+        for &key in self.windows.keys() {
+            let set = self.knobs.get(&key).filter(|set| set.bands_shown());
+            if let Some(view) = set.and_then(|set| set.bands.as_ref()) {
+                let levels = self.bands.get(&key).copied();
+                view.update(cx, |v, cx| v.tick(levels, cx));
+            }
+        }
+    }
+
+    /// Das Bandfenster im Fenster `key`, wenn der Effekt eines hat.
+    pub fn band_window(&self, key: Key) -> Option<&Entity<BandWindow>> {
+        self.knobs.get(&key)?.bands.as_ref()
+    }
+
+    /// Wählt im gezeigten Bandfenster `key` das nächste Band, `false` ohne Bandfenster.
+    fn cycle_band(&self, key: Key, back: bool, cx: &mut Context<Shell>) -> bool {
+        let set = self.knobs.get(&key).filter(|set| set.bands_shown());
+        let Some(view) = set.and_then(|set| set.bands.as_ref()) else {
+            return false;
+        };
+        view.update(cx, |v, cx| v.cycle(back, cx));
+        true
     }
 
     /// Die Bänder im Fenster `key` vom letzten Takt, `None` ohne offenes Fenster oder Werte.
@@ -276,12 +302,18 @@ impl EffectLayer {
         if let Some(plot) = self.knobs.get(&key).and_then(|set| set.plot.as_ref()) {
             plot.update(cx, |p, cx| p.tick(frame, dt, cx));
         }
+        if let Some(view) = self.band_window(key) {
+            view.update(cx, |v, cx| v.tick_spectrum(frame, dt, cx));
+        }
     }
 
     /// Lässt die Kurve des Fensters `key` das Spektrum vergessen.
     pub fn clear_spectrum(&mut self, key: Key, cx: &mut Context<Shell>) {
         if let Some(plot) = self.knobs.get(&key).and_then(|set| set.plot.as_ref()) {
             plot.update(cx, |p, cx| p.clear_spectrum(cx));
+        }
+        if let Some(view) = self.band_window(key) {
+            view.update(cx, |v, cx| v.clear_spectrum(cx));
         }
     }
 
@@ -819,8 +851,15 @@ fn effect_window(
         Some((set, values)) => {
             let note = set.note.clone().filter(|_| set.simple().is_some());
             let source = set.loudness.as_ref().map(|l| l.read(cx).source());
+            let bands = set.bands_shown().then(|| {
+                let text = "Trennlinien, Bereich und Schwelle ziehen \u{b7} Umschalt: fein \u{b7} \
+                            Doppelklick: Vorgabe \u{b7} Tab: nächstes Band";
+                small(text, &t).into_any_element()
+            });
+            // Die Auswahl des Sidechains geht dem Hinweis zur Bedienung vor.
             let hint = note.map(IntoElement::into_any_element);
             let hint = hint.or_else(|| set.sidechain.as_ref()?.view(&t));
+            let hint = hint.or(bands);
             let hint = hint.or_else(|| Some(small(source?, &t).into_any_element()));
             (fx_body(key, set, values, &t, cx), hint)
         }
@@ -906,6 +945,11 @@ fn effect_window(
         .shadow_lg()
         .text_color(text)
         .on_key_down(cx.listener(move |shell, e: &KeyDownEvent, window, cx| {
+            let back = e.keystroke.modifiers.shift;
+            if e.keystroke.key == "tab" && shell.effects.cycle_band(key, back, cx) {
+                cx.stop_propagation();
+                return;
+            }
             if e.keystroke.key != "escape" {
                 return;
             }

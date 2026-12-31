@@ -542,8 +542,32 @@ const LOOKS: &[(&str, Look)] = &[
                 ("Band 4", &["4"]),
                 ("Trennung", &["Trenn 1", "Trenn 2", "Trenn 3"]),
                 ("Kompressor", &["Ratio", "Tempo"]),
-                (OUTPUT, &["Mix"]),
+                (OUTPUT, &["Mix", "Output"]),
             ],
+            // Je Band neun Regler, die Baender stehen als Spalten nebeneinander.
+            narrow: true,
+            simple: simple(&[
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
+        "Multi 6",
+        Look {
+            width: Some(Width::Large),
+            // Die erweiterte Ansicht ist das Bandfenster (ADR 0095). Diese eine Karte hält nur den
+            // allgemeinen Aufbau klein.
+            groups: &[(
+                "Regler",
+                &[
+                    "Trenn 1", "Trenn 2", "Trenn 3", "1", "2", "3", "4", "5", "6", "Ratio",
+                    "Tempo", "Mix", "Output",
+                ],
+            )],
             simple: simple(&[
                 ("1 Schwelle", "Band 1"),
                 ("2 Schwelle", "Band 2"),
@@ -1517,8 +1541,37 @@ mod tests {
                 vec![("Zeit", 3), (OUTPUT, 1)],
             ]
         );
-        assert_eq!(titles("Multi 4")[0].len(), 4);
+        assert_eq!(
+            titles("Multi 4")[0],
+            [band(0), band(1), band(2), band(3)].map(|(t, _)| (t, 1))
+        );
         assert_eq!(titles("Kanal E")[0].len(), 4);
+    }
+
+    #[test]
+    fn multi_6_shows_the_split_bands_in_the_simple_view() {
+        let kind = FxKind::from_name("Multi 6").unwrap();
+        let simple = Plan::of(kind).simple.unwrap();
+        let shown: Vec<_> = simple
+            .knobs
+            .iter()
+            .map(|&(i, label)| (kind.param(i).unwrap().name, label))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]
+        );
+        // Ein gestelltes freies Band traegt die Marke am Umschalter.
+        let mut values: Vec<f32> = (0..kind.param_count())
+            .map(|i| kind.param(i).unwrap().default_value())
+            .collect();
+        values[46] = -6.0;
+        assert_eq!(simple.noted(&values), ["5 Bereich"]);
     }
 
     #[test]
