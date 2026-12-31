@@ -439,14 +439,93 @@ fn activate_keeps_the_entered_path_and_links() {
     let entered = text.replace(layout.bin_link().to_str().unwrap(), "/eingegeben/arpeo");
     std::fs::write(&desktop, entered).unwrap();
 
-    stage(&layout, &bundle(&t, "0.3.0"), &v("0.3.0")).unwrap();
-    assert_eq!(starts(&layout), "0.2.0", "Ablegen schaltet nicht um");
-    activate(&layout, &v("0.3.0")).unwrap();
+    upgrade(&layout, &bundle(&t, "0.3.0"), &v("0.3.0")).unwrap();
 
     assert_eq!(starts(&layout), "0.3.0");
     assert_eq!(layout.previous(), Some(v("0.2.0")));
     let text = std::fs::read_to_string(desktop).unwrap();
     assert!(text.contains("Exec=\"/eingegeben/arpeo\" %f"), "{text}");
+}
+
+/// Ein Release darf neue Dateien bringen. Sie kommen an und gehen mit der Version wieder.
+#[test]
+fn every_file_of_the_bundle_arrives_and_leaves_again() {
+    for from_the_app in [false, true] {
+        let t = Tmp::new();
+        let layout = t.layout();
+        installed(&t, "0.2.0");
+        let new = bundle(&t, "0.3.0");
+        write(&new.join("bin/extra-helfer"), "#!/bin/sh\n", 0o755);
+        write(&new.join("share/arpeo/neu/preset.json"), "{}", 0o644);
+        write(
+            &new.join("share/arpeo/neu/werkzeug.sh"),
+            "#!/bin/sh\n",
+            0o755,
+        );
+        if from_the_app {
+            upgrade(&layout, &new, &v("0.3.0")).unwrap();
+        } else {
+            install(&layout, &new, &v("0.3.0")).unwrap();
+        }
+
+        let dir = layout.version_dir(&v("0.3.0"));
+        let mode = |file: &str| {
+            std::fs::metadata(dir.join(file))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode("bin/extra-helfer"), 0o755);
+        assert_eq!(mode("share/arpeo/neu/preset.json"), 0o644);
+        assert_eq!(mode("share/arpeo/neu/werkzeug.sh"), 0o755);
+        let preset = layout.prefix.join("share/arpeo/neu/preset.json");
+        assert_eq!(std::fs::read_to_string(&preset).unwrap(), "{}");
+
+        // Zurück: die Vorversion kennt die Dateien nicht.
+        rollback(&layout).unwrap();
+        assert!(preset.symlink_metadata().is_err(), "kein toter Link");
+        assert!(!layout.prefix.join("share/arpeo").exists());
+        // Und vorwärts in eine Version ohne sie.
+        install(&layout, &new, &v("0.3.0")).unwrap();
+        installed(&t, "0.4.0");
+        assert!(preset.symlink_metadata().is_err());
+    }
+}
+
+#[test]
+fn an_upgrade_never_goes_back() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    installed(&t, "0.2.0");
+    installed(&t, "0.4.0");
+
+    upgrade(&layout, &bundle(&t, "0.3.0"), &v("0.3.0")).unwrap();
+
+    assert_eq!(layout.current(), Some(v("0.4.0")));
+    assert_eq!(layout.previous(), Some(v("0.2.0")));
+}
+
+#[test]
+fn an_interrupted_upgrade_leaves_a_startable_arpeo() {
+    for crash in [true, false] {
+        for n in 0.. {
+            let t = Tmp::new();
+            let layout = t.layout();
+            installed(&t, "0.2.0");
+            let new = bundle(&t, "0.9.0");
+            let hit = broken_at(n, crash, |step| {
+                let _ = upgrade_with(&layout, &new, &v("0.9.0"), step);
+            });
+            let now = starts(&layout);
+            assert!(now == "0.2.0" || now == "0.9.0", "Schritt {n}: {now}");
+            upgrade(&layout, &new, &v("0.9.0")).unwrap();
+            assert_eq!(starts(&layout), "0.9.0", "Schritt {n}");
+            if !hit {
+                break;
+            }
+        }
+    }
 }
 
 #[test]
