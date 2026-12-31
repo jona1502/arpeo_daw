@@ -42,6 +42,8 @@ pub struct TitleBarProps<'a> {
     pub load: LoadView,
     /// Beschriftungen für Undo und Redo im Menü Edit.
     pub history: HistoryLabels,
+    /// Marke oder Fortschritt des Updaters, neben den Fensterknöpfen.
+    pub update: Option<gpui::AnyElement>,
 }
 
 /// Ob das Fenster seine Dekoration selbst zeichnet. Nur dann gibt es eigene Fensterknöpfe und
@@ -70,6 +72,7 @@ pub fn view(
                     &registry,
                     &props.history,
                     &props.chrome.recent,
+                    props.chrome.update_version.as_deref(),
                     &t,
                     cx,
                 ))
@@ -187,6 +190,8 @@ pub fn view(
         .border_color(Hsla::from(t.border))
         .text_color(Hsla::from(t.text))
         .child(content)
+        // Außerhalb des abgeschnittenen Bereichs, damit sie nie aus dem Bild rutscht.
+        .children(props.update)
         .when(csd, |bar| bar.child(window_buttons(&t, cx)))
 }
 

@@ -37,11 +37,12 @@ use crate::commands::{
     TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO, TRACK_ADD_MIDI, TRACK_ADD_SEND, TRACK_COLLAPSE_ALL,
     TRACK_DELETE, TRACK_DUPLICATE, TRACK_EXPAND_ALL, TRACK_RENAME, TRACK_SETTINGS, TRANSPORT_PAUSE,
     TRANSPORT_PLAY, TRANSPORT_STOP, TRANSPORT_TOGGLE_LOOP, TRANSPORT_TOGGLE_PLAY,
-    TRANSPORT_TOGGLE_PUNCH, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY,
-    VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG, VIEW_PIANO_ROLL,
-    VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS,
-    VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
-    VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
+    TRANSPORT_TOGGLE_PUNCH, UPDATE_CHECK, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION,
+    VIEW_HISTORY, VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG,
+    VIEW_PIANO_ROLL, VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW,
+    VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE,
+    VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS,
+    default_registry,
 };
 use crate::design::{COMPACT_BELOW, FONT_LABEL, TIGHT_BELOW, TITLEBAR_H, TRANSPORT_H};
 use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target, timeline_shown};
@@ -987,6 +988,9 @@ mod track_input;
 #[cfg(test)]
 mod track_input_tests;
 mod tune;
+mod updates;
+#[cfg(test)]
+mod updates_tests;
 #[cfg(test)]
 mod voice_pad_tests;
 
@@ -1199,6 +1203,7 @@ pub struct Shell {
     lane_params_of: Option<(u64, u64)>,
     /// Projektdatei, gespeicherter Stand und laufende Abläufe, siehe [`project`].
     files: ProjectFiles,
+    updates: updates::UpdateHost,
     /// Die Zahl des Vorzählers über der Seite.
     count_in: count_in::CountInHost,
     /// MIDI Zuweisungen und Lernen, siehe [`midi_learn`].
@@ -1621,6 +1626,7 @@ impl Shell {
             lane_params: Arc::default(),
             lane_params_of: None,
             files: ProjectFiles::new(),
+            updates: updates::UpdateHost::default(),
             midi_learn: midi_learn::MidiLearn::default(),
             count_in: count_in::CountInHost::default(),
             _poller: poller,
@@ -1691,6 +1697,7 @@ impl Shell {
         self.poll_audio_settings(cx);
         changed |= self.project_tick(now, cx);
         changed |= self.plugin_tick(cx);
+        changed |= self.update_tick(cx);
         let expired = self
             .status
             .as_ref()
@@ -2894,8 +2901,12 @@ impl Shell {
             return;
         }
         let theme = self.theme;
+        let mut registry = default_registry();
+        if !self.updates_active() {
+            registry = registry.without(UPDATE_CHECK);
+        }
         let palette = cx.new(|cx| {
-            let mut palette = Palette::new(default_registry(), cx);
+            let mut palette = Palette::new(registry, cx);
             palette.set_theme(theme);
             palette
         });
@@ -2959,13 +2970,19 @@ impl Shell {
         self.close_palette(window, cx);
         self.close_shortcuts(window, cx);
         let (theme, prefs, plugins) = (self.theme, self.prefs.clone(), self.plugin_port.clone());
-        let view = cx.new(|cx| SettingsWindow::new(prefs, plugins, theme, cx));
+        let updates = self.update_info();
+        let view =
+            cx.new(|cx| SettingsWindow::new(prefs, plugins, theme, cx).with_updates(updates));
         let sub = cx.subscribe_in(
             &view,
             window,
             |shell, _view, event: &SettingsEvent, window, cx| match event {
                 SettingsEvent::Dismiss => shell.close_settings(window, cx),
                 SettingsEvent::Changed(change) => shell.on_setting_changed(change, cx),
+                SettingsEvent::CheckUpdates => {
+                    shell.close_settings(window, cx);
+                    shell.run_command(UPDATE_CHECK, cx);
+                }
                 SettingsEvent::OpenAudio => {
                     shell.close_settings(window, cx);
                     shell.run_command(AUDIO_SETTINGS, cx);
@@ -2996,6 +3013,7 @@ impl Shell {
                 self.set_theme_mode(self.mode, cx);
             }
             Change::AutoBpm(on) => self.chrome.auto_bpm = *on,
+            Change::UpdateCheck(on) => self.update_consent_changed(*on),
             // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher, die
             // Unterspuren bei jeder Aufnahme.
             Change::BpmAnswer(_) | Change::WarpImport(_) | Change::RecordLayers(_) => {}
@@ -3229,6 +3247,7 @@ impl Shell {
             }
             TOOLS_DETECT_TEMPO => self.detect_tempo_of_selection(cx),
             TOOLS_SAVE_AUDIO_LOG => self.save_audio_log(cx),
+            UPDATE_CHECK => self.start_update_check(true, cx),
             EDIT_CAPTURE_MIDI => self.capture_midi(cx),
             RECORD_MASTER_TOGGLE => self.toggle_record_master(cx),
             FILE_LOAD_DEMO => self.file_command(FileCommand::Demo, cx),
@@ -4532,11 +4551,15 @@ impl Shell {
             || self.export.dialog.is_some()
             || self.relink.dialog.is_some()
             || self.audio_settings.view().is_some()
+            || self.updates_dialog_open()
     }
 
     /// Der Fokus des obersten offenen Fensters. Alle Fenster liegen auf derselben Ebene, das
     /// zuletzt gezeichnete liegt oben, daher die umgekehrte Reihenfolge von `render`.
     fn top_modal_focus(&self, cx: &App) -> Option<FocusHandle> {
+        if let Some(focus) = self.update_dialog_focus() {
+            return Some(focus);
+        }
         if let Some((dialog, _)) = &self.relink.dialog {
             return Some(dialog.read(cx).focus_handle(cx));
         }
@@ -4713,6 +4736,7 @@ impl Render for Shell {
             self.open_bpm_dialog(paths, window, cx);
         }
         self.run_file_requests(window, cx);
+        self.run_update_requests(window, cx);
         self.show_lost_takes(window, cx);
         if let Some(content) = self.export.requested.take()
             && self.export.dialog.is_none()
@@ -4740,6 +4764,7 @@ impl Render for Shell {
             undo: self.state.history().undo_label(),
             redo: self.state.history().redo_label(),
         };
+        let update_mark = self.update_mark(&t, cx);
         let titlebar = titlebar::view(
             TitleBarProps {
                 chrome: &self.chrome,
@@ -4748,6 +4773,7 @@ impl Render for Shell {
                 meter: &self.state.meter,
                 load: self.load.shown(),
                 history,
+                update: update_mark,
             },
             window,
             cx,
@@ -4815,6 +4841,7 @@ impl Render for Shell {
         let export_dialog = self.export.dialog.as_ref().map(|(d, _)| d.clone());
         let missing_dialog = self.missing_dialog();
         let count = self.count_in_overlay(&t);
+        let update_dialog = self.update_dialog(&t, cx);
         // Die Palette liegt neben dem Shell Kontext, damit die Leertaste dort Text bleibt.
         let root = div()
             .key_context("Shell")
@@ -5034,6 +5061,7 @@ impl Render for Shell {
             .children(transpose_dialog.map(|d| deferred(d).with_priority(5)))
             .children(export_dialog.map(|d| deferred(d).with_priority(5)))
             .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
+            .children(update_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)
             .children(input_menu)
             .children(insert_menu)

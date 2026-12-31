@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use super::menu::{Menu, MenuItem, shortcut_text};
-use crate::commands::{CommandRegistry, EDIT_REDO, EDIT_UNDO, FILE_OPEN};
+use crate::commands::{CommandRegistry, EDIT_REDO, EDIT_UNDO, FILE_OPEN, UPDATE_CHECK};
 use crate::design::{FIELD_RADIUS, FONT_STATUS, TITLEBAR_H};
 use crate::shell::{FileCommand, Shell};
 use crate::theme::Theme;
@@ -36,6 +36,7 @@ pub fn view(
     registry: &CommandRegistry,
     labels: &HistoryLabels,
     recent: &[PathBuf],
+    update_version: Option<&str>,
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> gpui::Anchored {
@@ -44,6 +45,8 @@ pub fn view(
         .items()
         .iter()
         .enumerate()
+        // Ohne aktiven Updater gibt es den Eintrag nicht.
+        .filter(|(_, item)| update_version.is_some() || **item != MenuItem::Command(UPDATE_CHECK))
         .map(|(ix, item)| match *item {
             MenuItem::Separator => div()
                 .h(px(1.0))
@@ -57,10 +60,14 @@ pub fn view(
             MenuItem::Command(id) => {
                 let info = registry.get(id);
                 let title = info.map_or(id.as_str(), |i| i.title);
-                let keys = info
-                    .and_then(|i| i.default_keys.first())
-                    .map(|k| shortcut_text(k))
-                    .unwrap_or_default();
+                let keys = match (id, update_version) {
+                    // Die laufende Version steht daneben.
+                    (UPDATE_CHECK, Some(version)) => version.to_owned(),
+                    _ => info
+                        .and_then(|i| i.default_keys.first())
+                        .map(|k| shortcut_text(k))
+                        .unwrap_or_default(),
+                };
                 let (label, enabled) = match id {
                     EDIT_UNDO => match &labels.undo {
                         Some(what) => (format!("{title}: {what}"), true),

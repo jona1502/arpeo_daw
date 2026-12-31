@@ -13,7 +13,9 @@
 //! zuerst, höchstens 50, ADR 0094),
 //! sowie `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
-//! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll.
+//! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll, `update_check`
+//! (`on`, `off`, leer heißt noch nicht gefragt), `update_checked` (Sekunden seit 1970 der letzten
+//! Suche) und `update_skip` (übersprungene Version).
 //! Fehlt ein Schlüssel oder ist er leer, gilt der Standard. Zeilen unbekannter Schlüssel bleiben
 //! beim Schreiben erhalten. Pfade mit Zeilenumbruch, relative und solche mit
 //! Leerraum am Rand lassen sich in einer Zeile nicht sicher ablegen und werden nicht geschrieben.
@@ -191,6 +193,13 @@ pub struct UiConf {
     pub advanced_effects: Option<bool>,
     /// Die Piano Roll spielt angeklickte Noten (`note_audition=on` oder `off`), `None` heißt ja.
     pub note_audition: Option<bool>,
+    /// Beim Start nach Updates suchen (`update_check=on` oder `off`), `None` heißt noch nicht
+    /// gefragt.
+    pub update_check: Option<bool>,
+    /// Zeitpunkt der letzten Suche (`update_checked=`, Sekunden seit 1970).
+    pub update_checked: Option<u64>,
+    /// Übersprungene Version (`update_skip=0.2.0`).
+    pub update_skip: Option<String>,
     /// Zeilen mit Schlüsseln, die diese Version nicht kennt. Sie bleiben beim Schreiben erhalten,
     /// damit eine ältere Version Einstellungen einer neueren nicht löscht.
     pub extra: Vec<String>,
@@ -310,6 +319,20 @@ pub fn parse(text: &str) -> Loaded {
             }
             "note_audition" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| &mut c.note_audition);
+            }
+            "update_check" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| &mut c.update_check);
+            }
+            "update_checked" => match (value, value.parse::<u64>()) {
+                ("", _) => loaded.conf.update_checked = None,
+                (_, Ok(secs)) => loaded.conf.update_checked = Some(secs),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf Zeile {line_no}: \"update_checked\" ist eine Zahl oder leer, \
+                     übergangen"
+                )),
+            },
+            "update_skip" => {
+                loaded.conf.update_skip = (!value.is_empty()).then(|| value.to_owned());
             }
             "overview_strip" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| &mut c.overview_strip);
@@ -554,6 +577,20 @@ pub fn render(conf: &UiConf) -> String {
     }
     if let Some(on) = conf.note_audition {
         text.push_str(&format!("note_audition={}\n", switch(on)));
+    }
+    if let Some(on) = conf.update_check {
+        text.push_str(&format!("update_check={}\n", switch(on)));
+    }
+    if let Some(secs) = conf.update_checked {
+        text.push_str(&format!("update_checked={secs}\n"));
+    }
+    // Ein Zeilenumbruch ergäbe eine zweite Zeile mit fremdem Schlüssel.
+    if let Some(version) = conf
+        .update_skip
+        .as_ref()
+        .filter(|v| !v.contains(['\n', '\r']))
+    {
+        text.push_str(&format!("update_skip={version}\n"));
     }
     if let Some(db) = conf.click_db {
         text.push_str(&format!("click_db={db}\n"));
@@ -935,6 +972,30 @@ mod file_prefs {
 
         fn set_note_audition(&self, on: bool) {
             self.update(|conf| conf.note_audition = Some(on));
+        }
+
+        fn update_check(&self) -> Option<bool> {
+            self.conf.borrow().update_check
+        }
+
+        fn set_update_check(&self, on: bool) {
+            self.update(|conf| conf.update_check = Some(on));
+        }
+
+        fn update_checked_at(&self) -> Option<u64> {
+            self.conf.borrow().update_checked
+        }
+
+        fn set_update_checked_at(&self, secs: u64) {
+            self.update(|conf| conf.update_checked = Some(secs));
+        }
+
+        fn update_skipped(&self) -> Option<String> {
+            self.conf.borrow().update_skip.clone()
+        }
+
+        fn set_update_skipped(&self, version: &str) {
+            self.update(|conf| conf.update_skip = Some(version.to_owned()));
         }
 
         fn audio_log_minutes(&self) -> u32 {
@@ -1443,6 +1504,24 @@ mod tests {
             assert_eq!((loaded.conf, loaded.warnings.len()), (conf, 0));
         }
         assert_eq!(parse("advanced_effects=halb\n").warnings.len(), 1);
+    }
+
+    #[test]
+    fn the_update_settings_round_trip() {
+        for on in [true, false] {
+            let conf = UiConf {
+                update_check: Some(on),
+                update_checked: Some(1_700_000_000),
+                update_skip: Some("0.2.0".to_owned()),
+                ..UiConf::default()
+            };
+            let loaded = parse(&render(&conf));
+            assert_eq!((loaded.conf, loaded.warnings.len()), (conf, 0));
+        }
+        let empty = parse("update_check=\nupdate_checked=\nupdate_skip=\n");
+        assert_eq!((empty.conf, empty.warnings.len()), (UiConf::default(), 0));
+        assert_eq!(parse("update_check=halb\n").warnings.len(), 1);
+        assert_eq!(parse("update_checked=gestern\n").warnings.len(), 1);
     }
 
     #[test]

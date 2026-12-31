@@ -99,6 +99,8 @@ pub struct ChromeState {
     pub popup: Option<TransportPopup>,
     /// Zuletzt benutztes Raster, damit Einrasten nach dem Ausschalten es wiederherstellt.
     pub last_grid: Snap,
+    /// Die laufende Version, nur mit aktivem Updater: dann gibt es den Menüeintrag.
+    pub update_version: Option<String>,
 }
 
 impl ChromeState {
@@ -106,6 +108,7 @@ impl ChromeState {
     pub fn new(audio: AudioInfo) -> Self {
         Self {
             open_menu: None,
+            update_version: None,
             project_name: PLACEHOLDER_PROJECT_NAME.to_owned(),
             unsaved: false,
             recent: Vec::new(),

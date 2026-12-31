@@ -573,6 +573,8 @@ fn main() {
             file_search: Arc::new(FsFileSearch::default()),
             open_requests,
             on_ready: update.on_ready(),
+            // Noch nicht angebunden, bis dahin sind Updates aus.
+            updater: Arc::new(rustdaw_ui::update::NoUpdater),
         },
     );
     update.finish(opened.open_file().as_deref());

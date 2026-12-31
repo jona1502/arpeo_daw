@@ -69,6 +69,12 @@ impl CommandRegistry {
         self.commands.iter().find(|c| c.id == id)
     }
 
+    /// Das Register ohne den Befehl `id`.
+    pub fn without(mut self, id: CommandId) -> Self {
+        self.commands.retain(|c| c.id != id);
+        self
+    }
+
     /// Alle Befehle in stabiler Reihenfolge (Registrierung).
     pub fn all(&self) -> &[CommandInfo] {
         &self.commands
@@ -233,9 +239,12 @@ pub const RECORD_MASTER_TOGGLE: CommandId = CommandId("record.master_toggle");
 /// Kennung: die letzten Minuten des Audio Loggers sichern (ADR 0030).
 pub const TOOLS_SAVE_AUDIO_LOG: CommandId = CommandId("tools.save_audio_log");
 
+/// Kennung: nach Updates suchen, nur mit aktivem Updater angeboten.
+pub const UPDATE_CHECK: CommandId = CommandId("tools.check_updates");
+
 /// Das Register mit allen Befehlen, die es heute gibt. Ein neuer Befehl ist eine Zeile.
 pub fn default_registry() -> CommandRegistry {
-    const DEFAULTS: [CommandInfo; 74] = [
+    const DEFAULTS: [CommandInfo; 75] = [
         CommandInfo {
             id: TRANSPORT_TOGGLE_PLAY,
             title: "Wiedergabe starten oder stoppen",
@@ -559,6 +568,12 @@ pub fn default_registry() -> CommandRegistry {
             title: "MIDI erfassen",
             category: "Bearbeiten",
             default_keys: &["ctrl-shift-m"],
+        },
+        CommandInfo {
+            id: UPDATE_CHECK,
+            title: "Nach Updates suchen",
+            category: "Einstellungen",
+            default_keys: &[],
         },
         CommandInfo {
             id: TOOLS_SAVE_AUDIO_LOG,

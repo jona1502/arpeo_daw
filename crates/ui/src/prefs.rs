@@ -105,6 +105,18 @@ pub trait Preferences {
     fn note_audition(&self) -> bool;
     /// Merkt den Schalter "Noten anhören" der Piano Roll.
     fn set_note_audition(&self, on: bool);
+    /// Ob beim Start nach Updates gesucht wird, `None` heißt noch nie gefragt.
+    fn update_check(&self) -> Option<bool>;
+    /// Merkt die Antwort.
+    fn set_update_check(&self, on: bool);
+    /// Wann zuletzt gesucht wurde, in Sekunden seit 1970.
+    fn update_checked_at(&self) -> Option<u64>;
+    /// Merkt den Zeitpunkt der Suche.
+    fn set_update_checked_at(&self, secs: u64);
+    /// Die übersprungene Version.
+    fn update_skipped(&self) -> Option<String>;
+    /// Merkt die übersprungene Version.
+    fn set_update_skipped(&self, version: &str);
 }
 
 /// Speicher nur im Arbeitsspeicher: Vorgabe ohne app, Mock Engine und Tests.
@@ -131,12 +143,18 @@ pub struct MemoryPreferences {
     advanced_effects: Cell<bool>,
     note_audition: Cell<bool>,
     row_heights: RefCell<HashMap<PathBuf, String>>,
+    update_check: Cell<Option<bool>>,
+    update_checked: Cell<Option<u64>>,
+    update_skipped: RefCell<Option<String>>,
 }
 
 impl Default for MemoryPreferences {
     fn default() -> Self {
         Self {
             row_heights: RefCell::default(),
+            update_check: Cell::default(),
+            update_checked: Cell::default(),
+            update_skipped: RefCell::default(),
             bpm: Cell::new(None),
             favorites: RefCell::new(Vec::new()),
             recent: RefCell::new(Vec::new()),
@@ -330,6 +348,30 @@ impl Preferences for MemoryPreferences {
         self.note_audition.set(on);
     }
 
+    fn update_check(&self) -> Option<bool> {
+        self.update_check.get()
+    }
+
+    fn set_update_check(&self, on: bool) {
+        self.update_check.set(Some(on));
+    }
+
+    fn update_checked_at(&self) -> Option<u64> {
+        self.update_checked.get()
+    }
+
+    fn set_update_checked_at(&self, secs: u64) {
+        self.update_checked.set(Some(secs));
+    }
+
+    fn update_skipped(&self) -> Option<String> {
+        self.update_skipped.borrow().clone()
+    }
+
+    fn set_update_skipped(&self, version: &str) {
+        *self.update_skipped.borrow_mut() = Some(version.to_owned());
+    }
+
     fn audio_log_minutes(&self) -> u32 {
         self.audio_log.get()
     }
@@ -397,6 +439,20 @@ mod tests {
         };
         prefs.set_click_settings(quiet);
         assert_eq!(prefs.click_settings(), quiet);
+    }
+
+    #[test]
+    fn memory_preferences_keep_the_update_settings() {
+        let prefs = MemoryPreferences::default();
+        assert_eq!(prefs.update_check(), None, "noch nie gefragt");
+        assert_eq!(prefs.update_checked_at(), None);
+        assert_eq!(prefs.update_skipped(), None);
+        prefs.set_update_check(false);
+        prefs.set_update_checked_at(1_700_000_000);
+        prefs.set_update_skipped("0.2.0");
+        assert_eq!(prefs.update_check(), Some(false));
+        assert_eq!(prefs.update_checked_at(), Some(1_700_000_000));
+        assert_eq!(prefs.update_skipped().as_deref(), Some("0.2.0"));
     }
 
     #[test]

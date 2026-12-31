@@ -81,6 +81,7 @@ pub mod transport;
 pub mod transpose_dialog;
 pub mod tune;
 pub mod tune_melody;
+pub mod update;
 pub mod voice_pad;
 pub mod widgets;
 
@@ -275,6 +276,7 @@ pub fn run_with_detector(
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
             on_ready: None,
+            updater: Arc::new(update::NoUpdater),
         },
     );
 }
@@ -332,6 +334,8 @@ pub struct Ports {
     /// Läuft einmal, wenn das Fenster mit seinem ersten Bild steht. Scheitert das Öffnen, endet
     /// dann das Programm: nach einem Update kommt so die alte Version zurück.
     pub on_ready: Option<Box<dyn FnOnce()>>,
+    /// Suche, Download und Neustart für Updates (siehe [`update::Updater`]).
+    pub updater: Arc<dyn update::Updater>,
 }
 
 impl Default for Ports {
@@ -362,6 +366,7 @@ impl Default for Ports {
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
             on_ready: None,
+            updater: Arc::new(update::NoUpdater),
         }
     }
 }
@@ -398,6 +403,7 @@ pub fn run_with_ports(
         file_search,
         open_requests,
         on_ready,
+        updater,
     } = ports;
     application()
         .with_assets(assets::Assets)
@@ -446,6 +452,7 @@ pub fn run_with_ports(
                         shell.set_chain_store(chains);
                         shell.set_project_store(store);
                         shell.set_file_search(file_search);
+                        shell.set_updater(updater, cx);
                         shell
                     });
                     shell.update(cx, |shell, cx| {

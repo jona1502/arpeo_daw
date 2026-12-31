@@ -13,11 +13,11 @@ use crate::commands::{
     FILE_SAVE, FILE_SAVE_AS, HELP_SHORTCUTS, RECORD_MASTER_TOGGLE, SETTINGS_OPEN,
     TOOLS_DETECT_TEMPO, TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO, TRACK_ADD_MIDI, TRACK_ADD_SEND,
     TRACK_COLLAPSE_ALL, TRACK_DELETE, TRACK_DUPLICATE, TRACK_EXPAND_ALL, TRACK_RENAME,
-    TRACK_SETTINGS, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY, VIEW_METERING,
-    VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG, VIEW_TOGGLE_BOTTOM_DOCK,
-    VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK,
-    VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK,
-    VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS,
+    TRACK_SETTINGS, UPDATE_CHECK, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY,
+    VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG,
+    VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS,
+    VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
+    VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS,
 };
 
 /// Ein Menü der Titelleiste.
@@ -152,6 +152,7 @@ impl Menu {
                 Command(SETTINGS_OPEN),
                 Separator,
                 Command(HELP_SHORTCUTS),
+                Command(UPDATE_CHECK),
             ],
         }
     }
@@ -469,6 +470,16 @@ mod tests {
                 .items()
                 .contains(&MenuItem::Command(crate::commands::RECORD_MASTER_TOGGLE))
         );
+    }
+
+    #[test]
+    fn tools_offers_the_update_search_and_the_palette_can_drop_it() {
+        use crate::commands::UPDATE_CHECK;
+        let entry = MenuItem::Command(UPDATE_CHECK);
+        assert!(Menu::Tools.items().contains(&entry));
+        let without = default_registry().without(UPDATE_CHECK);
+        assert!(without.get(UPDATE_CHECK).is_none());
+        assert_eq!(without.all().len(), default_registry().all().len() - 1);
     }
 
     #[test]
