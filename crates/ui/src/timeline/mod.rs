@@ -12,6 +12,7 @@
 
 pub mod actions;
 pub mod arrange;
+pub mod autofade;
 pub mod autolane;
 pub mod autolane_edit;
 pub mod autorec;
