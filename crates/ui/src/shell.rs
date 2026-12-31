@@ -3298,7 +3298,7 @@ impl Shell {
             }
             MixerEdit::MoveEffect(e) => {
                 self.after_effect_move(&e, cx);
-                self.state.record(e);
+                self.state.record(*e);
             }
             MixerEdit::Master(e) => self.state.record(e),
             MixerEdit::Output(e) => self.state.record(e),
