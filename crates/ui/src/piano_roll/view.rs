@@ -98,6 +98,8 @@ mod drag;
 mod header;
 mod keys;
 mod lanes;
+#[cfg(test)]
+mod looped_tests;
 mod mouse;
 mod paint;
 mod playhead;
@@ -130,6 +132,7 @@ use super::geometry::{
     y_to_pitch_clamped, y_to_velocity,
 };
 use super::ghosts::{Ghost, GhostSettings, visible};
+use super::looped::{PassView, loop_hint};
 use super::notes::{Grid, sort_notes};
 use super::ruler::{RULER_H, bar_phase, clip_position};
 use super::scale::ScaleSetting;
@@ -225,11 +228,26 @@ struct Open {
     /// Beginn des nächsten Clips der Spur ab dem Clipanfang, so weit kann der Clip wachsen.
     limit: Option<Tick>,
     color: Option<Rgb>,
+    /// Gesetzt bei einer Schleife: gezeigt wird ein Durchlauf, `start` und `length` sind seine.
+    looped: Option<PassView>,
     /// Aktuelle Noten, sortiert. Während eines Zugs die Vorschau.
     notes: Vec<Note>,
 }
 
 impl Open {
+    /// Der Abspielkopf, wie die Aufnahme ihn gegen `start` und `length` rechnet.
+    fn folded(&self, playhead: Tick) -> Tick {
+        self.looped.map_or(playhead, |view| view.folded(playhead))
+    }
+
+    /// Der Abspielkopf ab Beginn des gezeigten Clips oder Durchlaufs.
+    fn position(&self, playhead: Tick) -> Option<Tick> {
+        match self.looped {
+            Some(view) => view.position(playhead),
+            None => clip_position(playhead, self.start),
+        }
+    }
+
     /// Bis hierhin kann der Clip wachsen.
     fn room(&self) -> Tick {
         self.limit.unwrap_or(Tick(u64::MAX)).max(self.length)
@@ -434,20 +452,25 @@ impl PianoRollView {
         self.band = None;
         self.clip_drag = None;
         self.hover_note = None;
-        let mut midi = clip.and_then(|(track, clip)| match clip.content {
-            ClipContent::Midi { mut notes } => {
-                sort_notes(&mut notes);
-                Some(Open {
-                    track,
-                    clip: clip.id,
-                    start: clip.start,
-                    length: clip.length,
-                    limit: None,
-                    color: clip.color,
-                    notes,
-                })
+        let mut midi = clip.and_then(|(track, clip)| {
+            let looped = PassView::of(&clip);
+            match clip.content {
+                ClipContent::Midi { mut notes } => {
+                    sort_notes(&mut notes);
+                    Some(Open {
+                        track,
+                        clip: clip.id,
+                        start: looped.map_or(clip.start, |v| v.origin()),
+                        length: looped.map_or(clip.length, |v| v.pass),
+                        // Eine Schleife wächst nicht mit den Noten.
+                        limit: looped.map(|v| v.pass),
+                        color: clip.color,
+                        looped,
+                        notes,
+                    })
+                }
+                ClipContent::Audio { .. } => None,
             }
-            ClipContent::Audio { .. } => None,
         });
         let same = matches!((&self.open, &midi), (Some(a), Some(b)) if a.track == b.track && a.clip == b.clip);
         // Eine gerade gesetzte Note ist noch nicht gemeldet: im selben Clip bleibt sie in der Hand,
@@ -502,7 +525,7 @@ impl PianoRollView {
     /// Wie lang der offene Clip höchstens werden kann, siehe [`super::wiring::clip_limit`]. Gilt bis
     /// zum nächsten [`PianoRollView::set_clip`].
     pub fn set_limit(&mut self, limit: Option<Tick>) {
-        if let Some(open) = self.open.as_mut() {
+        if let Some(open) = self.open.as_mut().filter(|o| o.looped.is_none()) {
             open.limit = limit;
         }
     }
@@ -723,7 +746,9 @@ impl PianoRollView {
         let limit = open.and_then(|open| open.limit.map(|limit| limit.max(open.length)));
         let over = over_limit(notes, limit);
         if over > 0 {
-            cx.emit(PianoRollEvent::Hint(room_hint(over)));
+            let looped = open.is_some_and(|o| o.looped.is_some());
+            let hint = if looped { loop_hint } else { room_hint };
+            cx.emit(PianoRollEvent::Hint(hint(over)));
         }
     }
 
@@ -822,7 +847,8 @@ impl Render for PianoRollView {
             clip_len: open.length,
             clip_start: open.start,
             tempo: self.tempo.clone(),
-            playhead: clip_position(self.transport.playhead, open.start),
+            playhead: open.position(self.transport.playhead),
+            resizable: open.looped.is_none(),
             handle_active: self.hover_edge || self.clip_drag.is_some(),
             step_cursor: self.step_mode.then(|| self.step.cursor()),
             pressed: {
