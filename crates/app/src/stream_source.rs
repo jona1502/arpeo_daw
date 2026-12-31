@@ -246,7 +246,7 @@ mod tests {
         // 24 000 Frames, alle Durchläufe teilen sich einen Strom.
         add_clip(&mut p, 0, 1, (0, 3840, 480), 0.0);
         p.tracks[0].clips[0].loop_len = Some(rustdaw_model::Tick(960));
-        let render = |threshold: f64| {
+        let render = |threshold: f64, from: u64, frames: usize| {
             let l = loaded(&path, threshold);
             let plan = build_plan(1, SR, &p, &[], |a| l.source(a));
             assert_eq!(plan.regions.len(), 4);
@@ -254,10 +254,12 @@ mod tests {
             let (mut e, mut tx) = demo_engine(SR as f32);
             tx.send(Command::SetMaster(1.0)).unwrap();
             tx.set_plan(Box::new(plan)).unwrap();
-            e.render(&mut [0.0; 2]);
+            tx.send(Command::Seek { tick: from }).unwrap();
+            // Der Strom wird erst nach der Überblendung zum neuen Plan gestellt.
+            e.render(&mut [0.0; 2 * 4096]);
             std::thread::sleep(Duration::from_millis(300));
             tx.send(Command::Play).unwrap();
-            let mut out = vec![0.0f32; 2 * 95_000];
+            let mut out = vec![0.0f32; 2 * frames];
             for b in out.chunks_mut(2 * 256) {
                 e.render(b);
                 // Etwa in Echtzeit, der Lese Thread braucht Zeit für seine Suchen.
@@ -265,11 +267,18 @@ mod tests {
             }
             out
         };
-        let mem = render(100.0);
-        let streamed = render(1.0);
-        assert!(mem.iter().map(|v| v.abs()).sum::<f32>() > 100.0);
-        let first = mem.iter().zip(&streamed).position(|(a, b)| a != b);
-        assert_eq!(first, None, "first difference (sample index)");
+        // Vom Anfang, und mitten im zweiten Durchlauf hinter dem Kopf der Schleife: dort darf kein
+        // späterer Durchlauf den gemeinsamen Strom wegholen.
+        for (from, frames) in [(0, 95_000), (1660, 50_000)] {
+            let mem = render(100.0, from, frames);
+            let streamed = render(1.0, from, frames);
+            assert!(mem.iter().map(|v| v.abs()).sum::<f32>() > 100.0);
+            let first = mem.iter().zip(&streamed).position(|(a, b)| a != b);
+            assert_eq!(
+                first, None,
+                "first difference from tick {from} (sample index)"
+            );
+        }
         std::fs::remove_dir_all(dir).ok();
     }
 
