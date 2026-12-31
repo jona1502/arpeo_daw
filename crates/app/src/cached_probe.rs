@@ -58,6 +58,10 @@ impl<P> CachedProbe<P> {
 }
 
 impl<P: AudioProbe> AudioProbe for CachedProbe<P> {
+    fn mono_copy(&self, path: &Path, side: u16) -> Result<PathBuf, String> {
+        self.inner.mono_copy(path, side)
+    }
+
     fn probe(&self, path: &Path) -> Result<AudioInfo, ProbeError> {
         // Ohne Cache, oder wenn die Datei keinen Schlüssel hat (fehlt), meldet `inner` selbst.
         let Some((cache, key)) = self
