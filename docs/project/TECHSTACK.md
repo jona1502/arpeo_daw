@@ -154,6 +154,13 @@ Abhängigkeiten gehen nur nach unten. dsp, io und analysis dürfen nichts von ui
 * Dauertest für 30 Minuten mit 64 Spuren in der nächtlichen CI
 * Status gewählt
 
+### Updater
+* minisign-verify 0.3.2, MIT, ohne weitere Abhängigkeiten, gepflegt von Frank Denis, dem Autor von minisign (geprüft am 2027-01-01). Prüft nur, signieren kann sie nicht, die privaten Schlüssel bleiben beim Programm `minisign` (ADR 0100)
+* sha2 0.11.3, MIT oder Apache 2.0, RustCrypto, schon über gpui in der Lockdatei, für die Prüfsumme des Archivs
+* Keine HTTP, TLS oder Archiv Bibliothek: Laden übernimmt das System `curl`, Entpacken `zstd` und `tar`, beide als eigene Prozesse
+* Nur unter Linux gebaut
+* Status gewählt
+
 ### Lieferkette und Veröffentlichung
 * Cargo deny für Lizenzen und Sicherheit, dazu automatische Updates von Abhängigkeiten
 * Paketierung als PKGBUILD für das AUR und als Tarball, Flatpak ist nicht geplant
@@ -167,7 +174,7 @@ Abhängigkeiten gehen nur nach unten. dsp, io und analysis dürfen nichts von ui
 Drei Gruppen.
 
 ### Unkritisch
-MIT, Apache 2.0, BSD, ISC und Zlib. Das gilt für gpui, cpal, rtrb, arc swap, rubato, midir, clack, rustix, libloading, slotmap, uuid, serde, zip, fundsp, dasp, realfft, rustfft, ebur128, tracing, criterion, proptest, insta und dawproject.
+MIT, Apache 2.0, BSD, ISC und Zlib. Das gilt für gpui, cpal, rtrb, arc swap, rubato, midir, clack, rustix, libloading, slotmap, uuid, serde, minisign-verify, sha2, zip, fundsp, dasp, realfft, rustfft, ebur128, tracing, criterion, proptest, insta und dawproject.
 
 ### Mit Auflagen
 * symphonia, MPL 2.0, Dateiebene Copyleft
@@ -218,3 +225,4 @@ Unter welcher Lizenz soll rustdaw selbst stehen. Davon hängen Zeit Dehnung, Tem
 * 18.12.2026 `engine` hängt von `model` ab (Pfad Abhängigkeit im Workspace, keine neue externe), für `PointCurve::shape`, die gemeinsame Kurvenformel von Referenz und Engine (ADR 0040 Schritt 2). `model` hat selbst keine Abhängigkeiten, die Richtung bleibt nach unten
 * 22.12.2026 `model` hängt von serde ab, `app` zusätzlich von serde_json (beide MIT oder Apache 2.0, gepflegt, schon über gpui in der Lockdatei), für die Projektdatei (ADR 0056)
 * 24.12.2026 Standard MIDI Dateien mit eigener Umsetzung in `io` statt einer Bibliothek (ADR 0069)
+* 01.01.2027 `app` hängt unter Linux von minisign-verify 0.3.2 (MIT) und sha2 0.11.3 (MIT oder Apache 2.0, schon in der Lockdatei) ab, für den Updater, vom Nutzer freigegeben (ADR 0100)
