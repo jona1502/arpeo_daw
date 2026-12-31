@@ -1,4 +1,6 @@
-# Vorschläge zur Zustimmung durch Spur A
+# Vorschläge zum Datenmodell
+
+> Verlauf aus der Zeit, als zwei Personen am Projekt arbeiteten. Seit dem 31.12.2026 ist keine zweite Zustimmung mehr nötig.
 
 Stand 17.12.2026. Alles hier ändert `model` oder `protocol` und braucht deshalb beide Personen (siehe [CLAUDE.md](../../CLAUDE.md)). Die fünf neuen Vorschläge sind ADRs im Status "Vorschlag", jeweils mit Typ Skizzen, Folgen für Engine, Oberfläche und Undo, einem PR Schnitt und offenen Fragen an Spur A. Die Offenen Punkte stehen am Ende jedes ADR. Die Reihenfolge unten ist die vorgeschlagene Priorität.
 

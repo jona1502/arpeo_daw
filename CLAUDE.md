@@ -2,7 +2,7 @@
 
 Produktname: Arpeo, Code heißt weiter rustdaw.
 
-DAW in Rust für Linux (Arch, CachyOS), gebaut von zwei Personen in zwei Spuren.
+DAW in Rust für Linux (Arch, CachyOS), gebaut von einer Person. Die Arbeit ist nach Themen in zwei Spuren geteilt.
 
 ## Pflichtlektüre vor jeder Arbeit
 
@@ -18,7 +18,6 @@ Bei Widerspruch gilt [ORCHESTRA.md](docs/project/ORCHESTRA.md) für das Vorgehen
 * Audio Thread: keine Allokation, keine Sperren, keine Dateizugriffe, keine Ausgabe, keine Panics
 * Neue Abhängigkeiten nur aus [TECHSTACK.md](docs/project/TECHSTACK.md), vorher Version, Lizenz und Pflege mit `cargo info` prüfen
 * Keine GPL Abhängigkeiten, solange die Lizenz von rustdaw offen ist
-* Änderungen an den Crates `model` und `protocol` brauchen die Zustimmung beider Personen
 * Ein Branch pro Aufgabe von `main`, Pull Requests auf `main`, kein Squash, kein direkter Push
 * Conventional Commits, eine logische Änderung pro Commit, Test Commit vor Code Commit
 * Nur im Umfang des aktuellen Meilensteins arbeiten

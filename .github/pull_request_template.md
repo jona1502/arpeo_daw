@@ -23,7 +23,7 @@
 - [ ] Audio Thread frei von Allokation, Sperren, Dateizugriff, Ausgabe und Panics
 - [ ] Neue `unsafe` Blöcke begründet und kommentiert, sonst keine
 - [ ] Neue Abhängigkeiten mit Version, Lizenz und Pflegezustand begründet
-- [ ] Änderung an `model` oder `protocol`, dann Zustimmung beider Personen
+- [ ] Änderung an `model` oder `protocol`, alte Projekte laden weiter
 - [ ] Commits sauber, Conventional Commits, kein Squash
 
 ## Offen

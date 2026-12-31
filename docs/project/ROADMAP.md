@@ -1,6 +1,6 @@
 # rustdaw Roadmap
 
-Neue Fassung für ein Team aus zwei Personen. Stand Dezember 2026.
+Neue Fassung, ursprünglich für zwei Personen geschrieben. Seit dem 31.12.2026 arbeitet eine Person allein, die Spuren A und B sind seitdem nur noch Themen. Stand Dezember 2026.
 
 rustdaw soll eine moderne DAW für Linux werden, die das Beste aus FL Studio, Ableton Live, Studio One (heute unter dem Namen Fender Studio Pro) und Pro Tools vereint. Sie soll schnell Ideen festhalten, sauber aufnehmen und schneiden, live spielbar sein und am Ende fertige Musik ausgeben. Lokal, ohne Anmeldung und ohne Cloud Zwang.
 
@@ -73,7 +73,7 @@ Zuständig für alles, was man sieht und bedient.
 ### Gemeinsame Verträge
 * Crate model für Projektdaten, Parameter und IDs
 * Crate protocol für Befehle von der Oberfläche zur Engine und Ereignisse zurück
-* Änderungen an diesen beiden Crates gehen nur per Pull Request mit Zustimmung beider
+* Änderungen an diesen beiden Crates gehen nur per Pull Request
 * Spur B entwickelt gegen eine Mock Engine, Spur A gegen ein Test Harness und Offline Rendering, damit keiner auf den anderen warten muss
 * Unfertige Funktionen laufen hinter Feature Flags, damit main immer startbar bleibt
 

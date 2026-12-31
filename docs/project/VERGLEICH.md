@@ -122,7 +122,7 @@ Die Zahlen zählen Zeilen, nicht den Wert. FL Studio und Logic Pro haben in jede
 | --- | --- | --- | --- | --- | --- | --- |
 | Step Sequencer | ja [F6] | ja [L19] | teilweise | Fest 3 Klänge (Kick, Snare, Hat) und 16 Steps, `ui/step_grid.rs`, `engine/engine.rs` | hoch | groß |
 | Beat im Song hören und exportieren | ja [F9] | ja [L18] | fehlt | Das Muster schweigt, sobald der Song Clips hat, und fehlt im Export (`engine/engine.rs`, `app/export/render.rs`). "Add to Song" ist ein Platzhalter | hoch | groß |
-| Mehrere Patterns | ja [F6] | ja, Pattern Regionen [L18] | fehlt | `ui/beat/editor.rs` nennt den Grund, ADR 0016 wartet auf beide Personen | hoch | groß |
+| Mehrere Patterns | ja [F6] | ja, Pattern Regionen [L18] | fehlt | `ui/beat/editor.rs` nennt den Grund, ADR 0016 ist noch nicht entschieden | hoch | groß |
 | Pattern Länge und eigene Länge je Zeile | ja, 1 bis 512 Steps [F6] | ja, je Zeile [L19] | fehlt | `STEPS = 16` in `engine/engine.rs` | hoch | mittel |
 | Beat Seite mit Zeitleiste | ja, Playlist [F9] | ja ° | in Arbeit | Branch "Beat Seite mit Zeitleiste" | hoch | groß |
 | Eigene Samples auf Beat Zeilen | ja [F6] | ja [L20] | fehlt | Feld zeigt "Kein Sample", `ui/pages/beat.rs` | hoch | mittel |
@@ -358,11 +358,11 @@ Die Zahlen zählen Zeilen, nicht den Wert. FL Studio und Logic Pro haben in jede
 
 ## Was wir machen sollten
 
-Drei Stufen, darin nach Nutzen geordnet. "Zustimmung" heißt, dass sich `model` oder `protocol` ändert und beide Personen zustimmen müssen. Wo noch kein Entwurf vorliegt, ist die Angabe eine Einschätzung.
+Drei Stufen, darin nach Nutzen geordnet. "Datenmodell" heißt, dass sich `model` oder `protocol` ändert. Wo noch kein Entwurf vorliegt, ist die Angabe eine Einschätzung.
 
 ### Jetzt: ein ganzer Song aus Beat und Stimme
 
-| Nr | Was | Nutzen | Aufwand | Zustimmung |
+| Nr | Was | Nutzen | Aufwand | Datenmodell |
 | --- | --- | --- | --- | --- |
 | 1 | Patterns im Projekt, mit eigenen Samples, Velocity, Länge und Swing (ADR 0016) | Der Beat landet im Song und im Export, ohne das bleibt Arpeo ein Aufnahmegerät | groß | ja, `model` und `protocol` |
 | 2 | Sampler Spur und Klang der eingebauten Instrumente abschließen | Eigene 808 und Melodien ohne fremdes Plugin | mittel | ja, beide Branches ändern `model` |
@@ -378,7 +378,7 @@ Drei Stufen, darin nach Nutzen geordnet. "Zustimmung" heißt, dass sich `model` 
 
 ### Danach: schneller arbeiten und besser klingen
 
-| Nr | Was | Nutzen | Aufwand | Zustimmung |
+| Nr | Was | Nutzen | Aufwand | Datenmodell |
 | --- | --- | --- | --- | --- |
 | 12 | Kleines Paket mitgelieferter Sounds, eigene oder frei lizenzierte | Wer startet, hat sofort Kick, Snare, Hats und 808 | groß, vor allem Inhalt und Recht | nein |
 | 13 | Drum Pads mit Choke Gruppen und Loops auf Tasten legen | Samples zerschneiden und neu spielen | groß | ja, `model` |
@@ -396,9 +396,9 @@ Drei Stufen, darin nach Nutzen geordnet. "Zustimmung" heißt, dass sich `model` 
 
 ### Später: große Themen
 
-| Nr | Was | Nutzen | Aufwand | Zustimmung |
+| Nr | Was | Nutzen | Aufwand | Datenmodell |
 | --- | --- | --- | --- | --- |
-| 25 | Rechnen auf mehreren Kernen (ADR 0053 Teil 2) | Große Songs mit vielen Plugins ohne Einfrieren, bei Aussetzern vorziehen | groß | ja, laut ADR beide Personen |
+| 25 | Rechnen auf mehreren Kernen (ADR 0053 Teil 2) | Große Songs mit vielen Plugins ohne Einfrieren, bei Aussetzern vorziehen | groß | ja |
 | 26 | Warp Marker und Groove Vorlagen | Freie Aufnahmen genau ins Raster, Gefühl aus einem Loop übernehmen | groß | ja, `model` |
 | 27 | Ad Libs und Doppel an die Hauptstimme anpassen | Gestapelte Stimmen klingen wie eine | groß | nein, wenn eine neue Datei entsteht |
 | 28 | Stems trennen, lokal und ohne Netz | Remixe und Übungsspuren aus fertigen Songs | groß | nein, aber neue Abhängigkeit und Modell mit passender Lizenz |
