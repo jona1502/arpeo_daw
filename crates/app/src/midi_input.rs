@@ -786,9 +786,16 @@ mod tests {
             fake.opened.lock().unwrap().as_slice(),
             ["Keys:Keys MIDI 1 20:0"]
         );
+        let before = Instant::now();
         assert!(fake.send(&[0x90, 64, 90]));
         assert!(fake.send(&[0x80, 64, 0]));
-        assert_eq!(hub.take_played(), [(64, 90), (64, 0)]);
+        let after = Instant::now();
+        // Die Ankunftszeit entsteht im MIDI Thread, nicht beim Abholen.
+        std::thread::sleep(Duration::from_millis(5));
+        let played = hub.take_played();
+        assert!(played.iter().all(|&(_, _, at)| before <= at && at <= after));
+        let notes: Vec<_> = played.iter().map(|&(p, v, _)| (p, v)).collect();
+        assert_eq!(notes, [(64, 90), (64, 0)]);
         assert_eq!(hub.take_played(), [], "nur einmal");
         let mut out = vec![0.0f32; 2 * 64];
         engine.render(&mut out); // leert den Ring ohne Plan, ohne Absturz

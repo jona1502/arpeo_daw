@@ -4598,7 +4598,12 @@ mod tests {
         assert_eq!(probe.targets(), [vec![1, 3], vec![]]);
         probe.push_played(60, 100);
         probe.push_played(60, 0);
-        assert_eq!(s.take_played_notes(), [(60, 100), (60, 0)]);
+        let played: Vec<_> = s
+            .take_played_notes()
+            .into_iter()
+            .map(|(pitch, velocity, _)| (pitch, velocity))
+            .collect();
+        assert_eq!(played, [(60, 100), (60, 0)]);
         assert_eq!(s.take_played_notes(), []);
     }
 

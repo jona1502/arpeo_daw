@@ -31,6 +31,7 @@ pub mod midi_files;
 pub mod midi_take;
 pub mod new_track;
 pub mod pads;
+pub mod position_trail;
 pub mod page_logic;
 pub mod peak_levels;
 pub mod playhead;
