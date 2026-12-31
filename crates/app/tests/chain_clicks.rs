@@ -130,6 +130,7 @@ fn single(effect: &str) -> Chain {
     chain.effects.truncate(1);
     chain.effects[0].effect = effect.into();
     chain.effects[0].values.clear();
+    chain.effects[0].bypass = false;
     chain
 }
 
@@ -209,6 +210,7 @@ fn factory_chains_run_without_a_click() {
                 for (index, value) in (0..).zip(values_of(kind, &effect.values)) {
                     inserts.set_param(slot, index, value);
                 }
+                inserts.set_bypass(slot, effect.bypass);
             }
             let (mut left, mut right) = (input.clone(), input.clone());
             for (l, r) in left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK)) {

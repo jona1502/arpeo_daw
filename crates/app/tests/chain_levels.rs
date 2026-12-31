@@ -24,6 +24,7 @@ fn through(chain: &Chain, input: &[f32]) -> (Vec<f32>, Vec<f32>) {
         for (index, value) in (0..).zip(values_of(kind, &effect.values)) {
             assert!(inserts.set_param(slot, index, value), "{}", effect.effect);
         }
+        inserts.set_bypass(slot, effect.bypass);
     }
     let latency = inserts.latency();
     let mut left = input.to_vec();

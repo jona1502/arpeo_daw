@@ -209,9 +209,9 @@ fn occupied_slots_ask_first_and_undo_restores_effects_and_knobs(cx: &mut TestApp
     assert!(!t.is_open());
     let chain = factory()[0].chain();
     assert_eq!(t.slots(), effects(&chain));
-    // Platz B trägt wieder einen EQ, jetzt mit den Werten der Kette.
-    let eq = crate::fx_presets::values_of(EQ, &chain.effects[1].values);
-    assert_eq!(t.values(1, EQ), eq);
+    // Hinter Tune und Denoise trägt Platz C den EQ der Kette.
+    let eq = crate::fx_presets::values_of(EQ, &chain.effects[2].values);
+    assert_eq!(t.values(2, EQ), eq);
 
     t.act(|s, cx| s.undo(cx));
     assert_eq!(t.slots(), ["Comp", "EQ"]);
@@ -220,8 +220,8 @@ fn occupied_slots_ask_first_and_undo_restores_effects_and_knobs(cx: &mut TestApp
     assert_eq!(t.engine(1, EQ), some(&old.1));
     t.act(|s, cx| s.redo(cx));
     assert_eq!(t.slots(), effects(&chain));
-    assert_eq!(t.values(1, EQ), eq);
-    assert_eq!(t.engine(1, EQ), some(&eq));
+    assert_eq!(t.values(2, EQ), eq);
+    assert_eq!(t.engine(2, EQ), some(&eq));
 }
 
 /// Ein Controller geht in sechs Schritten von 0 auf `to`, so holt er jeden Regler darunter ab.
