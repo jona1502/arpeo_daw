@@ -1159,8 +1159,8 @@ impl BridgeCore {
     }
 
     /// Setzt die Spur (Index der Plan Spur), die der MIDI Eingang spielt.
-    pub fn set_live_target(&self, track: Option<usize>) {
-        self.midi.set_target(track);
+    pub fn set_live_targets(&self, tracks: &[usize]) {
+        self.midi.set_targets(tracks);
     }
 
     /// Sieht nach dem MIDI Port (siehe [`MidiHub::poll`]).
@@ -2292,8 +2292,8 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow().live_note(live_of(msg));
     }
 
-    fn set_live_target(&mut self, track: Option<usize>) {
-        self.core.borrow().set_live_target(track);
+    fn set_live_targets(&mut self, tracks: &[usize]) {
+        self.core.borrow().set_live_targets(tracks);
     }
 
     fn take_played_notes(&mut self) -> Vec<(u8, u8)> {

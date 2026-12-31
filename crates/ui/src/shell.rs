@@ -78,7 +78,7 @@ use crate::history::{
 use crate::history_panel::{history_panel, reveal_current};
 use crate::instrument::{INSTRUMENT_SLOT, SoundChange, is_instrument};
 use crate::link::{EngineLink, Landing};
-use crate::live_route::{LiveRouter, target_of};
+use crate::live_route::{LiveRouter, live_targets, target_of};
 use crate::master_loudness::{LoudnessPoll, MasterLoudness};
 use crate::meter::MeterState;
 use crate::metering_view::MeteringView;
@@ -700,8 +700,8 @@ impl ShellState {
     }
 
     /// Setzt die Spur, die ein MIDI Eingang spielt (ADR 0045).
-    pub fn set_live_target(&mut self, track: Option<usize>) {
-        self.link.set_live_target(track);
+    pub fn set_live_targets(&mut self, tracks: &[usize]) {
+        self.link.set_live_targets(tracks);
     }
 
     /// Die Noten, die ein MIDI Eingang gespielt hat (Tonhöhe, Anschlag, 0 beim Loslassen).
@@ -886,8 +886,10 @@ pub struct Shell {
     capture_epoch: Instant,
     /// Ziel der Live Noten (ADR 0045).
     live: LiveRouter,
+    /// Angehörte Noten der Piano Roll, getrennt, damit sie die gespielten nicht abschneiden.
+    heard: LiveRouter,
     /// Die Spur, die der Engine zuletzt als Ziel des MIDI Eingangs gemeldet wurde.
-    midi_target: Option<Option<usize>>,
+    midi_target: Option<Vec<usize>>,
     mode: ThemeMode,
     theme: Theme,
     state: ShellState,
@@ -1316,6 +1318,7 @@ impl Shell {
             capture: CaptureRing::new(),
             capture_epoch: Instant::now(),
             live: LiveRouter::new(),
+            heard: LiveRouter::new(),
             midi_target: None,
             chrome: ChromeState::new(AudioInfo::mock()),
             audio_settings: AudioHost::default(),
@@ -3400,37 +3403,55 @@ impl Shell {
         });
     }
 
-    /// Spielt eine live gespielte Note auf der Ziel Spur (ADR 0045): die Spur der geöffneten
-    /// Piano Roll, sonst die gewählte MIDI Spur.
+    /// Spielt eine live gespielte Note auf den Ziel Spuren (ADR 0045, ADR 0081): die scharfen
+    /// MIDI Spuren, sonst die Spur der geöffneten Piano Roll, sonst die gewählte MIDI Spur.
     fn play_live_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
-        let target = target_of(
-            page.project(),
+        let project = page.project();
+        let targets = live_targets(
+            project,
             self.piano.read(cx).open_track(),
             page.selected_track(),
         );
-        let msgs = self
-            .live
-            .note(self.song_page.read(cx).project(), target, pitch, velocity);
-        for msg in msgs {
+        for msg in self.live.note(project, &targets, pitch, velocity) {
             self.state.live_note(msg);
         }
     }
 
-    /// Meldet der Engine das Ziel des MIDI Eingangs (bei Änderung) und nimmt die Noten, die er
-    /// gespielt hat, in den Erfassen Ring auf (ADR 0045, ADR 0044).
-    fn sync_midi(&mut self, cx: &mut Context<Self>) {
+    /// Spielt eine angehörte Note: sie bleibt auf der Spur der Piano Roll (ADR 0045), auch wenn
+    /// eine andere scharf ist.
+    fn play_heard_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
         let project = page.project();
         let target = target_of(
             project,
             self.piano.read(cx).open_track(),
             page.selected_track(),
+        );
+        let msgs = self
+            .heard
+            .note(project, target.as_slice(), pitch, velocity);
+        for msg in msgs {
+            self.state.live_note(msg);
+        }
+    }
+
+    /// Meldet der Engine die Ziele des MIDI Eingangs (bei Änderung) und nimmt die Noten, die er
+    /// gespielt hat, in den Erfassen Ring auf (ADR 0045, ADR 0044).
+    fn sync_midi(&mut self, cx: &mut Context<Self>) {
+        let page = self.song_page.read(cx);
+        let project = page.project();
+        let targets: Vec<usize> = live_targets(
+            project,
+            self.piano.read(cx).open_track(),
+            page.selected_track(),
         )
-        .and_then(|id| project.tracks.iter().position(|t| t.id == id));
-        if self.midi_target != Some(target) {
-            self.midi_target = Some(target);
-            self.state.set_live_target(target);
+        .into_iter()
+        .filter_map(|id| project.tracks.iter().position(|t| t.id == id))
+        .collect();
+        if self.midi_target.as_ref() != Some(&targets) {
+            self.state.set_live_targets(&targets);
+            self.midi_target = Some(targets);
         }
         for (pitch, velocity) in self.state.take_played_notes() {
             self.record_live_note(pitch, velocity, cx);

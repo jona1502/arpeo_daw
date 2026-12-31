@@ -282,11 +282,11 @@ pub trait EngineLink: 'static {
         let _ = msg;
     }
 
-    /// Setzt die Spur (Index in `Project::tracks`), die ein MIDI Eingang spielt, `None` ohne
+    /// Setzt die Spuren (Indizes in `Project::tracks`), die ein MIDI Eingang spielt, leer ohne
     /// Ziel. Die Oberfläche ruft es bei jeder Änderung auf, der MIDI Thread liest es selbst
     /// (ADR 0045). Wer keinen MIDI Eingang hat, ignoriert es (Voreinstellung).
-    fn set_live_target(&mut self, track: Option<usize>) {
-        let _ = track;
+    fn set_live_targets(&mut self, tracks: &[usize]) {
+        let _ = tracks;
     }
 
     /// Die Noten, die ein MIDI Eingang seit dem letzten Aufruf gespielt hat (Tonhöhe, Anschlag,
@@ -360,7 +360,7 @@ mod recording {
         loop_ranges: Vec<Option<(Tick, Tick)>>,
         monitors: Vec<(usize, bool)>,
         live: Vec<LiveMsg>,
-        targets: Vec<Option<usize>>,
+        targets: Vec<Vec<usize>>,
         played: Vec<(u8, u8)>,
         controls: Vec<ControlMove>,
         claimed: Vec<MidiControl>,
@@ -435,8 +435,8 @@ mod recording {
             self.0.borrow_mut().reductions.push((target, db));
         }
 
-        /// Die Aufrufe von `set_live_target` in Reihenfolge.
-        pub(crate) fn targets(&self) -> Vec<Option<usize>> {
+        /// Die Aufrufe von `set_live_targets` in Reihenfolge.
+        pub(crate) fn targets(&self) -> Vec<Vec<usize>> {
             self.0.borrow().targets.clone()
         }
 
@@ -566,8 +566,8 @@ mod recording {
             self.0.borrow_mut().live.push(msg);
         }
 
-        fn set_live_target(&mut self, track: Option<usize>) {
-            self.0.borrow_mut().targets.push(track);
+        fn set_live_targets(&mut self, tracks: &[usize]) {
+            self.0.borrow_mut().targets.push(tracks.to_vec());
         }
 
         fn take_played_notes(&mut self) -> Vec<(u8, u8)> {

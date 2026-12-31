@@ -3,7 +3,8 @@
 //! `midir` ruft seinen Callback in einem eigenen Thread, der Audio Thread kommt nicht vor. Der
 //! Callback liest Noten, "alle Noten aus" und die Regler der Tastatur, legt sie über denselben
 //! [`LiveSlot`] wie das Tastaturklavier in den Live Noten Ring der Engine und meldet sie der
-//! Oberfläche für den Erfassen Ring (ADR 0044). Das Ziel setzt die Oberfläche in einen Atomic.
+//! Oberfläche für den Erfassen Ring (ADR 0044). Die Ziele setzt die Oberfläche in
+//! Atomics, auch mehrere zugleich (ADR 0081).
 //!
 //! Regler, die einem Regler der Oberfläche zugewiesen sind, gehen statt an das Instrument in die
 //! [`ControlSurface`] (ADR 0071).
@@ -13,7 +14,7 @@
 //! Statuszeile und verbindet bei Rückkehr neu. Der Zugriff auf das Gerät steckt hinter
 //! [`MidiBackend`], Tests nehmen einen falschen Port und öffnen nie ein echtes Gerät.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,8 +24,49 @@ use rustdaw_engine::LiveNote;
 use crate::bridge::{LiveSlot, push_live};
 use crate::midi_surface::ControlSurface;
 
-/// Wert von [`MidiHub::set_target`] ohne Ziel.
-pub const NO_TARGET: usize = usize::MAX;
+/// Wörter von [`LiveTargets`], reicht für 512 Spuren.
+const TARGET_WORDS: usize = 8;
+
+/// Ein Stand der Ziele: ein Bit je Plan Spur.
+type TargetSet = [u64; TARGET_WORDS];
+
+/// Die Spuren, die der Eingang spielt. Die Oberfläche schreibt, der MIDI Thread liest ohne
+/// Sperre. Liest er mitten in einer Änderung, gleicht die nächste Nachricht das aus.
+#[derive(Debug, Default)]
+pub struct LiveTargets([AtomicU64; TARGET_WORDS]);
+
+impl LiveTargets {
+    /// Ersetzt die Ziele durch `tracks` (Indizes der Plan Spuren).
+    pub fn set(&self, tracks: &[usize]) {
+        let mut set = TargetSet::default();
+        for &track in tracks {
+            if let Some(word) = set.get_mut(track / 64) {
+                *word |= 1 << (track % 64);
+            }
+        }
+        for (slot, word) in self.0.iter().zip(set) {
+            slot.store(word, Ordering::Relaxed);
+        }
+    }
+
+    fn load(&self) -> TargetSet {
+        std::array::from_fn(|i| self.0[i].load(Ordering::Relaxed))
+    }
+}
+
+/// Die Spuren eines Stands, aufsteigend.
+fn tracks_in(set: TargetSet) -> impl Iterator<Item = usize> {
+    (0..TARGET_WORDS * 64).filter(move |track| set[track / 64] & (1 << (track % 64)) != 0)
+}
+
+/// Das Ausklingen der Spuren in `set`, mit ihren verstellten Reglern in Ruhe.
+fn released(set: TargetSet, turned: [bool; REST.len()]) -> impl Iterator<Item = LiveNote> {
+    tracks_in(set).flat_map(move |track| {
+        let rest = REST.iter().zip(turned).filter(|(_, turned)| *turned);
+        std::iter::once(LiveNote::all_off(track))
+            .chain(rest.map(move |(&(number, value), _)| LiveNote::control(track, number, value)))
+    })
+}
 
 /// So oft sieht der Hub nach, ob der Port noch da ist.
 const CHECK_EVERY: Duration = Duration::from_secs(2);
@@ -144,14 +186,14 @@ impl MidiBackend for NoMidi {
     }
 }
 
-/// Verteilt die Nachrichten eines Ports: an die Engine, mit dem Ziel der Oberfläche, und an die
+/// Verteilt die Nachrichten eines Ports: an die Engine, mit den Zielen der Oberfläche, und an die
 /// Oberfläche selbst.
 pub struct MidiRouter {
     slot: LiveSlot,
-    target: Arc<AtomicUsize>,
+    targets: Arc<LiveTargets>,
     played: SyncSender<(u8, u8)>,
-    /// Die Spur, die zuletzt Noten bekam.
-    last: Option<usize>,
+    /// Die Spuren, die zuletzt Noten bekamen.
+    last: TargetSet,
     /// Welche Regler aus [`REST`] dort nicht in Ruhe sind.
     turned: [bool; REST.len()],
     /// Die zugewiesenen Regler der Oberfläche.
@@ -159,14 +201,14 @@ pub struct MidiRouter {
 }
 
 impl MidiRouter {
-    /// Router, der in `slot` schreibt, das Ziel aus `target` liest und gespielte Noten
+    /// Router, der in `slot` schreibt, die Ziele aus `targets` liest und gespielte Noten
     /// (Tonhöhe, Anschlag, 0 beim Loslassen) in `played` meldet.
-    pub fn new(slot: LiveSlot, target: Arc<AtomicUsize>, played: SyncSender<(u8, u8)>) -> Self {
+    pub fn new(slot: LiveSlot, targets: Arc<LiveTargets>, played: SyncSender<(u8, u8)>) -> Self {
         Self {
             slot,
-            target,
+            targets,
             played,
-            last: None,
+            last: TargetSet::default(),
             turned: [false; REST.len()],
             surface: Arc::default(),
         }
@@ -179,55 +221,54 @@ impl MidiRouter {
         self
     }
 
-    /// Die Ereignisse für die Engine zu dieser Nachricht. Wechselt das Ziel, klingt zuerst die
-    /// alte Spur aus. Ohne Ziel bekommt die Engine nichts.
+    /// Die Ereignisse für die Engine zu dieser Nachricht, für jedes Ziel. Spuren, die keines mehr
+    /// sind, klingen zuerst aus. Ohne Ziel bekommt die Engine nichts.
     pub fn route(&mut self, msg: MidiMsg) -> Vec<LiveNote> {
-        let target = self.target.load(Ordering::Relaxed);
-        let target = (target != NO_TARGET).then_some(target);
-        let mut out = Vec::new();
-        if target != self.last {
-            out.extend(self.release());
-            self.last = target;
+        let now = self.targets.load();
+        let dropped: TargetSet = std::array::from_fn(|i| self.last[i] & !now[i]);
+        let mut out: Vec<LiveNote> = released(dropped, self.turned).collect();
+        // Bleibt keine Spur, fängt die neue mit Reglern in Ruhe an.
+        if (0..TARGET_WORDS).all(|i| self.last[i] & now[i] == 0) {
+            self.turned = [false; REST.len()];
         }
-        let Some(track) = target else {
+        self.last = now;
+        if now == TargetSet::default() {
             return out;
-        };
-        out.push(match msg {
+        }
+        if let MidiMsg::Control { number, value } = msg {
+            for (turned, rest) in self.turned.iter_mut().zip(REST) {
+                if rest.0 == number {
+                    *turned = rest.1 != value;
+                }
+            }
+        }
+        out.extend(tracks_in(now).map(|track| match msg {
             MidiMsg::On { pitch, velocity } => LiveNote::on(track, pitch, velocity),
             MidiMsg::Off { pitch } => LiveNote::off(track, pitch),
             MidiMsg::AllOff => LiveNote::all_off(track),
-            MidiMsg::Control { number, value } => {
-                for (turned, rest) in self.turned.iter_mut().zip(REST) {
-                    if rest.0 == number {
-                        *turned = rest.1 != value;
-                    }
-                }
-                LiveNote::control(track, number, value)
-            }
-        });
+            MidiMsg::Control { number, value } => LiveNote::control(track, number, value),
+        }));
         out
     }
 
-    /// Das Ausklingen der zuletzt gespielten Spur, einmal (Port weg, Eingang aus). Verstellte
+    /// Das Ausklingen der zuletzt gespielten Spuren, einmal (Port weg, Eingang aus). Verstellte
     /// Räder und Pedale gehen dort in Ruhe, sonst bliebe die Spur verstimmt.
     pub fn release(&mut self) -> Vec<LiveNote> {
         let turned = std::mem::take(&mut self.turned);
-        let Some(track) = self.last.take() else {
-            return Vec::new();
-        };
-        let rest = REST.iter().zip(turned).filter(|(_, turned)| *turned);
-        std::iter::once(LiveNote::all_off(track))
-            .chain(rest.map(|(&(number, value), _)| LiveNote::control(track, number, value)))
-            .collect()
+        released(std::mem::take(&mut self.last), turned).collect()
     }
 
     /// Der Regler `number` gehört jetzt der Oberfläche: steht er beim Instrument noch verstellt,
     /// geht er dort in Ruhe, sonst hielte ein Pedal ewig.
-    fn hand_over(&mut self, number: u8) -> Option<LiveNote> {
-        let i = REST.iter().position(|rest| rest.0 == number)?;
-        let turned = std::mem::take(&mut self.turned[i]);
-        let track = self.last.filter(|_| turned)?;
-        Some(LiveNote::control(track, number, REST[i].1))
+    fn hand_over(&mut self, number: u8, out: &mut dyn FnMut(LiveNote)) {
+        let Some(i) = REST.iter().position(|rest| rest.0 == number) else {
+            return;
+        };
+        if std::mem::take(&mut self.turned[i]) {
+            for track in tracks_in(self.last) {
+                out(LiveNote::control(track, number, REST[i].1));
+            }
+        }
     }
 
     /// Eine Nachricht aus dem Callback des Ports.
@@ -238,9 +279,10 @@ impl MidiRouter {
         if let MidiMsg::Control { number, value } = msg
             && self.surface.offer((bytes[0] & 0x0F, number), value)
         {
-            if let Some(note) = self.hand_over(number) {
-                push_live(&self.slot, note);
-            }
+            let slot = Arc::clone(&self.slot);
+            self.hand_over(number, &mut |note| {
+                push_live(&slot, note);
+            });
             return;
         }
         // Voll heißt: die Oberfläche holt nicht ab. Dann geht nur die Erfassung verloren.
@@ -287,7 +329,7 @@ enum State {
 pub struct MidiHub {
     backend: Box<dyn MidiBackend>,
     slot: LiveSlot,
-    target: Arc<AtomicUsize>,
+    targets: Arc<LiveTargets>,
     wanted: Option<String>,
     state: State,
     active: Option<Active>,
@@ -305,7 +347,7 @@ impl MidiHub {
         Self {
             backend,
             slot,
-            target: Arc::new(AtomicUsize::new(NO_TARGET)),
+            targets: Arc::default(),
             wanted: None,
             state: State::Off,
             active: None,
@@ -346,10 +388,9 @@ impl MidiHub {
         self.wanted.as_deref()
     }
 
-    /// Setzt die Spur (Index der Plan Spur), die Noten des Eingangs spielen. `None` ohne Ziel.
-    pub fn set_target(&self, track: Option<usize>) {
-        self.target
-            .store(track.unwrap_or(NO_TARGET), Ordering::Relaxed);
+    /// Setzt die Spuren (Indizes der Plan Spuren), die Noten des Eingangs spielen. Leer ohne Ziel.
+    pub fn set_targets(&self, tracks: &[usize]) {
+        self.targets.set(tracks);
     }
 
     /// Wählt den Port oder `None` für aus. Ein neuer Port ersetzt den alten.
@@ -431,7 +472,7 @@ impl MidiHub {
         self.surface.restart();
         let router = MidiRouter::new(
             Arc::clone(&self.slot),
-            Arc::clone(&self.target),
+            Arc::clone(&self.targets),
             self.played_tx.clone(),
         )
         .with_surface(Arc::clone(&self.surface));

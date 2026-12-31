@@ -1,6 +1,6 @@
 # 0081 MIDI Aufnahme auf scharfe Spuren (Vorschlag)
 
-Status: Vorschlag. Nur `ui` ändert sich, `model` und `protocol` bleiben unberührt. Baut auf [0027](0027-aufnahme-vom-eingang.md), [0044](0044-midi-erfassen.md) und [0045](0045-live-noten-und-midi-eingang.md) auf.
+Status: Vorschlag. `ui` und `app` ändern sich, `model` und `protocol` bleiben unberührt. Baut auf [0027](0027-aufnahme-vom-eingang.md), [0044](0044-midi-erfassen.md) und [0045](0045-live-noten-und-midi-eingang.md) auf.
 
 ## Problem
 
@@ -9,6 +9,7 @@ Der Aufnahme Knopf verlangte eine scharfe Audio Spur. Ein MIDI Keyboard wurde nu
 ## Entscheidung
 
 * **Wer nimmt auf.** Jede scharfe MIDI Spur bekommt alle live gespielten Noten (MIDI Eingang und Tastaturklavier), gleichzeitig mit den Audio Spuren oder der Master Aufnahme. Die Meldung "Keine Spur scharf" erscheint nur, wenn weder eine Audio noch eine MIDI Spur scharf ist. Angehörte Noten der Piano Roll zählen nicht.
+* **Wer klingt.** Ist mindestens eine MIDI Spur scharf, spielen MIDI Eingang und Tastaturklavier alle scharfen MIDI Spuren, sonst wie in ADR 0045. Die Engine bekommt je Spur ein Ereignis, `protocol` braucht dafür nichts. Die app hält die Ziele als Bits in Atomics (512 Spuren), der MIDI Callback sperrt dafür nicht. Eine Spur, die aus den Zielen fällt, klingt mit der nächsten gespielten Note oder dem Loslassen aus. Angehörte Noten der Piano Roll bleiben auf deren Spur.
 * **Zeit und Latenz.** Eine Note bekommt die Position des Abspielkopfes, wenn die Oberfläche sie holt, wie bei "MIDI erfassen". Diese Position ist schon die gehörte: die app zieht von der Engine Position die Laufzeit bis zum Ohr ab (Engine, Block und Treiber, `latency.rs`). Wer im Takt zu dem spielt, was er hört, landet damit im Takt. Ein zweiter Abzug hier wöge die Latenz doppelt. Tempowechsel stecken in der Position.
 * **Vorzähler.** Solange die Position steht (Vorzähler, Laden), wird nichts aufgenommen. Eine Taste, die in den Start hinein gehalten wird, beginnt dort. Eine höchstens 100 ms vor dem Start angeschlagene und schon losgelassene Note fällt auf die Eins.
 * **Punch** kürzt jede Note auf den Bereich, wie beim Audio Clip. **Loop** legt alle Durchgänge übereinander in denselben Clip.
@@ -27,4 +28,3 @@ Gespieltes landet ohne Umweg im Clip. Die Historie kann zwei Schritte nachträgl
 * Der Zeitstempel entsteht in der Oberfläche, bis zu ein Takt ihres Timers (rund 16 ms) nach dem Anschlag. Genauer ginge es mit einer Zeitmarke des MIDI Threads.
 * Frühere Durchgänge einer Loop Aufnahme erklingen erst nach dem Stopp.
 * Pitchbend und Controller werden nicht aufgenommen, das Modell kennt sie nicht.
-* Der MIDI Eingang spielt weiter die Spur der Piano Roll, sonst die gewählte, nicht von selbst die scharfe.

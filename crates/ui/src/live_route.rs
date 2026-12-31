@@ -1,18 +1,35 @@
-//! Ziel der Live Noten (ADR 0045): welche Spur sie spielt und wann ihre Stimmen enden.
+//! Ziel der Live Noten (ADR 0045, ADR 0081): welche Spuren sie spielen und wann deren Stimmen
+//! enden.
 //!
-//! Reine Logik ohne gpui. Das Ziel ist die Spur der geöffneten Piano Roll, sonst die gewählte
-//! MIDI Spur. Wechselt das Ziel, klingen die Stimmen der alten Spur aus, bevor die Note auf der
-//! neuen beginnt. Der Router merkt sich die Spur als [`TrackId`], der Index in
-//! `Project::tracks` wird bei jeder Note neu bestimmt, ein Einfügen oder Löschen verschiebt ihn.
+//! Reine Logik ohne gpui. Sind MIDI Spuren scharf, spielen sie alle. Sonst ist das Ziel die Spur
+//! der geöffneten Piano Roll, sonst die gewählte MIDI Spur. Fällt eine Spur aus den Zielen, klingen
+//! ihre Stimmen aus, bevor die Note auf den neuen beginnt. Der Router merkt sich die Spuren als
+//! [`TrackId`], der Index in `Project::tracks` wird bei jeder Note neu bestimmt, ein Einfügen oder
+//! Löschen verschiebt ihn.
 
 use rustdaw_model::{Project, TrackId, TrackKind};
 
 use crate::link::LiveMsg;
+use crate::song::midi_take::armed_midi_tracks;
 
-/// Merkt sich, auf welcher Spur zuletzt live gespielt wurde.
+/// Merkt sich, auf welchen Spuren zuletzt live gespielt wurde.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveRouter {
-    sent: Option<TrackId>,
+    sent: Vec<TrackId>,
+}
+
+/// Die Ziele der live gespielten Noten: die scharfen MIDI Spuren, ohne solche [`target_of`].
+pub fn live_targets(
+    project: &Project,
+    open: Option<TrackId>,
+    selected: Option<TrackId>,
+) -> Vec<TrackId> {
+    let armed = armed_midi_tracks(project);
+    if armed.is_empty() {
+        target_of(project, open, selected).into_iter().collect()
+    } else {
+        armed
+    }
 }
 
 /// Das Ziel: die Spur der geöffneten Piano Roll, sonst die gewählte Spur, wenn sie eine MIDI Spur
@@ -44,44 +61,49 @@ impl LiveRouter {
         Self::default()
     }
 
-    /// Eine Taste oder ein Eingang spielt (`velocity` > 0) oder lässt los (0) auf `target`.
-    /// Liefert, was die Engine bekommt: bei einem Wechsel des Ziels zuerst das Ausklingen der
-    /// alten Spur. Ohne Ziel (oder wenn es die Spur nicht mehr gibt) nichts.
+    /// Eine Taste oder ein Eingang spielt (`velocity` > 0) oder lässt los (0) auf `targets`.
+    /// Liefert, was die Engine bekommt: zuerst das Ausklingen der Spuren, die keine Ziele mehr
+    /// sind, dann die Note für jedes Ziel. Spuren, die es nicht mehr gibt, zählen nicht.
     pub fn note(
         &mut self,
         project: &Project,
-        target: Option<TrackId>,
+        targets: &[TrackId],
         pitch: u8,
         velocity: u8,
     ) -> Vec<LiveMsg> {
-        let mut out = Vec::new();
-        let target = target.filter(|id| index_of(project, *id).is_some());
-        if target != self.sent {
-            out.extend(self.stop(project));
-            self.sent = target;
-        }
-        let Some(track) = target.and_then(|id| index_of(project, id)) else {
-            return out;
-        };
-        out.push(if velocity > 0 {
-            LiveMsg::On {
-                track,
-                pitch,
-                velocity,
-            }
-        } else {
-            LiveMsg::Off { track, pitch }
-        });
+        let mut out: Vec<LiveMsg> = self
+            .sent
+            .iter()
+            .filter(|id| !targets.contains(id))
+            .filter_map(|id| index_of(project, *id))
+            .map(|track| LiveMsg::AllOff { track })
+            .collect();
+        self.sent = targets.to_vec();
+        out.extend(
+            targets
+                .iter()
+                .filter_map(|id| index_of(project, *id))
+                .map(|track| {
+                    if velocity > 0 {
+                        LiveMsg::On {
+                            track,
+                            pitch,
+                            velocity,
+                        }
+                    } else {
+                        LiveMsg::Off { track, pitch }
+                    }
+                }),
+        );
         out
     }
 
-    /// Alle Stimmen der zuletzt gespielten Spur klingen aus (Tastaturklavier aus, Fokus weg).
+    /// Alle Stimmen der zuletzt gespielten Spuren klingen aus (Tastaturklavier aus, Fokus weg).
     pub fn stop(&mut self, project: &Project) -> Vec<LiveMsg> {
-        self.sent
-            .take()
-            .and_then(|id| index_of(project, id))
-            .map(|track| LiveMsg::AllOff { track })
+        std::mem::take(&mut self.sent)
             .into_iter()
+            .filter_map(|id| index_of(project, id))
+            .map(|track| LiveMsg::AllOff { track })
             .collect()
     }
 }
