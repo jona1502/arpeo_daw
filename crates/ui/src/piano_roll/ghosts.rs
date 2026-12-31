@@ -8,7 +8,7 @@
 
 use super::looped::PassView;
 use crate::song::clip_notes::sounding_notes;
-use rustdaw_model::{ClipContent, ClipId, Note, Project, Tick, TrackId, TrackKind};
+use rustdaw_model::{ClipId, Note, Project, Tick, TrackId, TrackKind};
 
 /// Woher die Ghost Notes kommen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -171,7 +171,7 @@ pub fn ghost_at(ghosts: &[Ghost], tick: Tick, pitch: u8) -> Option<&Ghost> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustdaw_model::{Clip, Rgb, Track};
+    use rustdaw_model::{Clip, ClipContent, Rgb, Track};
 
     fn n(start: u64, length: u64, pitch: u8) -> Note {
         Note {

@@ -372,3 +372,12 @@ fn a_loop_dragged_over_its_neighbour_crossfades() {
     assert_eq!(clip(&after, 1).fades().unwrap().fade_out, Tick(480));
     assert_eq!(clip(&after, 2).fades().unwrap().fade_in, Tick(480));
 }
+
+#[test]
+fn transients_repeat_with_the_loop() {
+    use crate::timeline::transients::clip_transient_ticks;
+    // 120 BPM, 48 kHz: ein Viertel sind 24000 Frames. Ein Einsatz nach einem halben Viertel.
+    let p = song(vec![looped_clip(1, 0, 2880, 0)]);
+    let ticks = clip_transient_ticks(&p, &p.tracks[0].clips[0], None, 48_000, &[12_000, 36_000]);
+    assert_eq!(ticks, [Tick(480), Tick(1440), Tick(2400)]);
+}
