@@ -948,6 +948,8 @@ mod latency;
 mod latency_tests;
 mod layer_take;
 #[cfg(test)]
+mod layer_view_tests;
+#[cfg(test)]
 mod loop_record_tests;
 mod loudness;
 mod menu_escape;
