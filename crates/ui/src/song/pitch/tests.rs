@@ -197,6 +197,7 @@ fn a_variant_is_only_needed_when_something_differs() {
     assert_eq!(
         Variant::of(&clip.content),
         Some(Variant {
+            warp: None,
             reversed: false,
             cents: -100,
             quality: WarpQuality::Tonal

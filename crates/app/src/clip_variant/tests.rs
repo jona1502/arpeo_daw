@@ -63,6 +63,7 @@ fn source(path: &Path) -> AssetSource {
 }
 
 const BACKWARDS: Variant = Variant {
+    warp: None,
     reversed: true,
     cents: 0,
     quality: WarpQuality::Tonal,
@@ -70,6 +71,7 @@ const BACKWARDS: Variant = Variant {
 
 fn shifted(cents: i32) -> Variant {
     Variant {
+        warp: None,
         reversed: false,
         cents,
         quality: WarpQuality::Tonal,
