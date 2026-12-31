@@ -6,11 +6,31 @@
 //! Genannt sind nur Regler, die von der Vorgabe abweichen. Die Pegel sind so gewählt, dass die Kette
 //! bei üblichem Material etwa so laut ist wie ohne sie, ein Test in `app` misst das.
 //!
+//! Jede Kette beginnt mit Tune und Denoise. Bei Schlagzeug, Bass, Gitarre und Summe stehen beide
+//! umgangen bereit, bei Sprache nur Tune ([`FactoryChain::off`]). Auch bei "Adlibs tief" sind beide
+//! umgangen: vor `Pitch` eine Oktave tiefer bringen sie kleine Kanten in den Klang.
+//!
 //! Tune nennt schon die Regler "Modus", "Flex" und "Vibrato", die der Umbau der Tonhöhen Korrektur
 //! mitbringt. Solange seine Tabelle sie nicht kennt, zählen sie nicht, es wirken "Tempo" und
 //! "Natürlich".
 
 use super::{Chain, ChainEffect};
+
+/// Tune für Stimmen, unauffällig.
+const GENTLE_TUNE: (&str, Values) = (
+    "Tune",
+    &[
+        ("Modus", 0.0),
+        ("Tempo", 90.0),
+        ("Natürlich", 0.6),
+        ("Flex", 0.4),
+        ("Vibrato", 0.0),
+    ],
+);
+/// Denoise für Stimmen: senkt das Rauschen hörbar und lässt Zischlaute und Luft stehen.
+const VOICE_DENOISE: (&str, Values) = ("Denoise", &[("Stärke", 0.25), ("Höhen schonen", 0.5)]);
+/// Umgangen bereit, wo die beiden dem Klang schaden.
+const READY: &[&str] = &["Tune", "Denoise"];
 
 type Values = &'static [(&'static str, f32)];
 
@@ -21,6 +41,8 @@ pub struct FactoryChain {
     pub name: &'static str,
     /// Kurzname je Effekt mit Reglername und Wert.
     pub effects: &'static [(&'static str, Values)],
+    /// Kurznamen der Effekte, die umgangen dastehen.
+    pub off: &'static [&'static str],
 }
 
 impl FactoryChain {
@@ -28,7 +50,7 @@ impl FactoryChain {
     pub fn chain(&self) -> Chain {
         let effect = |(effect, values): &(&str, Values)| ChainEffect {
             effect: (*effect).to_owned(),
-            bypass: false,
+            bypass: self.off.contains(effect),
             values: values.iter().map(|(n, v)| ((*n).to_owned(), *v)).collect(),
         };
         Chain {
@@ -57,6 +79,7 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Vibrato", 0.0),
                 ],
             ),
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -96,6 +119,7 @@ const CHAINS: [FactoryChain; 14] = [
                 ],
             ),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Gesang Pop",
@@ -110,6 +134,7 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Vibrato", 0.0),
                 ],
             ),
+            VOICE_DENOISE,
             (
                 "Pre 73",
                 &[
@@ -146,6 +171,7 @@ const CHAINS: [FactoryChain; 14] = [
                 ],
             ),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Gesang hart",
@@ -160,6 +186,7 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Vibrato", 0.0),
                 ],
             ),
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -206,6 +233,7 @@ const CHAINS: [FactoryChain; 14] = [
                 ],
             ),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Rap",
@@ -220,6 +248,7 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Vibrato", 0.0),
                 ],
             ),
+            VOICE_DENOISE,
             (
                 "Pre 73",
                 &[
@@ -246,10 +275,13 @@ const CHAINS: [FactoryChain; 14] = [
             ("Exciter", &[("Frequenz", 4_000.0), ("Höhen", 0.2)]),
             ("Raum", &[("Raum", 0.0), ("Hochpass", 200.0), ("Mix", 0.06)]),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Sprache",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -266,10 +298,13 @@ const CHAINS: [FactoryChain; 14] = [
             ("DeEss", &[("Schwelle", -32.0), ("Modus", 1.0)]),
             ("Limiter", &[("Ceiling", -1.5)]),
         ],
+        off: &["Tune"],
     },
     FactoryChain {
         name: "Drum Bus",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -296,10 +331,13 @@ const CHAINS: [FactoryChain; 14] = [
             ("Band", &[("Wow", 0.0), ("Flutter", 0.0)]),
             ("Limiter", &[("Ceiling", -1.0)]),
         ],
+        off: READY,
     },
     FactoryChain {
         name: "Bass",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -324,10 +362,13 @@ const CHAINS: [FactoryChain; 14] = [
             ),
             ("R Bass", &[("Obertöne", 0.25), ("Ausgang", -1.0)]),
         ],
+        off: READY,
     },
     FactoryChain {
         name: "Akustikgitarre",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -352,10 +393,13 @@ const CHAINS: [FactoryChain; 14] = [
             ("Konsole", &[("Drive", 0.25), ("Übersprechen", 0.0)]),
             ("Raum", &[("Raum", 1.0), ("Hochpass", 150.0), ("Mix", 0.1)]),
         ],
+        off: READY,
     },
     FactoryChain {
         name: "Mastering",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             (
                 "P1 EQ",
                 &[
@@ -379,6 +423,7 @@ const CHAINS: [FactoryChain; 14] = [
             ("S Breite", &[("Breite hoch", 1.1), ("Mono unter", 110.0)]),
             ("Maxi", &[("Schwelle", -4.0)]),
         ],
+        off: READY,
     },
     FactoryChain {
         name: "Adlibs weit",
@@ -393,6 +438,7 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Vibrato", 0.0),
                 ],
             ),
+            VOICE_DENOISE,
             (
                 "EQ",
                 &[
@@ -434,6 +480,7 @@ const CHAINS: [FactoryChain; 14] = [
                 ],
             ),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Adlibs Telefon",
@@ -448,6 +495,7 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Vibrato", 0.0),
                 ],
             ),
+            VOICE_DENOISE,
             ("V Comp", &[("Stärke", 0.55), ("Output", -2.0)]),
             ("Telefon", &[("Gerät", 0.0)]),
             (
@@ -465,10 +513,13 @@ const CHAINS: [FactoryChain; 14] = [
                 &[("Abklingen", 1_200.0), ("Hochpass", 300.0), ("Mix", 0.1)],
             ),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Adlibs tief",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             ("Pitch", &[("Halbtöne", -12.0), ("Formant", -5.0)]),
             (
                 "EQ",
@@ -500,10 +551,13 @@ const CHAINS: [FactoryChain; 14] = [
             ),
             ("Raum", &[("Raum", 1.0), ("Hochpass", 200.0), ("Mix", 0.18)]),
         ],
+        off: READY,
     },
     FactoryChain {
         name: "Adlibs hoch",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             ("Pitch", &[("Halbtöne", 12.0), ("Formant", 7.0)]),
             (
                 "EQ",
@@ -536,10 +590,13 @@ const CHAINS: [FactoryChain; 14] = [
                 ],
             ),
         ],
+        off: &[],
     },
     FactoryChain {
         name: "Adlibs Karton",
         effects: &[
+            GENTLE_TUNE,
+            VOICE_DENOISE,
             ("V Comp", &[("Stärke", 0.5)]),
             (
                 "Boxig",
@@ -573,5 +630,6 @@ const CHAINS: [FactoryChain; 14] = [
                 ],
             ),
         ],
+        off: &[],
     },
 ];
