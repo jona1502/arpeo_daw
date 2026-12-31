@@ -18,6 +18,10 @@
 //! mit der Latenz der Kette bis zu ihrem Platz. Ein Schluessel trifft vor seinem Platz auf dieselbe
 //! Stelle des Songs: kommt die Quelle spaeter, wartet die Spur, sonst der Schluessel. Eine geloeschte Spur spielt aus, was in ihren Leitungen steckt (`delay_removed`).
 //!
+//! **Mithoeren (ADR 0074).** Die mitgehoerte Spur und die Busse entlang ihres Ausgangs warten
+//! hinter ihrer Kette auf niemanden, was dort wegfaellt, warten die anderen Wege hinein, siehe
+//! `delay_push`.
+//!
 //! **Ohne latente Effekte** sind alle Verzoegerungen 0, [`Compensation::begin`] liefert `false`
 //! und die Mischung geht den Weg ohne Leitungen: bitgleich und ohne messbare Kosten. Hat der Plan
 //! Unterspuren oder wird eine geloescht, folgen die Werte je Spur trotzdem ihren Plaetzen
