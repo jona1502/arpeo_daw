@@ -203,6 +203,13 @@ pub enum SongEvent {
     /// angewendet, ein Schritt.
     /// Mit der Kennung des offenen Schritts, den sie ersetzt, `None` für einen eigenen.
     LayerTake(Box<crate::song::record_layers::LayerTakeEdit>, Option<u64>),
+    /// Aus den Dateien einer Aufnahme wurde nichts, die Shell hält das in einem Dialog fest.
+    LostTake {
+        /// Warum.
+        why: String,
+        /// Die Dateien.
+        paths: Vec<PathBuf>,
+    },
     /// Zu einer Aufnahme kam nichts: ihr offener Schritt fällt weg.
     LayerTakeCancelled(u64),
     /// Diese Wechsel auf eine andere Lage sind zurückgenommen, "I" geht zurück.
@@ -417,8 +424,10 @@ pub struct SongPage {
     epoch: u64,
     /// Die Aufnahmen, deren Clips noch ausstehen (ADR 0096).
     open_takes: OpenTakes,
-    /// So viele Aufnahmen werden gerade gelesen.
-    recordings_reading: usize,
+    /// Die Aufnahmen, deren Dateien gerade gelesen werden.
+    reading: Vec<project::Reading>,
+    /// Zählt die gelesenen Aufnahmen für ihre Kennungen.
+    read_jobs: u64,
     /// Laufende Aufträge im Hintergrund (siehe [`SongPage::is_busy`]).
     jobs: usize,
     pub(crate) project: Project,
@@ -614,7 +623,8 @@ impl SongPage {
             theme,
             epoch: 0,
             open_takes: OpenTakes::default(),
-            recordings_reading: 0,
+            reading: Vec::new(),
+            read_jobs: 0,
             jobs: 0,
             assets,
             probe: Arc::new(NoProbe),
@@ -1021,7 +1031,15 @@ impl SongPage {
                 cx.emit(SongEvent::ImportAudio(Box::new(edit)));
                 format!("Clip auf neuer Spur {name} angelegt")
             }
-            None => recording_lost_status("Datei nicht lesbar, kein Clip angelegt", &[path]),
+            None => {
+                let why = "Datei nicht lesbar, kein Clip angelegt";
+                let text = recording_lost_status(why, std::slice::from_ref(&path));
+                cx.emit(SongEvent::LostTake {
+                    why: why.to_owned(),
+                    paths: vec![path],
+                });
+                text
+            }
         };
         cx.emit(SongEvent::RecordingPlaced);
         cx.emit(SongEvent::Status(text));

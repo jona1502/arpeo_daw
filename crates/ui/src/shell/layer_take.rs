@@ -7,12 +7,16 @@ use crate::song::record_layers::{LayerTake, Spot};
 /// Punch und Schleifenbereich einer Aufnahme.
 pub(super) type TakeRanges = (Option<(Tick, Tick)>, Option<(Tick, Tick)>);
 
-/// Eine Aufnahme vom Eingang, deren Datei noch aussteht.
+/// Eine Aufnahme vom Eingang oder vom Master, deren Datei noch aussteht.
 pub(super) struct Pending {
     /// Das Projekt, zu dem sie gehört.
     pub(super) epoch: u64,
-    /// Kennung aus [`SongPage::open_take`].
-    pub(super) key: u64,
+    /// Kennung aus [`SongPage::open_take`], `None` beim Master.
+    pub(super) key: Option<u64>,
+    /// Die Aufnahme vom Master (ADR 0030).
+    pub(super) master: bool,
+    /// Der Nutzer wartet nicht mehr auf die Datei.
+    pub(super) abandoned: bool,
     /// Ihre Bereiche, sobald eine neuere Aufnahme die der Shell überschreibt.
     pub(super) ranges: Option<TakeRanges>,
 }
@@ -56,16 +60,34 @@ impl Shell {
         let key = self
             .song_page
             .update(cx, |page, _| page.open_take(take, layers, step));
+        self.expect_delivery(epoch, Some(key));
+    }
+
+    /// Wie [`Shell::keep_layers`] für eine Aufnahme vom Master.
+    pub(super) fn keep_master(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.song_page.read(cx).epoch();
+        self.expect_delivery(epoch, None);
+    }
+
+    fn expect_delivery(&mut self, epoch: u64, key: Option<u64>) {
         self.layer_takes.push_back(Pending {
             epoch,
             key,
+            master: key.is_none(),
+            abandoned: false,
             ranges: None,
         });
     }
 
+    /// Die älteste ausstehende Aufnahme dieser Art, ihre Datei ist jetzt da.
+    pub(super) fn delivered(&mut self, master: bool) -> Option<Pending> {
+        let at = self.layer_takes.iter().position(|p| p.master == master)?;
+        self.layer_takes.remove(at)
+    }
+
     /// Bevor eine neue Aufnahme ihre Bereiche festhält: die der ausstehenden bleiben bei ihr.
     pub(super) fn keep_ranges(&mut self) {
-        if let Some(pending) = self.layer_takes.back_mut()
+        if let Some(pending) = self.layer_takes.iter_mut().rev().find(|p| !p.master)
             && pending.ranges.is_none()
         {
             pending.ranges = Some((self.punch_take.take(), self.loop_take.take()));
