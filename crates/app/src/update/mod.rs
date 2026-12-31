@@ -1,5 +1,6 @@
 //! Updates aus signierten GitHub Releases (ADR 0100), nur unter Linux.
 
+pub mod fetch;
 pub mod manifest;
 pub mod verify;
 
