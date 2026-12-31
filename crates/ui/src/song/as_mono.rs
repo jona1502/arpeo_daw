@@ -1,4 +1,4 @@
-//! "Als Mono" (ADR 0027, Nachtrag "Eingang je Spur"): eine Stereo Aufnahme, bei der nur eine
+//! "Als Mono" (ADR 0082): eine Stereo Aufnahme, bei der nur eine
 //! Seite etwas hatte, spielt danach aus einer einkanaligen Datei mittig, und die Spur nimmt beim
 //! nächsten Mal gleich diesen einen Eingang auf. Die alte Datei bleibt, der Schritt ist umkehrbar.
 

@@ -1,4 +1,4 @@
-//! Eingang je Spur ohne gpui (ADR 0027, Nachtrag "Eingang je Spur"): was zur Wahl steht, wie es
+//! Eingang je Spur ohne gpui (ADR 0082): was zur Wahl steht, wie es
 //! heißt, der Edit dazu, und was die Engine über scharfe und mitgehörte Spuren wissen muss.
 //!
 //! Die Wahl steht im Modell (`Track::input`, `None` nimmt die globale Wahl der Audio

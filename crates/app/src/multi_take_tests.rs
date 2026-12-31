@@ -190,7 +190,7 @@ fn a_full_ring_keeps_all_files_sample_aligned() {
     for (f, &s) in voice.iter().enumerate() {
         assert!(s == 0.0 || s == sample(0, f), "Frame {f}: {s}");
     }
-    for (f, s) in guitar.chunks_exact(2).enumerate() {
+    for (f, s) in guitar.as_chunks::<2>().0.iter().enumerate() {
         assert!(s[0] == 0.0 || s[0] == sample(2, f), "Frame {f}: {s:?}");
         assert!(s[1] == 0.0 || s[1] == sample(3, f), "Frame {f}: {s:?}");
     }

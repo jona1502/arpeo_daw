@@ -1,4 +1,4 @@
-//! Eingang je Spur beim Mithoeren (ADR 0027, Nachtrag Eingang je Spur): jede ueberwachte Plan Spur
+//! Eingang je Spur beim Mithoeren (ADR 0082): jede ueberwachte Plan Spur
 //! hoert die Kanaele ihrer Wahl, alle aus demselben Block des Geraets.
 
 use rustdaw_engine::{

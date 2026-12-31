@@ -23,7 +23,7 @@ pub const MASTER_VOLUME: ParamId = ParamId(u32::MAX - 1);
 pub enum Landing {
     /// Die eine Datei auf jede scharfe Audio Spur legen, ab `start` (ADR 0027).
     Armed,
-    /// Je Spur ihre eigene Datei, alle ab `start` (Eingang je Spur, ADR 0027). Der Pfad der
+    /// Je Spur ihre eigene Datei, alle ab `start` (Eingang je Spur, ADR 0082). Der Pfad der
     /// [`Recorded`] ist der der ersten Datei.
     Tracks(Vec<TrackFile>),
     /// Auf eine neue Audio Spur dieses Namens legen, sodass der Clip bei `start` endet (der
@@ -36,7 +36,7 @@ pub enum Landing {
     SavedOnly,
 }
 
-/// Eine Spur, die aufnehmen soll (ADR 0027, Nachtrag Eingang je Spur).
+/// Eine Spur, die aufnehmen soll (ADR 0082).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordTrack {
     /// Die Spur.

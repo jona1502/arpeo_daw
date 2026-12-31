@@ -1,4 +1,4 @@
-//! Eingang je Spur in der Shell (ADR 0027, Nachtrag "Eingang je Spur"): sagt der Engine, welche
+//! Eingang je Spur in der Shell (ADR 0082): sagt der Engine, welche
 //! Eingänge gebraucht werden, verteilt ihre Pegel an die Ansichten, zeigt die Wahl des Eingangs
 //! und bietet nach einer einseitigen Stereo Aufnahme "Als Mono" an.
 
