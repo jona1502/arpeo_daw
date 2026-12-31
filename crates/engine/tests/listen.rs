@@ -144,7 +144,7 @@ fn meters_taps_and_correlation_do_not_see_the_listen_stage() {
         let n = tap.read(&mut a);
         assert_eq!(capture.read(&mut b), n);
         assert_eq!(spectrum.read(&mut c), n);
-        let master = meters.take(meters.master());
+        let master = meters.take_master();
         (a, b, c, format!("{master:?}"), correlation.read())
     };
     assert!(run(None) == run(Some(listening(true, true))));
