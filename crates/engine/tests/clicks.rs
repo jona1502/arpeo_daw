@@ -366,6 +366,22 @@ const LEN: usize = 96_000;
 /// Stellungen des stehenden Reglers, mit denen der bewegte verglichen wird.
 const STILL: [f32; 3] = [0.0, 0.5, 1.0];
 
+/// Die [`STILL`] reichen nicht, wenn der Klang zwischen zwei Stellungen rauer ist als an beiden.
+/// Die Koernung des Telefons rundet auf immer groebere Stufen. Liegt ein leiser Scheitel knapp ueber
+/// der halben Stufe, gibt es Impulse, die mit dem Regler wachsen, und ganz oben darunter: Stille.
+/// Beim Gleiten auf 1 klingen sie deshalb wie bei stehendem Regler um 0,9, belegt durch
+/// [`the_loudest_phone_grain_needs_no_turning`].
+fn still_positions(kind: InsertKind, index: u8) -> Vec<f32> {
+    let mut at = STILL.to_vec();
+    if (kind, index) == (InsertKind::Rack(RackKind::Phone), PHONE_GRAIN) {
+        at.push(0.9);
+    }
+    at
+}
+
+/// Regler Koernung des Telefons.
+const PHONE_GRAIN: u8 = 5;
+
 /// Wie sich ein Regler bewegt, `at` geht von 0 bis 1.
 #[derive(Clone, Copy)]
 enum Move {
@@ -525,6 +541,31 @@ fn the_check_finds_clicks_in_quick_succession() {
     }
 }
 
+/// Die Ausnahme in [`still_positions`]: Der rechte Kanal hat beim Gleiten auf volle Koernung
+/// Impulse, die ueber den Vergleich mit den [`STILL`] hinausgehen. Ein Lauf ohne jede Bewegung mit
+/// dem Regler dort, wo er 56 ms nach dem Sprung gerade ist, hat an derselben Stelle denselben
+/// Sprung.
+#[test]
+fn the_loudest_phone_grain_needs_no_turning() {
+    let kind = InsertKind::Rack(RackKind::Phone);
+    assert_eq!(
+        RackKind::Phone.params()[usize::from(PHONE_GRAIN)].name,
+        "Körnung"
+    );
+    let x = bass(LEN);
+    let jump = |way| {
+        let [_, right] = turned(kind, PHONE_GRAIN, false, &x, way);
+        let around = &right[21_888 - 96..21_888 + 96];
+        around
+            .windows(2)
+            .fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()))
+    };
+    // 1 - exp(-56 ms / 20 ms) = 0,94.
+    let (turning, standing) = (jump(Move::Turn), jump(Move::Still(0.94)));
+    assert!(turning > 0.002, "{turning}");
+    assert!(standing > 0.98 * turning, "{standing} {turning}");
+}
+
 /// So viele Teile fuer die Regler. Ein Teil bekommt reihum einzelne Regler statt ganzer Arten, denn
 /// einige Arten rechnen ein Vielfaches der anderen.
 const KNOB_SHARES: usize = 8;
@@ -553,7 +594,12 @@ fn turn_all(share: usize, full: bool) {
             for (side, y) in play(Move::Turn).iter().enumerate() {
                 let own = worst_click(y);
                 let other = worst_against(y, || {
-                    let all = still.get_or_init(|| STILL.map(|at| play(Move::Still(at))));
+                    let all = still.get_or_init(|| {
+                        let at = still_positions(kind, index as u8);
+                        at.into_iter()
+                            .map(|at| play(Move::Still(at)))
+                            .collect::<Vec<_>>()
+                    });
                     all.iter().map(|pair| &pair[side]).collect()
                 });
                 let (at, size) = if other.1 > own.1 { other } else { own };
