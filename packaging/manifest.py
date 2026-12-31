@@ -183,7 +183,9 @@ def diff(old, new):
         elif a == b:
             same += 1
         else:
-            parts = [f"{int(a['size'])} -> {int(b['size'])} Byte"]
+            old_size, new_size = int(a["size"]), int(b["size"])
+            size = f"{old_size} -> {new_size} Byte" if old_size != new_size else None
+            parts = [size or f"{new_size} Byte, Inhalt anders"]
             if a["executable"] != b["executable"]:
                 parts.append("jetzt ausführbar" if b["executable"] else "nicht mehr ausführbar")
             print(f"~ {shown(path)}: {', '.join(parts)}")

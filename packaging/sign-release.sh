@@ -142,6 +142,39 @@ echo
 python3 -I "$root/packaging/manifest.py" show "$manifest"
 echo
 
+# Was hat sich an den Dateien seit dem vorigen Release mit Liste geändert? Eine Datei, die da
+# nicht hingehört, soll vor der Unterschrift auffallen.
+previous=$(gh api "repos/$repo/releases" --jq "[.[] | select(.draft | not) | select(.tag_name != \"$tag\") | select(any(.assets[]; .name | endswith(\".manifest.json\")))][0].tag_name // empty")
+old=-
+if [ -n "$previous" ]; then
+  case $previous in v*[!0-9A-Za-z.-]*) die "Seltsamer Tag beim vorigen Release: $previous" ;; esac
+  old_name=arpeo-${previous#v}-x86_64-linux
+  mkdir "$work/previous"
+  gh release download "$previous" --repo "$repo" --dir "$work/previous" \
+    --pattern "$old_name.manifest.json" --pattern "$old_name.manifest.json.minisig"
+  old=$work/previous/$old_name.manifest.json
+  if [ ! -f "$old.minisig" ]; then
+    echo "Hinweis: die Liste von $previous ist nicht signiert."
+  elif command -v minisign >/dev/null 2>&1; then
+    known=0
+    for public in "$root"/packaging/keys/*.pub; do
+      if minisign -V -q -p "$public" -m "$old" -x "$old.minisig" >/dev/null 2>&1; then
+        known=1
+        break
+      fi
+    done
+    [ "$known" = 1 ] ||
+      echo "ACHTUNG: die Signatur von $previous passt zu keinem Schlüssel, der Vergleich ist nicht verlässlich."
+  else
+    echo "Hinweis: ohne minisign ist die Signatur von $previous nicht geprüft."
+  fi
+  echo "Dateien im Vergleich zu $previous:"
+else
+  echo "Noch kein voriges Release mit Liste, alle Dateien sind neu:"
+fi
+python3 -I "$root/packaging/manifest.py" diff "$old" "$manifest"
+echo
+
 if [ "$dry" = 1 ]; then
   cat <<EOF
 Trockenlauf, alles geprüft. Ohne --dry-run folgten, jeweils nach Rückfrage:
