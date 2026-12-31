@@ -14,15 +14,13 @@ use rustdaw_model::{AutoLane, Project, Rgb, Slot, Take, TakeGroup, Track, TrackI
 
 use crate::assets::{Icon, icon};
 use crate::design::{
-    CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL,
-    HEADER_INSERTS_TOGGLE_PAD_R, HEADER_LABEL_H, HEADER_SENDS_TOGGLE_PAD_R, HEADER_TRACK_PAD_L,
-    ICON_S, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, LANE_ADD_ROW_H,
-    LANE_ROW_H, MENU_MAX_H, PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET,
+    CHIP_GAP, CHIP_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, HEADER_INSERTS_TOGGLE_PAD_R,
+    HEADER_LABEL_H, HEADER_SENDS_TOGGLE_PAD_R, HEADER_TRACK_PAD_L, ICON_S, INSERTS_PAD_L,
+    LANE_ADD_ROW_H, LANE_ROW_H, PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET,
     PICKER_PAD, PICKER_RING, REC_RING, SENDS_PAD_L, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BUTTON,
     TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
 };
 use crate::dnd::DragPayload;
-use crate::fx_chains::CHAINS_ENTRY;
 use crate::history::{TrackFlag, TrackFlagEdit};
 use crate::instrument;
 use crate::mixer::view::NameTip;
@@ -35,7 +33,7 @@ use crate::song::big_row::{self, BigUi};
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
 use crate::song::insert_fit;
-use crate::song::inserts::{self, chip_menu, is_bypassed};
+use crate::song::inserts::{self, is_bypassed};
 use crate::song::lane_rows::{LanesShown, has_add_row, visible_lanes, visible_master_lanes};
 use crate::song::lane_rows_view;
 use crate::song::send_overlay::SendUi;
@@ -1313,8 +1311,8 @@ pub(crate) fn instrument_button(
         .on_click(cx.listener(move |_, _, _window, cx| cx.emit(SongEvent::OpenInstrument(id))))
 }
 
-/// Das kleine Menü am Insert Platz: bei freiem Platz die Liste der Effekte, bei belegtem das
-/// Chip Menü. `None`, wenn Spur oder Platz nicht mehr passen (etwa nach einem Undo).
+/// Die Effektauswahl an einem freien Insert Platz. `None`, wenn Spur oder Platz nicht mehr passen
+/// (etwa nach einem Undo).
 pub fn insert_menu(
     project: &Project,
     menu: &InsertMenu,
@@ -1324,25 +1322,22 @@ pub fn insert_menu(
     let t = *theme;
     let track = project.track(menu.track)?;
     let slot = menu.slot;
-    let row = |id: String, enabled: bool| {
-        let r = div()
-            .id(id)
-            .flex()
-            .items_center()
-            .justify_between()
-            .h(px(INSERT_MENU_ITEM_H))
-            .px(px(INSERT_MENU_PAD_X))
-            .text_size(px(FONT_CHIP));
-        if enabled {
-            r.cursor_pointer()
-                .text_color(Hsla::from(t.text))
-                .hover(|s| s.bg(Hsla::from(t.control)))
-        } else {
-            r.text_color(Hsla::from(t.text_dim))
-        }
+    let SlotMenu::Free { instruments } = slot_menu(track, slot)? else {
+        return None;
     };
     let (owner, at) = (InsertOwner::Track(track.id), menu.at);
-    let place = |panel: gpui::AnyElement| {
+    let panel = EffectMenu::new(
+        format!("insert-menu-{}-{slot}", track.id.0),
+        instruments,
+        &t,
+        cx.listener(|page, index: &usize, _, cx| page.pick_effect(*index, cx)),
+        cx.listener(|page, _: &(), _, cx| page.close_insert_menu(cx)),
+    )
+    .with_chains(cx.listener(move |page, _: &(), _, cx| {
+        page.close_insert_menu(cx);
+        cx.emit(SongEvent::OpenChains { owner, at });
+    }));
+    Some(
         deferred(
             anchored()
                 .position(at)
@@ -1351,56 +1346,8 @@ pub fn insert_menu(
                 .child(panel),
         )
         .with_priority(4)
-        .into_any_element()
-    };
-    if let SlotMenu::Free { instruments } = slot_menu(track, slot)? {
-        let panel = EffectMenu::new(
-            format!("insert-menu-{}-{slot}", track.id.0),
-            instruments,
-            &t,
-            cx.listener(|page, index: &usize, _, cx| page.pick_effect(*index, cx)),
-            cx.listener(|page, _: &(), _, cx| page.close_insert_menu(cx)),
-        )
-        .with_chains(cx.listener(move |page, _: &(), _, cx| {
-            page.close_insert_menu(cx);
-            cx.emit(SongEvent::OpenChains { owner, at });
-        }));
-        return Some(place(panel.into_any_element()));
-    }
-    let mut panel = div()
-        .id("insert-menu")
-        .flex()
-        .flex_col()
-        .w(px(INSERT_MENU_W))
-        .max_h(px(MENU_MAX_H))
-        .overflow_y_scroll()
-        .py_1()
-        .occlude()
-        .rounded(px(FIELD_RADIUS))
-        .border_1()
-        .border_color(Hsla::from(t.border_strong))
-        .bg(Hsla::from(t.panel))
-        .on_mouse_down_out(cx.listener(|page, _: &MouseDownEvent, _window, cx| {
-            page.close_insert_menu(cx);
-        }));
-    let chains = row("insert-menu-chains".into(), true)
-        .debug_selector(|| "insert-menu-chains".into())
-        .child(CHAINS_ENTRY)
-        .on_click(cx.listener(move |page, _, _window, cx| {
-            page.close_insert_menu(cx);
-            cx.emit(SongEvent::OpenChains { owner, at });
-        }));
-    for entry in chip_menu(track, slot) {
-        let action = entry.action;
-        let r = row(format!("insert-menu-{action:?}"), entry.enabled).child(entry.label);
-        panel = panel.child(if entry.enabled {
-            r.on_click(cx.listener(move |page, _, _window, cx| page.chip_action(action, cx)))
-                .into_any_element()
-        } else {
-            r.into_any_element()
-        });
-    }
-    Some(place(panel.child(chains).into_any_element()))
+        .into_any_element(),
+    )
 }
 
 /// Eine Modellfarbe als gpui Farbe.

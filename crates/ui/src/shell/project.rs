@@ -463,6 +463,7 @@ impl Shell {
         self.stop(cx);
         self.rec_tick(cx);
         self.close_project_windows(window, cx);
+        self.inserts.leave_project();
         // Vor der Historie: offene Bewegungen gehören zum alten Projekt.
         self.set_midi_map(MidiMap::default(), cx);
         self.files.midi_saved = MidiMap::default();

@@ -22,9 +22,8 @@ use rustdaw_protocol::{Event, MeterTarget};
 use crate::chrome::state::{LevelZone, level_zone};
 use crate::design::{
     CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_SMALL, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X,
-    INSERT_MENU_W, MENU_MAX_H, MINI_METER_BAR_W, MINI_METER_GAP, TRACK_BUTTON,
+    MINI_METER_BAR_W, MINI_METER_GAP, TRACK_BUTTON,
 };
-use crate::fx_chains::CHAINS_ENTRY;
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::history::TrackFlag;
 use crate::midi_learn::ControlTarget;
@@ -38,7 +37,7 @@ use crate::mixer::meter_view::MeterBars;
 use crate::mixer::meters::{MixerMeters, StripMeter, format_tick_label, scale_ticks};
 use crate::mixer::strip::{is_audible, strip_order};
 use crate::mixer::{FADER_RESET_DB, clamp_db, clamp_pan, format_db, format_pan};
-use crate::mixer::{InsertChoice, SlotMenu, choice_label, slot_menu, slot_menu_of};
+use crate::mixer::{InsertChoice, SlotMenu, slot_menu, slot_menu_of};
 use crate::palette::OpenCommandPalette;
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
@@ -310,12 +309,14 @@ pub enum MixerEvent {
         /// Die Wahl.
         choice: InsertChoice,
     },
-    /// Rechtsklick auf einen belegten Insert Platz: die Shell entfernt den Effekt.
-    RemoveInsert {
-        /// Wessen Platz.
+    /// Rechtsklick auf einen Insert Platz an der Stelle `at`: die Shell öffnet sein Menü.
+    InsertContext {
+        /// Spur oder Master.
         owner: InsertOwner,
-        /// Platz, 0 bis 9.
+        /// Platz von 0 bis 9.
         slot: usize,
+        /// Stelle des Klicks im Fenster.
+        at: Point<Pixels>,
     },
     /// Der Ring eines belegten Master Platzes wurde geklickt: Bypass umlegen.
     MasterBypass {
@@ -657,7 +658,8 @@ impl MixerView {
                 cx.emit(MixerEvent::OpenChains { owner, at });
             }))
             .into_any_element(),
-            SlotMenu::Taken => self.taken_menu(owner, at, cx),
+            // Das Menü eines Effekts gehört der Shell.
+            SlotMenu::Taken => return None,
         };
         Some(
             deferred(
@@ -670,67 +672,6 @@ impl MixerView {
             .with_priority(4)
             .into_any_element(),
         )
-    }
-
-    /// Das Menü eines belegten Platzes.
-    fn taken_menu(
-        &self,
-        owner: InsertOwner,
-        at: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let t = self.theme;
-        let mut panel = div()
-            .id("mixer-insert-menu")
-            .flex()
-            .flex_col()
-            .w(px(INSERT_MENU_W))
-            .max_h(px(MENU_MAX_H))
-            .overflow_y_scroll()
-            .py_1()
-            .occlude()
-            .rounded(px(FIELD_RADIUS))
-            .border_1()
-            .border_color(Hsla::from(t.border_strong))
-            .bg(Hsla::from(t.panel))
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.close_slot_menu(cx);
-            }));
-        panel = panel.child(
-            div()
-                .id("mixer-insert-menu-chains")
-                .debug_selector(|| "mixer-insert-menu-chains".into())
-                .flex()
-                .items_center()
-                .h(px(INSERT_MENU_ITEM_H))
-                .px(px(INSERT_MENU_PAD_X))
-                .text_size(px(FONT_CHIP))
-                .text_color(Hsla::from(t.text))
-                .cursor_pointer()
-                .hover(|s| s.bg(Hsla::from(t.control)))
-                .child(CHAINS_ENTRY)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.close_slot_menu(cx);
-                    cx.emit(MixerEvent::OpenChains { owner, at });
-                })),
-        );
-        let remove = InsertChoice::Remove;
-        panel
-            .child(
-                div()
-                    .id("mixer-insert-menu-remove")
-                    .flex()
-                    .items_center()
-                    .h(px(INSERT_MENU_ITEM_H))
-                    .px(px(INSERT_MENU_PAD_X))
-                    .text_size(px(FONT_CHIP))
-                    .text_color(Hsla::from(t.text))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(Hsla::from(t.control)))
-                    .child(choice_label(remove))
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick_slot(remove, cx))),
-            )
-            .into_any_element()
     }
 
     /// Ob ein Menü offen ist (Insert Platz oder Kanalzug).
@@ -1567,15 +1508,14 @@ impl MixerView {
                     }))
                     .on_mouse_down(
                         gpui::MouseButton::Right,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                             // Nie das Menü des Kanalzugs, auch nicht an einem freien Platz.
                             cx.stop_propagation();
-                            if filled {
-                                this.menu = None;
-                                let owner = track.map_or(InsertOwner::Master, InsertOwner::Track);
-                                cx.emit(MixerEvent::RemoveInsert { owner, slot });
-                                cx.notify();
-                            }
+                            this.menu = None;
+                            let owner = track.map_or(InsertOwner::Master, InsertOwner::Track);
+                            let at = e.position;
+                            cx.emit(MixerEvent::InsertContext { owner, slot, at });
+                            cx.notify();
                         }),
                     );
                 let item = match drag {
