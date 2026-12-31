@@ -264,11 +264,11 @@ fn the_total_curve_shows_the_band_gain_and_adds_up_to_flat() {
     let l = layout();
     let s = Scene::new(&l, &v);
     for hz in [25.0, 120.0, 700.0, 5000.0, 18_000.0] {
-        assert!(near(s.response_db(&[3.0; 4], hz, 48_000.0), 3.0, 0.05));
+        assert!(near(s.response_db(&[3.0; 4], hz), 3.0, 0.05));
     }
     let gains = [12.0, 0.0, 0.0, 0.0];
-    assert!(near(s.response_db(&gains, 25.0, 48_000.0), 12.0, 0.2));
-    assert!(s.response_db(&gains, 4000.0, 48_000.0).abs() < 0.2);
+    assert!(near(s.response_db(&gains, 25.0), 12.0, 0.2));
+    assert!(s.response_db(&gains, 4000.0).abs() < 0.2);
     // Ein freies Band wirkt als Glocke an seiner Frequenz, so breit wie sein Bandpass in der
     // Engine.
     let p = six_band_params();
@@ -276,10 +276,10 @@ fn the_total_curve_shows_the_band_gain_and_adds_up_to_flat() {
     let l = six_band_layout();
     let s = Scene::new(&l, &v);
     let gains = [0.0, 0.0, 0.0, 0.0, -6.0, 0.0];
-    assert!(near(s.response_db(&gains, 250.0, 48_000.0), -6.0, 0.1));
+    assert!(near(s.response_db(&gains, 250.0), -6.0, 0.1));
     // Eine Oktave daneben bei Güte 1.
-    assert!(near(s.response_db(&gains, 500.0, 48_000.0), -1.14, 0.05));
-    assert!(s.response_db(&gains, 8000.0, 48_000.0).abs() < 0.1);
+    assert!(near(s.response_db(&gains, 500.0), -1.14, 0.05));
+    assert!(s.response_db(&gains, 8000.0).abs() < 0.1);
 }
 
 #[test]

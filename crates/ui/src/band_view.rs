@@ -8,7 +8,6 @@
 //! [`crate::popup::band_window`] zeichnet nur.
 
 use crate::comp_curve::{CompShape, gain_reduction_db};
-use crate::eq_curve::{BandKind, BandSetting, response_db_at};
 use crate::eq_view::{NODE_HIT_RADIUS, freq_of_x, gain_of_y, x_of_freq, y_of_gain};
 use crate::fx_params::{Control, FxKind, FxParam};
 use crate::widgets::knob::{FINE_FACTOR, KnobSpec};
@@ -43,7 +42,10 @@ pub struct BandSpec {
 }
 
 /// Die Effekte mit diesem Fenster.
-const SPECS: &[(&str, BandSpec)] = &[("Multi 4", BandSpec { split: 4, free: 0 })];
+const SPECS: &[(&str, BandSpec)] = &[
+    ("Multi 4", BandSpec { split: 4, free: 0 }),
+    ("Multi 6", BandSpec { split: 4, free: 2 }),
+];
 
 /// Die Regler eines Bandes als Indizes der Engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,6 +212,18 @@ fn split_weights(splits: &[f32], hz: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Pegel eines freien Bandes bei `hz` in dB. Die Engine addiert den Bandpass mit `gain - 1`
+/// auf das Signal (`x + bp * (g - 1)`), hier mit seinem analogen Vorbild gerechnet.
+fn bell_db(hz: f32, freq: f32, q: f32, gain_db: f32) -> f32 {
+    let x = hz / freq.max(1.0);
+    let gain = (gain_db / 20.0 * std::f32::consts::LN_10).exp();
+    let real = (1.0 - x * x).powi(2);
+    let side = (x / q.max(0.1)).powi(2);
+    10.0 * ((real + side * gain * gain) / (real + side))
+        .max(1e-6)
+        .log10()
+}
+
 /// Ein Griff in der großen Anzeige.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handle {
@@ -324,7 +338,7 @@ impl<'a> Scene<'a> {
     }
 
     /// Gesamtpegel bei `hz` in dB, `gains` je Band.
-    pub fn response_db(&self, gains: &[f32], hz: f32, sample_rate: f32) -> f32 {
+    pub fn response_db(&self, gains: &[f32], hz: f32) -> f32 {
         let splits: Vec<f32> = self.layout.splits.iter().map(|&i| self.value(i)).collect();
         let weights = split_weights(&splits, hz);
         let split: f32 = weights
@@ -332,23 +346,12 @@ impl<'a> Scene<'a> {
             .zip(gains)
             .map(|(w, db)| w * (db / 20.0 * std::f32::consts::LN_10).exp())
             .sum();
-        let bells: Vec<BandSetting> = self
-            .layout
-            .bands
-            .iter()
-            .zip(gains)
-            .filter_map(|(b, &gain_db)| {
-                let (freq, q) = b.free?;
-                Some(BandSetting {
-                    kind: BandKind::Peak,
-                    freq: self.value(freq),
-                    q: self.value(q),
-                    gain_db,
-                    enabled: true,
-                })
-            })
-            .collect();
-        20.0 * split.max(1e-6).log10() + response_db_at(&bells, hz, sample_rate)
+        let free = self.layout.bands.iter().zip(gains);
+        let free = free.filter_map(|(b, &gain_db)| {
+            let (freq, q) = b.free?;
+            Some(bell_db(hz, self.value(freq), self.value(q), gain_db))
+        });
+        20.0 * split.max(1e-6).log10() + free.sum::<f32>()
     }
 
     /// Mitte des Griffs in Pixeln einer Fläche der Größe `w` mal `h`.

@@ -850,8 +850,10 @@ fn effect_window(
                             Doppelklick: Vorgabe \u{b7} Tab: nächstes Band";
                 small(text, &t).into_any_element()
             });
-            let hint = note.map(IntoElement::into_any_element).or(bands);
+            // Die Auswahl des Sidechains geht dem Hinweis zur Bedienung vor.
+            let hint = note.map(IntoElement::into_any_element);
             let hint = hint.or_else(|| set.sidechain.as_ref()?.view(&t));
+            let hint = hint.or(bands);
             let hint = hint.or_else(|| Some(small(source?, &t).into_any_element()));
             (fx_body(key, set, values, &t, cx), hint)
         }

@@ -28,7 +28,7 @@ use crate::band_view::{
     effective_ratio, knob_spec, transfer_db, y_of_level,
 };
 use crate::design::{FONT_CHIP, FONT_SMALL, FONT_VALUE, TRACK_BUTTON};
-use crate::eq_curve::{CURVE_MAX_HZ, CURVE_MIN_HZ, CURVE_RATE};
+use crate::eq_curve::{CURVE_MAX_HZ, CURVE_MIN_HZ};
 use crate::eq_view::{
     FREQ_GRID, GAIN_GRID, SPEC_MIN_DB, SpectrumSmoother, bins_to_columns, q_after_drag,
     q_after_wheel, x_of_freq, y_of_gain, y_of_spec,
@@ -158,7 +158,6 @@ pub struct BandWindow {
     knobs: Vec<Option<Entity<Knob>>>,
     selected: usize,
     levels: Option<BandLevels>,
-    sample_rate: f32,
     spectrum: SpectrumSmoother,
     columns: Vec<f32>,
     since_frame: f32,
@@ -229,7 +228,6 @@ impl BandWindow {
             knobs,
             selected: 0,
             levels: None,
-            sample_rate: CURVE_RATE,
             spectrum: SpectrumSmoother::new(COLUMNS),
             columns: vec![SPEC_MIN_DB; COLUMNS],
             since_frame: 0.0,
@@ -414,9 +412,6 @@ impl BandWindow {
         match frame {
             Some(f) => {
                 self.since_frame = 0.0;
-                if f.sample_rate.is_finite() && f.sample_rate >= 1000.0 {
-                    self.sample_rate = f.sample_rate;
-                }
                 bins_to_columns(&f.post_db, f.sample_rate, &mut self.columns);
             }
             None => {
@@ -890,7 +885,7 @@ impl BandWindow {
             (0..COLUMNS)
                 .map(|i| {
                     let hz = CURVE_MIN_HZ * (span * i as f32 / (COLUMNS - 1) as f32).exp();
-                    scene.response_db(&gains, hz, self.sample_rate)
+                    scene.response_db(&gains, hz)
                 })
                 .collect()
         };
@@ -1096,7 +1091,7 @@ impl BandWindow {
         root.into_any_element()
     }
 
-    /// Schalter "S" oder "B" im Kopf einer Spalte.
+    /// Schalter "E" (Sidechain), "S" oder "B" im Kopf einer Spalte.
     fn band_switch(
         &self,
         name: &'static str,
@@ -1265,6 +1260,10 @@ impl BandWindow {
                     .text_size(px(FONT_VALUE))
                     .font_weight(FontWeight::BOLD)
                     .child(band.name.clone()),
+            )
+            .children(
+                band.external
+                    .map(|index| self.band_switch("band-extern", "E", i, index, color, cx)),
             )
             .child(self.band_switch("band-solo", "S", i, band.solo, color, cx))
             .child(self.band_switch("band-bypass", "B", i, band.bypass, color, cx));
