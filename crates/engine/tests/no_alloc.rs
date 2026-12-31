@@ -2865,3 +2865,111 @@ fn turning_every_multiband_knob_neither_allocates_nor_frees() {
 fn turning_every_multi6_knob_neither_allocates_nor_frees() {
     turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
 }
+
+#[test]
+fn render_with_listen_stage_and_output_tap_does_not_allocate() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    for track in 0..3 {
+        for step in 0..16 {
+            tx.send(Command::SetStep {
+                track,
+                step,
+                on: true,
+            })
+            .unwrap();
+        }
+    }
+    tx.send(Command::Play).unwrap();
+    let listen = rustdaw_engine::ListenControl::default();
+    engine.set_listen(listen.clone());
+    let tap = engine.take_output_analysis_tap().unwrap();
+    let mut buf = vec![0.0f32; 2 * 1500];
+    engine.render(&mut buf);
+    let (before, freed) = (allocs(), frees());
+    for i in 0..200u32 {
+        listen.set(i % 3 == 0, i % 5 == 0);
+        tap.set_request((i % 7 < 4).then_some((rustdaw_engine::InsertTarget::Master, 0)));
+        engine.render(&mut buf);
+    }
+    // Ohne Abnehmer laeuft die Sonde leer weiter.
+    tap.set_request(Some((rustdaw_engine::InsertTarget::Master, 0)));
+    unmeasured(|| drop(tap));
+    engine.render(&mut buf);
+    assert_eq!((allocs(), frees()), (before, freed));
+}
+
+/// Hauptspuren mit je zwei Unterspuren ueber den ganzen Mixer, mit `layers` falsch dieselben
+/// Spuren ohne.
+fn layered_plan(id: u32, layers: bool) -> Box<rustdaw_engine::Plan> {
+    use rustdaw_engine::{PLAN_MIX_TRACKS, PlanTrack};
+    let mut p = full_mixer_plan(id, PLAN_MIX_TRACKS);
+    for (i, t) in p.tracks.iter_mut().enumerate() {
+        *t = PlanTrack {
+            inserts: Some(i),
+            ..PlanTrack::default()
+        };
+        if layers && i % 3 != 0 {
+            t.layer = true;
+            t.output = Some(i - i % 3);
+        }
+    }
+    p
+}
+
+#[test]
+fn layers_with_solo_monitoring_and_plan_swaps_neither_allocate_nor_free() {
+    use rustdaw_engine::{InsertKind, InsertTarget, PlanTrackValue};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let (mut input, ctl) = engine.take_monitor().unwrap();
+    unmeasured(|| {
+        tx.set_plan(layered_plan(1, true)).unwrap();
+        // Latenz auf zwei Hauptspuren, damit auch die Leitungen laufen.
+        for chain in [0, 3] {
+            tx.send(Command::SetInsertKind {
+                target: InsertTarget::Plan(chain),
+                slot: 0,
+                kind: Some(InsertKind::Denoise),
+            })
+            .unwrap();
+        }
+    });
+    tx.send(Command::SetLoop { on: true }).unwrap();
+    tx.send(Command::Play).unwrap();
+    let block = vec![0.1f32; 2 * 300];
+    let mut small = vec![0.0f32; 2 * 37];
+    let mut large = vec![0.0f32; 2 * 1500];
+    engine.render(&mut small);
+    let (mut allocated, mut freed, mut sum) = (0, 0, 0.0f32);
+    for i in 0..300usize {
+        unmeasured(|| {
+            let track = 1 + i % 8;
+            for value in [
+                PlanTrackValue::Solo(i % 3 == 0),
+                PlanTrackValue::Mute(i % 7 == 0),
+                PlanTrackValue::Pan((i % 9) as f32 / 4.0 - 1.0),
+            ] {
+                tx.send(Command::SetPlanTrack { track, value }).unwrap();
+            }
+            if i % 20 == 10 {
+                tx.set_plan(layered_plan(i as u32 + 2, i % 40 == 10))
+                    .unwrap();
+            }
+            if i % 13 == 0 {
+                ctl.set_track(1 + i % 5, i % 2 == 0);
+            }
+            tx.reclaim();
+        });
+        input.push(&block, 2);
+        let (a, f) = (allocs(), frees());
+        engine.render(&mut small);
+        engine.render(&mut large);
+        allocated += allocs() - a;
+        freed += frees() - f;
+        sum += large.iter().map(|s| s.abs()).sum::<f32>();
+    }
+    assert_eq!((allocated, freed), (0, 0));
+    assert!(sum > 0.0 && sum.is_finite(), "es klingt: {sum}");
+    unmeasured(|| tx.reclaim());
+}

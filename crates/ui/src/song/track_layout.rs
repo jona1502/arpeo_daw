@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use rustdaw_model::{Project, TrackId};
 
 use super::lane_rows::LanesShown;
+use super::row_size::RowSizes;
 use super::track_list::{ListRow, list_rows_with};
 use crate::design::{
     INSERTS_W, LANE_ADD_ROW_H, LANE_ROW_H, SENDS_W, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BIG_ROW_H,
@@ -37,6 +38,8 @@ pub struct Collapsed {
     low: bool,
     /// Eine Spalte zeigt "A-J": die großen Zeilen brauchen Platz für zehn Plätze.
     tall: bool,
+    /// Frei gezogene Höhen (ADR 0094), eingeklappte Spuren behalten ihre.
+    sizes: RowSizes,
 }
 
 impl Collapsed {
@@ -85,8 +88,66 @@ impl Collapsed {
     pub fn row_h(&self, track: TrackId) -> f32 {
         if self.contains(track) {
             COLLAPSED_ROW_H
+        } else if self.low {
+            TRACK_ROW_H
         } else {
-            self.open_row_h()
+            self.sizes.track(track).unwrap_or_else(|| self.big_row_h())
+        }
+    }
+
+    /// Ob dieselben Spuren eingeklappt sind.
+    pub fn same_folds(&self, other: &Self) -> bool {
+        self.tracks == other.tracks
+    }
+
+    /// Ob die große Zeile der Spur eine frei gezogene Höhe hat.
+    pub fn is_custom(&self, track: TrackId) -> bool {
+        !self.low && self.sizes.track(track).is_some()
+    }
+
+    /// Höhe der großen Master Zeile.
+    pub fn master_row_h(&self) -> f32 {
+        self.sizes.master().unwrap_or_else(|| self.big_row_h())
+    }
+
+    /// Ob die Master Zeile eine frei gezogene Höhe hat.
+    pub fn is_master_custom(&self) -> bool {
+        self.sizes.master().is_some()
+    }
+
+    /// Die gezogenen Höhen.
+    pub fn sizes(&self) -> &RowSizes {
+        &self.sizes
+    }
+
+    /// Ersetzt die gezogenen Höhen.
+    pub fn set_sizes(&mut self, sizes: RowSizes) {
+        self.sizes = sizes;
+    }
+
+    /// Die übliche Höhe bekommt keinen Eintrag, die Zeile folgt dann weiter A-E und A-J.
+    fn own_height(&self, height: f32) -> Option<f32> {
+        (height != self.big_row_h()).then_some(height)
+    }
+
+    /// Zieht die Spur (`None` ist der Master) auf `height`, `None` setzt die übliche Höhe. Eine
+    /// eingeklappte Spur klappt dabei auf.
+    pub fn set_height(&mut self, track: Option<TrackId>, height: Option<f32>) {
+        let height = height.and_then(|h| self.own_height(h));
+        match track {
+            Some(id) => {
+                self.tracks.remove(&id);
+                self.sizes.set_track(id, height);
+            }
+            None => self.sizes.set_master(height),
+        }
+    }
+
+    /// Wie [`Collapsed::set_height`] für alle Spuren des Projekts und den Master.
+    pub fn set_all_heights(&mut self, project: &Project, height: Option<f32>) {
+        self.set_height(None, height);
+        for track in &project.tracks {
+            self.set_height(Some(track.id), height);
         }
     }
 

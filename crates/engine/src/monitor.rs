@@ -50,6 +50,13 @@ pub(crate) fn mask_clear(mask: &mut MonitorMask, track: usize) {
     }
 }
 
+/// Setzt die Spur in die Maske.
+pub(crate) fn mask_set(mask: &mut MonitorMask, track: usize) {
+    if let Some(word) = mask.get_mut(track / WORD_BITS) {
+        *word |= 1u64 << (track % WORD_BITS);
+    }
+}
+
 /// Ob die Spur `track` in der Maske steht.
 pub(crate) fn mask_has(mask: &MonitorMask, track: usize) -> bool {
     let word = mask.get(track / WORD_BITS);

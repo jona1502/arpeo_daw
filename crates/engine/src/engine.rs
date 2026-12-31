@@ -10,6 +10,7 @@ use crate::delay_comp::{LatencyReader, MAX_COMPENSATION_FRAMES};
 use crate::delay_line::{Line, Tap};
 use crate::external::ExternalFx;
 use crate::insert::{InsertChain, InsertFx, InsertKind, InsertTarget};
+use crate::listen::{Correlation, CorrelationReader, ListenControl, ListenStage};
 use crate::live::{LIVE_BLOCK_EVENTS, LiveNote, LiveNoteInput, LiveNoteReader, live_pair};
 use crate::meter::{ChunkStats, MeterReader, MeterWriter};
 use crate::meter_fx::{MeterFx, SlotMeter};
@@ -492,6 +493,14 @@ pub struct Engine {
     probe: ProbeControl,
     /// Leseseite der Sonde, bis `take_analysis_tap` sie abholt.
     analysis_tap: Option<AnalysisTap>,
+    /// Die Sonde am Master Ausgang fuer das Spektrum der Master Spalte (ADR 0098).
+    output_probe: ProbeControl,
+    /// Ihre Leseseite, bis `take_output_analysis_tap` sie abholt.
+    output_analysis_tap: Option<AnalysisTap>,
+    /// Korrelation des Master Ausgangs vor der Abhoerstufe.
+    correlation: Correlation,
+    /// Mono und Dim ganz am Ende des Ausgangs.
+    listen: ListenStage,
     /// Absenkung der Dynamik Effekte je Platz (ADR 0067).
     reductions: ReductionReader,
     /// Eingang des Monitorings, bis `take_monitor` ihn abholt (ADR 0027).
@@ -562,6 +571,7 @@ impl Engine {
         let (live_in, live_reader) = live_pair();
         let (tap, reader, capture) = master_tap_pair(sample_rate, TAP_FRAMES);
         let (probe, analysis_tap) = probe_pair(sample_rate, ANALYSIS_FRAMES);
+        let (output_probe, output_analysis_tap) = probe_pair(sample_rate, ANALYSIS_FRAMES);
         let reductions = reduction_bank(n_tracks);
         for (i, chain) in inserts.iter_mut().enumerate() {
             chain.report_reduction(reductions.writer(InsertTarget::Track(i)));
@@ -602,6 +612,10 @@ impl Engine {
             master_tap: Some(reader),
             probe,
             analysis_tap: Some(analysis_tap),
+            output_probe,
+            output_analysis_tap: Some(output_analysis_tap),
+            correlation: Correlation::new(sample_rate),
+            listen: ListenStage::new(ramp),
             reductions,
             monitor_handles: Some((mon_in, mon_ctl)),
             monitor: mon_reader,
@@ -677,6 +691,27 @@ impl Engine {
     /// schreibt nur, solange ein Platz angefordert ist ([`AnalysisTap::set_request`]).
     pub fn take_analysis_tap(&mut self) -> Option<AnalysisTap> {
         self.analysis_tap.take()
+    }
+
+    /// Abgriff fuer das Spektrum des Master Ausgangs (ADR 0098), genau einmal: hinter Master
+    /// Inserts und Begrenzer, vor den Klicks und der Abhoerstufe. Eine eigene Sonde, die Sonde
+    /// eines EQ Fensters bleibt davon unberuehrt. Jede Anforderung
+    /// ([`AnalysisTap::set_request`]) schaltet ihn ein, das Ziel darin zaehlt nicht. Jedes Paar
+    /// traegt zweimal das Mittel beider Seiten.
+    pub fn take_output_analysis_tap(&mut self) -> Option<AnalysisTap> {
+        self.output_analysis_tap.take()
+    }
+
+    /// Haengt die Schalter fuer Mono und Dim ein (ADR 0098), vor dem Verschieben der Engine in
+    /// den Audio Callback. Nur die Engine am Geraet bekommt sie, ein Offline Render nie.
+    pub fn set_listen(&mut self, control: ListenControl) {
+        self.listen.set_control(control);
+    }
+
+    /// Korrelation des Master Ausgangs vor der Abhoerstufe, lesbar aus jedem Thread. Wie
+    /// `meters` vor dem Verschieben der Engine in den Audio Callback holen.
+    pub fn correlation(&self) -> CorrelationReader {
+        self.correlation.reader()
     }
 
     /// Setzt die Analyse Sonde dorthin, wo die Oberflaeche sie angefordert hat. Ein Atomic Load,
@@ -1018,6 +1053,7 @@ impl Engine {
             r.set_target(gr);
         }
         self.master_ramp.set_target(self.master);
+        self.listen.update(!self.started);
         if !self.started {
             for (l, r) in &mut self.faders {
                 l.snap();
@@ -1171,6 +1207,12 @@ impl Engine {
                 tap.mark(tick, ticks_per_frame, latency.saturating_add(off));
             });
             self.tap.write(chunk);
+            // Stereobild und Spektrum der Master Spalte, ebenfalls ohne Klicks.
+            self.correlation.add(chunk);
+            if let Some(probe) = self.output_probe.wanted() {
+                probe.capture_pre(bl, br);
+                probe.write_post(bl, br);
+            }
             // Klicks hinter Master Kette und Abgriff, auf Vollaussteuerung begrenzt. Ein Sample
             // ohne Klick bleibt bitgleich. Das Meter des Masters misst genau diesen Ausgang.
             // Die Leitung verzoegert sie um die Latenz des Ausgangs, wie die Musik.
@@ -1202,6 +1244,8 @@ impl Engine {
             }
             let master = self.meters.master();
             self.meters.commit(master, &stats, n);
+            // Ganz am Ende, hinter allen Abgriffen: was am Geraet zu hoeren ist (ADR 0098).
+            self.listen.process(chunk);
         }
         self.buf_l = buf_l;
         self.buf_r = buf_r;

@@ -21,10 +21,10 @@ use crate::design::{FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_POPUP_TITLE, POPUP
 use crate::plugin_settings::{PluginPort, PluginSettings};
 use crate::prefs::Preferences;
 use crate::settings::{
-    AUDIO_LOG_CHOICES, Change, Settings, audio_log_label, bpm_answer_choices, slot_choice_label,
-    theme_label,
+    AUDIO_LOG_CHOICES, Change, Settings, accent_label, audio_log_label, bpm_answer_choices,
+    slot_choice_label, theme_label,
 };
-use crate::theme::{Theme, ThemeMode};
+use crate::theme::{Accent, Color, Theme, ThemeMode};
 
 /// Breite des Fensters in Pixeln.
 const WINDOW_W: f32 = 540.0;
@@ -32,6 +32,8 @@ const WINDOW_W: f32 = 540.0;
 const CONTENT_MAX_H: f32 = 460.0;
 /// Abstand zum oberen und unteren Rand des Hauptfensters, wenn der Platz knapp ist.
 const WINDOW_MARGIN: f32 = 12.0;
+/// Kantenlänge der Farbe in einem Farbfeld.
+const SWATCH_SIZE: f32 = 16.0;
 /// Höhe der Knöpfe in Pixeln.
 const BUTTON_H: f32 = 28.0;
 /// Abstand, in dem das Fenster nach dem Ergebnis eines Plugin Scans fragt.
@@ -140,8 +142,8 @@ impl SettingsWindow {
     /// Wendet die Änderung an, schreibt sie und meldet sie.
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
         if self.settings.apply(&change, &*self.prefs) {
-            if let Change::Theme(mode) = &change {
-                self.theme = Theme::for_mode(*mode);
+            if matches!(change, Change::Theme(_) | Change::Accent(_)) {
+                self.theme = Theme::new(self.settings.theme, self.settings.accent);
             }
             let folders_changed =
                 matches!(change, Change::AddPluginDir(_) | Change::RemovePluginDir(_));
@@ -153,9 +155,17 @@ impl SettingsWindow {
         }
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        if closes_window(&event.keystroke.key, event.keystroke.modifiers.control) {
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        if closes_window(&stroke.key, stroke.modifiers.control) {
             cx.emit(SettingsEvent::Dismiss);
+        } else if stroke.key == "tab" {
+            // Die Tabstopps sind die Farbfelder, Enter und Leertaste wählen das fokussierte.
+            if stroke.modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
         }
     }
 }
@@ -261,6 +271,38 @@ fn chip(
             .border_color(Hsla::from(t.border_strong))
             .text_color(Hsla::from(t.text))
     }
+}
+
+/// Ein Farbfeld mit Namen. Das gewählte trägt einen Haken und einen kräftigen Rahmen, der
+/// Tastaturfokus einen Rahmen in gedämpfter Textfarbe.
+fn swatch(
+    id: impl Into<gpui::ElementId>,
+    accent: Accent,
+    color: Color,
+    selected: bool,
+    t: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let focus = Hsla::from(t.text_muted);
+    let square = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(SWATCH_SIZE))
+        .rounded(px(3.0))
+        .bg(Hsla::from(color))
+        .text_color(Hsla::from(t.on_accent))
+        .children(selected.then_some("✓"));
+    chip(id, "", false, t)
+        // Links weniger, der Abstand hinter dem leeren Text kommt dazu.
+        .pl(px(4.0))
+        .gap(px(8.0))
+        .border_2()
+        .border_color(Hsla::from(if selected { t.text } else { t.border }))
+        .tab_index(0)
+        .focus(move |style| style.border_color(focus).bg(focus.opacity(0.25)))
+        .child(square)
+        .child(accent_label(accent))
 }
 
 /// Eine Zeile mit Text links und Knöpfen rechts.
@@ -452,6 +494,23 @@ impl Render for SettingsWindow {
             );
         }
 
+        let mut accents = Vec::new();
+        for (ix, accent) in [Accent::Orange, Accent::Green].into_iter().enumerate() {
+            let color = Theme::new(s.theme, accent).accent;
+            accents.push(
+                swatch(
+                    ("settings-accent", ix),
+                    accent,
+                    color,
+                    s.accent == accent,
+                    &t,
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.change(Change::Accent(accent), cx)),
+                ),
+            );
+        }
+
         let insert_slots = [false, true]
             .into_iter()
             .enumerate()
@@ -544,6 +603,7 @@ impl Render for SettingsWindow {
             .flex_col()
             .child(section("Allgemein", &t))
             .child(labeled("Theme", themes, &t))
+            .child(labeled("Akzentfarbe", accents, &t))
             .child(labeled("Insert Plätze in der Spurliste", insert_slots, &t))
             .child(labeled("Send Plätze in der Spurliste", send_slots, &t))
             .child(
@@ -625,7 +685,7 @@ impl Render for SettingsWindow {
             .debug_selector(|| "settings-window".into())
             .key_context("Settings")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event, _window, cx| this.on_key(event, cx)))
+            .on_key_down(cx.listener(|this, event, window, cx| this.on_key(event, window, cx)))
             .occlude()
             .flex()
             .flex_col()

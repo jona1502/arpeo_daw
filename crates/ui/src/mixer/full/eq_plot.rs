@@ -1,4 +1,4 @@
-//! EQ Kurve im Inspektor des Vollbild Mixers, ohne gpui.
+//! EQ Kurve der Plugin Reihe im Vollbild Mixer, ohne gpui.
 //!
 //! Der Frequenzgang kommt aus [`crate::eq_curve`] (RBJ Biquads wie `dsp::biquad` der Engine).
 //! [`EqPlot`] hält die Kurve in einem Puffer fester Größe und rechnet sie nur neu, wenn sich die

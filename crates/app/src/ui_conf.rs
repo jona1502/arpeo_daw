@@ -5,10 +5,13 @@
 //! je Favorit des Browsers in ihrer Reihenfolge), `recent=<Pfad>` (eine Zeile je zuletzt
 //! benutztem Projekt, das neueste zuerst), `plugin_dir=<Pfad>` (eine Zeile je eigenem
 //! Plugin Ordner, nach den Standardordnern durchsucht) und die Einstellungen `theme` (`dark`, `light`),
+//! `accent` (`orange`, `green`),
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
 //! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
-//! sowie `mixer_inspector` (`on`, `off`) für den Inspektor im Vollbild Mixer und `audio_log`
+//! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen, das neueste
+//! zuerst, höchstens 50, ADR 0094),
+//! sowie `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
 //! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll.
 //! Fehlt ein Schlüssel oder ist er leer, gilt der Standard. Zeilen unbekannter Schlüssel bleiben
@@ -52,6 +55,15 @@ pub enum ThemeSetting {
     Dark,
     /// `light`: helles Theme.
     Light,
+}
+
+/// Akzentfarbe in der Datei (`accent=orange` oder `accent=green`), eigener Typ wie bei [`Answer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccentSetting {
+    /// `orange`: der Standard.
+    Orange,
+    /// `green`: Grün.
+    Green,
 }
 
 /// Standard Raster in der Datei (`default_grid=`): `bar`, `beat`, `1/N` oder `1/NT` für Triolen.
@@ -131,8 +143,12 @@ pub struct UiConf {
     pub recent: Vec<PathBuf>,
     /// Eigene Plugin Ordner (`plugin_dir=<Pfad>`, eine Zeile je Eintrag), in ihrer Reihenfolge.
     pub plugin_dirs: Vec<PathBuf>,
+    /// Gezogene Zeilenhöhen je Projektdatei (`row_heights=`), neueste zuerst.
+    pub row_heights: Vec<(PathBuf, String)>,
     /// Theme beim Start (`theme=`), `None` heißt dunkel.
     pub theme: Option<ThemeSetting>,
+    /// Akzentfarbe (`accent=`), `None` heißt Orange.
+    pub accent: Option<AccentSetting>,
     /// Auto BPM beim Start (`auto_bpm=on` oder `off`), `None` heißt an.
     pub auto_bpm: Option<bool>,
     /// Loops beim Import ans Projekt Tempo anpassen (`warp_import=on` oder `off`), `None` heißt an.
@@ -153,8 +169,10 @@ pub struct UiConf {
     pub track_sends_all: Option<bool>,
     /// Art der Spurliste (`track_view=`), `None` heißt Spalten.
     pub track_mode: Option<TrackModeSetting>,
-    /// Inspektor im Vollbild Mixer aufgeklappt (`mixer_inspector=on` oder `off`), `None` heißt an.
-    pub mixer_inspector: Option<bool>,
+    /// Plugin Reihe im Vollbild Mixer aufgeklappt (`mixer_chain=on` oder `off`), `None` heißt an.
+    pub mixer_chain: Option<bool>,
+    /// Höhe der Plugin Reihe in Pixeln (`mixer_chain_height=250`), `None` heißt 250.
+    pub mixer_chain_height: Option<u32>,
     /// Lautstärke des Metronoms in dB (`click_db=`, eine Stufe von `ClickSettings::VOLUMES`), `None` heißt 0.
     pub click_db: Option<i8>,
     /// Akzent des Metronoms (`click_accent=on` oder `off`), `None` heißt an.
@@ -228,12 +246,21 @@ pub fn parse(text: &str) -> Loaded {
                 parse_path_line(&mut loaded.warnings, &mut list, "plugin_dir", number, value);
                 loaded.conf.plugin_dirs = list;
             }
+            "row_heights" => parse_heights_line(&mut loaded, number + 1, value),
             "theme" => match value {
                 "" => loaded.conf.theme = None,
                 "dark" => loaded.conf.theme = Some(ThemeSetting::Dark),
                 "light" => loaded.conf.theme = Some(ThemeSetting::Light),
                 _ => loaded.warnings.push(format!(
                     "ui.conf Zeile {line_no}: \"theme\" ist dark, light oder leer, übergangen"
+                )),
+            },
+            "accent" => match value {
+                "" => loaded.conf.accent = None,
+                "orange" => loaded.conf.accent = Some(AccentSetting::Orange),
+                "green" => loaded.conf.accent = Some(AccentSetting::Green),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf Zeile {line_no}: \"accent\" ist orange, green oder leer, übergangen"
                 )),
             },
             "auto_bpm" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.auto_bpm),
@@ -258,11 +285,19 @@ pub fn parse(text: &str) -> Loaded {
                     &mut c.track_sends_all
                 });
             }
-            "mixer_inspector" => {
-                parse_switch(&mut loaded, line_no, key, value, |c| {
-                    &mut c.mixer_inspector
-                });
+            // Gab es bis zur Master Spalte, alte Dateien laden ohne Warnung.
+            "mixer_inspector" => {}
+            "mixer_chain" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| &mut c.mixer_chain);
             }
+            "mixer_chain_height" => match (value, value.parse::<u32>()) {
+                ("", _) => loaded.conf.mixer_chain_height = None,
+                (_, Ok(height)) => loaded.conf.mixer_chain_height = Some(height),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf Zeile {line_no}: \"mixer_chain_height\" ist eine Zahl oder leer, \
+                     übergangen"
+                )),
+            },
             "advanced_effects" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| {
                     &mut c.advanced_effects
@@ -351,6 +386,27 @@ fn parse_switch(
     }
 }
 
+/// Nimmt eine Zeile `row_heights=<Höhen>|<Projekt>` auf, das erste je Projekt gilt.
+fn parse_heights_line(loaded: &mut Loaded, line_no: usize, value: &str) {
+    if value.is_empty() {
+        return;
+    }
+    let entry = value
+        .split_once('|')
+        .filter(|(heights, project)| is_heights(heights) && Path::new(project).is_absolute());
+    let Some((heights, project)) = entry else {
+        loaded.warnings.push(format!(
+            "ui.conf Zeile {line_no}: \"row_heights\" braucht Höhen und absoluten Pfad, übergangen"
+        ));
+        return;
+    };
+    let list = &mut loaded.conf.row_heights;
+    let project = PathBuf::from(project);
+    if list.len() < ROW_HEIGHT_PROJECTS && !list.iter().any(|(path, _)| *path == project) {
+        list.push((project, heights.to_owned()));
+    }
+}
+
 /// Nimmt einen Pfad einer Zeile `key=<Pfad>` auf: leer wird übergangen, ein relativer Pfad
 /// ergibt eine Warnung, Doppelte fallen weg.
 fn parse_path_line(
@@ -371,6 +427,26 @@ fn parse_path_line(
         ));
     } else if !list.contains(&path) {
         list.push(path);
+    }
+}
+
+/// So viele Projekte behalten ihre Zeilenhöhen.
+pub const ROW_HEIGHT_PROJECTS: usize = 50;
+
+/// Ob `text` eine Höhenliste ist (`m:180,3:60`).
+fn is_heights(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b':' | b',' | b'm'))
+}
+
+/// Merkt die Höhen zum Projekt als neuesten Eintrag, leere vergessen es.
+pub fn remember_row_heights(list: &mut Vec<(PathBuf, String)>, project: &Path, heights: &str) {
+    list.retain(|(path, _)| path != project);
+    if !heights.is_empty() {
+        list.insert(0, (project.to_path_buf(), heights.to_owned()));
+        list.truncate(ROW_HEIGHT_PROJECTS);
     }
 }
 
@@ -403,6 +479,13 @@ pub fn render(conf: &UiConf) -> String {
         text.push_str(text_path);
         text.push('\n');
     }
+    for (project, heights) in &conf.row_heights {
+        if let Some(project) = storable(project)
+            && is_heights(heights)
+        {
+            text.push_str(&format!("row_heights={heights}|{project}\n"));
+        }
+    }
     let switch = |on: bool| if on { "on" } else { "off" };
     if let Some(theme) = conf.theme {
         let name = match theme {
@@ -410,6 +493,13 @@ pub fn render(conf: &UiConf) -> String {
             ThemeSetting::Light => "light",
         };
         text.push_str(&format!("theme={name}\n"));
+    }
+    if let Some(accent) = conf.accent {
+        let name = match accent {
+            AccentSetting::Orange => "orange",
+            AccentSetting::Green => "green",
+        };
+        text.push_str(&format!("accent={name}\n"));
     }
     if let Some(on) = conf.auto_bpm {
         text.push_str(&format!("auto_bpm={}\n", switch(on)));
@@ -445,8 +535,11 @@ pub fn render(conf: &UiConf) -> String {
         };
         text.push_str(&format!("track_view={name}\n"));
     }
-    if let Some(on) = conf.mixer_inspector {
-        text.push_str(&format!("mixer_inspector={}\n", switch(on)));
+    if let Some(on) = conf.mixer_chain {
+        text.push_str(&format!("mixer_chain={}\n", switch(on)));
+    }
+    if let Some(height) = conf.mixer_chain_height {
+        text.push_str(&format!("mixer_chain_height={height}\n"));
     }
     if let Some(on) = conf.advanced_effects {
         text.push_str(&format!("advanced_effects={}\n", switch(on)));
@@ -523,17 +616,18 @@ pub fn save(path: &Path, conf: &UiConf) -> std::io::Result<()> {
 #[cfg(feature = "gui")]
 mod file_prefs {
     use std::cell::RefCell;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use rustdaw_ui::bpm_ask::BpmAnswer;
     use rustdaw_ui::prefs::Preferences;
     use rustdaw_ui::song::publish::{ClickSettings, CountIn};
     use rustdaw_ui::song::track_view::{TrackView, TrackViewMode};
-    use rustdaw_ui::theme::ThemeMode;
+    use rustdaw_ui::theme::{Accent, ThemeMode};
     use rustdaw_ui::timeline::viewport::Snap;
 
     use super::{
-        Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf, load, save,
+        AccentSetting, Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf,
+        load, save,
     };
 
     /// Das Raster der Oberfläche als Wert der Datei, `None` für [`Snap::Off`].
@@ -615,6 +709,23 @@ mod file_prefs {
             self.conf.borrow().recent.clone()
         }
 
+        fn row_heights(&self, project: &Path) -> String {
+            let conf = self.conf.borrow();
+            conf.row_heights
+                .iter()
+                .find(|(path, _)| path == project)
+                .map(|(_, heights)| heights.clone())
+                .unwrap_or_default()
+        }
+
+        fn set_row_heights(&self, project: &Path, heights: &str) {
+            if self.row_heights(project) != heights {
+                self.update(|conf| {
+                    super::remember_row_heights(&mut conf.row_heights, project, heights);
+                });
+            }
+        }
+
         fn set_recent_projects(&self, projects: &[PathBuf]) {
             self.update(|conf| conf.recent = projects.to_vec());
         }
@@ -648,6 +759,22 @@ mod file_prefs {
                 conf.theme = Some(match mode {
                     ThemeMode::Dark => ThemeSetting::Dark,
                     ThemeMode::Light => ThemeSetting::Light,
+                });
+            });
+        }
+
+        fn accent(&self) -> Accent {
+            match self.conf.borrow().accent {
+                Some(AccentSetting::Green) => Accent::Green,
+                Some(AccentSetting::Orange) | None => Accent::Orange,
+            }
+        }
+
+        fn set_accent(&self, accent: Accent) {
+            self.update(|conf| {
+                conf.accent = Some(match accent {
+                    Accent::Orange => AccentSetting::Orange,
+                    Accent::Green => AccentSetting::Green,
                 });
             });
         }
@@ -724,12 +851,20 @@ mod file_prefs {
             });
         }
 
-        fn mixer_inspector(&self) -> bool {
-            self.conf.borrow().mixer_inspector.unwrap_or(true)
+        fn mixer_chain_open(&self) -> bool {
+            self.conf.borrow().mixer_chain.unwrap_or(true)
         }
 
-        fn set_mixer_inspector(&self, open: bool) {
-            self.update(|conf| conf.mixer_inspector = Some(open));
+        fn set_mixer_chain_open(&self, open: bool) {
+            self.update(|conf| conf.mixer_chain = Some(open));
+        }
+
+        fn mixer_chain_height(&self) -> u32 {
+            self.conf.borrow().mixer_chain_height.unwrap_or(250)
+        }
+
+        fn set_mixer_chain_height(&self, height: u32) {
+            self.update(|conf| conf.mixer_chain_height = Some(height));
         }
 
         fn click_settings(&self) -> ClickSettings {
@@ -873,6 +1008,36 @@ mod file_prefs {
         }
 
         #[test]
+        fn the_accent_defaults_to_orange_and_persists() {
+            use rustdaw_ui::theme::{Accent, ThemeMode};
+            let dir = TempDir::new("prefs-accent");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "theme=light\n").unwrap();
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert_eq!(prefs.accent(), Accent::Orange);
+            assert_eq!(prefs.theme_mode(), ThemeMode::Light);
+            prefs.set_accent(Accent::Green);
+            let again = FilePreferences::open(Some(path.clone()));
+            assert_eq!(again.accent(), Accent::Green);
+            assert_eq!(again.theme_mode(), ThemeMode::Light);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("accent=green\n"), "{text}");
+            again.set_accent(Accent::Orange);
+            assert_eq!(FilePreferences::open(Some(path)).accent(), Accent::Orange);
+        }
+
+        #[test]
+        fn an_unknown_accent_means_orange() {
+            use rustdaw_ui::theme::Accent;
+            let dir = TempDir::new("prefs-accent-unknown");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "accent=pink\n").unwrap();
+            assert_eq!(super::load(&path).warnings.len(), 1);
+            let prefs = FilePreferences::open(Some(path));
+            assert_eq!(prefs.accent(), Accent::Orange);
+        }
+
+        #[test]
         fn settings_persist_across_a_restart_next_to_the_rest() {
             use rustdaw_ui::theme::ThemeMode;
             use rustdaw_ui::timeline::viewport::Snap;
@@ -957,18 +1122,17 @@ mod file_prefs {
         }
 
         #[test]
-        fn the_mixer_inspector_persists_across_a_restart() {
-            let dir = TempDir::new("prefs-inspector");
+        fn the_plugin_row_of_the_mixer_persists_across_a_restart() {
+            let dir = TempDir::new("prefs-chain");
             let path = dir.0.join("ui.conf");
             let prefs = FilePreferences::open(Some(path.clone()));
-            assert!(prefs.mixer_inspector());
-            prefs.set_mixer_inspector(false);
-            prefs.set_auto_bpm(false);
-            let again = FilePreferences::open(Some(path.clone()));
-            assert!(!again.mixer_inspector());
-            assert!(!again.auto_bpm());
-            again.set_mixer_inspector(true);
-            assert!(FilePreferences::open(Some(path)).mixer_inspector());
+            assert!(prefs.mixer_chain_open());
+            assert_eq!(prefs.mixer_chain_height(), 250);
+            prefs.set_mixer_chain_open(false);
+            prefs.set_mixer_chain_height(310);
+            let again = FilePreferences::open(Some(path));
+            assert!(!again.mixer_chain_open());
+            assert_eq!(again.mixer_chain_height(), 310);
         }
 
         #[test]
@@ -1233,22 +1397,12 @@ mod tests {
     }
 
     #[test]
-    fn the_mixer_inspector_round_trips() {
-        let conf = UiConf {
-            mixer_inspector: Some(false),
-            ..UiConf::default()
-        };
-        let text = render(&conf);
-        assert!(text.contains("mixer_inspector=off\n"), "{text}");
-        let loaded = parse(&text);
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        assert_eq!(loaded.conf, conf);
-        assert_eq!(
-            parse("mixer_inspector=on\n").conf.mixer_inspector,
-            Some(true)
-        );
-        assert_eq!(parse("mixer_inspector=\n").conf.mixer_inspector, None);
-        assert_eq!(parse("mixer_inspector=halb\n").warnings.len(), 1);
+    fn the_removed_mixer_inspector_key_loads_without_a_warning() {
+        for value in ["on", "off", "", "halb"] {
+            let loaded = parse(&format!("mixer_inspector={value}\n"));
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+            assert_eq!(loaded.conf, UiConf::default());
+        }
     }
 
     #[test]
@@ -1456,5 +1610,32 @@ mod tests {
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
+    }
+
+    #[test]
+    fn row_heights_are_kept_for_the_last_fifty_projects() {
+        // Absolut auf jedem System, Windows verlangt ein Laufwerk.
+        let root = if cfg!(windows) { "C:/p" } else { "/p" };
+        let project = |i: usize| PathBuf::from(format!("{root}/{i} a|b.rustdaw"));
+        let mut list = Vec::new();
+        for i in 0..60 {
+            remember_row_heights(&mut list, &project(i), "m:180,3:60");
+        }
+        remember_row_heights(&mut list, &project(20), "1:40");
+        remember_row_heights(&mut list, &project(59), "");
+        assert_eq!(list.len(), ROW_HEIGHT_PROJECTS - 1);
+        let conf = UiConf {
+            row_heights: list,
+            ..UiConf::default()
+        };
+        let loaded = parse(&render(&conf));
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.conf.row_heights, conf.row_heights);
+        assert_eq!(loaded.conf.row_heights[0], (project(20), "1:40".to_owned()));
+        let broken = parse(&format!(
+            "row_heights=x|{root}/a\nrow_heights=1:40|relativ\n"
+        ));
+        assert!(broken.conf.row_heights.is_empty());
+        assert_eq!(broken.warnings.len(), 2);
     }
 }

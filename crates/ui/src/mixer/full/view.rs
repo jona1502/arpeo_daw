@@ -1,5 +1,9 @@
 //! Vollbild Mixer als gpui Ansicht, siehe [`crate::mixer::full`].
 //!
+//! Links die Kanalzüge, die die Höhe füllen ([`crate::mixer::full::layout::fit`]), darunter der
+//! Platz für die Plugin Reihe der gewählten Spur, rechts fest die Master Spalte
+//! ([`crate::mixer::full::master_panel`]).
+//!
 //! Wie der untere Mixer kennt die Ansicht keine Historie: Fader, Pan und Flags wendet sie
 //! sofort lokal an, damit sie flüssig folgen, und meldet sie als [`FullMixerEvent::Mixer`].
 //! Inserts und Sends meldet sie nur, den neuen Stand gibt die Shell über
@@ -22,29 +26,34 @@ use rustdaw_model::{Project, Slot, Track, TrackId};
 use rustdaw_protocol::Event;
 
 use crate::assets::{Icon, icon};
+use crate::chrome::audio_info::AudioInfo;
 use crate::chrome::volume::wheel_db;
 use crate::design::{
     CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, ICON_S, INSERT_MENU_ITEM_H,
     INSERT_MENU_PAD_X, INSERT_MENU_W, MENU_MAX_H,
 };
-use crate::fx_chains::CHAINS_ENTRY;
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::history::TrackFlag;
-use crate::master_loudness::{LoudnessView, true_peak_over};
+use crate::link::SpectrumFrame;
+use crate::master_loudness::LoudnessView;
 use crate::midi_learn::ControlTarget;
+use crate::mixer::full::chain_panel::ChainState;
 use crate::mixer::full::filter::{
-    LoudnessSlot, MixerTab, OutputFilter, Rows, Sections, bus_label, buses, filter_label,
-    filter_options, loudness_slot, resolve_bus, resolve_filter, sections, visible_strips,
+    MixerTab, OutputFilter, Rows, Sections, bus_label, buses, filter_label, filter_options,
+    resolve_bus, resolve_filter, sections, visible_strips,
 };
-use crate::mixer::full::inspector::{self, InspectorState};
+use crate::mixer::full::inspector_state::FxSnapshot;
 use crate::mixer::full::layout::{
-    AREA_PAD, BUTTONS_H, HEADER_H, INSERT_ROW_H, MIN_TICK_GAP, OUTPUT_H, PAN_BLOCK_H, PAN_KNOB,
-    READOUT_H, ROW_GAP, SECTION_GAP, SECTION_LABEL_H, SEND_ROW_H, STRIP_GAP, STRIP_PAD, STRIP_W,
-    SUBBAR_H, area_height, fader_height, fader_ticks, fixed_height, list_height,
+    AREA_PAD, BUTTONS_H, FADER_MIN_H, HEADER_H, INSERT_ROW_H, IO_H, MIN_TICK_GAP, PAN_BLOCK_H,
+    PAN_KNOB, READOUT_H, ROW_GAP, SECTION_GAP, SECTION_LABEL_H, SEND_ROW_H, STRIP_GAP, STRIP_PAD,
+    STRIP_W, SUBBAR_H, area_height, demand, fader_ticks, fit, fixed_height, list_height,
 };
+use crate::mixer::full::master_panel::{METER_W, heights, panel_height};
+use crate::mixer::full::master_spectrum::MasterSpectrum;
 use crate::mixer::full::rows::{
-    InsertRow, SendLine, db_label, insert_rows_of, lufs_text, pan_label, send_lines, true_peak_text,
+    InsertRow, SendLine, db_label, first_free_send, insert_rows_of, pan_label, send_lines,
 };
+use crate::mixer::full::send_panel::SendPanel;
 use crate::mixer::layout::{fader_pixel, strip_opacity, thumb_top};
 use crate::mixer::meter_view::MeterBars;
 use crate::mixer::meters::MixerMeters;
@@ -52,14 +61,13 @@ use crate::mixer::output::{output_label, output_options};
 use crate::mixer::strip::is_audible;
 use crate::mixer::view::MixerEvent;
 use crate::mixer::view::NameTip;
-use crate::mixer::{
-    FADER_RESET_DB, InsertChoice, PAN_RESET, choice_label, clamp_db, clamp_pan, slot_menu_of,
-};
+use crate::mixer::{FADER_RESET_DB, InsertChoice, PAN_RESET, clamp_db, clamp_pan, slot_menu_of};
 use crate::mixer::{SlotMenu, slot_menu};
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
 use crate::song::effect_menu::EffectMenu;
-use crate::song::sends::send_targets;
+use crate::song::sends::{can_have_sends, send_targets};
+use crate::song::track_input::input_label;
 use crate::song::track_list::rgb_hsla;
 use crate::theme::Theme;
 use crate::widgets::floating::Floating;
@@ -92,8 +100,8 @@ const DROPDOWN_W: f32 = 150.0;
 const SUBBAR_CONTROL_H: f32 = 30.0;
 /// Seitenlänge der Spurfarbe in der Kopfzeile.
 const SWATCH: f32 = 13.0;
-/// Höhe der Felder LUFS und True Peak am Master.
-const MASTER_FIELD_H: f32 = 40.0;
+/// Breite eines Felds im Kanalzug.
+const FIELD_W: f32 = STRIP_W - 16.0;
 /// Rand des gewählten Kanalzugs.
 const SELECTED_BORDER: f32 = 2.0;
 
@@ -106,7 +114,7 @@ pub enum FullMixerEvent {
     MasterVolume(f32),
     /// Klick auf LUFS oder True Peak am Master: die Messung zurücksetzen.
     ResetLoudness,
-    /// Ein Regler im Effekt Reiter des Inspektors: die Shell setzt den Wert in den Effektwerten
+    /// Ein Regler eines Insert Effekts im Mixer (Plugin Reihe): die Shell setzt den Wert in den Effektwerten
     /// und schickt ihn an die Engine (wie im Effektfenster, mit Undo).
     FxParam {
         /// Spur und Insert Platz.
@@ -120,13 +128,17 @@ pub enum FullMixerEvent {
     },
     /// "I" einer Spur wurde geklickt, die Shell schaltet das Mithören (ADR 0027).
     ToggleMonitor(TrackId),
-    /// Der Inspektor wurde auf- (`true`) oder eingeklappt, die Shell merkt es sich.
-    InspectorOpen(bool),
+    /// Die Plugin Reihe wurde auf- (`true`) oder zugeklappt, die Shell merkt es sich.
+    ChainOpen(bool),
+    /// Die Plugin Reihe wurde auf diese Höhe gezogen, die Shell merkt sie sich.
+    ChainHeight(f32),
+    /// "Export …" in der Master Spalte.
+    Export,
 }
 
 /// Welcher Fader: der einer Spur oder der Master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum FaderKey {
+pub(super) enum FaderKey {
     Track(TrackId),
     Master,
 }
@@ -152,9 +164,18 @@ enum MenuKind {
 
 /// Wem eine Insert Liste gehört: einer Spur oder dem Master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SlotOwner {
+pub(super) enum SlotOwner {
     Track(TrackId),
     Master,
+}
+
+impl From<InsertOwner> for SlotOwner {
+    fn from(owner: InsertOwner) -> Self {
+        match owner {
+            InsertOwner::Track(id) => SlotOwner::Track(id),
+            InsertOwner::Master => SlotOwner::Master,
+        }
+    }
 }
 
 impl SlotOwner {
@@ -174,13 +195,13 @@ impl SlotOwner {
         }
     }
 
-    /// Das Ereignis für den Rechtsklick auf den belegten Platz `slot`.
-    fn remove(self, slot: usize) -> MixerEvent {
+    /// Das Ereignis für den Rechtsklick auf den Platz `slot` an der Stelle `at`.
+    fn context(self, slot: usize, at: Point<Pixels>) -> MixerEvent {
         let owner = match self {
             SlotOwner::Track(id) => InsertOwner::Track(id),
             SlotOwner::Master => InsertOwner::Master,
         };
-        MixerEvent::RemoveInsert { owner, slot }
+        MixerEvent::InsertContext { owner, slot, at }
     }
 
     /// Das Ereignis für den Ring des Platzes `slot`.
@@ -250,7 +271,7 @@ impl MenuEntry {
 pub const LOUDNESS_TIP: &str = "Klick setzt LUFS (I) und True Peak zurück";
 
 /// Hinweis beim Überfahren von LUFS und True Peak.
-struct LoudnessTip(Theme);
+pub(super) struct LoudnessTip(pub(super) Theme);
 
 impl Render for LoudnessTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -289,12 +310,24 @@ pub struct FullMixerView {
     pans: HashMap<TrackId, KnobState>,
     /// Höhe der Fader Bahn im letzten Bild, für die Mausrechnung.
     fader_h: f32,
+    /// Wie `fader_h`, für den Master.
+    master_fader_h: f32,
+    /// Abschnitte und Zeilenzahlen der Kanalzüge im letzten Bild.
+    shown: Sections,
     menu: Option<OpenMenu>,
     /// Kontextmenü und Namenseingabe der Kanalzüge.
     pub(super) strip: super::strip_menu::StripUi,
     scroll: ScrollHandle,
-    /// Zustand des Inspektors, siehe [`crate::mixer::full::inspector`].
-    pub inspector: InspectorState,
+    /// Zustand der Plugin Reihe, siehe [`crate::mixer::full::chain_panel`].
+    pub(super) chain: ChainState,
+    /// Effektwerte der gewählten Spur, von der Shell.
+    fx: FxSnapshot,
+    /// Audiogerät für die Master Spalte.
+    audio: AudioInfo,
+    /// Spektrum des Masters, sobald er einen Effekt trägt.
+    spectrum: Option<Entity<MasterSpectrum>>,
+    /// Offenes Send Fenster.
+    pub(super) send_panel: Option<SendPanel>,
     /// Spuren mit "I", wie die Shell sie kennt.
     monitored: std::collections::HashSet<TrackId>,
     /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
@@ -303,8 +336,8 @@ pub struct FullMixerView {
 
 impl EventEmitter<FullMixerEvent> for FullMixerView {}
 
-/// Meldet einen Rechtsklick auf Fader oder Pan, die Shell zeigt das Menü.
-fn midi_menu(
+/// Meldet einen Rechtsklick auf Fader, Pan oder einen Regler, die Shell zeigt das Menü.
+pub(super) fn midi_menu(
     this: &mut FullMixerView,
     target: ControlTarget,
     at: Point<Pixels>,
@@ -335,11 +368,17 @@ impl FullMixerView {
             faders,
             fader_bounds: HashMap::from([(FaderKey::Master, Default::default())]),
             pans: HashMap::new(),
-            fader_h: crate::mixer::full::layout::FADER_MIN_H,
+            fader_h: FADER_MIN_H,
+            master_fader_h: FADER_MIN_H,
+            shown: sections(MixerTab::default()),
             menu: None,
             strip: Default::default(),
             scroll: ScrollHandle::new(),
-            inspector: InspectorState::default(),
+            chain: ChainState::default(),
+            fx: FxSnapshot::default(),
+            audio: AudioInfo::mock(),
+            spectrum: None,
+            send_panel: None,
             monitored: std::collections::HashSet::new(),
             inputs: InputShow::default(),
         }
@@ -370,7 +409,71 @@ impl FullMixerView {
         &self.meters
     }
 
-    /// Meldet ein Ereignis an die Shell, die daraus den Edit macht (auch für den Inspektor).
+    /// Die Master Lautstärke in dB.
+    pub(super) fn master_db(&self) -> f32 {
+        self.master_db
+    }
+
+    /// Die zuletzt gelesene Lautheit des Masters.
+    pub(super) fn loudness(&self) -> LoudnessView {
+        self.loudness
+    }
+
+    /// Das Audiogerät.
+    pub(super) fn audio(&self) -> &AudioInfo {
+        &self.audio
+    }
+
+    /// Übernimmt das Audiogerät von der Shell.
+    pub fn set_audio(&mut self, audio: AudioInfo, cx: &mut Context<Self>) {
+        if self.audio != audio {
+            self.audio = audio;
+            cx.notify();
+        }
+    }
+
+    /// Die Balken eines Kanalzugs (`None` ist der Master).
+    pub(super) fn meter_view(&self, key: Option<TrackId>) -> Option<Entity<MeterBars>> {
+        self.meter_views.get(&key).cloned()
+    }
+
+    /// Die Spektrum Ansicht des Masters.
+    pub(super) fn spectrum(&self) -> Option<Entity<MasterSpectrum>> {
+        self.spectrum.clone()
+    }
+
+    /// Ein Takt für das Spektrum des Masters, mit neuem Bild oder ohne.
+    pub fn tick_spectrum(
+        &mut self,
+        frame: Option<&SpectrumFrame>,
+        dt: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = &self.spectrum {
+            view.update(cx, |s, cx| s.tick(frame, dt, cx));
+        }
+    }
+
+    /// Die Effektwerte der gewählten Spur, wie die Shell sie zuletzt gegeben hat.
+    pub fn fx_snapshot(&self) -> &FxSnapshot {
+        &self.fx
+    }
+
+    /// Übernimmt die Effektwerte der gewählten Spur.
+    pub fn set_inspector_fx(&mut self, fx: FxSnapshot, cx: &mut Context<Self>) {
+        if self.fx != fx {
+            self.fx = fx;
+            cx.notify();
+        }
+    }
+
+    /// Ein gezogener Effekt ist gefallen.
+    fn drop_to(&mut self, target: FxTarget, drag: FxDrag, copy: bool, cx: &mut Context<Self>) {
+        self.emit_mixer(MixerEvent::FxDrop { target, drag, copy }, cx);
+        cx.notify();
+    }
+
+    /// Meldet ein Ereignis an die Shell, die daraus den Edit macht.
     pub fn emit_mixer(&mut self, event: MixerEvent, cx: &mut Context<Self>) {
         cx.emit(FullMixerEvent::Mixer(event));
     }
@@ -406,6 +509,7 @@ impl FullMixerView {
         }
         self.filter = resolve_filter(&self.project, self.filter);
         self.bus = resolve_bus(&self.project, self.bus);
+        self.sync_send_panel(cx);
         cx.notify();
     }
 
@@ -415,9 +519,10 @@ impl FullMixerView {
         cx.notify();
     }
 
-    /// Eingänge des Geräts und Eingangspegel.
-    pub(super) fn inputs(&self) -> &InputShow {
-        &self.inputs
+    /// Das Projekt als geteilter Zeiger, damit die Plugin Reihe daraus liest, während sie ihren
+    /// eigenen Zustand ändert.
+    pub(super) fn project_rc(&self) -> Arc<Project> {
+        self.project.clone()
     }
 
     /// Ob "I" der Spur an ist.
@@ -441,6 +546,7 @@ impl FullMixerView {
     pub fn set_selected(&mut self, track: Option<TrackId>, cx: &mut Context<Self>) {
         if self.selected != track {
             self.selected = track;
+            self.chain.master = false;
             cx.notify();
         }
     }
@@ -509,16 +615,19 @@ impl FullMixerView {
     /// Legt für jeden sichtbaren Kanalzug und den Master die Balken Ansicht an und gibt allen
     /// Farbschema und Höhe des aktuellen Bildes.
     fn sync_meter_views(&mut self, visible: &[TrackId], cx: &mut Context<Self>) {
-        let (theme, height) = (self.theme, self.fader_h);
+        let theme = self.theme;
         let keys = visible.iter().map(|id| Some(*id)).chain([None]);
         for key in keys {
-            let strip = match key {
-                Some(id) => self.meters.track(id).copied(),
-                None => Some(*self.meters.master()),
+            let (strip, height) = match key {
+                Some(id) => (self.meters.track(id).copied(), self.fader_h),
+                None => (Some(*self.meters.master()), self.master_fader_h),
             };
             let view = self.meter_views.entry(key).or_insert_with(|| {
                 cx.new(|_| {
-                    let mut bars = MeterBars::new(theme, height);
+                    let mut bars = match key {
+                        Some(_) => MeterBars::new(theme, height),
+                        None => MeterBars::with_bar_width(theme, height, METER_W),
+                    };
                     bars.set_strip(strip);
                     bars
                 })
@@ -533,18 +642,23 @@ impl FullMixerView {
 
     /// Schließt ein offenes Menü, liefert `true`, wenn eins offen war (Escape).
     pub fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.menu.take().is_some() | self.strip.close_menu();
+        let open =
+            self.menu.take().is_some() | self.strip.close_menu() | self.send_panel.take().is_some();
         if open {
             cx.notify();
         }
         open
     }
 
-    fn track_mut(&mut self, id: TrackId) -> Option<&mut Track> {
+    pub(super) fn track_mut(&mut self, id: TrackId) -> Option<&mut Track> {
         Arc::make_mut(&mut self.project).track_mut(id)
     }
 
     fn select(&mut self, id: TrackId, cx: &mut Context<Self>) {
+        // Auch die schon gewählte Spur führt die Plugin Reihe vom Master zurück.
+        if std::mem::take(&mut self.chain.master) {
+            cx.notify();
+        }
         if self.selected != Some(id) {
             self.selected = Some(id);
             cx.notify();
@@ -616,14 +730,8 @@ impl FullMixerView {
         cx.notify();
     }
 
-    /// Das Projekt als geteilter Zeiger, damit der Inspektor daraus liest, während er seinen
-    /// eigenen Zustand ändert.
-    pub(super) fn project_rc(&self) -> Arc<Project> {
-        self.project.clone()
-    }
-
-    /// Öffnet das Menü eines Insert Platzes an der Stelle `at` (Inspektor).
-    pub(crate) fn open_insert_menu(
+    /// Öffnet das Menü eines Insert Platzes an der Stelle `at` (für die Plugin Reihe).
+    pub fn open_insert_menu(
         &mut self,
         track: TrackId,
         slot: usize,
@@ -633,36 +741,53 @@ impl FullMixerView {
         self.open_menu(MenuKind::Insert { track, slot }, at, cx);
     }
 
-    /// Öffnet das Menü eines Sends (Entfernen) an der Stelle `at` (Inspektor).
-    pub(super) fn open_send_menu(
+    /// Öffnet die Auswahl eines Effekts für den freien Platz (Plugin Reihe).
+    pub(super) fn open_slot_menu(
         &mut self,
-        track: TrackId,
+        owner: InsertOwner,
         slot: usize,
         at: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        self.open_menu(MenuKind::Send { track, slot }, at, cx);
+        self.open_menu(SlotOwner::from(owner).menu(slot), at, cx);
     }
 
-    /// Öffnet die Auswahl der Send Spuren für einen neuen Send an der Stelle `at` (Inspektor).
-    pub(super) fn open_add_send_menu(
+    /// Der Platz, für den die Auswahl eines Effekts offen ist.
+    #[cfg(test)]
+    pub(crate) fn open_insert_slot(&self) -> Option<(InsertOwner, usize)> {
+        match self.menu?.kind {
+            MenuKind::Insert { track, slot } => Some((InsertOwner::Track(track), slot)),
+            MenuKind::MasterInsert { slot } => Some((InsertOwner::Master, slot)),
+            _ => None,
+        }
+    }
+
+    /// Rechtsklick auf einen Platz in der Plugin Reihe: dasselbe Menü wie auf den Insert Plätzen.
+    pub(super) fn insert_right_click(
         &mut self,
-        track: TrackId,
+        owner: InsertOwner,
+        slot: usize,
         at: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        self.open_menu(MenuKind::AddSend { track }, at, cx);
+        self.menu = None;
+        self.emit_mixer(SlotOwner::from(owner).context(slot, at), cx);
+        cx.notify();
+    }
+
+    /// Der Ring eines Platzes: Bypass umlegen.
+    pub(super) fn bypass_insert(
+        &mut self,
+        owner: InsertOwner,
+        slot: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.emit_mixer(SlotOwner::from(owner).bypass(slot), cx);
     }
 
     /// Ein Mausrad Schritt auf einem Send: 0,5 dB, unten bis stumm. Lokal sofort, die Shell
     /// fasst die Schritte einer Geste zu einem Undo Schritt zusammen.
-    pub(super) fn wheel_send(
-        &mut self,
-        id: TrackId,
-        slot: usize,
-        up: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn wheel_send(&mut self, id: TrackId, slot: usize, up: bool, cx: &mut Context<Self>) {
         let Some(send) = self.track_mut(id).and_then(|t| t.sends.get_mut(slot)) else {
             return;
         };
@@ -690,7 +815,7 @@ impl FullMixerView {
         cx.notify();
     }
 
-    fn set_tab(&mut self, tab: MixerTab, cx: &mut Context<Self>) {
+    pub(crate) fn set_tab(&mut self, tab: MixerTab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.menu = None;
         cx.notify();
@@ -756,14 +881,8 @@ impl FullMixerView {
                     MenuEntry::new(MenuPick::Bus(b), bus_label(p, Some(b)), Some(b) == self.bus)
                 })
                 .collect(),
-            MenuKind::Insert { .. } | MenuKind::MasterInsert { .. } => match self.slot_menu(kind) {
-                Some(SlotMenu::Taken) => vec![MenuEntry::new(
-                    MenuPick::Insert(InsertChoice::Remove),
-                    choice_label(InsertChoice::Remove),
-                    false,
-                )],
-                _ => Vec::new(),
-            },
+            // Die Auswahl eines Effekts zeichnet `menu_element`, das Menü eines Effekts die Shell.
+            MenuKind::Insert { .. } | MenuKind::MasterInsert { .. } => Vec::new(),
             MenuKind::AddSend { .. } => send_targets(p)
                 .into_iter()
                 .map(|t| MenuEntry::new(MenuPick::AddSend(t.id), t.name, false))
@@ -791,7 +910,7 @@ impl FullMixerView {
     fn menu_element(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.theme;
         let menu = self.menu?;
-        let mut entries = self.menu_entries(menu.kind);
+        let entries = self.menu_entries(menu.kind);
         let owner = match menu.kind {
             MenuKind::Insert { track, .. } => Some(InsertOwner::Track(track)),
             MenuKind::MasterInsert { .. } => Some(InsertOwner::Master),
@@ -817,10 +936,6 @@ impl FullMixerView {
                 this.pick(MenuPick::Chains(owner), cx);
             }));
             return Some(menu_at(menu.at, panel));
-        }
-        if let Some(owner) = owner.filter(|_| !entries.is_empty()) {
-            let pick = MenuPick::Chains(owner);
-            entries.insert(0, MenuEntry::new(pick, CHAINS_ENTRY.into(), false));
         }
         if entries.is_empty() {
             return None;
@@ -871,12 +986,20 @@ impl FullMixerView {
 
     // ---- Fader ----
 
+    /// Länge der Fader Bahn.
+    fn fader_len(&self, key: FaderKey) -> f32 {
+        match key {
+            FaderKey::Track(_) => self.fader_h,
+            FaderKey::Master => self.master_fader_h,
+        }
+    }
+
     fn fader_y(&self, key: FaderKey, y: Pixels) -> f32 {
         let origin = self
             .fader_bounds
             .get(&key)
             .map_or(0.0, |b| f32::from(b.get().origin.y));
-        fader_pixel(f32::from(y) - origin, self.fader_h)
+        fader_pixel(f32::from(y) - origin, self.fader_len(key))
     }
 
     /// Gibt den neuen Wert eines Faders weiter: Spur als Edit, Master als Lautstärke.
@@ -893,7 +1016,7 @@ impl FullMixerView {
 
     fn fader_down(&mut self, key: FaderKey, event: &MouseDownEvent, cx: &mut Context<Self>) {
         let y = self.fader_y(key, event.position.y);
-        let h = self.fader_h;
+        let h = self.fader_len(key);
         let Some(state) = self.faders.get_mut(&key) else {
             return;
         };
@@ -912,7 +1035,7 @@ impl FullMixerView {
 
     fn fader_move(&mut self, key: FaderKey, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let y = self.fader_y(key, event.position.y);
-        let h = self.fader_h;
+        let h = self.fader_len(key);
         let Some(state) = self.faders.get_mut(&key) else {
             return;
         };
@@ -943,7 +1066,7 @@ impl FullMixerView {
 
     fn fader(&self, key: FaderKey, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
-        let h = self.fader_h;
+        let h = self.fader_len(key);
         let state = self.faders.get(&key);
         let frac = state.map_or(0.0, SliderState::frac);
         let dragging = state.is_some_and(SliderState::is_dragging);
@@ -1041,48 +1164,46 @@ impl FullMixerView {
     }
 
     /// Die dB Skala links neben dem Fader.
-    fn scale(&self) -> impl IntoElement {
+    fn scale(&self, height: f32) -> impl IntoElement {
         let t = self.theme;
-        let marks = fader_ticks(self.fader_h, MIN_TICK_GAP)
-            .into_iter()
-            .map(|tick| {
-                div()
-                    .absolute()
-                    .right_0()
-                    .top(px(tick.y - TICK_FONT / 2.0 - 1.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .text_size(px(TICK_FONT))
-                    .text_color(Hsla::from(t.text_dim))
-                    .child(tick.label)
-                    .child(div().w(px(3.0)).h(px(1.0)).bg(Hsla::from(t.text_dim)))
-            });
+        let marks = fader_ticks(height, MIN_TICK_GAP).into_iter().map(|tick| {
+            div()
+                .absolute()
+                .right_0()
+                .top(px(tick.y - TICK_FONT / 2.0 - 1.0))
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .text_size(px(TICK_FONT))
+                .text_color(Hsla::from(t.text_dim))
+                .child(tick.label)
+                .child(div().w(px(3.0)).h(px(1.0)).bg(Hsla::from(t.text_dim)))
+        });
         div()
             .relative()
             .flex_none()
             .w(px(SCALE_W))
-            .h(px(self.fader_h))
+            .h(px(height))
             .children(marks)
     }
 
     // ---- Meter ----
 
     /// Skala, Fader und Stereo Meter nebeneinander.
-    fn fader_block(
+    pub(super) fn fader_block(
         &self,
         key: FaderKey,
         meter: Option<Entity<MeterBars>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let height = self.fader_len(key);
         div()
             .flex()
             .flex_none()
             .justify_center()
             .gap(px(6.0))
-            .w_full()
-            .h(px(self.fader_h))
-            .child(self.scale())
+            .h(px(height))
+            .child(self.scale(height))
             .child(self.fader(key, cx))
             .children(meter)
     }
@@ -1258,42 +1379,71 @@ impl FullMixerView {
             .child(name)
     }
 
-    /// Feld für den Ausgang einer Spur: Main oder der Bus, ein Klick öffnet die Wahl. Der
-    /// Master (`None`) hat ein leeres Feld ohne Wahl.
-    fn output_box(&self, track: Option<TrackId>, cx: &mut Context<Self>) -> AnyElement {
+    /// Rahmen der Felder für Eingang und Ausgang: Kürzel, Wert und Pfeil.
+    fn io_field(&self, key: String, tag: &'static str, value: String) -> gpui::Stateful<gpui::Div> {
         let t = self.theme;
-        let field = div()
+        div()
+            .id(SharedString::from(key.clone()))
+            .debug_selector(move || key)
             .flex()
             .flex_none()
             .items_center()
-            .justify_between()
-            .w(px(STRIP_W - 16.0))
-            .h(px(OUTPUT_H))
-            .px(px(8.0))
+            .gap(px(4.0))
+            .w(px(FIELD_W))
+            .h(px(IO_H))
+            .px(px(6.0))
             .rounded(px(CHIP_RADIUS))
             .border_1()
-            .border_color(Hsla::from(t.border));
-        let Some(id) = track else {
-            return field.into_any_element();
-        };
-        field
-            .id(("full-mixer-output", id.0 as usize))
+            .border_color(Hsla::from(t.border))
             .cursor_pointer()
             .hover(|s| s.border_color(Hsla::from(t.border_strong)))
-            .text_size(px(FONT_CHIP))
-            .text_color(Hsla::from(t.text_muted))
+            .text_size(px(FONT_SMALL))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(output_label(&self.project, id)),
+                    .flex_none()
+                    .text_color(Hsla::from(t.text_dim))
+                    .child(tag),
             )
+            .child(div().flex_1().min_w_0().truncate().child(value))
             .child(
                 icon(Icon::ChevronDown)
                     .size(px(ICON_S))
                     .text_color(Hsla::from(t.text_dim)),
             )
+    }
+
+    /// Feld für den Eingang einer Audio Spur, ein Klick öffnet die Wahl der Shell. Andere Spuren
+    /// haben keinen Eingang, ihr Feld bleibt leer, damit die Züge auf einer Linie bleiben.
+    fn input_box(&self, track: &Track, cx: &mut Context<Self>) -> AnyElement {
+        if !crate::monitor::has_monitor_button(track) {
+            return div().flex_none().h(px(IO_H)).into_any_element();
+        }
+        let (t, id) = (self.theme, track.id);
+        let label = input_label(track.input, self.inputs.ports.as_deref());
+        let color = if self.inputs.missing(track) {
+            t.meter_warn
+        } else {
+            t.text_muted
+        };
+        let tip = SharedString::from(format!("Eingang: {label}"));
+        self.io_field(format!("full-mixer-input-{}", id.0), "In", label)
+            .text_color(Hsla::from(color))
+            .hint(move || NameTip(tip.clone(), t))
+            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                let at = e.position();
+                this.emit_mixer(MixerEvent::InputMenu { track: id, at }, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Feld für den Ausgang einer Spur: Main oder der Bus, ein Klick öffnet die Wahl.
+    fn output_box(&self, id: TrackId, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.theme;
+        let label = output_label(&self.project, id);
+        let tip = SharedString::from(format!("Ausgang: {label}"));
+        self.io_field(format!("full-mixer-output-{}", id.0), "Out", label)
+            .text_color(Hsla::from(t.text_muted))
+            .hint(move || NameTip(tip.clone(), t))
             .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                 this.open_menu(MenuKind::Output { track: id }, e.position(), cx);
             }))
@@ -1318,13 +1468,14 @@ impl FullMixerView {
 
     /// Insert Liste einer Spur oder des Masters. Linksklick auf ein Plugin einer Spur öffnet das
     /// Effektfenster, beim Master (das Fenster kennt nur Spuren) das Menü mit "Entfernen".
-    fn insert_list(
+    pub(super) fn insert_list(
         &self,
         owner: SlotOwner,
         slots: &[Slot],
         rows: Rows,
+        width: f32,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let t = self.theme;
         let key = owner.key();
         let items = insert_rows_of(slots, rows).into_iter().map(|row| {
@@ -1336,7 +1487,7 @@ impl FullMixerView {
                     .flex_none()
                     .items_center()
                     .gap(px(6.0))
-                    .w(px(STRIP_W - 16.0))
+                    .w(px(width))
                     .h(px(INSERT_ROW_H))
                     .px(px(8.0))
                     .rounded(px(CHIP_RADIUS))
@@ -1398,10 +1549,10 @@ impl FullMixerView {
                         ))
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.menu = None;
-                                this.emit_mixer(owner.remove(slot), cx);
+                                this.emit_mixer(owner.context(slot, e.position), cx);
                                 cx.notify();
                             }),
                         );
@@ -1422,7 +1573,15 @@ impl FullMixerView {
                         .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                             this.open_menu(owner.menu(slot), e.position(), cx);
                         }))
-                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.menu = None;
+                                this.emit_mixer(owner.context(slot, e.position), cx);
+                                cx.notify();
+                            }),
+                        );
                     self.fx_zone(item, drop_target(slot), false, cx)
                         .into_any_element()
                 }
@@ -1464,9 +1623,9 @@ impl FullMixerView {
                         .flex_none()
                         .items_center()
                         .gap(px(4.0))
-                        .w(px(STRIP_W - 16.0))
+                        .w(px(FIELD_W))
                         .h(px(SEND_ROW_H))
-                        .px(px(8.0))
+                        .px(px(6.0))
                         .rounded(px(CHIP_RADIUS))
                         .text_size(px(FONT_SMALL))
                 };
@@ -1479,19 +1638,46 @@ impl FullMixerView {
                         } else {
                             row.name
                         };
-                        base(format!("fm-send-{}-{slot}", id.0))
+                        let (mute, pre) = (row.mute, row.pre_fader);
+                        let ring_key = format!("fm-send-ring-{}-{slot}", id.0);
+                        let ring = self
+                            .ring(!mute, None)
+                            .id(SharedString::from(ring_key.clone()))
+                            .debug_selector(move || ring_key)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_send_mute(id, slot, cx);
+                            }));
+                        let key = format!("fm-send-{}-{slot}", id.0);
+                        base(key.clone())
+                            .debug_selector(move || key)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+                                this.open_send_panel(id, slot, e.position(), cx);
+                            }))
                             .bg(Hsla::from(t.control))
                             .border_1()
                             .border_color(Hsla::from(if hot { t.accent } else { t.control }))
                             .text_color(Hsla::from(if row.mute { t.text_dim } else { t.text }))
                             .child(div().flex_1().min_w_0().truncate().child(name))
+                            .when(pre, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(TICK_FONT))
+                                        .text_color(Hsla::from(t.accent))
+                                        .child("PRE"),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex_none()
                                     .text_size(px(TICK_FONT))
                                     .text_color(Hsla::from(t.text_muted))
-                                    .child(db_label(row.level_db)),
+                                    .child(crate::mixer::format_db(row.level_db)),
                             )
+                            .child(ring)
                             .on_scroll(cx.listener(move |this, e: &ScrollEvent, _, cx| {
                                 cx.stop_propagation();
                                 let dy = f32::from(e.delta.pixel_delta(px(20.0)).y);
@@ -1555,6 +1741,24 @@ impl FullMixerView {
                     .h(px(list_height(sections.sends, SEND_ROW_H)))
                     .children(lines),
             )
+    }
+
+    /// Der Mute Ring eines Sends.
+    fn toggle_send_mute(&mut self, id: TrackId, slot: usize, cx: &mut Context<Self>) {
+        let Some(send) = self.track_mut(id).and_then(|t| t.sends.get_mut(slot)) else {
+            return;
+        };
+        send.mute = !send.mute;
+        let mute = send.mute;
+        self.emit_mixer(
+            MixerEvent::SendMute {
+                track: id,
+                slot,
+                mute,
+            },
+            cx,
+        );
+        cx.notify();
     }
 
     /// Feld mit Wert, wie das Pegelfeld unter dem Pan Regler.
@@ -1684,7 +1888,7 @@ impl FullMixerView {
             .items_center()
             .gap(px(SECTION_GAP))
             .w(px(STRIP_W))
-            .h(px(fixed_height(sections(self.tab)) + self.fader_h))
+            .h(px(fixed_height(self.shown) + self.fader_h))
             .relative()
             .py(px(STRIP_PAD - SELECTED_BORDER))
             .rounded(px(FIELD_RADIUS))
@@ -1695,7 +1899,7 @@ impl FullMixerView {
     }
 
     /// Macht ein Element zum Ziel für gezogene Effekte.
-    fn fx_zone<E: InteractiveElement>(
+    pub(super) fn fx_zone<E: InteractiveElement>(
         &self,
         el: E,
         target: FxTarget,
@@ -1718,14 +1922,15 @@ impl FullMixerView {
 
     fn strip(&self, track: &Track, cx: &mut Context<Self>) -> impl IntoElement {
         let id = track.id;
-        let sec = sections(self.tab);
+        let sec = self.shown;
         let selected = self.selected == Some(id);
         let opacity = strip_opacity(is_audible(&self.project, id));
         let meter = self.meter_views.get(&Some(id)).cloned();
         let frame = self
             .strip_frame(selected)
             .opacity(opacity)
-            .id(("full-mixer-strip", id.0 as usize));
+            .id(("full-mixer-strip", id.0 as usize))
+            .debug_selector(move || format!("full-mixer-strip-{}", id.0));
         self.fx_zone(frame, FxTarget::Track(id), false, cx)
             .on_mouse_down(
                 MouseButton::Left,
@@ -1739,9 +1944,18 @@ impl FullMixerView {
                 }),
             )
             .child(self.header(Some(rgb_hsla(track.color)), self.strip_name(track, cx)))
-            .child(self.output_box(Some(id), cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(px(ROW_GAP))
+                    .child(self.input_box(track, cx))
+                    .child(self.output_box(id, cx)),
+            )
             .when(sec.inserts != Rows::Hidden, |s| {
-                s.child(self.insert_list(SlotOwner::Track(id), &track.inserts, sec.inserts, cx))
+                let owner = SlotOwner::Track(id);
+                s.child(self.insert_list(owner, &track.inserts, sec.inserts, FIELD_W, cx))
             })
             .when(sec.sends != Rows::Hidden, |s| {
                 s.child(self.send_list(track, sec, cx))
@@ -1774,164 +1988,6 @@ impl FullMixerView {
                     .when(crate::monitor::has_monitor_button(track), |row| {
                         row.child(self.monitor_button(track, cx))
                     }),
-            )
-    }
-
-    /// Feld mit Titel und Wert am Master (LUFS, True Peak). Ein Klick setzt die Messung zurück.
-    fn master_field(
-        &self,
-        title: &'static str,
-        value: String,
-        alarm: bool,
-        compact: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let t = self.theme;
-        let value_color = if alarm { t.meter_clip } else { t.text };
-        let frame = div()
-            .id(title)
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .w(px(STRIP_W - 16.0))
-            .rounded(px(CHIP_RADIUS))
-            .border_1()
-            .border_color(Hsla::from(t.border));
-        let frame = if compact {
-            // Eine Zeile, zwei Felder passen in den Platz des Pan Reglers.
-            frame
-                .h(px((PAN_BLOCK_H - ROW_GAP) / 2.0))
-                .gap(px(6.0))
-                .child(
-                    div()
-                        .text_size(px(FONT_SMALL))
-                        .text_color(Hsla::from(t.text_muted))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .text_size(px(FONT_SMALL))
-                        .text_color(Hsla::from(value_color))
-                        .child(value),
-                )
-        } else {
-            frame
-                .flex_col()
-                .h(px(MASTER_FIELD_H))
-                .child(
-                    div()
-                        .text_size(px(FONT_SMALL))
-                        .text_color(Hsla::from(t.text_muted))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .text_size(px(FONT_LABEL))
-                        .text_color(Hsla::from(value_color))
-                        .child(value),
-                )
-        };
-        frame
-            .cursor_pointer()
-            .hover(|s| s.border_color(Hsla::from(t.border_strong)))
-            .hint(move || LoudnessTip(t))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(FullMixerEvent::ResetLoudness)))
-    }
-
-    /// LUFS (I) und True Peak aus [`Self::set_loudness`], "—" ohne Messung, True Peak rot über
-    /// -1 dBTP.
-    fn loudness(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let LoudnessView {
-            integrated_lufs: lufs,
-            true_peak_dbtp: true_peak,
-            ..
-        } = self.loudness;
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .items_center()
-            .gap(px(ROW_GAP))
-            .child(self.master_field("LUFS (I)", lufs_text(lufs), false, compact, cx))
-            .child(self.master_field(
-                if compact { "TP" } else { "True Peak" },
-                true_peak_text(true_peak),
-                true_peak_over(true_peak),
-                compact,
-                cx,
-            ))
-    }
-
-    /// Der Master: Insert Liste wie bei Spuren (aus `Project::master_inserts`), LUFS und True
-    /// Peak an der Stelle der Sends, Fader der Master Lautstärke. Im Reiter Inserts füllt die
-    /// Liste den Platz, LUFS und True Peak stehen dort klein anstelle des Pan Reglers.
-    fn master_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme;
-        let sec = sections(self.tab);
-        let dim_button = |label: &'static str| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(FLAG_BUTTON))
-                .rounded(px(CHIP_RADIUS))
-                .border_1()
-                .border_color(Hsla::from(t.border))
-                .text_size(px(FONT_CHIP))
-                .text_color(Hsla::from(t.text_dim))
-                .child(label)
-        };
-        let mut strip = self
-            .fx_zone(self.strip_frame(false), FxTarget::Master, false, cx)
-            .child(
-                self.header(
-                    None,
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(FONT_LABEL))
-                        .text_color(Hsla::from(t.text))
-                        .child("Master")
-                        .into_any_element(),
-                ),
-            )
-            .child(self.output_box(None, cx));
-        if sec.inserts != Rows::Hidden {
-            let slots = &self.project.master_inserts;
-            strip = strip.child(self.insert_list(SlotOwner::Master, slots, sec.inserts, cx));
-        }
-        if sec.sends != Rows::Hidden {
-            strip = strip.child(
-                div()
-                    .flex_none()
-                    .h(px(SECTION_LABEL_H + list_height(sec.sends, SEND_ROW_H)))
-                    .child(self.loudness(false, cx)),
-            );
-        }
-        // Ohne Sends (Reiter Inserts) stehen LUFS und True Peak klein im Platz des Pan Reglers.
-        let pan_block = div().flex_none().h(px(PAN_BLOCK_H));
-        let pan_block = if loudness_slot(sec) == LoudnessSlot::PanBlock {
-            pan_block.child(self.loudness(true, cx))
-        } else {
-            pan_block
-        };
-        strip
-            .child(pan_block)
-            .child(self.value_box(db_label(self.master_db)))
-            .child(self.fader_block(FaderKey::Master, self.meter_views.get(&None).cloned(), cx))
-            .child(
-                // Der Master hat im Modell weder Mute noch Solo noch Aufnahme.
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(8.0))
-                    .h(px(BUTTONS_H))
-                    .child(dim_button("M"))
-                    .child(dim_button("S"))
-                    .child(dim_button("R")),
             )
     }
 
@@ -2038,11 +2094,25 @@ impl Render for FullMixerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_rename_focus(window, cx);
         let t = self.theme;
-        let area = area_height(f32::from(window.viewport_size().height));
-        self.fader_h = fader_height(area, sections(self.tab));
+        let viewport_h = f32::from(window.viewport_size().height);
         let project = self.project.clone();
         let visible = visible_strips(&project, self.filter);
+        // Die Plugin Reihe unten nimmt ihre Höhe von den Kanalzügen.
+        let (lower_h, lower) = self.chain_area(window.viewport_size(), cx);
+        let has_target = !send_targets(&project).is_empty();
+        let want = demand(&project, &visible, |track| {
+            has_target && can_have_sends(track) && first_free_send(track).is_some()
+        });
+        let area = area_height(viewport_h, lower_h);
+        (self.shown, self.fader_h) = fit(area, sections(self.tab), want);
+        let panel_h = panel_height(viewport_h);
+        let master = heights(panel_h);
+        self.master_fader_h = master.fader;
         self.sync_meter_views(&visible, cx);
+        let view = self
+            .spectrum
+            .get_or_insert_with(|| cx.new(|_| MasterSpectrum::new(t, master.spectrum)));
+        view.update(cx, |s, cx| s.set_look(t, master.spectrum, cx));
         let strips: Vec<AnyElement> = visible
             .into_iter()
             .filter_map(|id| project.track(id))
@@ -2050,9 +2120,32 @@ impl Render for FullMixerView {
             .collect();
         let menu = self.menu_element(cx);
         let strip_menu = self.strip_menu_element(cx);
-        let inspector = inspector::view(self, cx);
-        let inspector_w = inspector::column_width(&self.inspector);
-        let strip_h = fixed_height(sections(self.tab)) + self.fader_h;
+        let send_panel = self.send_panel_element(window, cx);
+        let strip_h = fixed_height(self.shown) + self.fader_h;
+        let strips = div()
+            .id("full-mixer-body")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(strip_h + 2.0 * AREA_PAD))
+                    .p(px(AREA_PAD))
+                    .child(
+                        div()
+                            .id("full-mixer-strips")
+                            .debug_selector(|| "full-mixer-strips".into())
+                            .flex()
+                            .w_full()
+                            .h(px(strip_h))
+                            .gap(px(STRIP_GAP))
+                            .overflow_x_scroll()
+                            .track_scroll(&self.scroll)
+                            .children(strips),
+                    ),
+            );
         div()
             .flex()
             .flex_col()
@@ -2060,46 +2153,44 @@ impl Render for FullMixerView {
             .bg(Hsla::from(t.background))
             .children(menu)
             .children(strip_menu)
+            .children(send_panel)
             .child(self.subbar(cx))
             .child(
                 div()
-                    .id("full-mixer-body")
                     .flex()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scroll()
                     .child(
                         div()
                             .flex()
+                            .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .h(px(strip_h + 2.0 * AREA_PAD))
-                            .p(px(AREA_PAD))
-                            .gap(px(STRIP_GAP))
+                            .h_full()
+                            .child(strips)
                             .child(
                                 div()
-                                    .id("full-mixer-strips")
-                                    .flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h(px(strip_h))
-                                    .gap(px(STRIP_GAP))
-                                    .overflow_x_scroll()
-                                    .track_scroll(&self.scroll)
-                                    .children(strips),
-                            )
-                            .child(self.master_strip(cx))
-                            .children(inspector.map(|el| {
-                                div()
+                                    .debug_selector(|| "full-mixer-lower".into())
                                     .flex_none()
-                                    .w(px(inspector_w))
-                                    .h(px(strip_h))
-                                    .ml(px(STRIP_GAP))
-                                    .border_l_1()
-                                    .border_color(Hsla::from(t.border))
-                                    .child(el)
-                            })),
+                                    .w_full()
+                                    .h(px(lower_h))
+                                    .child(lower),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "chain-master-strip".into())
+                            .flex()
+                            .flex_col()
+                            .flex_none()
+                            .h_full()
+                            // Ein Klick zeigt die Effekte des Masters in der Reihe.
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| this.chain_select_master(cx)),
+                            )
+                            .child(self.master_panel(panel_h, cx)),
                     ),
             )
     }

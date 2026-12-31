@@ -39,7 +39,7 @@ use crate::popup::fx_layout::{
 use crate::popup::gr_meter::GrMeter;
 use crate::popup::loudness_view::{LoudnessEvent, LoudnessView};
 use crate::popup::sample_view::{SampleEvent, SampleView};
-use crate::popup::tone_view::tone_curve_view;
+use crate::popup::tone_view::{VIEW_H as TONE_H, tone_curve_view};
 use crate::popup::tune_view::{LiveSwitch, NoteLine, TuneEvent, TuneView};
 use crate::popup::voice_pad_view::{VoicePad, VoicePadEvent};
 use crate::sat_curve::{self, SatShape};
@@ -64,7 +64,7 @@ const SAT_H: f32 = DISPLAY_H;
 /// Pegel am oberen und unteren Rand der Sättigungskurve (plus und minus).
 const SAT_RANGE: f32 = 1.5;
 /// Oberer Rand der Clipperkurve und ihre Breite in Pixeln, beide Achsen im selben Maßstab.
-const CLIP_TOP: f32 = 1.08;
+pub(crate) const CLIP_TOP: f32 = 1.08;
 const CLIP_W: f32 = DISPLAY_H * CLIP_MAX_IN / CLIP_TOP;
 /// Stützpunkte der Kurven.
 const SHAPE_POINTS: usize = 121;
@@ -373,6 +373,12 @@ impl KnobSet {
         }
     }
 
+    /// Die Farben, mit denen die Regler zeichnen.
+    #[cfg(test)]
+    pub(crate) fn theme(&self) -> Theme {
+        self.theme
+    }
+
     /// Gleicht die Farben der Regler an das Theme an.
     pub fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Shell>) {
         if self.theme == *theme {
@@ -440,6 +446,12 @@ impl KnobSet {
         if let Some(Some(knob)) = self.knobs.get(index) {
             knob.update(cx, |k, cx| k.set_value(value, cx));
         }
+    }
+
+    /// Was der Regler zum Engine Index `index` zeigt.
+    #[cfg(test)]
+    pub(crate) fn knob_value(&self, index: usize, cx: &App) -> Option<f32> {
+        Some(self.knobs.get(index)?.as_ref()?.read(cx).value())
     }
 
     /// Setzt alle Regler auf ihren Standard.
@@ -672,11 +684,11 @@ pub fn fx_body(
             Some(display(width, CURVE_H, head, theme))
         }
         Display::Saturation => {
-            let curve = saturation_curve(&current, theme);
+            let curve = saturation_curve(&current, SAT_H, theme);
             Some(display(width, CURVE_H, curve, theme))
         }
         Display::Tone => {
-            let curve = tone_curve_view(kind, &current, width, theme);
+            let curve = tone_curve_view(kind, &current, width, TONE_H, theme);
             Some(display(width, CURVE_H, curve, theme))
         }
         Display::Auto => set.meter.as_ref().map(|meter| {
@@ -754,7 +766,7 @@ fn eq_body<T: Fn(bool, &mut Window, &mut App) + 'static>(
 }
 
 /// Fläche, Raster und Linienfarben der Kurven.
-fn plot_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
+pub(crate) fn plot_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
     (
         field_bg(theme),
         Hsla::from(theme.border),
@@ -763,7 +775,11 @@ fn plot_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
 }
 
 /// Streckenzug durch `points` (schon in Pixeln) in der Farbe `color`.
-fn paint_line(window: &mut Window, points: impl IntoIterator<Item = (f32, f32)>, color: Hsla) {
+pub(crate) fn paint_line(
+    window: &mut Window,
+    points: impl IntoIterator<Item = (f32, f32)>,
+    color: Hsla,
+) {
     let mut path = gpui::PathBuilder::stroke(px(1.5));
     for (i, (x, y)) in points.into_iter().enumerate() {
         let p = point(px(x), px(y));
@@ -791,14 +807,14 @@ fn compressor_head(values: &[f32], meter: Option<&Entity<GrMeter>>, theme: &Them
         .flex_row()
         .items_center()
         .gap(px(14.0))
-        .child(comp_curve_view(shape, theme))
+        .child(comp_curve_view(shape, COMP_SIDE, theme))
         .child(div().flex_1().children(meter.cloned()))
         .into_any_element()
 }
 
 /// Kennlinie des Kompressors: Eingang waagerecht, Ausgang senkrecht, beide von -60 bis 0 dB,
 /// dazu die Diagonale (keine Wirkung), die Schwelle und die Kurve.
-fn comp_curve_view(shape: CompShape, theme: &Theme) -> AnyElement {
+pub(crate) fn comp_curve_view(shape: CompShape, side: f32, theme: &Theme) -> AnyElement {
     let (bg, grid, line) = plot_colors(theme);
     canvas(
         |_, _, _| (),
@@ -841,8 +857,8 @@ fn comp_curve_view(shape: CompShape, theme: &Theme) -> AnyElement {
         },
     )
     .flex_none()
-    .w(px(COMP_SIDE))
-    .h(px(COMP_SIDE))
+    .w(px(side))
+    .h(px(side))
     .rounded(px(POPUP_RADIUS / 3.0))
     .into_any_element()
 }
@@ -854,14 +870,26 @@ fn clipper_head(values: &[f32], meter: Option<&Entity<GrMeter>>, theme: &Theme) 
         .flex()
         .items_center()
         .gap(px(14.0))
-        .child(clip_curve_view(value(0), value(1), theme))
+        .child(clip_curve_view(
+            value(0),
+            value(1),
+            CLIP_W,
+            DISPLAY_H,
+            theme,
+        ))
         .child(div().flex_1().children(meter.cloned()))
         .into_any_element()
 }
 
 /// Kennlinie des Clippers: Eingang waagerecht bis [`CLIP_MAX_IN`], Ausgang senkrecht bis 0 dBFS,
 /// dazu die Diagonale (keine Wirkung), 0 dBFS am Eingang, die Schwelle und die Kurve.
-fn clip_curve_view(input_db: f32, threshold_db: f32, theme: &Theme) -> AnyElement {
+pub(crate) fn clip_curve_view(
+    input_db: f32,
+    threshold_db: f32,
+    width: f32,
+    height: f32,
+    theme: &Theme,
+) -> AnyElement {
     let (bg, grid, line) = plot_colors(theme);
     canvas(
         |_, _, _| (),
@@ -891,14 +919,14 @@ fn clip_curve_view(input_db: f32, threshold_db: f32, theme: &Theme) -> AnyElemen
         },
     )
     .flex_none()
-    .w(px(CLIP_W))
-    .h(px(DISPLAY_H))
+    .w(px(width))
+    .h(px(height))
     .rounded(px(POPUP_RADIUS / 3.0))
     .into_any_element()
 }
 
 /// Kennlinie der Sättigung: Eingang von -1 bis 1 mal Drive, Ausgang in der gewählten Form.
-fn saturation_curve(values: &[f32], theme: &Theme) -> AnyElement {
+pub(crate) fn saturation_curve(values: &[f32], height: f32, theme: &Theme) -> AnyElement {
     let value = |i: usize| values.get(i).copied().unwrap_or(0.0);
     let shape = SatShape::from_value(value(0));
     let drive = value(1);
@@ -926,7 +954,7 @@ fn saturation_curve(values: &[f32], theme: &Theme) -> AnyElement {
     )
     .flex_none()
     .w_full()
-    .h(px(SAT_H))
+    .h(px(height))
     .rounded(px(POPUP_RADIUS / 3.0))
     .into_any_element()
 }

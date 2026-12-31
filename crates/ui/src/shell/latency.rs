@@ -1,4 +1,4 @@
-//! Gibt die Latenz der Effekte an die Spurzeilen und den Inspektor (ADR 0086).
+//! Gibt die Latenz der Effekte an die Spurzeilen und die Plugin Reihe des Mixers (ADR 0086).
 
 use super::*;
 

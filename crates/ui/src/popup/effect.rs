@@ -224,6 +224,12 @@ impl EffectLayer {
         self.knobs.get(&key)?.tune.as_ref()
     }
 
+    /// Die Farben der Regler im Fenster des Platzes.
+    #[cfg(test)]
+    pub(crate) fn knob_theme(&self, key: Key) -> Option<crate::theme::Theme> {
+        self.knobs.get(&key).map(|set| set.theme())
+    }
+
     /// Gibt den offenen Tune Fenstern Messwert und Verzögerung, die `read` für ihren Platz
     /// liefert, die Tonart des Projekts (ADR 0070) und die Spuren für die Melodie (ADR 0075).
     pub fn tick_tune(
@@ -279,7 +285,7 @@ impl EffectLayer {
         }
     }
 
-    /// Ein Regler im Inspektor des Vollbild Mixers hat einen neuen Wert: wie [`Self::set_param`],
+    /// Ein Regler im Vollbild Mixer hat einen neuen Wert: wie [`Self::set_param`],
     /// dazu folgt der Regler eines offenen Fensters, damit beide dasselbe zeigen.
     pub fn set_param_from_inspector(
         &mut self,
@@ -295,7 +301,13 @@ impl EffectLayer {
         self.set_param(key, kind, index, value, cx)
     }
 
-    /// Die Reglerwerte aller Plätze, für den Inspektor.
+    /// Was der Regler zum Engine Index `index` im Fenster `key` zeigt.
+    #[cfg(test)]
+    pub(crate) fn knob_value(&self, key: Key, index: usize, cx: &App) -> Option<f32> {
+        self.knobs.get(&key)?.knob_value(index, cx)
+    }
+
+    /// Die Reglerwerte aller Plätze, für den Vollbild Mixer.
     pub fn values(&self) -> &FxValues {
         &self.values
     }

@@ -195,6 +195,15 @@ impl ProbeControl {
         }
     }
 
+    /// Die geparkte Sonde, solange etwas angefordert ist. Fuer die Sonde am Master Ausgang, die
+    /// in keiner Kette sitzt (ADR 0098): jedes Ziel heisst dort an, `None` aus.
+    pub(crate) fn wanted(&mut self) -> Option<&mut Probe> {
+        if self.request.load(Ordering::Relaxed) == 0 {
+            return None;
+        }
+        self.parked.as_deref_mut()
+    }
+
     /// Gibt die geparkte Sonde fuer den Platz `slot` heraus.
     pub(crate) fn take(&mut self, slot: usize) -> Option<Box<Probe>> {
         let mut p = self.parked.take()?;
