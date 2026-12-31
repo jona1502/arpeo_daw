@@ -373,13 +373,13 @@ impl KnobSet {
         }
     }
 
-    /// Gleicht die Farben der Regler an das Theme an.
     /// Die Farben, mit denen die Regler zeichnen.
     #[cfg(test)]
     pub(crate) fn theme(&self) -> Theme {
         self.theme
     }
 
+    /// Gleicht die Farben der Regler an das Theme an.
     pub fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Shell>) {
         if self.theme == *theme {
             return;

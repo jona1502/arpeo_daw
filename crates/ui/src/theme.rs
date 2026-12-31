@@ -147,7 +147,33 @@ impl ThemeMode {
     }
 }
 
+/// Akzentfarbe der Oberfläche, unabhängig vom [`ThemeMode`] wählbar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    /// Orange, der Standard.
+    #[default]
+    Orange,
+    /// Grün, dunkel `#549893`, hell dunkler.
+    Green,
+}
+
 impl Theme {
+    /// Das Theme zu Modus und Akzent. Der Akzent bestimmt nur `accent`, `on_accent` und
+    /// `playhead`, Bedeutungsfarben und Spurpalette bleiben gleich.
+    pub const fn new(mode: ThemeMode, accent: Accent) -> Self {
+        let mut theme = Self::for_mode(mode);
+        if matches!(accent, Accent::Green) {
+            let green = match mode {
+                ThemeMode::Dark => Color::hex(0x549893),
+                ThemeMode::Light => Color::hex(0x2f7a74),
+            };
+            theme.accent = green;
+            theme.on_accent = Color::hex(0xffffff);
+            theme.playhead = green;
+        }
+        theme
+    }
+
     /// Das helle Theme.
     pub const fn light() -> Self {
         Self {
@@ -199,7 +225,7 @@ impl Theme {
         }
     }
 
-    /// Das Theme zum Modus.
+    /// Das Theme zum Modus mit dem Standard Akzent, siehe [`Theme::new`].
     pub const fn for_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::Dark => Self::dark(),
@@ -573,7 +599,7 @@ mod tests {
     }
 
     #[test]
-    fn green_takes_the_colour_of_the_app_icon_and_a_darker_one_when_light() {
+    fn green_is_the_fixed_value_and_darker_when_light() {
         let dark = Theme::new(ThemeMode::Dark, Accent::Green);
         let light = Theme::new(ThemeMode::Light, Accent::Green);
         assert_eq!(dark.accent, Color::hex(0x549893));

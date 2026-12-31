@@ -259,7 +259,7 @@ fn a_click_on_a_swatch_picks_the_accent_at_once(cx: &mut TestAppContext) {
 }
 
 /// Drückt und lässt die Taste los, `on_click` reagiert erst beim Loslassen.
-fn press(cx: &mut VisualTestContext, key: &str) {
+fn press(cx: &mut VisualTestContext, key: &'static str) {
     let keystroke = Keystroke::parse(key).unwrap();
     cx.simulate_event(KeyDownEvent {
         keystroke: keystroke.clone(),
