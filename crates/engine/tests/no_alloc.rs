@@ -1837,6 +1837,72 @@ fn input_monitoring_neither_allocates_nor_frees_in_push_or_render() {
     );
 }
 
+/// Ausgleich um die mitgehoerte Spur, auch durch Gruppe, Send und Sidechain, und Abbau eines
+/// Staus im Ring (ADR 0074).
+#[test]
+fn monitoring_beside_a_latent_effect_neither_allocates_nor_frees() {
+    use rustdaw_engine::{InsertKind, InsertTarget, Plan, PlanTrack, TempoTable};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let (mut input, ctl) = engine.take_monitor().unwrap();
+    tx.send(Command::SetInsertKind {
+        target: InsertTarget::Plan(0),
+        slot: 0,
+        kind: Some(InsertKind::Denoise),
+    })
+    .unwrap();
+    let mut plan = Plan::new(1, 48_000);
+    plan.tempo = TempoTable::constant(1.0);
+    plan.tracks = (0..4)
+        .map(|c| PlanTrack {
+            inserts: Some(c),
+            ..PlanTrack::default()
+        })
+        .collect();
+    // Spur 1 in die Gruppe 2 mit Send in den Bus 3, Spur 0 duckt sich unter ihr.
+    plan.tracks[1].output = Some(2);
+    plan.tracks[1].sends[0] = Some(rustdaw_engine::PlanSend {
+        target: 3,
+        level: 0.5,
+        pre_fader: false,
+        pan: 0.0,
+    });
+    plan.keys = vec![rustdaw_engine::PlanKey {
+        track: 0,
+        slot: 1,
+        source: 1,
+    }];
+    plan.taps = vec![rustdaw_engine::PlanTap {
+        track: 1,
+        slot: 0,
+        output: 0,
+        target: 3,
+    }];
+    tx.set_plan(Box::new(plan)).unwrap();
+    tx.send(Command::Play).unwrap();
+    let block = [0.2f32; 2 * 64];
+    let mut out = [0.0f32; 2 * 64];
+    engine.render(&mut out);
+    let (before, freed) = (allocs(), frees());
+    let dropped = ctl.stats().dropped;
+    // Spur 1 bleibt mitgehoert, Spur 0 mit dem latenten Effekt kommt und geht.
+    ctl.set_track(1, true);
+    for round in 0..4 {
+        ctl.set_track(0, round % 2 == 1);
+        // Ein Stau, danach lange genug fuer ein ganzes Fenster.
+        for _ in 0..10 {
+            input.push(&block, 2);
+        }
+        for _ in 0..1_500 {
+            input.push(&block, 2);
+            engine.render(&mut out);
+        }
+    }
+    assert_eq!(allocs(), before);
+    assert_eq!(frees(), freed);
+    assert!(ctl.stats().dropped > dropped, "{:?}", ctl.stats());
+}
+
 #[test]
 fn live_notes_neither_allocate_nor_free_in_push_or_render() {
     use rustdaw_engine::{LiveNote, Plan, PlanTrack, TempoTable};

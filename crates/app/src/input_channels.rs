@@ -65,6 +65,11 @@ impl Extractor {
     /// Ruft `f` mit den gewählten Kanälen von `data`, interleaved. Audio Thread: keine
     /// Allokation, der Puffer ist angelegt. Passt die Wahl auf das Gerät ohne Umordnen (alle
     /// Kanäle in Reihenfolge), geht `data` unverändert durch.
+    /// Kanäle je Frame in der Datei.
+    pub fn width(&self) -> usize {
+        usize::from(self.sel.out_channels())
+    }
+
     pub fn for_each_block(&mut self, data: &[f32], mut f: impl FnMut(&[f32])) {
         if self.device_channels == 0 {
             return;
