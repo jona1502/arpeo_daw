@@ -849,6 +849,8 @@ mod beat_timeline_tests;
 pub(crate) mod bpm_entry;
 #[cfg(test)]
 mod bpm_entry_tests;
+#[cfg(test)]
+mod chain_panel_tests;
 mod chains;
 mod clip_pitch;
 #[cfg(test)]
