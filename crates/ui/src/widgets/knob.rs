@@ -403,6 +403,20 @@ struct Typing {
     before: Option<FocusHandle>,
 }
 
+/// Höhe eines Reglers, der nur seine Zahl zeigt.
+pub const KNOB_BARE_H: f32 = 22.0;
+
+/// Abweichendes Aussehen für enge Fenster.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct KnobStyle {
+    /// Feste Breite in Pixeln mit kleinerer Zahl, `None` wie überall.
+    pub width: Option<f32>,
+    /// Farbe des Bogens aus der Spurpalette, `None` die Akzentfarbe.
+    pub tint: Option<usize>,
+    /// Nur die Zahl ohne Scheibe und Namen, [`KNOB_BARE_H`] hoch.
+    pub bare: bool,
+}
+
 /// Ereignis eines [`Knob`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KnobEvent {
@@ -423,6 +437,7 @@ pub struct Knob {
     face: f32,
     /// Höhe samt Wert und Name in Pixeln.
     height: f32,
+    style: KnobStyle,
     /// Kennung des Werts, wenn er sich tippen lässt.
     typable: Option<usize>,
     /// Stelle des Klicks auf den Wert, solange daraus kein Zug wurde.
@@ -439,6 +454,7 @@ impl Knob {
             theme,
             face: KNOB_SIZE,
             height: KNOB_H,
+            style: KnobStyle::default(),
             typable: None,
             pressed_value: None,
             typing: None,
@@ -463,6 +479,14 @@ impl Knob {
     /// Ein Klick auf den Wert öffnet ab jetzt eine Eingabe, `id` kennzeichnet ihn im Fenster.
     pub fn set_typable(&mut self, id: usize) {
         self.typable = Some(id);
+    }
+
+    /// Ändert das Aussehen.
+    pub fn set_style(&mut self, style: KnobStyle, cx: &mut Context<Self>) {
+        if self.style != style {
+            self.style = style;
+            cx.notify();
+        }
     }
 
     /// Der aktuelle Wert.
@@ -612,9 +636,14 @@ impl Knob {
     /// Der Wert unter der Scheibe, beim Tippen das Eingabefeld.
     fn value_line(&self, cx: &mut Context<Self>) -> gpui::Div {
         let t = self.theme;
+        let size = if self.style.width.is_some() {
+            FONT_SMALL
+        } else {
+            FONT_CHIP
+        };
         let line = div()
             .line_height(px(VALUE_H))
-            .text_size(px(FONT_CHIP))
+            .text_size(px(size))
             .font_weight(FontWeight::MEDIUM)
             .text_color(Hsla::from(t.text));
         if let Some(typing) = &self.typing {
@@ -630,6 +659,7 @@ impl Knob {
             None => line.child(text),
             Some(id) => line
                 .debug_selector(move || format!("knob-value-{id}"))
+                .when(self.style.bare, |d| d.w_full().flex().justify_center())
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -679,18 +709,46 @@ fn paint_arc(
     }
 }
 
-impl Render for Knob {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Knob {
+    /// Solange gezogen wird, hört der Regler Bewegung und Loslassen im ganzen Fenster ab,
+    /// damit das Ziehen außerhalb weiterläuft.
+    fn drag_watch(entity: gpui::Entity<Self>) -> impl IntoElement {
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                let moved = entity.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        moved.update(cx, |this, cx| this.on_move(event, cx));
+                    }
+                });
+                let released = entity.clone();
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        released.update(cx, |this, cx| this.on_up(window, cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// Die Scheibe mit Bahn, Bogen und Zeiger.
+    fn face(&self) -> gpui::Div {
         let t = self.theme;
         let frac = self.state.frac();
         let arc = self.state.spec().arc(self.state.value());
-        let dragging = self.state.is_dragging();
-        let entity = cx.entity();
         let track = Hsla::from(t.meter_bg);
-        let accent = Hsla::from(t.accent);
+        let palette = t.track_palette;
+        let accent = self
+            .style
+            .tint
+            .and_then(|i| palette.get(i % palette.len()).copied())
+            .map_or_else(|| Hsla::from(t.accent), Hsla::from);
         let pointer = Hsla::from(t.text);
         let radius = (self.face - ARC_WIDTH) / 2.0;
-        let face = div().relative().flex_none().size(px(self.face)).child(
+        div().relative().flex_none().size(px(self.face)).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, _| {
@@ -705,38 +763,37 @@ impl Render for Knob {
                     if let Ok(line) = line.build() {
                         window.paint_path(line, pointer);
                     }
-                    if !dragging {
-                        return;
-                    }
-                    // Solange gezogen wird, hört der Regler Bewegung und Loslassen im
-                    // ganzen Fenster ab, damit das Ziehen außerhalb weiterläuft.
-                    let moved = entity.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Bubble {
-                            moved.update(cx, |this, cx| this.on_move(event, cx));
-                        }
-                    });
-                    let released = entity.clone();
-                    window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble {
-                            released.update(cx, |this, cx| this.on_up(window, cx));
-                        }
-                    });
                 },
             )
             .absolute()
             .size_full(),
-        );
-        div()
+        )
+    }
+}
+
+impl Render for Knob {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme;
+        let style = self.style;
+        let typable = self.typable;
+        let dragging = self
+            .state
+            .is_dragging()
+            .then(|| Self::drag_watch(cx.entity()));
+        let root = div()
             .flex()
             .flex_col()
             .flex_none()
             .items_center()
-            .gap(px(TEXT_GAP))
-            .h(px(self.height))
-            .min_w(px(KNOB_W))
             .whitespace_nowrap()
             .cursor_ns_resize()
+            .when_some(typable, |d, id| {
+                d.debug_selector(move || format!("knob-{id}"))
+            })
+            .map(|d| match style.width {
+                Some(width) => d.w(px(width)),
+                None => d.min_w(px(KNOB_W)),
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| this.on_down(event, cx)),
@@ -757,7 +814,16 @@ impl Render for Knob {
                         this.end_typing(true, window, cx);
                     }))
             })
-            .child(div().flex().flex_1().items_center().child(face))
+            .children(dragging);
+        if style.bare {
+            return root
+                .justify_center()
+                .h(px(KNOB_BARE_H))
+                .child(self.value_line(cx));
+        }
+        root.gap(px(TEXT_GAP))
+            .h(px(self.height))
+            .child(div().flex().flex_1().items_center().child(self.face()))
             .child(self.value_line(cx))
             .child(
                 div()
