@@ -40,15 +40,25 @@ Neue Versionen kamen nur von Hand ins Programm: Archiv laden, entpacken, `instal
 
 ### Installation und Neustart
 
-* `~/.local/lib/arpeo/versions/<v>/`, Symlinks `current` und `previous`, `~/.local/bin/arpeo` zeigt auf `current`. Umgeschaltet wird mit einem `rename`.
-* Die alte Binärdatei startet die neue und kehrt zu `previous` zurück, wenn diese nicht bereit meldet. `arpeo --rollback` tut dasselbe von Hand.
+* `<prefix>/lib/arpeo/versions/<v>/{bin,share}`, Symlinks `current` und `previous`. `<prefix>/bin/arpeo` und die Einträge in `<prefix>/share` zeigen auf `current`. Umgeschaltet wird mit einem `rename`, ein Abbruch an jeder Stelle lässt eine startbare Fassung zurück.
+* Übernommen wird alles unter `bin/` und `share/`: beim Update aus dem Programm ist das genau die geprüfte Liste, `install.sh` nimmt den Inhalt des entpackten Archivs. Neue Dateien eines Release kommen auf beiden Wegen an und gehen mit `--remove` wieder.
+* Von Hand installiert `install.sh` über `arpeo --install`, derselbe Code wie im Programm. Eine flache Installation (bis 0.1.2) stellt es um. Ihre Version wird nicht zur Vorversion, weil sie ihre Nummer nicht nennen kann. Läuft sie dabei, bleiben ihre Helfer in `bin/` liegen.
+* `update.lock` hält, wer etwas ändert. Jede laufende Instanz sperrt ihre Version, gelöscht werden nur ungesperrte außer `current` und `previous`.
+* Die Oberfläche entpackt nach der Frage zum Speichern. Abgelegt und umgeschaltet wird erst, wenn das Schließen feststeht, unter einer Sperre. Scheitert das, läuft Arpeo weiter und sagt warum.
+* Danach ersetzt sich die alte Instanz durch ihren Aufpasser (ohne Fenster und Audio). Er startet die neue und kehrt zur alten zurück, wenn diese nicht innerhalb von 120 Sekunden meldet, dass ihr Fenster steht. `arpeo --rollback` tut dasselbe von Hand. Startet die aktive Version gar nicht: `<prefix>/lib/arpeo/previous/bin/arpeo --rollback`.
 * Pacman Installationen bekommen nur einen Hinweis, Entwickler und unbekannte Installationen werden nie angefasst.
+
+### Gemerktes
+
+Unter `$XDG_CACHE_HOME/arpeo/update` liegen das letzte Angebot (Manifest, Signatur, Adresse) und das geladene Archiv. Beim Start wird beides ohne Netz erneut geprüft, die Marke steht gleich wieder da. Alte Downloads und Entpackordner räumt Arpeo selbst weg, nur dort und nie durch Links.
 
 ### Release
 
 1. Der Workflow `release.yml`, Schritt `entwurf`, baut Archiv und Manifest, bescheinigt ihre Herkunft (Attestation) und legt einen Entwurf an.
 2. `packaging/sign-release.sh` auf dem eigenen Rechner prüft Bescheinigung, Commit, Prüfsumme und Liste, zeigt die Unterschiede zur Liste des vorigen Release, signiert und lädt die Signatur hoch. Das Passwort sieht nur `minisign`.
 3. Schritt `veroeffentlichen` prüft die Signatur mit den Schlüsseln von `main` und gibt den Entwurf frei. Liegt dort keiner, geht es wie bisher ohne Signatur.
+
+Schon beim Bauen spielt `packaging/probe.sh` Installieren, Umstellen, Update, Rollback und Entfernen mit dem echten Archiv durch, der Test `release_probe` den Weg aus dem Programm mit einem Schlüssel, der nur in diesem Lauf entsteht.
 
 ## Folgen
 
