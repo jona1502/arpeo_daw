@@ -294,6 +294,8 @@ fn swatch(
         .text_color(Hsla::from(t.on_accent))
         .children(selected.then_some("✓"));
     chip(id, "", false, t)
+        // Links weniger, der Abstand hinter dem leeren Text kommt dazu.
+        .pl(px(4.0))
         .gap(px(8.0))
         .border_2()
         .border_color(Hsla::from(if selected { t.text } else { t.border }))

@@ -169,7 +169,11 @@ impl Theme {
             };
             theme.accent = green;
             theme.on_accent = Color::hex(0xffffff);
-            theme.playhead = green;
+            // Im dunklen Theme heller: die erste Spurfarbe ist dasselbe Grün.
+            theme.playhead = match mode {
+                ThemeMode::Dark => green.mix(Color::hex(0xffffff), 60),
+                ThemeMode::Light => green,
+            };
         }
         theme
     }
