@@ -8,6 +8,8 @@
 //! neuer Plan bringt seine eigenen Startwerte mit und ersetzt sie, die Fader fahren per Rampe
 //! dorthin. Das Modell bleibt so die einzige Wahrheit: die app baut jeden Plan aus dem aktuellen
 //! Modell und traegt Live Werte auch in einen Plan ein, der noch auf die Engine wartet.
+//! Verschiebt der neue Plan Spuren, nimmt jede ihre Rampen mit (`delay_comp`, erkannt an
+//! `PlanTrack::inserts`).
 //!
 //! **Mischung.** Jede Plan Spur bis [`PLAN_MIX_TRACKS`] hat einen Bus. Ihre Bereiche (mit Pegel
 //! des Bereichs und Ueberblendung) und ihr Instrument mischen dort hinein, der Bus laeuft ueber den
@@ -735,6 +737,17 @@ impl PlanMixer {
         self.switching = true;
     }
 
+    /// Je Index der bisherige, einmal nach einem Planwechsel, der Spuren verschoben hat. Fuer die
+    /// Instrumente, siehe `Compensation::take_moves`.
+    pub(crate) fn take_moves(&mut self) -> Option<&[usize]> {
+        self.comp.take_moves()
+    }
+
+    /// Der Plan wechselt, und der alte blendet aus, siehe `Compensation::expect_tail`.
+    pub(crate) fn expect_tail(&mut self) {
+        self.comp.expect_tail();
+    }
+
     /// Schaltet Latenzen um, deren Platz dafuer bereit ist, siehe `InsertChain::commit_switch`.
     pub(crate) fn commit_switches(&mut self) -> bool {
         if !self.switching {
@@ -786,7 +799,7 @@ impl PlanMixer {
             comp.follow(&mut self.sweep, &mut self.sweep_was, 1);
             comp.follow(&mut self.gates, &mut self.gates_was, 1);
             comp.follow(&mut self.layers.gates, &mut self.layers.gates_was, 1);
-            comp.remap(&mut self.held, &mut self.held_was, 1);
+            comp.follow(&mut self.held, &mut self.held_was, 1);
         }
         (self.comp.longest(), self.comp.saturated())
     }
@@ -1453,12 +1466,17 @@ impl PlanMixer {
                 ) else {
                     continue; // kann nicht vorkommen
                 };
+                let chain = comp.removed_chain(i).filter(|&c| {
+                    !asleep.get(c).copied().unwrap_or(true)
+                        && chains.get(c).is_some_and(|c| !c.is_idle())
+                });
                 // Fuehrte eine Lane die Spur, steckt ihr Mute und Solo nur im Tor.
                 let lane = sweep.get(i).is_some_and(Option::is_some);
                 drain_removed(
                     comp,
                     &ctx,
                     target,
+                    chain.and_then(|c| chains.get_mut(c)),
                     (fl, fr),
                     gates.get_mut(i).filter(|_| lane),
                     ramps,
@@ -2341,6 +2359,7 @@ fn drain_removed(
     comp: &mut Compensation,
     ctx: &SendCtx<'_>,
     target: Exit,
+    chain: Option<&mut InsertChain>,
     (fl, fr): (&mut Ramp, &mut Ramp),
     mut gate: Option<&mut Ramp>,
     ramps: &mut [(Ramp, Ramp)],
@@ -2353,7 +2372,28 @@ fn drain_removed(
 ) {
     let (i, n) = (ctx.src, ctx.n);
     let at = i * NOTE_BLOCK;
-    let tail = used.get_mut(i).is_some_and(std::mem::take);
+    let mut tail = used.get_mut(i).is_some_and(std::mem::take);
+    // Die Kette der geloeschten Spur rechnet weiter, sonst ginge der alte Plan an ihren Effekten
+    // vorbei. Am Ende, wenn der alte Plan schon ausgeblendet ist, blendet auch ihr Ausgang aus,
+    // so bricht keine Fahne hart ab.
+    if let Some(chain) = chain {
+        let left = comp.take_ring(i, n, chain.latency(), chain.is_leaving());
+        if left > 0
+            && let (Some(l), Some(r)) = (bus_at(bus_l, i, n), bus_at(bus_r, i, n))
+        {
+            if !tail {
+                l.fill(0.0);
+                r.fill(0.0);
+            }
+            chain.process(l, r);
+            for (k, (l, r)) in l.iter_mut().zip(r.iter_mut()).enumerate() {
+                let g = fade_gain(left, k).min(1.0);
+                *l *= g;
+                *r *= g;
+            }
+            tail = true;
+        }
+    }
     let pre = {
         let signal = tail
             .then(|| bus_l.get(at..at + n).zip(bus_r.get(at..at + n)))
