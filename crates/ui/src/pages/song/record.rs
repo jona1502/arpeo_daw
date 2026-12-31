@@ -128,6 +128,7 @@ impl SongPage {
                 self.clear_live_take(cx);
                 cx.emit(SongEvent::RecordingPlaced);
                 let lost = recording_lost_status(&why, &paths);
+                cx.emit(SongEvent::LostTake { why, paths });
                 let text = [Some(lost), job.note].into_iter().flatten();
                 let text = text.collect::<Vec<_>>().join(". ");
                 cx.emit(SongEvent::Status(text));
@@ -170,6 +171,10 @@ impl SongPage {
         if !lost.is_empty() {
             let why = "Ohne Clip, die Datei bleibt";
             text = format!("{text}. {}", recording_lost_status(why, &lost));
+            cx.emit(SongEvent::LostTake {
+                why: why.to_owned(),
+                paths: lost,
+            });
         }
         cx.emit(SongEvent::Status(text));
         if !sided.is_empty() {

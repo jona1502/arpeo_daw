@@ -228,6 +228,8 @@ pub struct ShellState {
     returned: Option<Tick>,
     /// Ob das nächste Play den Vorzähler des Plans zählt (siehe [`EngineLink::set_count_in`]).
     counts_in: bool,
+    /// Der letzte Stopp einer Aufnahme fiel in den Vorzähler.
+    stopped_counting: bool,
 }
 
 impl ShellState {
@@ -238,6 +240,7 @@ impl ShellState {
             transport: TransportState::default(),
             meter: MeterState::new(),
             events: Vec::new(),
+            stopped_counting: false,
             history: History::new(),
             gestures: Gestures::default(),
             values: ValueGestures::default(),
@@ -753,6 +756,7 @@ impl ShellState {
 
     /// Beendet die Aufnahme.
     pub fn record_stop(&mut self) {
+        self.stopped_counting = self.link.count_in_beat().is_some();
         self.link.stop_recording();
     }
 
@@ -948,6 +952,7 @@ mod layer_take;
 mod layer_view_tests;
 #[cfg(test)]
 mod loop_record_tests;
+mod lost_takes;
 mod loudness;
 mod menu_escape;
 #[cfg(test)]
@@ -1011,6 +1016,8 @@ pub struct Shell {
     /// Die noch ausstehenden Aufnahmen vom Eingang mit dem, was für Unterspuren geschah
     /// (ADR 0096).
     layer_takes: VecDeque<Pending>,
+    /// Aufnahmen, die nicht ins Projekt kamen, siehe [`lost_takes`].
+    lost: lost_takes::LostTakes,
     /// Schleife der laufenden Aufnahme, beim Start festgehalten (ADR 0038). `None`, wenn sie
     /// aus war oder sich während der Aufnahme etwas am Lauf geändert hat.
     loop_take: Option<(Tick, Tick)>,
@@ -1246,6 +1253,7 @@ impl Shell {
                         }
                     }
                 }
+                SongEvent::LostTake { why, paths } => shell.lose_take(why, paths.clone(), cx),
                 SongEvent::LayerTakeCancelled(step) => {
                     shell.state.cancel_step(*step);
                     // Kein neuer Schritt: die MIDI Aufnahme bleibt für sich.
@@ -1518,6 +1526,7 @@ impl Shell {
             record_master: false,
             punch_take: None,
             layer_takes: VecDeque::new(),
+            lost: lost_takes::LostTakes::default(),
             loop_take: None,
             mode: ThemeMode::default(),
             accent: Accent::default(),
@@ -4194,6 +4203,7 @@ impl Shell {
                 if self.record_master {
                     self.capturing = true;
                     self.state.record_start_master();
+                    self.keep_master(cx);
                 } else if audio {
                     self.start_input_take(cx);
                     self.keep_layers(layers, cx);
@@ -4287,7 +4297,12 @@ impl Shell {
     fn collect_recordings(&mut self, cx: &mut Context<Self>) {
         for take in self.state.take_recordings() {
             let from_input = matches!(take.landing, Landing::Armed | Landing::Tracks(_));
-            let pending = from_input.then(|| self.layer_takes.pop_front()).flatten();
+            let master = matches!(take.landing, Landing::NewTrackStarting(_));
+            let pending = if from_input || master {
+                self.delivered(master)
+            } else {
+                None
+            };
             let ranges = match pending.as_ref().and_then(|p| p.ranges) {
                 Some(ranges) => ranges,
                 None if from_input => (self.punch_take.take(), self.loop_take.take()),
@@ -4300,10 +4315,13 @@ impl Shell {
                     (Landing::Tracks(files), _) => files.iter().map(|f| f.path.clone()).collect(),
                     (_, path) => path.clone().into_iter().collect::<Vec<_>>(),
                 };
-                self.say(recording_lost_status(why, &paths), cx);
+                if !paths.is_empty() {
+                    self.say(recording_lost_status(why, &paths), cx);
+                    self.lose_take(why, paths, cx);
+                }
                 continue;
             }
-            let key = pending.map(|p| p.key);
+            let key = pending.and_then(|p| p.key);
             match take.path {
                 Some(path) => {
                     let Some(wait_micros) = take.wait_micros else {
@@ -4312,6 +4330,12 @@ impl Shell {
                             .update(cx, |page, cx| page.clear_live_take(cx));
                         let text = recording_not_played_status(&path, take.note.as_deref());
                         self.status = Some((text.into(), Instant::now()));
+                        // Ein Abbruch im Vorzähler ist gewollt, dort gibt es nichts aufzuheben.
+                        if !self.state.stopped_counting {
+                            let why = "Aufnahme ohne Clip: die Wiedergabe lief noch nicht, die \
+                                       Datei bleibt";
+                            self.lose_take(why, vec![path], cx);
+                        }
                         continue;
                     };
                     let timing = TakeTiming {
@@ -4687,6 +4711,7 @@ impl Render for Shell {
             self.open_bpm_dialog(paths, window, cx);
         }
         self.run_file_requests(window, cx);
+        self.show_lost_takes(window, cx);
         if let Some(content) = self.export.requested.take()
             && self.export.dialog.is_none()
         {

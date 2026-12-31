@@ -22,6 +22,14 @@ use crate::song::import::{AssetInfo, AudioInfo};
 use crate::song::page_logic::recording_lost_status;
 use crate::tune_melody::Leads;
 
+/// Eine Aufnahme, deren Dateien gerade gelesen werden.
+#[derive(Debug)]
+pub(super) struct Reading {
+    job: u64,
+    paths: Vec<PathBuf>,
+    abandoned: bool,
+}
+
 impl SongPage {
     /// Zählt die Projektwechsel. Ein Auftrag im Hintergrund merkt sich den Wert beim Start,
     /// seine Ergebnisse gelten nur, solange er gleich ist.
@@ -69,19 +77,29 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         self.jobs += 1;
-        self.recordings_reading += 1;
+        self.read_jobs += 1;
+        let job = self.read_jobs;
+        self.reading.push(Reading {
+            job,
+            paths: paths.clone(),
+            abandoned: false,
+        });
         let epoch = self.epoch;
         let work = cx.background_spawn(work);
         cx.spawn(async move |this, cx| {
             let result = work.await;
             this.update(cx, |page, cx| {
                 page.jobs = page.jobs.saturating_sub(1);
-                page.recordings_reading = page.recordings_reading.saturating_sub(1);
+                page.reading.retain(|r| r.job != job);
                 if page.epoch == epoch {
                     done(page, result, cx);
                 } else {
                     let why = "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt";
                     cx.emit(SongEvent::Status(recording_lost_status(why, &paths)));
+                    cx.emit(SongEvent::LostTake {
+                        why: why.to_owned(),
+                        paths,
+                    });
                 }
             })
             .ok();
@@ -89,9 +107,25 @@ impl SongPage {
         .detach();
     }
 
-    /// Ob die Datei einer Aufnahme noch gelesen wird: so lange bleibt das Fenster offen.
+    /// Ob die Datei einer Aufnahme noch gelesen wird und jemand darauf wartet.
     pub fn is_reading_recording(&self) -> bool {
-        self.recordings_reading > 0
+        self.reading.iter().any(|r| !r.abandoned)
+    }
+
+    /// Die Dateien, auf die gewartet wird.
+    pub(crate) fn reading_paths(&self) -> Vec<PathBuf> {
+        let waited = self.reading.iter().filter(|r| !r.abandoned);
+        waited.flat_map(|r| r.paths.iter().cloned()).collect()
+    }
+
+    /// Der Nutzer wartet nicht länger auf die laufenden.
+    pub(crate) fn abandon_reading(&mut self) {
+        self.reading.iter_mut().for_each(|r| r.abandoned = true);
+    }
+
+    /// Wie [`SongPage::is_busy`], ohne das Lesen von Aufnahmen.
+    pub fn is_busy_besides_recordings(&self) -> bool {
+        self.jobs > self.reading.len()
     }
 
     /// Die Leseschicht für Audio Dateien.
