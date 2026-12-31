@@ -37,7 +37,7 @@ use crate::song::inserts::{self, is_bypassed};
 use crate::song::lane_rows::{LanesShown, has_add_row, visible_lanes, visible_master_lanes};
 use crate::song::lane_rows_view;
 use crate::song::layer_row;
-use crate::song::layer_view::LAYER_INDENT;
+use crate::song::layer_view::{LAYER_INDENT, layer_count};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::{can_have_sends, nth_free_slot};
 use crate::song::slot_widgets;
@@ -816,7 +816,15 @@ fn row(
     let volume_w = if collapsed {
         None
     } else {
-        track_volume::slider_width(cols.track)
+        // Einrückung und Pfeil der Unterspuren nehmen dem Regler Platz.
+        let taken = if layer {
+            LAYER_INDENT
+        } else if layer_count(project, id) > 0 {
+            FOLD_CHIP_W
+        } else {
+            0.0
+        };
+        track_volume::slider_width(cols.track - taken)
     };
     let name = match volume_w {
         None => name,
@@ -1084,6 +1092,8 @@ pub(crate) fn freeze_mark(t: &Theme) -> Div {
     )
 }
 
+/// Platz für den Pfeil der Unterspuren samt Zahl neben dem Namen.
+const FOLD_CHIP_W: f32 = 34.0;
 /// Abstand des Pfeils vom linken Rand der Zeile.
 pub(crate) const CHEVRON_PAD_L: f32 = 6.0;
 /// Senkrechter Abstand zwischen Name und Lautstärke Regler.

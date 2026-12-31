@@ -836,6 +836,12 @@ impl TimelineView {
         self.song_floor = floor;
     }
 
+    /// Länge des Lieds: bis hinter den letzten Clip, mindestens der Wert von
+    /// [`TimelineView::set_song_floor`].
+    pub fn song_len(&self) -> Tick {
+        song_length(&self.full).max(self.song_floor)
+    }
+
     /// Tauscht das Projekt, etwa nach einem Edit. Cache Einträge entfernter Clips verfallen,
     /// die Scroll Position wird neu geklemmt, ein laufender Zug bricht ab. Meldet kein
     /// Ereignis.
@@ -867,11 +873,10 @@ impl TimelineView {
             self.time_range = None;
         }
         self.retain_chord_selection(&project);
-        // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
-        self.clock
-            .set_song_len(song_length(&full).max(self.song_floor));
         self.project = project;
         self.full = full;
+        // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
+        self.clock.set_song_len(self.song_len());
         self.retain_lane_selection();
         self.scroll_y = self.clamped_scroll(self.scroll_y);
         cx.notify();

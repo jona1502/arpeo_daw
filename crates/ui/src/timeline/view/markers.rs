@@ -236,7 +236,7 @@ impl TimelineView {
     /// Setzt den Schleifenbereich vom Marker bis zum nächsten (beim letzten bis zum Songende)
     /// und schaltet die Schleife ein, falls sie aus ist. Der Schalter liegt beim Besitzer.
     fn loop_to_next_marker(&mut self, id: MarkerId, cx: &mut Context<Self>) {
-        let end = song_length(&self.full);
+        let end = self.song_len();
         let Some(range) = loop_to_next(&self.project.markers, id, end) else {
             return;
         };
