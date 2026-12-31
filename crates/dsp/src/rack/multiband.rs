@@ -697,4 +697,43 @@ mod tests {
             assert!(l.iter().chain(&r).all(|v| v.is_finite()), "{sr}");
         }
     }
+
+    #[test]
+    fn every_band_reports_its_level_and_its_change_without_the_fixed_gain() {
+        let mut m = Multiband::new(SR);
+        let first = m.band_readings().unwrap();
+        assert_eq!(usize::from(first.len), 4);
+        for band in &first.bands[..4] {
+            assert_eq!(band.change_db, 0.0, "vor dem ersten Ton");
+            assert!(band.level_db < -100.0);
+        }
+        // Gain zaehlt nicht zur Aenderung, die Ratio 1 senkt nichts.
+        m.set_param(RATIO, 1.0);
+        m.set_param(GAIN + 1, 9.0);
+        run(&mut m, &tone(350.0, -8.0, secs(0.4)));
+        let got = m.band_readings().unwrap();
+        assert!((got.bands[1].level_db + 8.0).abs() < 1.0, "{got:?}");
+        assert!(got.bands[..4].iter().all(|b| b.change_db == 0.0), "{got:?}");
+        assert!(got.bands[3].level_db < -30.0, "{got:?}");
+        // 12 dB ueber der Schwelle bei 2:1 sind 6 dB weniger, angehoben ebenso viel mehr.
+        for (range, want) in [(-60.0, -6.0), (24.0, 6.0)] {
+            let mut m = Multiband::new(SR);
+            m.set_param(at(1, BEREICH), range);
+            run(&mut m, &tone(350.0, -8.0, secs(0.6)));
+            let got = m.band_readings().unwrap().bands[1];
+            assert!((got.change_db - want).abs() < 0.5, "{range}: {got:?}");
+        }
+        m.reset();
+        assert_eq!(m.band_readings(), Some(first), "nach reset");
+    }
+
+    #[test]
+    fn a_bypassed_band_reports_no_change_but_still_its_level() {
+        let mut m = Multiband::new(SR);
+        m.set_param(at(1, BYPASS), 1.0);
+        run(&mut m, &tone(350.0, -8.0, secs(0.4)));
+        let got = m.band_readings().unwrap().bands[1];
+        assert_eq!(got.change_db, 0.0, "{got:?}");
+        assert!((got.level_db + 8.0).abs() < 1.0, "{got:?}");
+    }
 }
