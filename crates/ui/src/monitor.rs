@@ -18,11 +18,24 @@ pub struct MonitorState {
     /// Plan Spuren (Index in `Project::tracks`), die der Engine zuletzt als überwacht gemeldet
     /// wurden.
     sent: HashSet<usize>,
+    /// Schalter, die mit einer Aufnahme auf eine andere Lage gewandert sind.
+    followed: Vec<Followed>,
+}
+
+/// "I" ist mit der Scharfschaltung von `from` nach `to` gewandert (ADR 0096).
+#[derive(Clone, Copy, Debug)]
+struct Followed {
+    from: TrackId,
+    to: TrackId,
+    /// `to` gibt es gerade nicht (Undo), "I" ist solange wieder auf `from`.
+    parked: bool,
 }
 
 impl MonitorState {
     /// Schaltet "I" der Spur um und liefert den neuen Wert.
     pub fn toggle(&mut self, track: TrackId) -> bool {
+        // Was der Nutzer selbst schaltet, wandert nicht mehr von selbst.
+        self.followed.retain(|f| f.from != track && f.to != track);
         if self.on.remove(&track) {
             false
         } else {
@@ -35,6 +48,32 @@ impl MonitorState {
     /// Engine danach, was abzuschalten ist.
     pub fn clear(&mut self) {
         self.on.clear();
+        self.followed.clear();
+    }
+
+    /// Ist "I" auf `from` an, wandert es nach `to`. Verschwindet `to` wieder, kehrt es zurück.
+    pub fn follow(&mut self, from: TrackId, to: TrackId) {
+        if self.on.remove(&from) && self.on.insert(to) {
+            self.followed.push(Followed {
+                from,
+                to,
+                parked: false,
+            });
+        }
+    }
+
+    /// Nimmt [`MonitorState::follow`] zurück, etwa wenn nichts aufgenommen wurde.
+    pub fn unfollow(&mut self, from: TrackId, to: TrackId) {
+        let Some(at) = self
+            .followed
+            .iter()
+            .position(|f| f.from == from && f.to == to)
+        else {
+            return;
+        };
+        self.followed.remove(at);
+        self.on.remove(&to);
+        self.on.insert(from);
     }
 
     /// Ob "I" der Spur an ist.
@@ -51,6 +90,16 @@ impl MonitorState {
     /// Gehört wird jede Spur mit "I", ob scharf oder nicht. Spuren, die es nicht mehr gibt, fallen aus
     /// dem Schalter.
     pub fn changes(&mut self, project: &Project) -> Vec<(usize, bool)> {
+        for f in &mut self.followed {
+            let exists = project.tracks.iter().any(|t| t.id == f.to);
+            if !exists && !f.parked && self.on.remove(&f.to) {
+                self.on.insert(f.from);
+                f.parked = true;
+            } else if exists && f.parked && self.on.remove(&f.from) {
+                self.on.insert(f.to);
+                f.parked = false;
+            }
+        }
         self.on
             .retain(|id| project.tracks.iter().any(|t| t.id == *id));
         let heard: HashSet<usize> = project

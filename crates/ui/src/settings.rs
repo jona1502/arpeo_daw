@@ -25,6 +25,8 @@ pub struct Settings {
     pub warp_import: bool,
     /// Ob überlappende Audio Clips von selbst überblendet werden.
     pub auto_crossfade: bool,
+    /// Ob eine Aufnahme über vorhandenem Material eine Unterspur anlegt (ADR 0096).
+    pub record_layers: bool,
     /// Standard Raster, nie [`Snap::Off`].
     pub grid: Snap,
     /// Einrasten an, wenn eine Sitzung beginnt.
@@ -56,6 +58,8 @@ pub enum Change {
     WarpImport(bool),
     /// Automatische Überblendungen.
     AutoCrossfade(bool),
+    /// Unterspur beim Aufnehmen über vorhandenem Material.
+    RecordLayers(bool),
     /// Gemerkte Antwort ändern, `None` vergisst sie.
     BpmAnswer(Option<BpmAnswer>),
     /// Standard Raster wählen.
@@ -106,6 +110,7 @@ impl Settings {
             auto_bpm: prefs.auto_bpm(),
             warp_import: prefs.warp_import(),
             auto_crossfade: prefs.auto_crossfade(),
+            record_layers: prefs.record_layers(),
             grid: prefs.default_grid(),
             snap_on: prefs.default_snap_on(),
             bpm_answer: prefs.bpm_answer(),
@@ -140,6 +145,10 @@ impl Settings {
             Change::AutoCrossfade(on) if *on != self.auto_crossfade => {
                 self.auto_crossfade = *on;
                 prefs.set_auto_crossfade(*on);
+            }
+            Change::RecordLayers(on) if *on != self.record_layers => {
+                self.record_layers = *on;
+                prefs.set_record_layers(*on);
             }
             Change::BpmAnswer(answer) if *answer != self.bpm_answer => {
                 self.bpm_answer = *answer;
@@ -238,6 +247,7 @@ mod tests {
         let s = Settings::load(&MemoryPreferences::default());
         assert_eq!(s.theme, ThemeMode::Dark);
         assert!(s.auto_bpm && s.snap_on && s.warp_import && s.auto_crossfade);
+        assert!(s.record_layers);
         assert_eq!(s.grid, Snap::DEFAULT);
         assert_eq!(s.bpm_answer, None);
         assert!(s.favorites.is_empty());

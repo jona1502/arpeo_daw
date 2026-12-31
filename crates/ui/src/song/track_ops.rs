@@ -18,6 +18,7 @@ use std::ops::Range;
 use rustdaw_model::{AssetId, AutoTarget, Project, Rgb, Track, TrackId, TrackKind};
 
 use crate::history::{Commands, Edit};
+use crate::song::families::{family_end, lighter};
 use crate::song::plugin_choice::copy_slot;
 use crate::song::track_list::list_tracks;
 use crate::timeline::rows::RowHeights;
@@ -87,6 +88,8 @@ pub struct DeleteTrackEdit {
     /// Spuren, deren Ausgang auf die gelöschte Spur zeigte. Sie gehen auf den Master und mit
     /// Undo wieder zurück.
     pub rerouted: Vec<TrackId>,
+    /// Die Unterspuren einer gelöschten Hauptspur, sie gehen mit (ADR 0096).
+    pub layers: Vec<Track>,
 }
 
 /// Legt die Kopie einer Spur an einer Stelle der Liste an. Zurücknehmen entfernt genau diese
@@ -97,9 +100,14 @@ pub struct DuplicateTrackEdit {
     pub index: usize,
     /// Die Kopie mit neuer Kennung, neuen Clip Kennungen, Namen und Farbe.
     pub track: Track,
+    /// Die kopierte Spur.
+    pub source: TrackId,
+    /// Kopien der Unterspuren einer Hauptspur, sie stehen hinter `track`.
+    pub layers: Vec<Track>,
 }
 
-/// Verschiebt eine Spur in `Project::tracks` von `from` nach `to`.
+/// Verschiebt eine Spur in `Project::tracks` von `from` nach `to`, eine Hauptspur samt ihren
+/// Unterspuren dahinter als Block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoveTrackEdit {
     /// Position vorher.
@@ -119,6 +127,68 @@ pub enum TrackManageEdit {
     Duplicate(DuplicateTrackEdit),
     /// Umsortieren.
     Move(MoveTrackEdit),
+    /// Eine Unterspur eigenständig machen.
+    Detach(DetachTrackEdit),
+}
+
+/// Macht aus einer Unterspur eine normale Spur hinter ihrer bisherigen Familie (ADR 0096).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetachTrackEdit {
+    /// Die Unterspur.
+    pub track: TrackId,
+    /// Name, nur für das Label.
+    pub name: String,
+    /// Ihre Hauptspur.
+    pub parent: TrackId,
+    /// Position vorher.
+    pub from: usize,
+    /// Position nachher.
+    pub to: usize,
+}
+
+impl DetachTrackEdit {
+    fn put(&self, project: &mut Project, at: usize, parent: Option<TrackId>) {
+        let Some(from) = project.tracks.iter().position(|t| t.id == self.track) else {
+            return;
+        };
+        let mut track = project.tracks.remove(from);
+        track.parent = parent;
+        project.tracks.insert(at.min(project.tracks.len()), track);
+    }
+}
+
+impl Edit for DetachTrackEdit {
+    fn apply(&self, _out: &mut Commands) {}
+
+    fn revert(&self, _out: &mut Commands) {}
+
+    fn apply_project(&self, project: &mut Project) {
+        self.put(project, self.to, None);
+    }
+
+    fn revert_project(&self, project: &mut Project) {
+        self.put(project, self.from, Some(self.parent));
+    }
+
+    fn label(&self) -> String {
+        format!("Spur {} eigenständig machen", self.name)
+    }
+}
+
+/// Der Edit "Zur eigenen Spur machen", `None`, wenn `track` keine Unterspur ist.
+pub fn detach_edit(project: &Project, track: TrackId) -> Option<DetachTrackEdit> {
+    let from = project.tracks.iter().position(|t| t.id == track)?;
+    let found = project.tracks.get(from)?;
+    let parent = found.parent?;
+    // Hinter der Familie, sie selbst ist dann schon herausgenommen.
+    let to = family_end(project, track)?.saturating_sub(1);
+    Some(DetachTrackEdit {
+        track,
+        name: found.name.clone(),
+        parent,
+        from,
+        to,
+    })
 }
 
 /// Setzt die Spur an die Stelle `index` (hinter das Ende geklemmt), falls es ihre Kennung noch
@@ -130,15 +200,25 @@ fn insert_track(project: &mut Project, index: usize, track: &Track) {
     }
 }
 
-/// Nimmt die Spur an Stelle `from` heraus und setzt sie an Stelle `to`. Liegt eine der Stellen
+/// So viele Spuren wandern mit der an Stelle `from`: sie selbst und ihre Unterspuren dahinter.
+fn block_len(project: &Project, from: usize) -> usize {
+    let mut tracks = project.tracks.iter().skip(from);
+    let Some(head) = tracks.next() else {
+        return 0;
+    };
+    1 + tracks.take_while(|t| t.parent == Some(head.id)).count()
+}
+
+/// Nimmt den Block an Stelle `from` heraus und setzt ihn an Stelle `to`. Liegt eine der Stellen
 /// außerhalb der Liste, passiert nichts.
 fn move_track(project: &mut Project, from: usize, to: usize) {
     let len = project.tracks.len();
-    if from >= len || to >= len {
+    let block = block_len(project, from);
+    if block == 0 || from + block > len || to + block > len {
         return;
     }
-    let track = project.tracks.remove(from);
-    project.tracks.insert(to, track);
+    let moved: Vec<Track> = project.tracks.drain(from..from + block).collect();
+    project.tracks.splice(to..to, moved);
 }
 
 impl Edit for RenameTrackEdit {
@@ -172,10 +252,13 @@ impl Edit for DeleteTrackEdit {
         std::mem::size_of_val(self)
             + crate::history_size::track_heap(&self.track)
             + std::mem::size_of_val(self.rerouted.as_slice())
+            + family_heap(&self.layers)
     }
 
     fn assets(&self, out: &mut BTreeSet<AssetId>) {
-        crate::song::import::track_assets(&self.track, out);
+        for track in std::iter::once(&self.track).chain(&self.layers) {
+            crate::song::import::track_assets(track, out);
+        }
     }
 
     fn apply(&self, _out: &mut Commands) {}
@@ -184,6 +267,7 @@ impl Edit for DeleteTrackEdit {
 
     fn apply_project(&self, project: &mut Project) {
         project.tracks.retain(|t| t.id != self.track.id);
+        remove_all(project, &self.layers);
         for id in &self.rerouted {
             if let Some(t) = project.track_mut(*id) {
                 t.output = None;
@@ -192,7 +276,7 @@ impl Edit for DeleteTrackEdit {
     }
 
     fn revert_project(&self, project: &mut Project) {
-        insert_track(project, self.index, &self.track);
+        insert_family(project, self.index, &self.track, &self.layers);
         for id in &self.rerouted {
             if let Some(t) = project.track_mut(*id) {
                 t.output = Some(self.track.id);
@@ -207,11 +291,15 @@ impl Edit for DeleteTrackEdit {
 
 impl Edit for DuplicateTrackEdit {
     fn approx_bytes(&self) -> usize {
-        std::mem::size_of_val(self) + crate::history_size::track_heap(&self.track)
+        std::mem::size_of_val(self)
+            + crate::history_size::track_heap(&self.track)
+            + family_heap(&self.layers)
     }
 
     fn assets(&self, out: &mut BTreeSet<AssetId>) {
-        crate::song::import::track_assets(&self.track, out);
+        for track in std::iter::once(&self.track).chain(&self.layers) {
+            crate::song::import::track_assets(track, out);
+        }
     }
 
     fn apply(&self, _out: &mut Commands) {}
@@ -219,11 +307,12 @@ impl Edit for DuplicateTrackEdit {
     fn revert(&self, _out: &mut Commands) {}
 
     fn apply_project(&self, project: &mut Project) {
-        insert_track(project, self.index, &self.track);
+        insert_family(project, self.index, &self.track, &self.layers);
     }
 
     fn revert_project(&self, project: &mut Project) {
         project.tracks.retain(|t| t.id != self.track.id);
+        remove_all(project, &self.layers);
     }
 
     fn label(&self) -> String {
@@ -258,6 +347,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.approx_bytes(),
             Self::Duplicate(e) => e.approx_bytes(),
             Self::Move(e) => e.approx_bytes(),
+            Self::Detach(e) => e.approx_bytes(),
         }
     }
 
@@ -267,6 +357,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.assets(out),
             Self::Duplicate(e) => e.assets(out),
             Self::Move(e) => e.assets(out),
+            Self::Detach(e) => e.assets(out),
         }
     }
 
@@ -276,6 +367,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.apply(out),
             Self::Duplicate(e) => e.apply(out),
             Self::Move(e) => e.apply(out),
+            Self::Detach(e) => e.apply(out),
         }
     }
 
@@ -285,6 +377,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.revert(out),
             Self::Duplicate(e) => e.revert(out),
             Self::Move(e) => e.revert(out),
+            Self::Detach(e) => e.revert(out),
         }
     }
 
@@ -294,6 +387,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.apply_project(project),
             Self::Duplicate(e) => e.apply_project(project),
             Self::Move(e) => e.apply_project(project),
+            Self::Detach(e) => e.apply_project(project),
         }
     }
 
@@ -303,6 +397,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.revert_project(project),
             Self::Duplicate(e) => e.revert_project(project),
             Self::Move(e) => e.revert_project(project),
+            Self::Detach(e) => e.revert_project(project),
         }
     }
 
@@ -312,6 +407,7 @@ impl Edit for TrackManageEdit {
             Self::Delete(e) => e.label(),
             Self::Duplicate(e) => e.label(),
             Self::Move(e) => e.label(),
+            Self::Detach(e) => e.label(),
         }
     }
 
@@ -321,6 +417,25 @@ impl Edit for TrackManageEdit {
 
     fn as_any(&self) -> Option<&dyn Any> {
         None
+    }
+}
+
+/// Geschätzter Speicher mehrerer Spuren.
+fn family_heap(tracks: &[Track]) -> usize {
+    tracks.iter().map(crate::history_size::track_heap).sum()
+}
+
+/// Entfernt die Spuren mit den Kennungen aus `gone`.
+fn remove_all(project: &mut Project, gone: &[Track]) {
+    project
+        .tracks
+        .retain(|t| gone.iter().all(|other| other.id != t.id));
+}
+
+/// Setzt `head` an die Stelle `index` und `layers` dahinter.
+fn insert_family(project: &mut Project, index: usize, head: &Track, layers: &[Track]) {
+    for (offset, track) in std::iter::once(head).chain(layers).enumerate() {
+        insert_track(project, index.saturating_add(offset), track);
     }
 }
 
@@ -341,24 +456,51 @@ pub fn delete_edit(project: &Project, track: TrackId) -> Option<DeleteTrackEdit>
     let index = project.tracks.iter().position(|t| t.id == track)?;
     let track = project.tracks.get(index)?.clone();
     let rerouted = project.routed_to(track.id);
+    let layers = project.layers(track.id).cloned().collect();
     Some(DeleteTrackEdit {
         index,
         track,
         rerouted,
+        layers,
     })
 }
 
-/// Der Edit zum Duplizieren: die Kopie steht direkt hinter dem Original, heißt
+/// Der Edit zum Duplizieren: die Kopie steht hinter der Familie des Originals, heißt
 /// "`<Name>` Kopie", trägt `color` und bekommt eine neue Spur Kennung und neue Clip Kennungen aus
-/// dem Projekt. Die Aufnahme Bereitschaft der Kopie ist aus. `None` ohne die Spur. Der Edit ist
-/// noch nicht angewendet, die Zähler des Projekts laufen aber weiter.
+/// dem Projekt. Die Aufnahme Bereitschaft der Kopie ist aus. Eine Hauptspur nimmt Kopien ihrer
+/// Unterspuren mit, die Kopie einer Unterspur ist eine weitere Lage. `None` ohne die Spur. Der
+/// Edit ist noch nicht angewendet, die Zähler des Projekts laufen aber weiter.
 pub fn duplicate_edit(
     project: &mut Project,
     track: TrackId,
     color: Rgb,
 ) -> Option<DuplicateTrackEdit> {
-    let index = project.tracks.iter().position(|t| t.id == track)?;
-    let mut copy = project.tracks.get(index)?.clone();
+    let index = family_end(project, track)?;
+    let original = project.track(track)?.clone();
+    let layers: Vec<Track> = project.layers(track).cloned().collect();
+    let color = match original.parent {
+        Some(_) => original.color,
+        None => color,
+    };
+    let copy = copy_track(project, original, color);
+    let layers = layers
+        .into_iter()
+        .map(|layer| {
+            let mut layer = copy_track(project, layer, lighter(color));
+            layer.parent = Some(copy.id);
+            layer
+        })
+        .collect();
+    Some(DuplicateTrackEdit {
+        index,
+        track: copy,
+        source: track,
+        layers,
+    })
+}
+
+/// Die Kopie einer Spur mit neuen Kennungen.
+fn copy_track(project: &mut Project, mut copy: Track, color: Rgb) -> Track {
     copy.id = project.next_track_id();
     copy.name.push_str(COPY_SUFFIX);
     copy.color = color;
@@ -375,10 +517,7 @@ pub fn duplicate_edit(
         lane.id = project.next_lane_id();
         lane.target = retarget(lane.target, copy.id);
     }
-    Some(DuplicateTrackEdit {
-        index: index.saturating_add(1),
-        track: copy,
-    })
+    copy
 }
 
 /// Das Ziel einer Lane auf eine andere Spur gelegt (beim Duplizieren). Ziele des Masters bleiben.
@@ -458,10 +597,34 @@ pub fn line_for_gap(project: &Project, track: TrackId, gap: usize) -> usize {
 }
 
 /// Klemmt eine Lücke auf die Gruppe der Spur, damit normale Spuren nie zwischen Send Spuren
-/// landen und umgekehrt. `None` ohne die Spur.
+/// landen und umgekehrt. Eine Unterspur bleibt in ihrer Familie, jede andere Spur landet vor
+/// oder hinter einer Familie, nie darin. `None` ohne die Spur.
 pub fn clamp_gap(project: &Project, track: TrackId, gap: usize) -> Option<usize> {
     let range = group_range(project, track)?;
-    Some(gap.clamp(range.start, range.end))
+    let gap = gap.clamp(range.start, range.end);
+    let order = display_order(project);
+    let pos = order.iter().position(|id| *id == track)?;
+    let place = |id: TrackId| order.iter().position(|other| *other == id);
+    // Vom Platz der Hauptspur bis hinter ihre letzte Unterspur.
+    let family = |root: TrackId| {
+        let start = place(root)?;
+        Some((start, start + 1 + project.layers(root).count()))
+    };
+    if let Some(root) = project.track(track)?.parent {
+        let (start, end) = family(root)?;
+        return Some(gap.clamp(start + 1, end));
+    }
+    let inside = order.get(gap).and_then(|&id| project.track(id)?.parent);
+    Some(match inside.and_then(family) {
+        Some((start, end)) if gap > start => {
+            if gap > pos {
+                end
+            } else {
+                start
+            }
+        }
+        _ => gap,
+    })
 }
 
 /// Der Edit, der die Spur in die Lücke `gap` der Spurliste setzt. `None`, wenn es die Spur nicht
@@ -470,10 +633,9 @@ pub fn move_edit(project: &Project, track: TrackId, gap: usize) -> Option<MoveTr
     let order = display_order(project);
     let pos = order.iter().position(|id| *id == track)?;
     let range = group_range(project, track)?;
-    let gap = gap.clamp(range.start, range.end);
-    // Die Lücke zählt die Zeilen vor dem Einfügen, nach dem Herausnehmen rückt sie eins nach vorn.
-    let target = if gap > pos { gap - 1 } else { gap };
-    if target == pos {
+    let gap = clamp_gap(project, track, gap)?;
+    let block = 1 + project.layers(track).count();
+    if (pos..=pos + block).contains(&gap) {
         return None;
     }
     // Die Plätze der Gruppe in `Project::tracks`, damit auch eine gemischte Liste stimmt.
@@ -486,15 +648,25 @@ pub fn move_edit(project: &Project, track: TrackId, gap: usize) -> Option<MoveTr
         .filter(|(_, t)| is_bus(t) == own_bus)
         .map(|(i, _)| i)
         .collect();
-    let from = *slots.get(pos - range.start)?;
-    let to = *slots.get(target - range.start)?;
+    let slot = |at: usize| slots.get(at - range.start).copied();
+    let from = slot(pos)?;
+    // Die Lücke zählt die Zeilen vor dem Einfügen: nach unten rückt das Ziel um den
+    // herausgenommenen Block nach vorn.
+    let to = if gap > pos {
+        (slot(gap - 1)? + 1).checked_sub(block)?
+    } else {
+        slot(gap)?
+    };
     Some(MoveTrackEdit { from, to })
 }
 
 /// Wen die Auswahl nach dem Löschen trifft: die nächste Spur der Spurliste, sonst die davor,
 /// sonst keine. Gelöscht wird nichts, die Funktion liest nur.
 pub fn selection_after_delete(project: &Project, deleted: TrackId) -> Option<TrackId> {
-    let order = display_order(project);
+    let mut order = display_order(project);
+    // Die Unterspuren gehen mit, sie kommen nicht in Frage.
+    order
+        .retain(|&id| id == deleted || project.track(id).is_none_or(|t| t.parent != Some(deleted)));
     let pos = order.iter().position(|id| *id == deleted)?;
     order
         .get(pos + 1)

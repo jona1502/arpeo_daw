@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui::Context;
 use rustdaw_model::{Tick, TrackId};
 
-use super::{SongEvent, SongPage};
+use super::{Landing as LayerLanding, SongEvent, SongPage};
 use crate::history::Edit;
 use crate::link::{Heard, TrackFile};
 use crate::song::as_mono::{AsMonoEdit, MonoSwap};
@@ -15,6 +15,7 @@ use crate::song::import::{
 };
 use crate::song::loop_takes::LoopTiming;
 use crate::song::page_logic::recording_status;
+use crate::song::record_layers::TakeEdit;
 use crate::song::record_place::{TakeTiming, place};
 use crate::song::record_status::{Landed, OneSided, landed_status, one_sided, uses};
 
@@ -41,6 +42,9 @@ pub struct TakeJob {
     pub punch: Option<(Tick, Tick)>,
     /// Schleifenbereich beim Start der Aufnahme.
     pub looped: Option<(Tick, Tick)>,
+    /// Was für Unterspuren vor dem Start geschah (ADR 0096), `None` mit ausgeschalteter
+    /// Einstellung.
+    pub layers: Option<LayerLanding>,
     /// Hinweis zu den Dateien (verlorene Samples, Fehler des Eingangs).
     pub note: Option<String>,
 }
@@ -68,10 +72,23 @@ impl SongPage {
         job: TakeJob,
         cx: &mut Context<Self>,
     ) {
+        // Was die Aufnahme angelegt hat, gehört auch dann zu ihr, wenn es inzwischen
+        // zurückgenommen ist: sonst ginge sie verloren.
+        if let Some(layers) = &job.layers
+            && layers.undone
+        {
+            layers.take.step().apply_project(&mut self.project);
+        }
         let (files, heard): (Vec<RecordedFile>, Vec<Heard>) = match &job.files {
             TakeFiles::Armed(_) => probed
                 .into_iter()
-                .map(|p| (RecordedFile::for_armed(&self.project, p), Heard::Signal))
+                .map(|p| {
+                    let mut file = RecordedFile::for_armed(&self.project, p);
+                    if let Some(layers) = job.layers.as_ref().filter(|l| !l.take.is_empty()) {
+                        file.tracks = layers.take.targets(&self.project);
+                    }
+                    (file, Heard::Signal)
+                })
                 .unzip(),
             TakeFiles::Tracks(tracks) => probed
                 .into_iter()
@@ -98,9 +115,17 @@ impl SongPage {
             })
             .filter(|(l, _)| self.project.track(l.track).is_some())
             .collect();
-        let extra = match self.take_recording(files, &job, cx) {
-            Ok(extra) => extra,
+        let (edit, extra) = match self.take_recording(files, &job) {
+            Ok(made) => made,
             Err(why) => {
+                if let Some(LayerLanding {
+                    take,
+                    step: Some(step),
+                    ..
+                }) = &job.layers
+                {
+                    self.abort_layer_take(take, *step, cx);
+                }
                 self.clear_live_take(cx);
                 cx.emit(SongEvent::RecordingPlaced);
                 let text = [Some(why), job.note].into_iter().flatten();
@@ -110,6 +135,13 @@ impl SongPage {
                 return;
             }
         };
+        let dodged = self.land_edit(edit, job.layers.as_ref(), cx);
+        let mut landed = landed;
+        for (from, to) in dodged {
+            for (l, _) in landed.iter_mut().filter(|(l, _)| l.track == from) {
+                l.track = to;
+            }
+        }
         // Der echte Clip steht jetzt am selben Platz: die wachsende Anzeige geht.
         self.clear_live_take(cx);
         cx.emit(SongEvent::RecordingPlaced);
@@ -130,14 +162,14 @@ impl SongPage {
         self.project_edited(cx);
     }
 
-    /// Macht aus den Dateien Takes (Loop Aufnahme, ADR 0038) oder Clips. `Ok` mit dem, was die
-    /// Meldung noch sagen soll, `Err` mit dem Grund, wenn nichts entstand.
+    /// Macht aus den Dateien Takes (Loop Aufnahme, ADR 0038) oder Clips. `Ok` mit dem noch nicht
+    /// angewendeten Edit und dem, was die Meldung noch sagen soll, `Err` mit dem Grund, wenn
+    /// nichts entsteht.
     fn take_recording(
         &mut self,
         files: Vec<RecordedFile>,
         job: &TakeJob,
-        cx: &mut Context<Self>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<(TakeEdit, Option<String>), String> {
         let timing = job.timing;
         if let Some(range) = job.looped {
             let looped = LoopTiming {
@@ -146,8 +178,8 @@ impl SongPage {
                 lead_seconds: timing.lead_micros as f64 / 1e6,
                 wait_seconds: timing.wait_micros as f64 / 1e6,
             };
-            if let Some(text) = self.finish_loop_recording(&files, looped, job.punch, cx) {
-                return Ok(Some(text));
+            if let Some((edit, text)) = self.plan_loop_take(&files, looped, job.punch) {
+                return Ok((edit, Some(text)));
             }
         }
         // Latenzausgleich: der Clip beginnt um Ein plus Ausgabe Latenz früher.
@@ -158,9 +190,7 @@ impl SongPage {
         let edit = plan
             .edit
             .ok_or_else(|| recording_status(job.punch.is_some()))?;
-        edit.apply_project(&mut self.project);
-        cx.emit(SongEvent::ImportAudio(Box::new(edit)));
-        Ok(None)
+        Ok((TakeEdit::Clips(edit), None))
     }
 
     /// "Als Mono" für einseitige Stereo Aufnahmen: schreibt die belegte Seite als eigene Datei

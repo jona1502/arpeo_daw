@@ -48,6 +48,7 @@ use crate::song::clip_load::ClipLoads;
 use crate::song::colors::{next_free_color, set_color_edit};
 use crate::song::comp_guard::{admit, admit_group};
 use crate::song::demo::{empty_project, loaded};
+use crate::song::families;
 use crate::song::folders::expand_folders;
 use crate::song::freeze::{FrozenTracks, NoFreezer, TrackFreezer, apply};
 use crate::song::import::{
@@ -89,7 +90,7 @@ use crate::song::track_list::{self, SlotWindow, has_rec_button, toggle_edit};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_ops::{
     NameInput, OpenMenu, TrackDrag, TrackManageEdit, TrackMenuItem, content_y, delete_edit,
-    display_order, duplicate_edit, line_for_gap, rename_edit, selection_after_delete,
+    detach_edit, display_order, duplicate_edit, line_for_gap, rename_edit, selection_after_delete,
 };
 use crate::song::track_sidebar;
 use crate::song::track_view::{Sidebar, TrackView, TrackViewMode, list_avail};
@@ -122,6 +123,7 @@ mod dropdowns;
 mod freeze;
 mod heights;
 mod lanes;
+mod layers;
 mod master;
 mod midi;
 mod normalize;
@@ -141,6 +143,7 @@ mod warp;
 mod warp_tests;
 
 pub use align::ClipPlace;
+pub use layers::Landing;
 pub use record::{TakeFiles, TakeJob};
 pub use sample::SampleRead;
 
@@ -198,6 +201,13 @@ pub enum SongEvent {
     /// Die Seite hat Audio Dateien als Clips (und neue Spuren) angelegt. Der Edit ist schon
     /// angewendet, es ist ein einziger Schritt für die ganze Ablage.
     ImportAudio(Box<ImportAudioEdit>),
+    /// Eine Aufnahme samt Unterspur und gewanderter Scharfschaltung (ADR 0096). Schon
+    /// angewendet, ein Schritt.
+    LayerTake(Box<crate::song::record_layers::LayerTakeEdit>, u64),
+    /// Zu einer Aufnahme kam nichts: ihr offener Schritt fällt weg.
+    LayerTakeCancelled(u64),
+    /// Diese Wechsel auf eine andere Lage sind zurückgenommen, "I" geht zurück.
+    LayersDropped(Vec<(TrackId, TrackId)>),
     /// Die Seite hat MIDI Dateien als Clips (und neue Spuren) angelegt und in einem leeren Projekt
     /// ihr Tempo übernommen (ADR 0069). Schon angewendet, ein einziger Schritt.
     ImportMidi(Box<ImportMidiEdit>),
@@ -1873,6 +1883,14 @@ impl SongPage {
         }
     }
 
+    /// "Zur eigenen Spur machen" (ADR 0096): löst die Unterspur von ihrer Hauptspur, ein Undo
+    /// Schritt.
+    pub fn detach_layer(&mut self, track: TrackId, cx: &mut Context<Self>) {
+        if let Some(edit) = detach_edit(&self.project, track) {
+            self.apply_manage(TrackManageEdit::Detach(edit), cx);
+        }
+    }
+
     /// Öffnet das Kontextmenü der Spur an der Mausstelle und wählt die Spur.
     pub(crate) fn open_menu(&mut self, track: TrackId, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.track_sel = Some(track);
@@ -2079,7 +2097,9 @@ impl SongPage {
         let (Some(menu), Some(effect)) = (menu, plugin_choice::choice(effect)) else {
             return;
         };
-        if let Some(edit) =
+        if families::is_layer(&self.project, menu.track) {
+            cx.emit(SongEvent::Status(families::LAYER_NO_EFFECT.to_owned()));
+        } else if let Some(edit) =
             inserts::insert_edit(&self.project, menu.track, menu.slot, effect.slot())
         {
             self.apply_insert(InsertEdit::Set(Box::new(edit)), cx);

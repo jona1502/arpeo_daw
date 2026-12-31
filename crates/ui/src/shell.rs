@@ -1,5 +1,6 @@
 //! Fensterrahmen mit Leiste, Seitenleiste, Hauptbereich und Statusleiste.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -113,6 +114,7 @@ use crate::shortcuts_view::{ShortcutsEvent, ShortcutsOverlay};
 use crate::song::align::{TempoAlignEdit, align_status, differing_tempi};
 use crate::song::chord_import::ImportGrid;
 use crate::song::clip_load::{ClipLoadFeed, ClipLoadPort, PlayWait, play_ready};
+use crate::song::families;
 use crate::song::import::{Anchor, AudioProbe, DropTarget, armed_audio_tracks};
 use crate::song::inserts::{self, InsertEdit, SetSlotEdit};
 use crate::song::midi_files::ImportMidiEdit;
@@ -143,6 +145,7 @@ use crate::timeline::viewport::Snap;
 use crate::transients::TransientDetector;
 use crate::transport::{BPM_MAX, BPM_MIN, TogglePlay, TransportState};
 use crate::tune_melody::Leads;
+use layer_take::Pending;
 use rustdaw_model::{AutoTarget, ClipId, TrackId};
 use rustdaw_model::{Project, Slot, Tick, TrackKind};
 use rustdaw_protocol::{Command, Event};
@@ -450,6 +453,29 @@ impl ShellState {
         let cmds = self.history.redo_in(project).unwrap_or_default();
         self.send_all(&cmds);
         cmds
+    }
+
+    /// Zeichnet den Schritt einer beginnenden Aufnahme auf, siehe [`History::push_open`].
+    pub fn record_open(&mut self, edit: impl Edit + 'static) -> u64 {
+        self.finish_gestures();
+        self.history.push_open(edit)
+    }
+
+    /// Ergänzt den offenen Schritt `step`, siehe [`History::amend`]. Liegt er nicht mehr bereit,
+    /// wird `edit` ein eigener Schritt und die Antwort ist `false`.
+    pub fn amend_step(&mut self, step: u64, edit: impl Edit + Clone + 'static) -> bool {
+        self.finish_gestures();
+        let merged = self.history.amend(step, edit.clone());
+        if !merged {
+            self.history.push(edit);
+        }
+        merged
+    }
+
+    /// Entfernt den offenen Schritt `step`, siehe [`History::cancel`].
+    pub fn cancel_step(&mut self, step: u64) {
+        self.finish_gestures();
+        self.history.cancel(step);
     }
 
     /// Fasst die zwei neuesten Schritte zu einem zusammen, siehe [`History::join_last`].
@@ -920,6 +946,7 @@ mod instrument;
 mod latency;
 #[cfg(test)]
 mod latency_tests;
+mod layer_take;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
@@ -982,6 +1009,9 @@ pub struct Shell {
     record_master: bool,
     /// Punch Bereich der laufenden Aufnahme, beim Start festgehalten.
     punch_take: Option<(Tick, Tick)>,
+    /// Die noch ausstehenden Aufnahmen vom Eingang mit dem, was für Unterspuren geschah
+    /// (ADR 0096).
+    layer_takes: VecDeque<Pending>,
     /// Schleife der laufenden Aufnahme, beim Start festgehalten (ADR 0038). `None`, wenn sie
     /// aus war oder sich während der Aufnahme etwas am Lauf geändert hat.
     loop_take: Option<(Tick, Tick)>,
@@ -1197,6 +1227,24 @@ impl Shell {
                 SongEvent::SetColor(edit) => shell.state.record((**edit).clone()),
                 SongEvent::ToggleLoop => shell.toggle_looping(cx),
                 SongEvent::ImportAudio(edit) => shell.state.record((**edit).clone()),
+                SongEvent::LayerTake(edit, step) => {
+                    let merged = shell.state.amend_step(*step, (**edit).clone());
+                    // Zur MIDI Aufnahme (siehe `join_take`) gehört er nur direkt darunter.
+                    if merged && !shell.state.history().open_is_below_top(*step) {
+                        shell.take_join = None;
+                    }
+                }
+                SongEvent::LayerTakeCancelled(step) => {
+                    shell.state.cancel_step(*step);
+                    // Kein neuer Schritt: die MIDI Aufnahme bleibt für sich.
+                    shell.take_join = None;
+                }
+                SongEvent::LayersDropped(moves) => {
+                    for &(from, to) in moves {
+                        shell.monitor.unfollow(from, to);
+                    }
+                    shell.sync_monitor(cx);
+                }
                 SongEvent::RecordingPlaced => shell.join_take(),
                 SongEvent::ImportMidi(edit) => {
                     shell.state.record_midi_import((**edit).clone());
@@ -1352,6 +1400,7 @@ impl Shell {
                 event,
                 SongEvent::Edit(_)
                     | SongEvent::ImportAudio(_)
+                    | SongEvent::LayerTake(..)
                     | SongEvent::ImportMidi(_)
                     | SongEvent::Manage(_)
                     | SongEvent::ClipEdit(_)
@@ -1455,6 +1504,7 @@ impl Shell {
             capturing: false,
             record_master: false,
             punch_take: None,
+            layer_takes: VecDeque::new(),
             loop_take: None,
             mode: ThemeMode::default(),
             accent: Accent::default(),
@@ -2922,8 +2972,9 @@ impl Shell {
                 self.set_theme_mode(self.mode, cx);
             }
             Change::AutoBpm(on) => self.chrome.auto_bpm = *on,
-            // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher.
-            Change::BpmAnswer(_) | Change::WarpImport(_) => {}
+            // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher, die
+            // Unterspuren bei jeder Aufnahme.
+            Change::BpmAnswer(_) | Change::WarpImport(_) | Change::RecordLayers(_) => {}
             Change::AutoCrossfade(on) => {
                 let on = *on;
                 self.song_page
@@ -3346,6 +3397,10 @@ impl Shell {
         }
         if let MixerEvent::ToggleMonitor { track } = *event {
             self.toggle_monitor(track, cx);
+            return;
+        }
+        if let Some(why) = families::refusal(self.song_page.read(cx).project(), event) {
+            self.say(why, cx);
             return;
         }
         if let MixerEvent::InputMenu { track, at } = *event {
@@ -4087,9 +4142,17 @@ impl Shell {
         self.chrome.recording = !self.chrome.recording;
         if self.chrome.recording {
             self.take_join = None;
-            let project = self.song_page.read(cx).project();
-            let audio = !armed_audio_tracks(project).is_empty();
-            let midi = armed_midi_tracks(project);
+            // Vor dem Anlegen von Unterspuren festgestellt: sonst wartete Play auf den neuen Plan
+            // und die Aufnahme begänne später.
+            self.clip_loads.refresh();
+            let ready = self.play_ready(cx);
+            let midi = armed_midi_tracks(self.song_page.read(cx).project());
+            let layers = if self.record_master {
+                None
+            } else {
+                self.prepare_layers(!midi.is_empty(), cx)
+            };
+            let audio = !armed_audio_tracks(self.song_page.read(cx).project()).is_empty();
             if !self.record_master && !audio && midi.is_empty() {
                 self.status = Some((
                     "Keine Spur scharf, es wird nichts aufgenommen".into(),
@@ -4101,11 +4164,12 @@ impl Shell {
                     self.state.record_start_master();
                 } else if audio {
                     self.start_input_take(cx);
+                    self.keep_layers(layers, cx);
                 }
                 if !midi.is_empty() {
                     self.begin_midi_take(midi, cx);
                 }
-                self.play_for_take(cx);
+                self.play_for_take(ready, cx);
             }
         } else {
             self.end_midi_take(cx);
@@ -4138,9 +4202,10 @@ impl Shell {
 
     /// Die Wiedergabe für eine Aufnahme: startet sie, wenn sie steht. Ein schon wartendes Play
     /// bleibt stehen, die Aufnahme wartet mit ihm (noch ein Play bräche es ab).
-    fn play_for_take(&mut self, cx: &mut Context<Self>) {
+    /// `ready` wie in [`Shell::play`], vor dem Start der Aufnahme festgestellt.
+    fn play_for_take(&mut self, ready: bool, cx: &mut Context<Self>) {
         if !self.state.transport.playing && !self.state.play_waiting() {
-            self.play(cx);
+            self.play_when(ready, cx);
         }
     }
 
@@ -4189,12 +4254,18 @@ impl Shell {
     fn collect_recordings(&mut self, cx: &mut Context<Self>) {
         for take in self.state.take_recordings() {
             let from_input = matches!(take.landing, Landing::Armed | Landing::Tracks(_));
+            let layers = if from_input {
+                self.next_layers(cx)
+            } else {
+                None
+            };
             if from_input && (take.path.is_none() || take.wait_micros.is_none()) {
                 (self.punch_take, self.loop_take) = (None, None);
             }
             match take.path {
                 Some(path) => {
                     let Some(wait_micros) = take.wait_micros else {
+                        self.drop_layers(layers, cx);
                         self.song_page
                             .update(cx, |page, cx| page.clear_live_take(cx));
                         let text = recording_not_played_status(&path, take.note.as_deref());
@@ -4209,11 +4280,13 @@ impl Shell {
                     match take.landing {
                         // Ihr Hinweis steht mit in der Meldung zu den Clips.
                         Landing::Armed => {
-                            self.land_take(TakeFiles::Armed(path), timing, take.note, cx);
+                            let files = TakeFiles::Armed(path);
+                            self.land_take(files, timing, layers, take.note, cx);
                             continue;
                         }
                         Landing::Tracks(files) => {
-                            self.land_take(TakeFiles::Tracks(files), timing, take.note, cx);
+                            let files = TakeFiles::Tracks(files);
+                            self.land_take(files, timing, layers, take.note, cx);
                             continue;
                         }
                         Landing::NewTrackStarting(name) => self.song_page.update(cx, |page, cx| {
@@ -4234,6 +4307,7 @@ impl Shell {
                 }
                 None => {
                     // Ohne Datei kommt kein Clip, der wachsende bliebe sonst stehen.
+                    self.drop_layers(layers, cx);
                     self.song_page
                         .update(cx, |page, cx| page.clear_live_take(cx));
                     let why = take.note.unwrap_or_default();
@@ -4249,6 +4323,10 @@ impl Shell {
     pub(crate) fn play(&mut self, cx: &mut Context<Self>) {
         self.clip_loads.refresh();
         let ready = self.play_ready(cx);
+        self.play_when(ready, cx);
+    }
+
+    fn play_when(&mut self, ready: bool, cx: &mut Context<Self>) {
         self.state.set_counts_in(self.chrome.counts_in());
         self.state.request_play(Instant::now(), ready);
         self.forward_events(cx);

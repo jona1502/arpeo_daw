@@ -20,9 +20,10 @@ use rustdaw_model::{
 
 use crate::design::HEADER_H;
 use crate::dnd::is_audio_path;
-use crate::history::{Commands, Edit, insert_track_in_order};
+use crate::history::{Commands, Edit};
 use crate::persist::Moved;
 use crate::song::colors::free_color_among;
+use crate::song::families::insert_behind_family;
 use crate::song::peak_levels::PeakLevels;
 use crate::song::retime::nominal_ticks;
 use crate::song::warp::MAX_LOOP_SECONDS;
@@ -602,13 +603,7 @@ impl Edit for ImportAudioEdit {
             if let Some(track) = &entry.new_track
                 && project.track(track.id).is_none()
             {
-                let after = entry
-                    .insert_after
-                    .and_then(|id| project.tracks.iter().position(|t| t.id == id));
-                match after {
-                    Some(index) => project.tracks.insert(index + 1, track.clone()),
-                    None => insert_track_in_order(project, track.clone()),
-                }
+                insert_behind_family(project, entry.insert_after, track.clone());
             }
             if let Some(rename) = &entry.rename
                 && let Some(track) = project.track_mut(entry.track)

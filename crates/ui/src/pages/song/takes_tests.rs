@@ -290,6 +290,7 @@ fn a_loop_recording_after_a_count_in_skips_the_waiting_time_in_the_file(cx: &mut
             timing,
             punch: None,
             looped: range,
+            layers: None,
             note: None,
         };
         p.finish_recording(vec![file], job, cx);
