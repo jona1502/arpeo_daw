@@ -93,7 +93,11 @@ fn outside_its_spans_a_fader_lane_leaves_the_track_to_the_knob() {
         assert!(close(before[39_999 + lat], DC * 0.5), "Block {block}");
         assert!(close(before[42_000 + lat], DC * 0.1), "Block {block}");
         let after = left(&mut e, 30_000, block);
-        assert!(close(after[20_000], DC * 0.5), "Block {block}: {}", after[20_000]);
+        assert!(
+            close(after[20_000], DC * 0.5),
+            "Block {block}: {}",
+            after[20_000]
+        );
         // Ausserhalb wirkt der Regler live.
         tx.send(Command::SetPlanTrack {
             track: 0,
@@ -159,9 +163,21 @@ fn outside_its_spans_an_insert_lane_brings_back_the_knob() {
         let out = left(&mut e, 160_000, block);
         let at = |i: usize| out[i + e.latency_samples()];
         // Vor dem Fenster der zuletzt gesetzte Regler, nicht der Wert aus dem Plan.
-        assert!(close(at(30_000), limited(-12.0)), "Block {block}: {}", at(30_000));
-        assert!(close(at(70_000), limited(-20.0)), "Block {block}: {}", at(70_000));
-        assert!(close(at(150_000), limited(-12.0)), "Block {block}: {}", at(150_000));
+        assert!(
+            close(at(30_000), limited(-12.0)),
+            "Block {block}: {}",
+            at(30_000)
+        );
+        assert!(
+            close(at(70_000), limited(-20.0)),
+            "Block {block}: {}",
+            at(70_000)
+        );
+        assert!(
+            close(at(150_000), limited(-12.0)),
+            "Block {block}: {}",
+            at(150_000)
+        );
     }
 }
 

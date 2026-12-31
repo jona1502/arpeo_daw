@@ -804,7 +804,12 @@ mod tests {
         p.tracks[0].clips[0].lanes = vec![AutoLane::new(LaneId(0), target), pan.clone()];
         let frozen = frozen_for(&p, 1);
         let mut q = p.clone();
-        apply(&mut q, &mut Vec::new(), &frozen, &frozen.frozen_ids(&p, 120.0));
+        apply(
+            &mut q,
+            &mut Vec::new(),
+            &frozen,
+            &frozen.frozen_ids(&p, 120.0),
+        );
         let clips = &q.tracks[0].clips;
         assert_eq!(clips.len(), 2);
         let (was, carrier) = (&p.tracks[0].clips[0], &clips[0]);

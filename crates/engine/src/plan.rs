@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::stream::StreamCell;
 
-use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
 use crate::fade_shape::FadeShape;
+use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
 use crate::guide::Guide;
 use crate::insert::{INSERT_SLOTS, InsertKind};
 use crate::lane_window::{self, LaneWindow};

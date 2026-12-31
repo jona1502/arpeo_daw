@@ -462,9 +462,7 @@ impl PlanMixer {
             };
             // Der neue Reglerwert gilt auch ausserhalb der Bereiche der Lane.
             if hit
-                && let Ok(i) = plan
-                    .lane_windows
-                    .binary_search_by_key(&lane.id, |w| w.lane)
+                && let Ok(i) = plan.lane_windows.binary_search_by_key(&lane.id, |w| w.lane)
                 && let Some(window) = plan.lane_windows.get_mut(i)
                 && window.rest.is_some()
             {

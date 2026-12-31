@@ -34,18 +34,18 @@ pub use engine::{
 pub use external::{ExternalControl, ExternalFx, ExternalInsert, ExternalNote, ExternalTransport};
 pub use fade_shape::FadeShape;
 pub use guide::{Guide, NoteStep};
-pub use lane_window::LaneWindow;
 pub use insert::{INSERT_SLOTS, InsertChain, InsertFx, InsertKind, InsertTarget};
+pub use lane_window::LaneWindow;
 pub use live::{LIVE_BLOCK_EVENTS, LIVE_RING_EVENTS, LiveKind, LiveNote, LiveNoteInput};
 pub use meter::{CLIP_LEVEL, MeterReader, MeterReading, RMS_TIME_MS};
 pub use meter_fx::SlotMeter;
 pub use monitor::{MONITOR_CHANNELS, MonitorControl, MonitorInput, MonitorStats};
 pub use notes::NOTE_VOICES;
 pub use plan::{
-    AudioRegion, ClipAudio, FrameSource, LANE_MASTER_MAX_DB, LANE_MAX_DB,
-    LANE_SILENT_DB, MAX_CLICK_FRAMES, MAX_COUNT_IN_SECONDS, MAX_SENDS, NoteEvent, PLAN_MAX_CABLES,
-    PLAN_MAX_LANES, PLUGIN_TAPS, ParamScale, Plan, PlanInstrument, PlanKey, PlanLane, PlanPoint,
-    PlanSend, PlanTap, PlanTarget, PlanTrack, RegionFade, TempoSegment, TempoTable,
+    AudioRegion, ClipAudio, FrameSource, LANE_MASTER_MAX_DB, LANE_MAX_DB, LANE_SILENT_DB,
+    MAX_CLICK_FRAMES, MAX_COUNT_IN_SECONDS, MAX_SENDS, NoteEvent, PLAN_MAX_CABLES, PLAN_MAX_LANES,
+    PLUGIN_TAPS, ParamScale, Plan, PlanInstrument, PlanKey, PlanLane, PlanPoint, PlanSend, PlanTap,
+    PlanTarget, PlanTrack, RegionFade, TempoSegment, TempoTable,
 };
 pub use plan_mix::{OVERRIDE_RELEASE_MS, PLAN_MIX_TRACKS, PlanTrackValue};
 pub use playback::LANE_MIN_STEP_FRAMES;

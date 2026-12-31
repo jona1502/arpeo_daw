@@ -19,6 +19,7 @@ pub mod capture;
 pub mod chain_presets;
 #[cfg(feature = "gui")]
 pub mod chord_decode;
+pub mod clip_lanes;
 pub mod clip_loader;
 #[cfg(all(test, feature = "gui"))]
 mod clip_place_tests;
@@ -66,7 +67,6 @@ mod old_tune_tests;
 pub mod pad_plan;
 #[cfg(feature = "gui")]
 pub mod peak_detail;
-pub mod clip_lanes;
 pub mod plan_build;
 pub mod plan_lanes;
 pub mod plan_link;
