@@ -16,7 +16,7 @@
 use crate::insert_params::kind_from_name;
 use crate::plan_build::{plan_cables, plan_instrument, plan_sends, sampler_asset};
 use rustdaw_engine::{InsertKind, PlanTrackValue};
-use rustdaw_model::{AutoLane, AutoTarget, Project, Slot, TrackId};
+use rustdaw_model::{AutoLane, AutoTarget, Project, Slot, Track, TrackId};
 
 /// Die `TrackId` jeder Plan Spur, Index wie `Plan::tracks`.
 pub fn plan_track_ids(project: &Project) -> Vec<TrackId> {
@@ -79,14 +79,14 @@ pub fn mix_changes(old: &Project, new: &Project) -> Option<Vec<(usize, PlanTrack
         if o.mute != n.mute {
             values.push((i, PlanTrackValue::Mute(n.mute)));
         }
-        if kinds_under_lane(&o.lanes, &o.inserts, &n.inserts) {
+        if kinds_under_lane(lanes_of(o), &o.inserts, &n.inserts) {
             return None;
         }
         if o.sends
             .iter()
             .zip(&n.sends)
             .enumerate()
-            .any(|(slot, (a, b))| a.mute != b.mute && send_lane(&o.lanes, slot))
+            .any(|(slot, (a, b))| a.mute != b.mute && send_lane(lanes_of(o), slot))
         {
             return None;
         }
@@ -119,8 +119,18 @@ pub fn mix_changes(old: &Project, new: &Project) -> Option<Vec<(usize, PlanTrack
     Some(values)
 }
 
+/// Die Lanes der Spur und die ihrer Clips (ADR 0089).
+fn lanes_of(track: &Track) -> impl Iterator<Item = &AutoLane> {
+    let clips = track.clips.iter().flat_map(|c| &c.lanes);
+    track.lanes.iter().chain(clips)
+}
+
 /// Ob die Art eines Effekts in einem Platz wechselt, auf den eine Insert Lane aus `lanes` zielt.
-fn kinds_under_lane(lanes: &[AutoLane], old: &[Slot], new: &[Slot]) -> bool {
+fn kinds_under_lane<'a>(
+    lanes: impl IntoIterator<Item = &'a AutoLane>,
+    old: &[Slot],
+    new: &[Slot],
+) -> bool {
     let kind = |s: &Slot| -> Option<InsertKind> {
         match s {
             Slot::Plugin {
@@ -131,7 +141,7 @@ fn kinds_under_lane(lanes: &[AutoLane], old: &[Slot], new: &[Slot]) -> bool {
             Slot::Empty => None,
         }
     };
-    lanes.iter().any(|l| {
+    lanes.into_iter().any(|l| {
         let slot = match l.target {
             AutoTarget::Insert { slot, .. } | AutoTarget::MasterInsert { slot, .. } => {
                 usize::from(slot)
@@ -143,9 +153,9 @@ fn kinds_under_lane(lanes: &[AutoLane], old: &[Slot], new: &[Slot]) -> bool {
 }
 
 /// Ob eine Lane aus `lanes` den Pegel des Sends auf dem Platz `slot` führt.
-fn send_lane(lanes: &[AutoLane], slot: usize) -> bool {
+fn send_lane<'a>(lanes: impl IntoIterator<Item = &'a AutoLane>, slot: usize) -> bool {
     lanes
-        .iter()
+        .into_iter()
         .any(|l| matches!(l.target, AutoTarget::Send { slot: s, .. } if usize::from(s) == slot))
 }
 
