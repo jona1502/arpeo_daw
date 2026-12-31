@@ -873,6 +873,36 @@ mod file_prefs {
         }
 
         #[test]
+        fn the_accent_defaults_to_orange_and_persists() {
+            use rustdaw_ui::theme::{Accent, ThemeMode};
+            let dir = TempDir::new("prefs-accent");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "theme=light\n").unwrap();
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert_eq!(prefs.accent(), Accent::Orange);
+            assert_eq!(prefs.theme_mode(), ThemeMode::Light);
+            prefs.set_accent(Accent::Green);
+            let again = FilePreferences::open(Some(path.clone()));
+            assert_eq!(again.accent(), Accent::Green);
+            assert_eq!(again.theme_mode(), ThemeMode::Light);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("accent=green\n"), "{text}");
+            again.set_accent(Accent::Orange);
+            assert_eq!(FilePreferences::open(Some(path)).accent(), Accent::Orange);
+        }
+
+        #[test]
+        fn an_unknown_accent_means_orange() {
+            use rustdaw_ui::theme::Accent;
+            let dir = TempDir::new("prefs-accent-unknown");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "accent=pink\n").unwrap();
+            assert_eq!(super::load(&path).warnings.len(), 1);
+            let prefs = FilePreferences::open(Some(path));
+            assert_eq!(prefs.accent(), Accent::Orange);
+        }
+
+        #[test]
         fn settings_persist_across_a_restart_next_to_the_rest() {
             use rustdaw_ui::theme::ThemeMode;
             use rustdaw_ui::timeline::viewport::Snap;

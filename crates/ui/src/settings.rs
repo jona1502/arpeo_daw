@@ -224,6 +224,22 @@ mod tests {
         assert_eq!(s.grid, Snap::DEFAULT);
         assert_eq!(s.bpm_answer, None);
         assert!(s.favorites.is_empty());
+        assert_eq!(s.accent, Accent::Orange);
+    }
+
+    #[test]
+    fn the_accent_is_stored_and_read_back() {
+        let prefs = MemoryPreferences::default();
+        let mut s = Settings::load(&prefs);
+        assert!(!s.apply(&Change::Accent(Accent::Orange), &prefs));
+        assert!(s.apply(&Change::Accent(Accent::Green), &prefs));
+        assert_eq!(prefs.accent(), Accent::Green);
+        assert_eq!(Settings::load(&prefs), s);
+        // Der Modus bleibt davon unberührt und umgekehrt.
+        assert!(s.apply(&Change::Theme(ThemeMode::Light), &prefs));
+        assert_eq!(prefs.accent(), Accent::Green);
+        assert_eq!(accent_label(Accent::Orange), "Orange");
+        assert_eq!(accent_label(Accent::Green), "Grün");
     }
 
     #[test]

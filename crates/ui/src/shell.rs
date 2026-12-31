@@ -845,6 +845,8 @@ impl ShellState {
 }
 
 #[cfg(test)]
+mod accent_tests;
+#[cfg(test)]
 mod beat_timeline_tests;
 pub(crate) mod bpm_entry;
 #[cfg(test)]
