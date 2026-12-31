@@ -8,7 +8,7 @@
 //! Die eingebauten Effekte zeigen echte Drehregler ([`crate::popup::effect_fx`]) nach der
 //! Parametertabelle der Engine, der EQ dazu die Kurve mit Live Spektrum
 //! ([`crate::popup::eq_plot`], ADR 0050). Die Werte sind Zustand der Oberfläche je Platz
-//! ([`crate::fx_values`], nicht im Modell). Einzelne Regler lassen sich nicht rückgängig machen,
+//! ([`crate::fx_values`], nicht im Modell). Jede Reglerbewegung ist ein Undo Schritt ([`crate::param_undo`]),
 //! ein geladenes Preset schon ([`crate::popup::preset_panel`], ADR 0068). Jede Änderung geht über
 //! [`crate::link::EngineLink::set_insert_param`] an die Engine, bei Spuren wie beim Master (ADR
 //! 0019, Nachträge Inserts der Plan Spuren und Master Inserts), Art und Bypass kommen mit dem

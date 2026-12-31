@@ -91,6 +91,7 @@ use crate::pages::Page;
 use crate::pages::beat::BeatPage;
 use crate::pages::song::{ClipPlace, SongEvent, SongPage};
 use crate::palette::{OpenCommandPalette, Palette, PaletteEvent};
+use crate::param_undo::ValueGestures;
 use crate::piano_roll::NotesEdit;
 use crate::piano_roll::ghosts;
 use crate::piano_roll::view::{PianoRollEvent, PianoRollView};
@@ -201,6 +202,8 @@ pub struct ShellState {
     history: History,
     /// Bewegungen von Controllern, die noch laufen (ADR 0071).
     pub(crate) gestures: Gestures,
+    /// Bewegungen an Effekten, Master und Plugins, die noch laufen.
+    pub(crate) values: ValueGestures,
     /// Zuletzt an die Engine gegebener Schleifenbereich, `None` vor dem ersten Abgleich.
     loop_range: Option<Option<(Tick, Tick)>>,
     /// Ein Play, das auf ladende Audio Quellen wartet (siehe [`PlayWait`]).
@@ -229,6 +232,7 @@ impl ShellState {
             events: Vec::new(),
             history: History::new(),
             gestures: Gestures::default(),
+            values: ValueGestures::default(),
             loop_range: None,
             play_wait: PlayWait::default(),
             paused: false,
@@ -337,8 +341,8 @@ impl ShellState {
     }
 
     /// Gibt einen Reglerwert eines Insert Effekts an die Engine (siehe
-    /// [`EngineLink::set_insert_param`]). Wird nicht aufgezeichnet, die Werte sind Zustand der
-    /// Sitzung ([`crate::fx_values`]).
+    /// [`EngineLink::set_insert_param`]). Zeichnet nichts auf, den Schritt merkt sich die Shell
+    /// (`Shell::effect_changed`).
     pub fn set_insert_param(&mut self, key: Key, kind: FxKind, index: usize, value: f32) {
         match key.0 {
             InsertOwner::Track(track) => {
@@ -466,12 +470,23 @@ impl ShellState {
         for gesture in self.gestures.take_all() {
             self.push_gesture(gesture);
         }
+        self.finish_values();
+    }
+
+    /// Wie [`ShellState::finish_gestures`], nur für Effekte, Master und Plugins.
+    pub(crate) fn finish_values(&mut self) {
+        for edit in self.values.take_all() {
+            self.history.push(edit);
+        }
     }
 
     /// Schließt die Bewegungen ab, die ruhen.
     pub(crate) fn finish_idle_gestures(&mut self, now: Instant) {
         for gesture in self.gestures.take_idle(now) {
             self.push_gesture(gesture);
+        }
+        for edit in self.values.take_idle(now) {
+            self.history.push(edit);
         }
     }
 
@@ -496,7 +511,7 @@ impl ShellState {
                 from,
                 to,
             }),
-            // Wie mit der Maus: kein Undo für Master und Effekte.
+            // Die laufen über `values`, siehe [`crate::param_undo`].
             ControlTarget::MasterVolume
             | ControlTarget::Effect { .. }
             | ControlTarget::Plugin { .. } => {}
@@ -506,6 +521,7 @@ impl ShellState {
     /// Leert die Historie für ein anderes Projekt.
     fn clear_history(&mut self) {
         self.gestures = Gestures::default();
+        self.values.clear();
         self.history.clear();
     }
 
@@ -836,6 +852,7 @@ mod midi;
 pub(crate) mod midi_learn;
 mod midi_take;
 mod pads;
+mod param_undo;
 mod piano;
 #[cfg(test)]
 mod piano_tests;
@@ -1095,7 +1112,7 @@ impl Shell {
                 SongEvent::ChordEdit(edit) => shell.state.record((**edit).clone()),
                 SongEvent::KeyEdit(edit) => shell.state.record((**edit).clone()),
                 SongEvent::LaneEdit(edit) => shell.state.record((**edit).clone()),
-                SongEvent::RecordLane(edit) => shell.state.record((**edit).clone()),
+                SongEvent::RecordLane(edit) => shell.record_lane((**edit).clone()),
                 SongEvent::AddLane(edit) => shell.state.record((**edit).clone()),
                 SongEvent::RemoveLane(edit) => shell.state.record((**edit).clone()),
                 SongEvent::Manage(edit) => {
@@ -1394,6 +1411,8 @@ impl Shell {
         let now = Instant::now();
         let dt = now.duration_since(self.last_poll).as_secs_f32();
         self.last_poll = now;
+        // Vor `rec_tick`: fertige Strecken der letzten Runde sind jetzt aufgezeichnet.
+        self.settle_values(cx);
         // Der Bereich ändert sich auch beim Ziehen im Lineal, ohne dass die Shell davon hört.
         self.sync_loop_range(cx);
         let mut changed = self.state.poll(dt);
@@ -1628,8 +1647,11 @@ impl Shell {
         value: f64,
         cx: &mut Context<Self>,
     ) {
+        let view = self.plugin_instances.view(instance);
+        let from = view.and_then(|v| v.params.iter().find(|p| p.id == id).map(|p| p.value));
         self.rec_plugin(instance, id, value, cx);
         self.plugin_instances.set_param(instance, id, value);
+        self.note_plugin(instance, id, from, value, cx);
         cx.notify();
     }
 
@@ -2738,41 +2760,51 @@ impl Shell {
         }
     }
 
-    /// Setzt die Master Lautstärke auf `db` und meldet sie der Engine. Bedienung, kein Edit:
-    /// nichts davon kommt in die Undo Historie.
+    /// Setzt die Master Lautstärke auf `db` und meldet sie der Engine, ein Undo Schritt je
+    /// Bewegung.
     pub(crate) fn set_master_db(&mut self, db: f32, cx: &mut Context<Self>) {
+        let from = self.chrome.master_db;
         let cmd = self.chrome.set_master_db(db);
-        self.send_volume(cmd, cx);
+        self.send_volume(from, cmd, cx);
     }
 
     /// Setzt die Master Lautstärke aus der Mausposition `x` auf der Reglerbahn.
     pub(crate) fn set_master_db_at(&mut self, x: f32, cx: &mut Context<Self>) {
+        let from = self.chrome.master_db;
         let cmd = self.chrome.set_master_db_at(x);
-        self.send_volume(cmd, cx);
+        self.send_volume(from, cmd, cx);
     }
 
     /// Ein Mausrad Schritt auf dem Lautstärkeregler.
     pub(crate) fn nudge_master_db(&mut self, up: bool, cx: &mut Context<Self>) {
+        let from = self.chrome.master_db;
         let cmd = self.chrome.nudge_master_db(up);
-        self.send_volume(cmd, cx);
+        self.send_volume(from, cmd, cx);
     }
 
-    fn send_volume(&mut self, cmd: Option<Command>, cx: &mut Context<Self>) {
+    fn send_volume(&mut self, from: f32, cmd: Option<Command>, cx: &mut Context<Self>) {
         let master = self.chrome.master_db;
         if cmd.is_some() {
             // Vor dem Wert: der Override der Master Lane geht zuerst an die Engine.
             self.rec_control(AutoTarget::MasterVolume, record::level_frac(master), cx);
+            self.note_master(from, cx);
         }
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_master_db(master, cx));
-        // Die Master Zeile der Spurliste zeigt denselben Pegel.
-        self.song_page
-            .update(cx, |page, cx| page.set_master_db(master, cx));
+        self.show_master(cx);
         if let Some(cmd) = cmd {
             self.state.send_command(cmd);
             self.forward_events(cx);
         }
         cx.notify();
+    }
+
+    /// Gibt den Master Pegel an alle Ansichten, die ihn zeigen.
+    fn show_master(&mut self, cx: &mut Context<Self>) {
+        let master = self.chrome.master_db;
+        self.full_mixer
+            .update(cx, |mixer, cx| mixer.set_master_db(master, cx));
+        // Die Master Zeile der Spurliste zeigt denselben Pegel.
+        self.song_page
+            .update(cx, |page, cx| page.set_master_db(master, cx));
     }
 
     /// Setzt die Angaben zum Audio Gerät, die die Titelleiste zeigt.
@@ -3221,10 +3253,9 @@ impl Shell {
             self.turn_instrument(key, kind, index, value, cx);
             return;
         }
+        let from = self.effects.values().values(key, kind).get(index).copied();
         if let Some(value) = self.effects.set_param(key, kind, index, value, cx) {
-            self.meters.note_knob(kind);
-            self.rec_insert(key, kind, index, value, cx);
-            self.state.set_insert_param(key, kind, index, value);
+            self.effect_changed(key, kind, index, from, value, cx);
         }
     }
 
@@ -3256,13 +3287,12 @@ impl Shell {
         value: f32,
         cx: &mut Context<Self>,
     ) {
+        let from = self.effects.values().values(key, kind).get(index).copied();
         let changed = self
             .effects
             .set_param_from_inspector(key, kind, index, value, cx);
         if let Some(value) = changed {
-            self.meters.note_knob(kind);
-            self.rec_insert(key, kind, index, value, cx);
-            self.state.set_insert_param(key, kind, index, value);
+            self.effect_changed(key, kind, index, from, value, cx);
         }
     }
 
@@ -3274,8 +3304,13 @@ impl Shell {
             }
             return;
         }
+        let Some((_, kind)) = self.effect_at(key, cx) else {
+            return;
+        };
+        let before = self.effects.values().values(key, kind);
         if let Some(kind) = self.effects.reset_params(key, cx) {
             self.state.reset_insert_params(key, kind);
+            self.record_reset(key, kind, &before, cx);
         }
     }
 
@@ -4340,10 +4375,6 @@ impl Render for Shell {
                 }
             }))
             .on_mouse_move(cx.listener(|shell, event: &MouseMoveEvent, window, cx| {
-                // Die Taste wurde außerhalb des Fensters losgelassen: Touch endet.
-                if event.pressed_button != Some(MouseButton::Left) && shell.rec.pointer_is_down() {
-                    shell.rec_pointer(false, cx);
-                }
                 let Some(drag) = shell.drag else { return };
                 if event.pressed_button != Some(MouseButton::Left) {
                     // Die Taste wurde außerhalb des Fensters losgelassen.
@@ -4357,16 +4388,8 @@ impl Render for Shell {
                     cx.notify();
                 }
             }))
-            .capture_any_mouse_up(cx.listener(|shell, event: &MouseUpEvent, _window, cx| {
+            .capture_any_mouse_up(cx.listener(|shell, _: &MouseUpEvent, _window, _cx| {
                 shell.drag = None;
-                if event.button == MouseButton::Left {
-                    shell.rec_pointer(false, cx);
-                }
-            }))
-            .capture_any_mouse_down(cx.listener(|shell, event: &MouseDownEvent, _window, cx| {
-                if event.button == MouseButton::Left {
-                    shell.rec_pointer(true, cx);
-                }
             }))
             .on_action(
                 cx.listener(|shell, _: &OpenSettings, window, cx| {
@@ -4384,6 +4407,8 @@ impl Render for Shell {
             .size_full()
             .bg(Hsla::from(t.background))
             .text_color(Hsla::from(t.text))
+            // Zuerst, damit er den Zeiger vor allen Bedienelementen sieht.
+            .child(Self::pointer_watch(cx))
             .child(titlebar)
             .child(transport_bar)
             .child(

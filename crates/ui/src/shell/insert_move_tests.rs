@@ -146,10 +146,13 @@ fn different_effects_keep_their_knobs_when_dragged(cx: &mut TestAppContext) {
         t.turn(b, LIMITER, -6.0);
         t.drag(0, 1);
         assert_eq!((t.first(a, LIMITER), t.first(b, COMP)), (-6.0, -40.0));
-        // Was nach dem Verschieben gedreht wurde, geht mit zurück.
+        // Ein Dreh danach ist ein eigener Schritt und geht zuerst zurück.
         t.turn(b, COMP, -30.0);
         t.undo();
-        assert_eq!((t.first(a, COMP), t.first(b, LIMITER)), (-30.0, -6.0));
+        assert_eq!((t.first(a, LIMITER), t.first(b, COMP)), (-6.0, -40.0));
+        t.undo();
+        assert_eq!((t.first(a, COMP), t.first(b, LIMITER)), (-40.0, -6.0));
+        t.redo();
         t.redo();
         assert_eq!((t.first(a, LIMITER), t.first(b, COMP)), (-6.0, -30.0));
     }
@@ -224,10 +227,13 @@ fn an_open_window_and_its_presets_follow_the_effect(cx: &mut TestAppContext) {
     t.cx.simulate_click(at, gpui::Modifiers::default());
     t.cx.run_until_parked();
     assert_eq!(t.first(b, COMP), -40.0);
+    // Preset, Dreh, Verschieben.
+    t.undo();
+    assert_eq!(t.first(b, COMP), -5.0);
     t.undo();
     t.undo();
     assert_eq!(state(&mut t), (vec![c, a], [true, false]));
-    assert_eq!(t.first(a, COMP), -5.0);
+    assert_eq!(t.first(a, COMP), -40.0);
 }
 
 #[gpui::test]
@@ -285,10 +291,14 @@ fn taking_back_a_removal_brings_the_knobs_back(cx: &mut TestAppContext) {
     let sent = t.probe.insert_params().split_off(before);
     let want = (t.track, 0, COMP, 0, -40.0);
     assert!(sent.contains(&want), "die app hatte ihn schon verworfen");
-    t.turn(a, COMP, -20.0);
     t.redo();
     t.undo();
-    assert_eq!(t.first(a, COMP), -20.0, "der letzte Stand vor dem Redo");
+    assert_eq!(t.first(a, COMP), -40.0, "auch beim zweiten Mal");
+    t.turn(a, COMP, -20.0);
+    t.undo();
+    assert_eq!(t.first(a, COMP), -40.0);
+    t.redo();
+    assert_eq!(t.first(a, COMP), -20.0);
 }
 
 #[gpui::test]

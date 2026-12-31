@@ -4,7 +4,7 @@
 //! sofort lokal an, damit sie flüssig folgen, und meldet sie als [`FullMixerEvent::Mixer`].
 //! Inserts und Sends meldet sie nur, den neuen Stand gibt die Shell über
 //! [`FullMixerView::set_project`] zurück. Der Master Fader ist die Master Lautstärke der
-//! Transportleiste ([`FullMixerEvent::MasterVolume`]), kein Projekt Edit.
+//! Transportleiste ([`FullMixerEvent::MasterVolume`]), kein Projekt Edit (Undo über die Shell).
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -106,7 +106,7 @@ pub enum FullMixerEvent {
     /// Klick auf LUFS oder True Peak am Master: die Messung zurücksetzen.
     ResetLoudness,
     /// Ein Regler im Effekt Reiter des Inspektors: die Shell setzt den Wert in den Effektwerten
-    /// und schickt ihn an die Engine (wie im Effektfenster, kein Undo).
+    /// und schickt ihn an die Engine (wie im Effektfenster, mit Undo).
     FxParam {
         /// Spur und Insert Platz.
         key: crate::popup::effect_logic::Key,

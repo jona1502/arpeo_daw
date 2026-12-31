@@ -489,6 +489,8 @@ impl Shell {
         self.song_page
             .update(cx, |page, cx| page.set_looping(false, cx));
         self.set_master_db(document.master_volume_db, cx);
+        // Das Öffnen ist kein Schritt.
+        self.state.values.clear();
         self.monitor.clear();
         self.sync_monitor(cx);
         self.capture = CaptureRing::new();

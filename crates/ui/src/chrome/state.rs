@@ -224,7 +224,7 @@ impl ChromeState {
     }
 
     /// Setzt die Master Lautstärke. Gibt den Befehl für die Engine zurück, wenn sich der Pegel
-    /// geändert hat, sonst `None`. Kein Projekt Edit, also nichts für die Undo Historie.
+    /// geändert hat, sonst `None`. Den Undo Schritt merkt sich die Shell ([`crate::param_undo`]).
     pub fn set_master_db(&mut self, db: f32) -> Option<Command> {
         let db = if db.is_nan() { 0.0 } else { db.min(MAX_DB) };
         let db = if db <= MIN_DB { f32::NEG_INFINITY } else { db };

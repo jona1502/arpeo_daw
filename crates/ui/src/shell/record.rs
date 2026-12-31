@@ -80,7 +80,7 @@ fn insert_value(project: &Project, values: &FxValues, key: Key, param: ParamId) 
 }
 
 /// Das Ziel einer Lane für den Parameter `id` der Instanz, `None` ohne Platz mit ihr.
-fn plugin_target(project: &Project, instance: u64, id: u32) -> Option<AutoTarget> {
+pub(super) fn plugin_target(project: &Project, instance: u64, id: u32) -> Option<AutoTarget> {
     let place = |slots: &[Slot]| {
         slots
             .iter()

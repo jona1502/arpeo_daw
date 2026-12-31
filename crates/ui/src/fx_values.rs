@@ -2,8 +2,8 @@
 //!
 //! Das Modell kennt keine Parameter (`Slot::Plugin` hat nur Name und Bypass, ADR 0017). Die
 //! Werte leben deshalb als Zustand der Oberfläche, je Spur und Platz. Sie sind nicht Teil von
-//! `Project`, die Projektdatei speichert sie daneben (ADR 0056). Einzelne Regler stehen nicht im
-//! Verlauf, nur das Laden eines Presets ist ein Schritt ([`crate::fx_presets::LoadPresetEdit`]).
+//! `Project`, die Projektdatei speichert sie daneben (ADR 0056). Im Verlauf stehen jede Bewegung
+//! ([`crate::param_undo`]) und jedes geladene Preset ([`crate::fx_presets::LoadPresetEdit`]).
 //! Ein Wert gehört zu einer Effektart: wechselt die Art im Platz, beginnt der Platz bei den
 //! Standardwerten. Beim Umsortieren ziehen die Werte mit ihrem Effekt um ([`FxValues::reorder`]),
 //! und das Undo eines Entfernens bringt sie zurück ([`crate::history::History::keep_for_undo`]).

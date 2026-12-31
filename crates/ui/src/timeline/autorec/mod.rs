@@ -444,6 +444,13 @@ impl Recorder {
         self.pointer_down
     }
 
+    /// Ob gerade eine Strecke den Regler `target` schreibt.
+    #[must_use]
+    pub fn writes(&self, project: &Project, target: AutoTarget) -> bool {
+        let lane = find_lane(project, target);
+        lane.is_some_and(|(_, lane)| self.sessions.iter().any(|s| s.lane == lane.id))
+    }
+
     /// Ob irgendeine Lane gerade aufnimmt.
     #[must_use]
     pub fn is_recording(&self) -> bool {
