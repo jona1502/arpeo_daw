@@ -587,11 +587,7 @@ fn knob(
     {
         let label = match kind {
             FxKind::Eq => EQ_LABELS.get(n).copied().unwrap_or(param.name),
-            _ => mixer
-                .chain
-                .plan(kind)
-                .item(index)
-                .map_or(param.name, |i| i.label),
+            _ => mixer.chain.plan(kind).lone_label(index, param.name),
         };
         let start = values.get(index).copied().unwrap_or(spec.default);
         let knob = cx.new(|cx| {

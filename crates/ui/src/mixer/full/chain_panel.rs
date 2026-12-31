@@ -240,7 +240,7 @@ impl FullMixerView {
         let line = match &self.chain.latency {
             Some((of, line)) if *of == owner => line.clone(),
             _ => {
-                let line = cx.new(|_| LatencyLine::new(theme, "latency-chain".into()));
+                let line = cx.new(|_| LatencyLine::new(theme, "latency-chain".into()).at_start());
                 self.chain.latency = Some((owner, line.clone()));
                 cx.notify();
                 line

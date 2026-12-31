@@ -1089,6 +1089,24 @@ impl Plan {
         }
     }
 
+    /// Die Beschriftung des Reglers für eine Ansicht ohne Karten: heißt auch ein anderer Regler so
+    /// ("Gain" je Band), dann `name`, sein voller Name.
+    pub fn lone_label(&self, index: usize, name: &'static str) -> &'static str {
+        let Some(item) = self.item(index) else {
+            return name;
+        };
+        let mut all = self
+            .rows
+            .iter()
+            .flat_map(|(_, cards)| cards)
+            .flat_map(|card| card.lines.iter().flatten());
+        if all.any(|i| i.index != index && i.label == item.label) {
+            name
+        } else {
+            item.label
+        }
+    }
+
     /// Das Bedienelement des Reglers `index`, wenn es in einer Karte steht.
     pub fn item(&self, index: usize) -> Option<&Item> {
         let cards = self.rows.iter().flat_map(|(_, cards)| cards);
@@ -1353,6 +1371,21 @@ mod tests {
         let plan = Plan::of(FxKind::from_name(kind).unwrap());
         let row = |(_, row): &(f32, Vec<Card>)| row.iter().map(|c| (c.title, c.span)).collect();
         plan.rows.iter().map(row).collect()
+    }
+
+    #[test]
+    fn a_label_used_twice_becomes_the_full_name_outside_the_cards() {
+        let kind = FxKind::from_name("Pre 73").unwrap();
+        let plan = Plan::of(kind);
+        let label = |name: &str| {
+            let index = (0..kind.param_count())
+                .find(|&i| kind.param(i).is_some_and(|p| p.name == name))
+                .unwrap();
+            plan.lone_label(index, kind.param(index).unwrap().name)
+        };
+        for name in ["Tiefen", "Mitten", "Höhen", "Drive"] {
+            assert_eq!(label(name), name);
+        }
     }
 
     #[test]

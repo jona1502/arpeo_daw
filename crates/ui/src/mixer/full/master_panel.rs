@@ -248,12 +248,14 @@ impl FullMixerView {
             .child(
                 div()
                     .text_size(px(FONT_SMALL))
+                    .line_height(px(14.0))
                     .text_color(Hsla::from(t.text_muted))
                     .child(title),
             )
             .child(
                 div()
                     .text_size(px(FONT_LABEL + 4.0))
+                    .line_height(px(22.0))
                     .text_color(Hsla::from(color))
                     .child(value),
             )
