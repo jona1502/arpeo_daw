@@ -282,4 +282,6 @@ mod chords_v1;
 mod clips_v2;
 
 #[cfg(test)]
+mod layer_tests;
+#[cfg(test)]
 mod tests;
