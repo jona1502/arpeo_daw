@@ -203,6 +203,49 @@ fn a_built_in_compressor_takes_the_key_of_a_plan_track() {
     }
 }
 
+/// Multi 6 hoert je Band auf den Schluessel, wenn der Schalter "Extern" steht.
+#[test]
+fn multi_6_takes_the_key_only_with_its_switch() {
+    use rustdaw_dsp::rack::RackKind;
+    use rustdaw_engine::InsertKind;
+    let run = |keyed: bool, external: bool| {
+        let mut p = plan(vec![region(0, 0.9), region(1, 0.05)]);
+        p.tracks[0].mute = true;
+        if keyed {
+            p.keys = vec![PlanKey {
+                track: 1,
+                slot: 0,
+                source: 0,
+            }];
+        }
+        let (mut e, mut tx) = start(p, &[]);
+        let target = InsertTarget::Plan(1);
+        let kind = Some(InsertKind::Rack(RackKind::Multi6));
+        tx.send(Command::SetInsertKind {
+            target,
+            slot: 0,
+            kind,
+        })
+        .unwrap();
+        // Schwelle von Band 1 auf -40 dB, sein Schalter "Extern" ist der Regler 65.
+        for (param, value) in [(3, -40.0), (65, f32::from(u8::from(external)))] {
+            tx.send(Command::SetInsertParam {
+                target,
+                slot: 0,
+                param,
+                value,
+            })
+            .unwrap();
+        }
+        level(&mut e)
+    };
+    let own = run(false, false);
+    assert!(near(run(true, false), own), "ohne Schalter");
+    assert!(near(run(false, true), own), "ohne Kabel");
+    let ducked = run(true, true);
+    assert!(ducked < own * 0.7, "{ducked} gegen {own}");
+}
+
 #[test]
 fn a_tap_plays_on_its_target_track() {
     for (source, target) in [(0, 1), (1, 0)] {

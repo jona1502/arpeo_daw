@@ -1109,8 +1109,7 @@ impl BandWindow {
         root.into_any_element()
     }
 
-    /// Schalter "S" oder "B" im Kopf einer Spalte. "Extern" ([`crate::band_view::Band`]) zeigt
-    /// das Fenster erst, wenn der Sidechain je Band wirkt.
+    /// Schalter "E" (Sidechain), "S" oder "B" im Kopf einer Spalte.
     fn band_switch(
         &self,
         name: &'static str,
@@ -1279,6 +1278,10 @@ impl BandWindow {
                     .text_size(px(FONT_VALUE))
                     .font_weight(FontWeight::BOLD)
                     .child(band.name.clone()),
+            )
+            .children(
+                band.external
+                    .map(|index| self.band_switch("band-extern", "E", i, index, color, cx)),
             )
             .child(self.band_switch("band-solo", "S", i, band.solo, color, cx))
             .child(self.band_switch("band-bypass", "B", i, band.bypass, color, cx));

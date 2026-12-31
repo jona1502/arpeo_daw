@@ -549,6 +549,53 @@ fn a_stem_keeps_the_sidechain_of_its_track() {
     assert!(max_diff(&own, &group) > 0.01, "der Schlüssel wirkt");
 }
 
+/// Der eingebaute Sidechain von Multi 6 geht denselben Weg: in Mix und Datei der Spur gleich.
+#[test]
+fn a_stem_keeps_the_sidechain_of_multi_6() {
+    let mut p = song();
+    let t = timing();
+    let (first, member) = (p.tracks[0].id, p.tracks[2].id);
+    let listens = |source| rustdaw_model::Slot::Plugin {
+        name: "Multi 6".to_owned(),
+        bypass: false,
+        external: None,
+        sidechain: source,
+    };
+    p.tracks[2].inserts[0] = listens(Some(first));
+    p.tracks[0].mute = true;
+    let kind = rustdaw_dsp::rack::RackKind::Multi6;
+    let mut values: Vec<f32> = kind.params().iter().map(|p| p.default).collect();
+    values[3..7].fill(-60.0);
+    values[65..71].fill(1.0);
+    let six = InsertSetting {
+        slot: 0,
+        kind: InsertKind::Rack(kind),
+        bypass: false,
+        values,
+        plugin: None,
+    };
+    let ins = vec![(member, vec![six])];
+    let j = job(&p, &t, &ins, &[], 1.0);
+    let len = 140_000;
+    let mix = run(&j, None, false, Length::Exact(len));
+    let mut sum = run(&j, Some(1), false, Length::Exact(len));
+    let group = run(&j, Some(3), false, Length::Exact(len));
+    sum.left
+        .iter_mut()
+        .zip(&group.left)
+        .for_each(|(a, b)| *a += b);
+    sum.right
+        .iter_mut()
+        .zip(&group.right)
+        .for_each(|(a, b)| *a += b);
+    let diff = max_diff(&sum, &mix);
+    assert!(diff < 1e-5, "Summe weicht um {diff} ab");
+    p.tracks[2].inserts[0] = listens(None);
+    let j = job(&p, &t, &ins, &[], 1.0);
+    let own = run(&j, Some(3), false, Length::Exact(len));
+    assert!(max_diff(&own, &group) > 0.01, "der Schlüssel wirkt");
+}
+
 /// Eine Spur, auf der nur der weitere Ausgang eines Plugins spielt, bekommt eine Datei, auch wenn
 /// die Spur des Plugins stumm ist.
 #[test]
