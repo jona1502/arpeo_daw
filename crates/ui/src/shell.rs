@@ -829,6 +829,8 @@ mod loudness;
 mod midi;
 pub(crate) mod midi_learn;
 mod pads;
+#[cfg(test)]
+mod param_undo_tests;
 mod piano;
 #[cfg(test)]
 mod piano_tests;
