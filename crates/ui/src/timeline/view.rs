@@ -51,8 +51,9 @@ use rustdaw_protocol::Event;
 use self::gain::GainDragState;
 use super::actions::{
     AddMarker, CancelClipDrag, DeleteClip, DuplicateClip, EditModeGrid, EditModeShuffle,
-    EditModeSlip, EditModeSpot, EraserTool, FitAll, FitSelection, KEY_CONTEXT, NextMarker,
-    PrevMarker, SelectAllClips, SplitClip, SpotClip, ToggleFollow, ToggleLoop,
+    EditModeSlip, EditModeSpot, EraserTool, FitAll, FitSelection, KEY_CONTEXT, LoopFromRange,
+    NextMarker, PrevMarker, SelectAllClips, SplitClip, SpotClip, TimeRangeTool, ToggleFollow,
+    ToggleLoop,
 };
 use super::arrange::{
     ArrangePreview, ArrangeRequest, EditTarget, HeaderHit, SectionDrag, SectionZone, TextField,
@@ -67,7 +68,7 @@ use super::chordtrack::{ChordDrag, Draft, Hit as ChordHit};
 use super::clipboard::Clipboard;
 use super::edit::{
     DragState, GrabZone, Pointer, ReplaceClipEdit, clip_zone_in, delete_edit, duplicate_edit,
-    placement_of, recolor_edit, rename_edit,
+    placement_of, recolor_edit, rename_edit, snap_at,
 };
 use super::editmode::{EditMode, is_content_slip};
 use super::eraser::Eraser;
@@ -96,6 +97,7 @@ use super::slip::ContentSlip;
 use super::split::{ClipMenuItem, can_split, menu_items, split_edit, split_tick};
 use super::spot::{SPOT_HINT, parse_position, spot_edit, spot_preview, spot_text};
 use super::tempolane::{TempoDrag, TempoEdit};
+use super::timerange::TimeRange;
 use super::toolstrip::{FitKind, Tool, ToolstripEvent, zoom_step};
 use super::transients::{
     DEFAULT_STRENGTH, Magnets, STRENGTH_STEP, TransientMap, magnet_radius, menu_extras,
@@ -126,6 +128,7 @@ mod project;
 mod sections;
 mod takes;
 mod tempolane;
+mod timerange;
 mod tools;
 mod transients;
 
@@ -273,6 +276,8 @@ pub enum TimelineEvent {
     /// Der Edit Modus wurde per Kürzel oder Befehl gewechselt. Die Werkzeugleiste zeigt ihn,
     /// der Besitzer gibt ihn dorthin weiter.
     EditModeChanged(EditMode),
+    /// Ein Hinweis für die Statuszeile, etwa eine abgelehnte Aktion am Zeitbereich.
+    Status(&'static str),
     /// Das Werkzeug wurde per Kürzel gewechselt. Die Werkzeugleiste zeigt es, der Besitzer gibt
     /// es dorthin weiter.
     ToolChanged(Tool),
@@ -336,6 +341,8 @@ struct Editing {
 #[derive(Clone, Copy, Debug)]
 enum MenuTarget {
     Section(SectionId),
+    /// Der gewählte Zeitbereich.
+    TimeRange,
     /// Die freie Fläche der Arranger Spur an dieser Stelle.
     SectionLane(Tick),
     /// Ein Marker.
@@ -432,6 +439,12 @@ pub struct TimelineView {
     fade_drag: Option<crate::timeline::fade::FadeDrag>,
     /// Laufender Rahmen der Rahmenauswahl.
     marquee: Option<Marquee>,
+    /// Der gewählte Zeitbereich (ADR 0084), nur mit dem Werkzeug dafür.
+    time_range: Option<TimeRange>,
+    /// Laufender Zug mit dem Werkzeug Zeitbereich.
+    range_drag: Option<timerange::RangeDrag>,
+    /// Zone des Zeitbereichs unter dem Zeiger, für den Mauszeiger.
+    range_hover: Option<timerange::RangeZone>,
     /// Laufender Zug mit dem Radierer.
     eraser: Option<Eraser>,
     /// Schnitt unter der Maus mit der Schere (für die Schnittlinie).
@@ -611,6 +624,9 @@ impl TimelineView {
             hover_fade: false,
             fade_drag: None,
             marquee: None,
+            time_range: None,
+            range_drag: None,
+            range_hover: None,
             cut: None,
             eraser: None,
             drag_snap: Snap::Off,
@@ -727,6 +743,14 @@ impl TimelineView {
             self.peaks.borrow_mut().clear();
         }
         self.selection.retain_existing(&project);
+        self.cancel_range_drag();
+        if self
+            .time_range
+            .as_ref()
+            .is_some_and(|r| !r.exists(&project))
+        {
+            self.time_range = None;
+        }
         self.retain_chord_selection(&project);
         // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
         self.clock.set_song_len(song_length(&project));
@@ -1020,6 +1044,10 @@ impl TimelineView {
         self.marquee = None;
         self.cut = None;
         self.eraser = None;
+        if tool != Tool::TimeRange {
+            self.drop_time_range();
+            self.range_hover = None;
+        }
     }
 
     /// Anzahl der Zeilen: Spuren plus leere Zeilen dahinter.
@@ -1205,6 +1233,7 @@ impl TimelineView {
             || self.gain_drag.is_some()
             || self.fade_drag.is_some()
             || self.eraser.is_some()
+            || self.range_drag.is_some()
             || self.arrange_drag.is_some()
             || self.marker_drag.is_some()
             || self.loop_drag.is_some()
@@ -1267,6 +1296,10 @@ impl TimelineView {
             self.on_eraser_move(event, cx);
             return;
         }
+        if self.range_drag.is_some() {
+            self.on_range_move(event, cx);
+            return;
+        }
         if self.content_slip.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
                 let pointer = self.pointer(event.position, false);
@@ -1317,6 +1350,13 @@ impl TimelineView {
             .is_some_and(|(_, _, zone)| zone != GrabZone::Body)
             || self.loop_edge_at(x, y)
             || self.take_edge_at(x, y);
+        let range_hover = (self.tool == Tool::TimeRange)
+            .then(|| self.range_zone_at(x, y))
+            .flatten();
+        if range_hover != self.range_hover {
+            self.range_hover = range_hover;
+            cx.notify();
+        }
         let gain_hover = self.update_gain_hover(x, y);
         let fade_hover = self.update_fade_hover(x, y);
         let chord_hover = self.update_chord_hover(x, y);
@@ -1374,6 +1414,10 @@ impl TimelineView {
             self.finish_eraser(cx);
             return;
         }
+        if self.range_drag.is_some() {
+            self.finish_range_drag(event.modifiers.control, cx);
+            return;
+        }
         if let Some(slip) = self.content_slip.take() {
             if let Some(edit) = slip.finish() {
                 self.emit_edit(edit, cx);
@@ -1402,6 +1446,9 @@ impl TimelineView {
 
     /// Löscht die gewählten Clips, ohne Rücksicht auf gewählte Punkte.
     fn delete_selected_clips(&mut self, cx: &mut Context<Self>) {
+        if self.range_delete(cx) {
+            return;
+        }
         match self.selection.ids() {
             [] => {}
             [one] => self.delete_clip(*one, cx),
@@ -1463,6 +1510,9 @@ impl TimelineView {
     /// Dupliziert die Auswahl: ein Clip direkt hinter dem Original, mehrere als Block hinter
     /// dem Ende der Auswahl. Danach sind die Kopien gewählt.
     fn duplicate_selected(&mut self, cx: &mut Context<Self>) {
+        if self.range_duplicate(cx) {
+            return;
+        }
         match self.selection.ids() {
             [] => {}
             [one] => self.duplicate_clip(*one, cx),
@@ -1503,6 +1553,9 @@ impl TimelineView {
 
     /// Teilt den gewählten Clip am Abspielkopf, wenn der im Inneren des Clips liegt.
     fn split_selected(&mut self, cx: &mut Context<Self>) {
+        if self.range_split(cx) {
+            return;
+        }
         if let Some(id) = self.selection.primary() {
             self.split_clip(id, self.playhead, cx);
         }
@@ -1605,6 +1658,9 @@ impl TimelineView {
             }
             Hit::Clip { .. } | Hit::Row(_) | Hit::Empty if self.tool == Tool::Eraser => {
                 self.eraser_down(x, y);
+            }
+            Hit::Clip { .. } | Hit::Row(_) | Hit::Empty if self.tool == Tool::TimeRange => {
+                self.range_down(x, y, event.modifiers, cx);
             }
             Hit::Clip { .. } if self.tool == Tool::Scissors => {
                 self.scissors_down(x, y, self.edit_mode.free(event.modifiers.alt), cx);
@@ -1834,7 +1890,9 @@ impl TimelineView {
             y,
         );
         let target = match hit {
+            _ if self.range_zone_at(x, y).is_some() => Some(MenuTarget::TimeRange),
             Hit::Clip { track, clip } if !self.drag.is_dragging() => {
+                self.drop_time_range();
                 if !self.selection.contains(clip) {
                     self.select_and_emit(track, clip, cx);
                 } else if self.selection.primary() != Some(clip) {
@@ -2205,6 +2263,8 @@ impl Render for TimelineView {
             arrange: self.arrange_drag.as_ref().and_then(|d| d.preview.clone()),
             previews: self.drag_previews(),
             marquee: self.marquee_rect(),
+            time_range: self.range_rects(),
+            time_range_ghost: self.range_ghost_rects(),
             erasing: self.erasing(),
             cut: self.cut,
             hover: self.hover_clip,
@@ -2252,6 +2312,10 @@ impl Render for TimelineView {
                 d.cursor_ns_resize()
             })
             .when(self.tool != Tool::Select, |d| d.cursor_crosshair())
+            .when_some(self.range_hover, |d, zone| match zone {
+                timerange::RangeZone::Edge(_) => d.cursor_ew_resize(),
+                timerange::RangeZone::Body => d.cursor_grab(),
+            })
             .on_action(cx.listener(|this, _: &DeleteClip, _, cx| this.delete_selected(cx)))
             .on_action(cx.listener(|this, _: &DuplicateClip, _, cx| this.duplicate_selected(cx)))
             .on_action(cx.listener(|this, _: &SplitClip, _, cx| this.split_selected(cx)))
@@ -2265,6 +2329,10 @@ impl Render for TimelineView {
             .on_action(cx.listener(|this, _: &PrevMarker, _, cx| this.seek_prev_marker(cx)))
             .on_action(cx.listener(|this, _: &NextMarker, _, cx| this.seek_next_marker(cx)))
             .on_action(cx.listener(|this, _: &SpotClip, _, cx| this.spot_selected(cx)))
+            .on_action(cx.listener(|this, _: &TimeRangeTool, _, cx| {
+                this.set_tool(Tool::TimeRange, cx);
+            }))
+            .on_action(cx.listener(|this, _: &LoopFromRange, _, cx| this.range_to_loop(cx)))
             .on_action(cx.listener(|this, _: &EraserTool, _, cx| {
                 this.set_tool(Tool::Eraser, cx);
             }))
@@ -2416,6 +2484,7 @@ impl Render for TimelineView {
                 MenuTarget::Lane { owner, lane, hit } => {
                     root.child(self.render_lane_menu(menu.at, owner, lane, hit, cx))
                 }
+                MenuTarget::TimeRange => root.child(self.render_range_menu(menu.at, cx)),
                 MenuTarget::Section(id) => root.child(self.render_section_menu(menu.at, id, cx)),
                 MenuTarget::SectionLane(tick) => {
                     root.child(self.render_section_lane_menu(menu.at, tick, cx))

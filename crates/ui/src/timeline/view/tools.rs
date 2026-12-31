@@ -37,6 +37,7 @@ impl TimelineView {
             return;
         }
         self.chord_sel.clear();
+        self.drop_time_range();
         self.selection.select_all(&self.project);
         self.emit_primary(cx);
         cx.notify();
@@ -50,6 +51,7 @@ impl TimelineView {
             || self.cancel_lane_gesture()
             || self.cancel_marker_drag()
             || self.cancel_loop_drag()
+            || self.cancel_range_drag()
             || self.drag.cancel()
             || self.content_slip.take().is_some()
             || self.marquee.take().is_some()
@@ -61,6 +63,8 @@ impl TimelineView {
             cx.notify();
         } else if !self.chord_sel.is_empty() {
             self.chord_sel.clear();
+            cx.notify();
+        } else if self.time_range.take().is_some() {
             cx.notify();
         } else if !self.selection.is_empty() {
             self.selection.clear();

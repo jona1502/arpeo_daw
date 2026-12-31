@@ -250,6 +250,33 @@ pub fn shuffle_edit(
     Some(GroupClipEdit { kind, edits })
 }
 
+/// Rückt auf jeder der `tracks` alles ab `from` um `length` nach vorn (Zeitbereich löschen) und
+/// wendet die Schritte auf `scratch` an.
+pub(super) fn close_gap(
+    scratch: &mut Project,
+    tracks: &[TrackId],
+    from: Tick,
+    length: Tick,
+) -> Vec<ReplaceClipEdit> {
+    let mut edits = Vec::new();
+    for &track in tracks {
+        // Keine Kennung ausnehmen: die ab `from` liegenden Clips rücken alle.
+        for pv in tail(
+            scratch,
+            track,
+            from,
+            diff(Tick::ZERO, length),
+            ClipId(u32::MAX),
+        ) {
+            if let Some(edit) = shift_edit(scratch, &pv) {
+                edit.apply_project(scratch);
+                edits.push(edit);
+            }
+        }
+    }
+    edits
+}
+
 /// Edit zum Löschen aller `ids` im Modus Shuffle, `None` wenn keiner davon existiert.
 pub fn shuffle_delete_edit(project: &Project, ids: &[ClipId]) -> Option<GroupClipEdit> {
     let mut places: Vec<ClipPlacement> = ids

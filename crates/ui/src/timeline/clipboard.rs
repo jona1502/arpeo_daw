@@ -10,6 +10,9 @@
 //!   darunter. Ohne Wahl geht jeder Clip auf seine Ursprungsspur.
 //! * Audio nur auf Audio, MIDI nur auf MIDI. Was nicht passt (andere Art, Spur fehlt, Ende der
 //!   Spurliste), wird übersprungen und gezählt.
+//! * Aus einem Zeitbereich ([`Clipboard::copy_range`]) bleiben auch die Lücken: der Beginn des
+//!   Bereichs landet auf dem Abspielkopf, seine oberste Spur auf der gewählten.
+//! * Platzhalter Zeilen der Zeitleiste zählen nicht als Spurabstand.
 //! * Die Zwischenablage hält die Clips selbst, nicht ihre Kennungen: sie überlebt Löschen und
 //!   Ausschneiden. Die Dateien dazu nennt [`Clipboard::assets`].
 
@@ -21,14 +24,16 @@ use super::edit::{
     ClipEditKind, ClipPlacement, ReplaceClipEdit, compatible, placement_of, snap_at,
 };
 use super::group::GroupClipEdit;
+use super::timerange::{TimeRange, range_tracks};
 use super::viewport::Snap;
 use crate::history::Edit;
+use crate::song::wiring::is_placeholder;
 
 /// Ein kopierter Clip mit der Spur, von der er stammt.
 #[derive(Clone, Debug, PartialEq)]
 struct Entry {
     track: TrackId,
-    /// Platz der Spur in der Spurliste beim Kopieren.
+    /// Platz der Spur in der Spurliste beim Kopieren, ohne Platzhalter Zeilen.
     row: usize,
     kind: TrackKind,
     clip: Clip,
@@ -38,6 +43,28 @@ struct Entry {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Clipboard {
     entries: Vec<Entry>,
+    /// Gesetzt, wenn ein Zeitbereich kopiert ist.
+    frame: Option<Frame>,
+}
+
+/// Der kopierte Zeitbereich, ohne seinen Inhalt.
+#[derive(Clone, Debug, PartialEq)]
+struct Frame {
+    start: u64,
+    length: u64,
+    /// Die Spuren des Bereichs von oben nach unten, mit dem Platz der obersten.
+    tracks: Vec<TrackId>,
+    row: usize,
+}
+
+/// Die Spuren ohne Platzhalter Zeilen: in ihnen wird der Spurabstand gezählt.
+fn rows(project: &Project) -> Vec<TrackId> {
+    project
+        .tracks
+        .iter()
+        .map(|t| t.id)
+        .filter(|id| !is_placeholder(*id))
+        .collect()
 }
 
 /// Ergebnis eines Einfügens.
@@ -63,21 +90,84 @@ pub fn skipped_status(skipped: usize) -> Option<String> {
 impl Clipboard {
     /// Kopiert die Clips `ids` mit Inhalt und Spur. Unbekannte Kennungen fehlen.
     pub fn copy(project: &Project, ids: &[ClipId]) -> Self {
+        let rows = rows(project);
         let mut entries: Vec<Entry> = ids
             .iter()
             .filter_map(|id| {
                 let place = placement_of(project, *id)?;
-                let row = project.tracks.iter().position(|t| t.id == place.track)?;
+                let row = rows.iter().position(|t| *t == place.track)?;
                 Some(Entry {
                     track: place.track,
                     row,
-                    kind: project.tracks.get(row)?.kind,
+                    kind: project.track(place.track)?.kind,
                     clip: place.clip,
                 })
             })
             .collect();
         entries.sort_by_key(|e| (e.row, e.clip.start, e.clip.id.0));
-        Self { entries }
+        Self {
+            entries,
+            frame: None,
+        }
+    }
+
+    /// Kopiert die Teile `ids` eines Zeitbereichs ab `start` über `tracks`, siehe
+    /// [`super::timerange::copy_range`].
+    pub fn copy_range(
+        project: &Project,
+        ids: &[ClipId],
+        start: Tick,
+        length: Tick,
+        tracks: &[TrackId],
+    ) -> Self {
+        let row = tracks
+            .first()
+            .and_then(|first| rows(project).iter().position(|t| t == first));
+        Self {
+            frame: row.map(|row| Frame {
+                start: start.0,
+                length: length.0,
+                tracks: tracks.to_vec(),
+                row,
+            }),
+            ..Self::copy(project, ids)
+        }
+    }
+
+    /// Ob ein Zeitbereich kopiert ist.
+    pub fn is_range(&self) -> bool {
+        self.frame.is_some()
+    }
+
+    /// Wo der Bereich nach dem Einfügen mit denselben Werten wie bei [`Clipboard::paste`] liegt.
+    /// Leere Spuren des Bereichs, die unter das Ende der Liste fielen, fehlen. `None` ohne
+    /// kopierten Bereich oder ohne eine passende Spur.
+    pub fn paste_target(
+        &self,
+        project: &Project,
+        playhead: Tick,
+        snap: Snap,
+        track: Option<TrackId>,
+    ) -> Option<TimeRange> {
+        let frame = self.frame.as_ref()?;
+        let rows = rows(project);
+        let base = track.and_then(|id| rows.iter().position(|t| *t == id));
+        let wanted: Vec<TrackId> = match base {
+            Some(base) => rows
+                .into_iter()
+                .skip(base)
+                .take(frame.tracks.len())
+                .collect(),
+            None => frame.tracks.clone(),
+        };
+        let usable = range_tracks(project);
+        let tracks: Vec<TrackId> = wanted.into_iter().filter(|t| usable.contains(t)).collect();
+        let start = snap_at(project, snap, playhead);
+        (!tracks.is_empty()).then(|| TimeRange {
+            start,
+            end: Tick(start.0.saturating_add(frame.length)),
+            tracks,
+        })
     }
 
     /// Ob nichts kopiert ist.
@@ -102,8 +192,15 @@ impl Clipboard {
         track: Option<TrackId>,
         mut new_id: impl FnMut() -> ClipId,
     ) -> Paste {
-        let first_start = self.entries.iter().map(|e| e.clip.start.0).min();
-        let first_row = self.entries.first().map(|e| e.row);
+        // Ein Bereich beginnt an seinem Rand und seiner obersten Spur, sonst am ersten Clip.
+        let first_start = match &self.frame {
+            Some(frame) => Some(frame.start),
+            None => self.entries.iter().map(|e| e.clip.start.0).min(),
+        };
+        let first_row = match &self.frame {
+            Some(frame) => Some(frame.row),
+            None => self.entries.first().map(|e| e.row),
+        };
         let (Some(first_start), Some(first_row)) = (first_start, first_row) else {
             return Paste {
                 edit: None,
@@ -111,14 +208,17 @@ impl Clipboard {
             };
         };
         let at = snap_at(project, snap, playhead).0;
-        let base = track.and_then(|id| project.tracks.iter().position(|t| t.id == id));
+        let rows = rows(project);
+        let base = track.and_then(|id| rows.iter().position(|t| *t == id));
         let mut scratch = project.clone();
         let mut edits = Vec::new();
         let mut skipped = 0;
         for entry in &self.entries {
             let target = match base {
                 // Die Einträge sind nach Spur sortiert, keiner liegt über der ersten.
-                Some(base) => scratch.tracks.get(base + (entry.row - first_row)),
+                Some(base) => rows
+                    .get(base + (entry.row - first_row))
+                    .and_then(|id| scratch.track(*id)),
                 None => scratch.track(entry.track),
             };
             let Some(target) = target.filter(|t| compatible(entry.kind, t.kind)) else {

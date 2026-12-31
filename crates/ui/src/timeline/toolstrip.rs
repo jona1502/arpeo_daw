@@ -31,6 +31,8 @@ pub enum Tool {
     Select,
     /// Rahmenauswahl.
     Marquee,
+    /// Zeitbereich über Spuren (ADR 0084).
+    TimeRange,
     /// Schere.
     Scissors,
     /// Radierer.
@@ -39,13 +41,20 @@ pub enum Tool {
 
 impl Tool {
     /// Alle Werkzeuge in der Reihenfolge der Leiste.
-    pub const ALL: [Tool; 4] = [Tool::Select, Tool::Marquee, Tool::Scissors, Tool::Eraser];
+    pub const ALL: [Tool; 5] = [
+        Tool::Select,
+        Tool::Marquee,
+        Tool::TimeRange,
+        Tool::Scissors,
+        Tool::Eraser,
+    ];
 
     /// Icon des Werkzeugs.
     pub fn icon(self) -> Icon {
         match self {
             Tool::Select => Icon::Pointer,
             Tool::Marquee => Icon::BoxSelect,
+            Tool::TimeRange => Icon::TimeRange,
             Tool::Scissors => Icon::Scissors,
             Tool::Eraser => Icon::Eraser,
         }
@@ -56,6 +65,7 @@ impl Tool {
         match self {
             Tool::Select => "Auswahl",
             Tool::Marquee => "Rahmenauswahl",
+            Tool::TimeRange => "Zeitbereich",
             Tool::Scissors => "Schere",
             Tool::Eraser => "Radierer",
         }
@@ -611,7 +621,13 @@ mod tests {
         let icons: Vec<Icon> = Tool::ALL.iter().map(|t| t.icon()).collect();
         assert_eq!(
             icons,
-            vec![Icon::Pointer, Icon::BoxSelect, Icon::Scissors, Icon::Eraser]
+            vec![
+                Icon::Pointer,
+                Icon::BoxSelect,
+                Icon::TimeRange,
+                Icon::Scissors,
+                Icon::Eraser
+            ]
         );
         for t in Tool::ALL {
             assert!(!t.label().is_empty());

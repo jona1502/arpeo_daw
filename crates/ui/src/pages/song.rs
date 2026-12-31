@@ -2359,6 +2359,7 @@ impl SongPage {
                 self.project_edited(cx);
             }
             TimelineEvent::PasteRequest => self.paste_clips(cx),
+            TimelineEvent::Status(text) => cx.emit(SongEvent::Status((*text).to_owned())),
             TimelineEvent::GroupEdit(edit) => {
                 let mut edit = edit.clone();
                 if !admit_group(&mut edit) {
