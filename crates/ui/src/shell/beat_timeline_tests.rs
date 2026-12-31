@@ -58,7 +58,7 @@ impl MidiFiles for Port {
 }
 
 /// Ein Fenster mit allen Kürzeln und leerem Projekt.
-fn open(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+pub(super) fn open(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
     cx.update(|cx| {
         cx.bind_keys(crate::global_key_bindings());
         crate::timeline::actions::bind_keys(cx);
@@ -77,7 +77,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
 }
 
 /// Wie [`open`] mit den Spuren und Clips des Demo Projekts.
-fn open_demo(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+pub(super) fn open_demo(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
     let (shell, cx) = open(cx);
     on_song(&shell, cx, |page, cx| {
         page.edit_project(cx, |p| *p = demo_project())
@@ -85,7 +85,7 @@ fn open_demo(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext)
     (shell, cx)
 }
 
-fn on_song<R>(
+pub(super) fn on_song<R>(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
     f: impl FnOnce(&mut SongPage, &mut Context<SongPage>) -> R,
@@ -110,24 +110,32 @@ fn project(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Project {
     shell.read_with(cx, |shell, cx| shell.song_page.read(cx).project().clone())
 }
 
-fn clip_count(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn clip_count(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
     let project = project(shell, cx);
     project.tracks.iter().map(|t| t.clips.len()).sum()
 }
 
-fn undo_len(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn undo_len(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
     shell.read_with(cx, |shell, _| shell.state.history().undo_len())
 }
 
 /// Der erste Clip der ersten Spur der Art `kind`.
-fn first_clip(shell: &Entity<Shell>, kind: TrackKind, cx: &mut VisualTestContext) -> ClipId {
+pub(super) fn first_clip(
+    shell: &Entity<Shell>,
+    kind: TrackKind,
+    cx: &mut VisualTestContext,
+) -> ClipId {
     let project = project(shell, cx);
     let track = project.tracks.iter().find(|t| t.kind == kind);
     track.expect("Spur").clips[0].id
 }
 
 /// Ein Punkt im Clip, wie er gerade gezeichnet ist.
-fn clip_point(shell: &Entity<Shell>, clip: ClipId, cx: &mut VisualTestContext) -> Point<Pixels> {
+pub(super) fn clip_point(
+    shell: &Entity<Shell>,
+    clip: ClipId,
+    cx: &mut VisualTestContext,
+) -> Point<Pixels> {
     let project = project(shell, cx);
     let find = |t: &rustdaw_model::Track| t.clips.iter().find(|c| c.id == clip).cloned();
     let (row, found) = project
@@ -146,7 +154,7 @@ fn clip_point(shell: &Entity<Shell>, clip: ClipId, cx: &mut VisualTestContext) -
     })
 }
 
-fn drag(from: Point<Pixels>, by: f32, cx: &mut VisualTestContext) {
+pub(super) fn drag(from: Point<Pixels>, by: f32, cx: &mut VisualTestContext) {
     let to = from + point(px(by), px(0.0));
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_move(
@@ -178,7 +186,7 @@ fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
 }
 
 /// Zieht Dateien aus dem Dateimanager auf den Punkt `at`.
-fn drop_files(files: &[&str], at: Point<Pixels>, cx: &mut VisualTestContext) {
+pub(super) fn drop_files(files: &[&str], at: Point<Pixels>, cx: &mut VisualTestContext) {
     let mut paths = ExternalPaths::default();
     paths.0.extend(files.iter().map(PathBuf::from));
     cx.simulate_event(FileDropEvent::Entered {

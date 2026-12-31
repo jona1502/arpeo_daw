@@ -113,6 +113,7 @@ mod align;
 mod bounce;
 mod chords;
 mod clipboard;
+mod dropdowns;
 mod freeze;
 mod lanes;
 mod master;

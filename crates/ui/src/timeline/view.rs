@@ -2098,6 +2098,15 @@ impl TimelineView {
         cx.notify();
     }
 
+    /// Schließt das Kontextmenü. `true`, wenn eines offen war.
+    pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     /// Wählt einen Eintrag des Clip Menüs.
     fn on_clip_menu(&mut self, item: ClipMenuItem, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Menu {

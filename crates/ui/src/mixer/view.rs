@@ -716,8 +716,29 @@ impl MixerView {
             .into_any_element()
     }
 
+    /// Ob ein Menü offen ist (Insert Platz oder Kanalzug).
+    pub(crate) fn has_menu(&self) -> bool {
+        self.menu.is_some() || self.strip_menu.is_some()
+    }
+
+    /// Schließt diese Menüs. `true`, wenn eines offen war.
+    pub(crate) fn close_menus(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.has_menu();
+        if open {
+            self.menu = None;
+            self.strip_menu = None;
+            cx.notify();
+        }
+        open
+    }
+
     /// Öffnet das Kontextmenü eines Kanalzugs an der Stelle `at`.
-    fn open_strip_menu(&mut self, track: TrackId, at: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(crate) fn open_strip_menu(
+        &mut self,
+        track: TrackId,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         self.menu = None;
         self.strip_menu = Some(OpenStripMenu {
             track,
