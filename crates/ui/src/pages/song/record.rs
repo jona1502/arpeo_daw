@@ -137,7 +137,7 @@ impl SongPage {
         };
         let dodged = self.land_edit(edit, job.layers.as_ref(), cx);
         let mut landed = landed;
-        for (from, to) in dodged {
+        for &(from, to) in &dodged {
             for (l, _) in landed.iter_mut().filter(|(l, _)| l.track == from) {
                 l.track = to;
             }
@@ -145,7 +145,7 @@ impl SongPage {
         // Der echte Clip steht jetzt am selben Platz: die wachsende Anzeige geht.
         self.clear_live_take(cx);
         cx.emit(SongEvent::RecordingPlaced);
-        let sided = {
+        let mut sided = {
             let assets = self.assets.borrow();
             let list: Vec<Landed> = landed.iter().map(|(l, _)| l.clone()).collect();
             one_sided(&self.project, &list, |l| {
@@ -153,6 +153,13 @@ impl SongPage {
                 assets.id_of(path)
             })
         };
+        // Wich die Aufnahme aus, soll "Als Mono" auch die scharfe Spur umstellen.
+        for one in &mut sided {
+            one.armed = dodged
+                .iter()
+                .find(|&&(_, to)| to == one.track)
+                .map(|&(from, _)| from);
+        }
         let list: Vec<Landed> = landed.into_iter().map(|(l, _)| l).collect();
         let text = landed_status(&list, extra.as_deref(), job.note.as_deref());
         cx.emit(SongEvent::Status(text));
@@ -259,7 +266,12 @@ impl SongPage {
                 peaks: info.peaks,
                 detail: info.detail,
             });
+            let also = found
+                .armed
+                .filter(|&id| id != found.track)
+                .and_then(|id| Some((id, self.project.track(id)?.input)));
             swaps.push(MonoSwap {
+                also,
                 track: found.track,
                 name: found.name,
                 stereo: found.asset,
