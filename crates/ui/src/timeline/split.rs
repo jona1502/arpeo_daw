@@ -26,6 +26,8 @@ pub enum ClipMenuItem {
     SplitAtMouse,
     /// Piano Roll öffnen (nur MIDI).
     OpenPianoRoll,
+    /// Die gewählten Audio Clips auf -1 dBFS normalisieren (nur Audio).
+    Normalize,
     /// Clip Gain auf 0 dB zurücksetzen (nur Audio mit Gain ungleich 0 dB).
     ResetGain,
     /// Mit dem überlappenden Nachbarn überblenden (nur Audio mit Überlapp).
@@ -63,6 +65,7 @@ impl ClipMenuItem {
             Self::SplitAtPlayhead => "Teilen am Abspielkopf",
             Self::SplitAtMouse => "Teilen an der Maus",
             Self::OpenPianoRoll => "In Piano Roll öffnen",
+            Self::Normalize => "Normalisieren",
             Self::ResetGain => "Clip Gain zurücksetzen",
             Self::Crossfade => "Crossfade",
             Self::DetectTempo => "Tempo aus Clip erkennen",
@@ -158,6 +161,7 @@ pub fn menu_items(
         if crossfade_edit(project, clip).is_some() {
             items.push(ClipMenuItem::Crossfade);
         }
+        items.push(ClipMenuItem::Normalize);
         items.push(ClipMenuItem::DetectTempo);
         items.push(ClipMenuItem::AlignToBeat);
         items.push(ClipMenuItem::StretchToTempo);

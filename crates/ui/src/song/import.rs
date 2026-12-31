@@ -66,6 +66,12 @@ pub enum ProbeError {
 pub trait AudioProbe: Send + Sync {
     /// Öffnet die Datei und liefert Dauer und grobe Spitzenwerte.
     fn probe(&self, path: &Path) -> Result<AudioInfo, ProbeError>;
+
+    /// Größter Betrag der Samples (linear) zwischen `from` und `to` Sekunden der Datei, so wie
+    /// sie gespielt wird (Stereo). 0 hinter ihrem Ende. Vorgabe: kann die Leseschicht nicht.
+    fn peak(&self, _path: &Path, _from: f64, _to: f64) -> Result<f32, ProbeError> {
+        Err(ProbeError::Unsupported)
+    }
 }
 
 /// Leseschicht, die nichts liest: jede Datei ist "nicht unterstützt". Vorgabe, bis die app eine

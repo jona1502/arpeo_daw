@@ -191,6 +191,11 @@ pub enum TimelineEvent {
     /// die Historie. Bei Kopie und Duplikat folgt danach ein [`TimelineEvent::Select`] auf den
     /// neuen Clip, bei Löschen eines auf `None`.
     Edit(Box<ReplaceClipEdit>),
+    /// "Normalisieren" im Clip Menü: die Pegel liest der Besitzer im Hintergrund.
+    NormalizeClips {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+    },
     /// Eintrag "Einfügen" im Clip Menü. Der Besitzer kennt die gewählte Spur und ruft
     /// [`TimelineView::paste_clipboard`].
     PasteRequest,
@@ -2050,6 +2055,10 @@ impl TimelineView {
                 cx.emit(TimelineEvent::AlignClips { clips });
             }
             ClipMenuItem::ResetGain => self.reset_gain_of(clip, cx),
+            ClipMenuItem::Normalize => {
+                let clips = self.targets_of(clip);
+                cx.emit(TimelineEvent::NormalizeClips { clips });
+            }
             ClipMenuItem::Crossfade => self.crossfade_clip(clip, cx),
             ClipMenuItem::ToggleTransients => self.toggle_transients(cx),
             ClipMenuItem::SplitAtTransients => {

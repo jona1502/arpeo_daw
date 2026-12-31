@@ -1,3 +1,180 @@
+//! Normalisieren, ohne gpui: der Clip Gain, der die Spitze des hörbaren Ausschnitts auf
+//! [`TARGET_DBFS`] bringt.
+//!
+//! # Regeln
+//!
+//! * Die Spitze ist der größte Betrag der Samples, die der Clip aus seiner Datei spielt, ohne
+//!   Blenden, Spurpegel und Effekte. Die app liest sie ([`AudioProbe::peak`]).
+//! * Der Gain bleibt in den Grenzen des Clip Gains. Stille Clips bleiben, wie sie sind.
+//! * Wird gemessen, während der Nutzer weiterarbeitet: ein Clip, der inzwischen fehlt oder
+//!   einen anderen Ausschnitt, eine andere Datei oder einen anderen Gain hat, bleibt.
+//! * Alle Clips ändern sich in einem Undo Schritt.
+//!
+//! [`AudioProbe::peak`]: crate::song::import::AudioProbe::peak
+
+use std::path::PathBuf;
+
+use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick};
+
+use super::edit::placement_of;
+use super::gain::{GAIN_MAX_DB, GAIN_MIN_DB, GainEdit, gain_edits};
+use crate::song::import::{AssetInfo, AssetTable, ProbeError};
+
+/// Ziel der Spitze in dBFS.
+pub const TARGET_DBFS: f32 = -1.0;
+/// Bis hierhin gilt ein Ausschnitt als still (-100 dBFS).
+const SILENT_PEAK: f32 = 1e-5;
+
+/// Der neue Clip Gain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Normalized {
+    /// Wert in dB.
+    pub db: f32,
+    /// Ob die Grenze des Clip Gains das Ziel verhindert.
+    pub limited: bool,
+}
+
+/// Der Gain für die Spitze `peak` (linear), `None` bei Stille oder unbrauchbarem Wert.
+pub fn normalize_gain(peak: f32) -> Option<Normalized> {
+    if !peak.is_finite() || peak <= SILENT_PEAK {
+        return None;
+    }
+    let wanted = TARGET_DBFS - 20.0 * peak.log10();
+    let db = wanted.clamp(GAIN_MIN_DB, GAIN_MAX_DB);
+    Some(Normalized {
+        db,
+        limited: db != wanted,
+    })
+}
+
+/// Was für einen Clip zu messen ist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job {
+    /// Der Clip.
+    pub clip: ClipId,
+    /// Seine Datei.
+    pub path: PathBuf,
+    /// Beginn des Ausschnitts in Sekunden der Datei.
+    pub from: f64,
+    /// Ende des Ausschnitts in Sekunden der Datei, darf hinter ihrem Ende liegen.
+    pub to: f64,
+    gain_db: f32,
+}
+
+/// Der Ausschnitt der Datei, den `clip` spielt, gerechnet wie im Plan der Engine.
+fn span(project: &Project, info: &AssetInfo, clip: &Clip) -> (f64, f64) {
+    let map = &project.tempo_map;
+    let from = if clip.offset == Tick::ZERO {
+        0.0
+    } else if info.nominal_ticks.0 > 0 && info.duration_seconds > 0.0 {
+        clip.offset.0 as f64 / info.nominal_ticks.0 as f64 * info.duration_seconds
+    } else {
+        map.tick_to_seconds(clip.offset)
+    };
+    let length = map.tick_to_seconds(clip.end()) - map.tick_to_seconds(clip.start);
+    (from, from + length)
+}
+
+fn job(project: &Project, assets: &AssetTable, id: ClipId) -> Option<Job> {
+    let clip = placement_of(project, id)?.clip;
+    let ClipContent::Audio { asset, gain_db, .. } = clip.content else {
+        return None;
+    };
+    let info = assets.get(asset)?;
+    let (from, to) = span(project, info, &clip);
+    Some(Job {
+        clip: id,
+        path: info.path.clone(),
+        from,
+        to,
+        gain_db,
+    })
+}
+
+/// Die Aufträge für die Audio Clips unter `clips`, die eine Datei haben.
+pub fn jobs(project: &Project, assets: &AssetTable, clips: &[ClipId]) -> Vec<Job> {
+    clips
+        .iter()
+        .filter_map(|id| job(project, assets, *id))
+        .collect()
+}
+
+/// Was aus den Messungen wird.
+#[derive(Debug)]
+pub struct Outcome {
+    /// Die Änderung, `None` wenn sich nichts ändert.
+    pub edit: Option<GainEdit>,
+    /// Clips mit bestimmtem Pegel, auch wenn sie schon richtig standen.
+    pub changed: usize,
+    /// Stille Clips.
+    pub silent: usize,
+    /// Clips an der Grenze des Clip Gains.
+    pub limited: usize,
+    /// Clips, deren Datei nicht lesbar ist.
+    pub failed: usize,
+    /// Clips, die sich während der Messung geändert haben.
+    pub skipped: usize,
+}
+
+impl Outcome {
+    /// Der Text für die Statusleiste.
+    pub fn message(&self) -> String {
+        let mut text = match self.changed {
+            0 => "Nichts normalisiert".to_owned(),
+            1 => "Clip auf -1 dBFS normalisiert".to_owned(),
+            n => format!("{n} Clips auf -1 dBFS normalisiert"),
+        };
+        let extras = [
+            (self.limited, "an der Grenze +12 dB"),
+            (self.silent, "still (unverändert)"),
+            (self.failed, "nicht lesbar"),
+            (self.skipped, "inzwischen geändert"),
+        ];
+        for (count, what) in extras {
+            if count > 0 {
+                text.push_str(&format!(", {count} {what}"));
+            }
+        }
+        text
+    }
+}
+
+/// Wertet die Messungen gegen den Stand `project` aus.
+pub fn outcome(
+    project: &Project,
+    assets: &AssetTable,
+    measured: Vec<(Job, Result<f32, ProbeError>)>,
+) -> Outcome {
+    let mut out = Outcome {
+        edit: None,
+        changed: 0,
+        silent: 0,
+        limited: 0,
+        failed: 0,
+        skipped: 0,
+    };
+    let mut targets = Vec::new();
+    for (asked, result) in measured {
+        if job(project, assets, asked.clip).as_ref() != Some(&asked) {
+            out.skipped += 1;
+            continue;
+        }
+        let Ok(peak) = result else {
+            out.failed += 1;
+            continue;
+        };
+        let Some(gain) = normalize_gain(peak) else {
+            out.silent += 1;
+            continue;
+        };
+        out.changed += 1;
+        out.limited += usize::from(gain.limited);
+        targets.push((asked.clip, gain.db));
+    }
+    out.edit = gain_edits(project, &targets);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

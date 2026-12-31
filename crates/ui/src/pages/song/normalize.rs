@@ -1,3 +1,59 @@
+//! Normalisieren auf der Song Seite: die Spitzen werden im Hintergrund aus den Dateien gelesen,
+//! die Regeln stehen in [`crate::timeline::normalize`].
+
+use rustdaw_model::ClipId;
+
+use super::*;
+use crate::history::Edit;
+use crate::timeline::gain::GainEdit;
+use crate::timeline::normalize::{jobs, outcome};
+
+impl SongPage {
+    /// Setzt den Clip Gain der Audio Clips unter `clips` so, dass ihre Spitze bei -1 dBFS liegt.
+    /// Die Dateien werden im Hintergrund gelesen, bei einem anderen Projekt verfällt das
+    /// Ergebnis.
+    pub fn normalize_clips(&mut self, clips: &[ClipId], cx: &mut Context<Self>) {
+        let jobs = jobs(&self.project, &self.assets.borrow(), clips);
+        if jobs.is_empty() {
+            cx.emit(SongEvent::Status(
+                "Normalisieren nicht möglich: kein Clip mit Datei".to_owned(),
+            ));
+            return;
+        }
+        let probe = self.audio_probe();
+        let work = async move {
+            jobs.into_iter()
+                .map(|job| {
+                    let peak = probe.peak(&job.path, job.from, job.to);
+                    (job, peak)
+                })
+                .collect::<Vec<_>>()
+        };
+        self.background_job(
+            work,
+            |page, measured, cx| {
+                let result = outcome(&page.project, &page.assets.borrow(), measured);
+                let message = result.message();
+                match result.edit {
+                    Some(GainEdit::Single(edit)) => {
+                        edit.apply_project(&mut page.project);
+                        cx.emit(SongEvent::ClipEdit(edit));
+                        page.project_edited(cx);
+                    }
+                    Some(GainEdit::Group(edit)) => {
+                        edit.apply_project(&mut page.project);
+                        cx.emit(SongEvent::ClipGroupEdit(Box::new(edit)));
+                        page.project_edited(cx);
+                    }
+                    None => {}
+                }
+                cx.emit(SongEvent::Status(message));
+            },
+            cx,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;

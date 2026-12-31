@@ -2268,6 +2268,11 @@ impl SongPage {
                     cx.emit(SongEvent::AlignRequest(clips.clone()));
                 }
             }
+            TimelineEvent::NormalizeClips { clips } => {
+                if !self.refuse_comp_clips(clips, cx) {
+                    self.normalize_clips(clips, cx);
+                }
+            }
             TimelineEvent::Comp { track, group, kind } => self.on_comp(*track, group, *kind, cx),
             TimelineEvent::DissolveComp { track, group } => self.dissolve_comp(*track, *group, cx),
             TimelineEvent::StretchClip { clip } => {
