@@ -17,6 +17,7 @@ use std::any::Any;
 
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TrackId};
 
+use super::cliploop::{dragged, shifted_offset};
 use super::edit::{
     ClipEditKind, ClipPlacement, GrabZone, Preview, ReplaceClipEdit, compatible, meter_at,
     min_length, placement_of, recolor_edit,
@@ -94,6 +95,9 @@ impl Edit for GroupClipEdit {
             ClipEditKind::Delete => "löschen",
             ClipEditKind::Duplicate => "duplizieren",
             ClipEditKind::Resize => "in der Länge ändern",
+            ClipEditKind::Mute(true) => "stumm schalten",
+            ClipEditKind::Mute(false) => "Stumm aufheben",
+            ClipEditKind::Unloop => "Schleife aufheben",
             ClipEditKind::Recolor => "umfärben",
             ClipEditKind::Gain => "Gain ändern",
             ClipEditKind::Quantize => "quantisieren",
@@ -181,6 +185,7 @@ pub fn group_previews(project: &Project, ids: &[ClipId], primary: Preview) -> Ve
                 length: p.clip.length,
                 offset: p.clip.offset,
                 copy: primary.copy,
+                looping: false,
             }
         })
         .collect()
@@ -344,7 +349,7 @@ pub fn group_resize_previews(
     let delta = match zone {
         GrabZone::Body => return Vec::new(),
         GrabZone::LeftEdge => primary.start.0 as i64 - o.start.0 as i64,
-        GrabZone::RightEdge => {
+        GrabZone::RightEdge | GrabZone::LoopEdge => {
             let end = primary.start.0.saturating_add(primary.length.0);
             end as i64 - o.end().0 as i64
         }
@@ -356,12 +361,22 @@ pub fn group_resize_previews(
             let min = min_len(project, c, snap);
             let end = c.end().0;
             let (start, length, offset) = if zone == GrabZone::LeftEdge {
-                let lower = c.start.0.saturating_sub(c.offset.0);
+                let looped = c.loop_len.is_some();
+                let lower = if looped {
+                    0
+                } else {
+                    c.start.0.saturating_sub(c.offset.0)
+                };
                 let upper = end.saturating_sub(min).max(c.start.0);
                 let start = offset_by(c.start.0, delta).clamp(lower, upper);
                 // Der Offset wandert um dieselbe Strecke wie der Beginn.
                 let moved = start as i64 - c.start.0 as i64;
-                (start, end - start, offset_by(c.offset.0, moved))
+                let offset = if looped {
+                    shifted_offset(c, moved).0
+                } else {
+                    offset_by(c.offset.0, moved)
+                };
+                (start, end - start, offset)
             } else {
                 let new_end = offset_by(end, delta).max(c.start.0.saturating_add(min));
                 (c.start.0, new_end - c.start.0, c.offset.0)
@@ -373,6 +388,7 @@ pub fn group_resize_previews(
                 length: Tick(length),
                 offset: Tick(offset),
                 copy: false,
+                looping: primary.looping,
             }
         })
         .collect()
@@ -390,7 +406,7 @@ pub fn group_resize_edit(project: &Project, previews: &[Preview]) -> Option<Grou
                 return None;
             }
             let after = ClipPlacement {
-                clip: c.with_span(pv.start, pv.length, pv.offset),
+                clip: dragged(c, pv),
                 ..before.clone()
             };
             Some(ReplaceClipEdit {
@@ -471,6 +487,7 @@ mod tests {
             length: Tick(960),
             offset: Tick::ZERO,
             copy: false,
+            looping: false,
         }
     }
 

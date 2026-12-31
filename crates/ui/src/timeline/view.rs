@@ -38,9 +38,10 @@ use std::time::Instant;
 use gpui::StatefulInteractiveElement as _;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Bounds, Context, Div, EventEmitter, ExternalPaths, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, ScrollEvent, Styled, Window, anchored, deferred, div, px,
+    Bounds, Context, CursorStyle, Div, EventEmitter, ExternalPaths, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollEvent, Styled, Window, anchored,
+    deferred, div, px,
 };
 use rustdaw_model::{
     AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup, TakeGroupId,
@@ -52,8 +53,8 @@ use self::gain::GainDragState;
 use super::actions::{
     AddMarker, CancelClipDrag, DeleteClip, DuplicateClip, EditModeGrid, EditModeShuffle,
     EditModeSlip, EditModeSpot, EraserTool, FitAll, FitSelection, KEY_CONTEXT, LoopFromRange,
-    NextMarker, PrevMarker, SelectAllClips, SplitClip, SpotClip, TimeRangeTool, ToggleFollow,
-    ToggleLoop,
+    MuteClip, NextMarker, PrevMarker, SelectAllClips, SplitClip, SpotClip, TimeRangeTool,
+    ToggleFollow, ToggleLoop,
 };
 use super::arrange::{
     ArrangePreview, ArrangeRequest, EditTarget, HeaderHit, SectionDrag, SectionZone, TextField,
@@ -120,6 +121,7 @@ mod autolane;
 mod chordedit;
 mod chordlane;
 mod clipboard;
+mod cliploop;
 mod fade;
 mod gain;
 mod looping;
@@ -432,6 +434,8 @@ pub struct TimelineView {
     focus_pending: bool,
     /// Der Zeiger steht auf einem Clip Rand (Mauszeiger Größe ändern).
     hover_edge: bool,
+    /// Der Zeiger steht auf einem Schleifengriff.
+    hover_loop: bool,
     /// Clip unter dem Zeiger, zeigt seinen Gain Griff.
     hover_clip: Option<ClipId>,
     /// Der Zeiger steht auf einem Gain Griff (Mauszeiger Höhe ändern).
@@ -625,6 +629,7 @@ impl TimelineView {
             spot_on_up: None,
             focus_pending: false,
             hover_edge: false,
+            hover_loop: false,
             hover_clip: None,
             hover_handle: false,
             gain_drag: None,
@@ -1397,7 +1402,14 @@ impl TimelineView {
         let fade_hover = self.update_fade_hover(x, y);
         let chord_hover = self.update_chord_hover(x, y);
         let lane_hover = self.update_lane_hover(x, y);
-        if edge != self.hover_edge || gain_hover || fade_hover || chord_hover || lane_hover {
+        let loop_hover = self.update_loop_hover(x, y);
+        if edge != self.hover_edge
+            || gain_hover
+            || fade_hover
+            || chord_hover
+            || lane_hover
+            || loop_hover
+        {
             self.hover_edge = edge;
             cx.notify();
         }
@@ -2165,6 +2177,14 @@ impl TimelineView {
             ClipMenuItem::Rename => self.begin_edit(EditSubject::Clip(clip), window, cx),
             ClipMenuItem::Duplicate if multi => self.duplicate_selected(cx),
             ClipMenuItem::Duplicate => self.duplicate_clip(clip, cx),
+            ClipMenuItem::Mute | ClipMenuItem::Unmute => {
+                let clips = self.targets_of(clip);
+                self.set_muted(&clips, item == ClipMenuItem::Mute, cx);
+            }
+            ClipMenuItem::Unloop => {
+                let clips = self.targets_of(clip);
+                self.unloop(&clips, cx);
+            }
             ClipMenuItem::SplitAtPlayhead => self.split_clip(clip, playhead, cx),
             ClipMenuItem::SplitAtMouse => self.split_clip(clip, split, cx),
             ClipMenuItem::Join => {
@@ -2341,6 +2361,7 @@ impl Render for TimelineView {
             self.drag.zone(),
             Some(GrabZone::LeftEdge | GrabZone::RightEdge)
         ) || self.loop_resizing();
+        let loop_cursor = self.loop_cursor();
         let mut root = div()
             .id("timeline")
             .relative()
@@ -2354,6 +2375,7 @@ impl Render for TimelineView {
                 self.hover_edge || resizing || self.hover_fade || self.fade_drag.is_some(),
                 |d| d.cursor_ew_resize(),
             )
+            .when(loop_cursor, |d| d.cursor(CursorStyle::DragCopy))
             .when(self.hover_handle || self.gain_drag.is_some(), |d| {
                 d.cursor_ns_resize()
             })
@@ -2365,6 +2387,7 @@ impl Render for TimelineView {
             .on_action(cx.listener(|this, _: &DeleteClip, _, cx| this.delete_selected(cx)))
             .on_action(cx.listener(|this, _: &DuplicateClip, _, cx| this.duplicate_selected(cx)))
             .on_action(cx.listener(|this, _: &SplitClip, _, cx| this.split_selected(cx)))
+            .on_action(cx.listener(|this, _: &MuteClip, _, cx| this.toggle_mute_selected(cx)))
             .on_action(cx.listener(|this, _: &SelectAllClips, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &CancelClipDrag, _, cx| this.cancel_or_deselect(cx)))
             .on_action(cx.listener(|_, _: &ToggleLoop, _, cx| cx.emit(TimelineEvent::ToggleLoop)))
@@ -2409,6 +2432,7 @@ impl Render for TimelineView {
                         || this.lane_hover.is_some()
                         || this.hover_handle
                         || this.hover_fade
+                        || this.hover_loop
                         || this.chord_hover.is_some())
                 {
                     this.chord_hover = None;
@@ -2416,6 +2440,7 @@ impl Render for TimelineView {
                     this.hover_clip = None;
                     this.hover_handle = false;
                     this.hover_fade = false;
+                    this.hover_loop = false;
                     cx.notify();
                 }
             }))
@@ -2588,6 +2613,7 @@ impl TimelineView {
             // Ein Klick im Menü soll die Zeitleiste nicht erreichen (er würde das Menü schließen).
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let mut items = menu_items(&self.project, clip, playhead, split);
+        self.add_loop_items(clip, &mut items);
         // Einfügen steht nur im Menü, wenn etwas kopiert ist.
         if !self.clipboard.is_empty()
             && let Some(at) = items.iter().position(|i| *i == ClipMenuItem::Copy)

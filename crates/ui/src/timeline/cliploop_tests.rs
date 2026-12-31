@@ -174,16 +174,26 @@ fn a_group_loops_and_trims_left_together() {
     };
     let previews = group_resize_previews(&p, &ids, pv, GrabZone::LoopEdge, Snap::Off);
     let mut after = p.clone();
-    group_resize_edit(&p, &previews).unwrap().apply_project(&mut after);
+    group_resize_edit(&p, &previews)
+        .unwrap()
+        .apply_project(&mut after);
     assert_eq!(shape(clip(&after, 1)), (960, 1920, 0, Some(960), 0));
     assert_eq!(shape(clip(&after, 2)), (4800, 2880, 0, Some(960), 0));
 
     pv.looping = false;
     pv.start = Tick(480);
     pv.length = Tick(1440);
-    let previews = group_resize_previews(&p, &[ClipId(2), ClipId(1)], pv, GrabZone::LeftEdge, Snap::Off);
+    let previews = group_resize_previews(
+        &p,
+        &[ClipId(2), ClipId(1)],
+        pv,
+        GrabZone::LeftEdge,
+        Snap::Off,
+    );
     let mut after = p.clone();
-    group_resize_edit(&p, &previews).unwrap().apply_project(&mut after);
+    group_resize_edit(&p, &previews)
+        .unwrap()
+        .apply_project(&mut after);
     // Ohne Schleife reicht Clip 1 nicht vor sein Material, die Schleife schon.
     assert_eq!(shape(clip(&after, 1)), (960, 960, 0, None, 0));
     assert_eq!(shape(clip(&after, 2)), (4320, 2400, 0, Some(960), 480));
@@ -299,7 +309,10 @@ fn a_duplicated_range_of_a_loop_keeps_what_plays() {
     .unwrap();
     let mut after = p.clone();
     change.edit.apply_project(&mut after);
-    let copy = after.tracks[0].clips.iter().find(|c| c.start == Tick(2400) && c.length == Tick(1200));
+    let copy = after.tracks[0]
+        .clips
+        .iter()
+        .find(|c| c.start == Tick(2400) && c.length == Tick(1200));
     assert_eq!(copy.map(shape), Some((2400, 1200, 0, Some(960), 240)));
 }
 

@@ -2,6 +2,8 @@
 
 use rustdaw_model::{Clip, ClipContent, Note, Tick};
 
+use crate::timeline::cliploop::passes;
+
 /// Alle klingenden Noten von `clip`, relativ zu seinem Beginn. Noten hinter dem Ende fallen weg,
 /// längere werden gekürzt. Mit Schleife (ADR 0080) endet jede Note mit ihrem Durchgang, und was
 /// vor dem Clip Beginn anfinge, klingt nicht. [`Clip::muted`] zählt hier nicht.
@@ -9,31 +11,23 @@ pub fn sounding_notes(clip: &Clip) -> Vec<Note> {
     let ClipContent::Midi { notes } = &clip.content else {
         return Vec::new();
     };
-    let end = clip.length.0;
-    let (pass, phase) = match clip.loop_len {
-        Some(len) if len > Tick::ZERO => (len.0, clip.loop_phase.0),
-        _ => (end.max(1), 0),
-    };
     let mut out = Vec::new();
-    let mut begin = 0u64;
-    while begin < end.saturating_add(phase) {
-        for n in notes.iter().filter(|n| n.start.0 < pass) {
-            let Some(at) = (begin + n.start.0)
-                .checked_sub(phase)
-                .filter(|&at| at < end)
-            else {
+    // Höchstens so viele Durchläufe, wie klingen ([`passes`]).
+    for pass in passes(clip) {
+        let end = pass.from.0.saturating_add(pass.length.0);
+        for n in notes {
+            if n.start < pass.from || n.start.0 >= end {
                 continue;
-            };
-            let length = n.length.0.min(pass - n.start.0).min(end - at);
+            }
+            let length = n.length.0.min(end - n.start.0);
             if length > 0 {
                 out.push(Note {
-                    start: Tick(at),
+                    start: Tick(pass.at.0 + (n.start.0 - pass.from.0)),
                     length: Tick(length),
                     ..*n
                 });
             }
         }
-        begin = begin.saturating_add(pass);
     }
     out
 }
