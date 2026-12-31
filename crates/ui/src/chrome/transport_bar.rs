@@ -505,6 +505,7 @@ fn dock_button(
     let color = Hsla::from(if accent { t.accent } else { t.text });
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .flex()
         .flex_none()
         .items_center()

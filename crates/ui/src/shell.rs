@@ -831,6 +831,8 @@ pub(crate) mod midi_learn;
 mod pads;
 mod piano;
 #[cfg(test)]
+mod narrow_song_tests;
+#[cfg(test)]
 mod piano_tests;
 mod presets;
 mod project;

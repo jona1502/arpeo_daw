@@ -9,6 +9,7 @@ pub mod chord_import;
 pub mod chord_names;
 pub mod clip_load;
 pub mod colors;
+pub mod column_fit;
 pub mod comp;
 pub mod comp_actions;
 pub mod comp_edit;
