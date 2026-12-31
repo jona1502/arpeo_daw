@@ -49,8 +49,7 @@ pub trait SlotHost: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
-    /// Rechtsklick auf einen belegten oder Klick auf einen freien Insert Platz: das Menü an der
-    /// Stelle `at` öffnen (Effektauswahl oder Chip Menü).
+    /// Klick auf einen freien Insert Platz: die Effektauswahl an der Stelle `at` öffnen.
     fn open_insert_menu_at(
         &mut self,
         track: TrackId,
@@ -59,6 +58,8 @@ pub trait SlotHost: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
+    /// Rechtsklick auf einen belegten Insert Platz: den Effekt sofort entfernen.
+    fn remove_by_right_click(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>);
     /// Eine Aktion direkt am Insert Platz (Knöpfe Bypass und Entfernen einer Zeile).
     fn insert_slot_action(
         &mut self,
@@ -201,8 +202,8 @@ fn slot_drop_zone<H: SlotHost>(
     })
 }
 
-/// Ein anklickbarer Insert Chip: Linksklick öffnet das Effektfenster, Rechtsklick das Chip
-/// Menü (Bypass, Verschieben, Entfernen). Ein umgangenes Plugin (Bypass) ist gedimmt.
+/// Ein anklickbarer Insert Chip: Linksklick öffnet das Effektfenster, Rechtsklick entfernt den
+/// Effekt. Ein umgangenes Plugin (Bypass) ist gedimmt.
 pub fn insert_chip<H: SlotHost>(
     track: TrackId,
     slot: usize,
@@ -248,8 +249,10 @@ pub fn wire_insert_chip<H: SlotHost>(
     }))
     .on_mouse_down(
         MouseButton::Right,
-        cx.listener(move |host, e: &MouseDownEvent, window, cx| {
-            host.open_insert_menu_at(track, slot, e.position, window, cx);
+        cx.listener(move |host, _: &MouseDownEvent, _, cx| {
+            // Sonst öffnet die Zeile darunter das Spurmenü.
+            cx.stop_propagation();
+            host.remove_by_right_click(track, slot, cx);
         }),
     )
 }
@@ -278,11 +281,12 @@ pub fn wire_insert_plus<H: SlotHost>(
         .debug_selector(move || format!("insert-plus-{}-{slot}", track.0))
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(tc.control)));
-    slot_drop_zone(zone, track, slot, false, &tc, cx).on_click(cx.listener(
-        move |host, e: &ClickEvent, window, cx| {
+    slot_drop_zone(zone, track, slot, false, &tc, cx)
+        .on_click(cx.listener(move |host, e: &ClickEvent, window, cx| {
             host.open_insert_menu_at(track, slot, e.position(), window, cx);
-        },
-    ))
+        }))
+        // Ein freier Platz tut beim Rechtsklick nichts, auch kein Spurmenü.
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
 }
 
 /// Ein Send Chip: Name des Ziels und der Pegel in kleiner Schrift. Ein Klick öffnet das Send
@@ -387,8 +391,10 @@ pub fn wire_send_plus<H: SlotHost>(
 
 /// Gerüst einer Zeile: Buchstabe des Platzes, dann der Inhalt.
 fn slot_row(id: String, slot: usize, t: &Theme) -> Stateful<Div> {
+    let selector = id.clone();
     div()
         .id(id)
+        .debug_selector(move || selector)
         .flex()
         .flex_none()
         .items_center()

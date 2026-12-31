@@ -18,6 +18,7 @@ use crate::design::{
 use crate::fxdrop::{FxDrag, FxTarget};
 use crate::pages::song::SongEvent;
 use crate::pages::song::SongPage;
+use crate::popup::effect_logic::InsertOwner;
 use crate::song::inserts::{self, ChipAction};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::Rect;
@@ -64,6 +65,11 @@ impl SlotHost for SongPage {
         cx: &mut Context<Self>,
     ) {
         self.open_insert_menu(track, slot, at, cx);
+    }
+
+    fn remove_by_right_click(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>) {
+        let owner = InsertOwner::Track(track);
+        cx.emit(SongEvent::RemoveInsert { owner, slot });
     }
 
     fn insert_slot_action(

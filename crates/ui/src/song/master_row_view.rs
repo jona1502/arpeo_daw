@@ -326,7 +326,7 @@ pub(crate) fn slider(
     )
 }
 
-/// Ein belegter Master Platz: Linksklick öffnet das Effektfenster, Rechtsklick das Menü.
+/// Ein belegter Master Platz: Linksklick öffnet das Effektfenster, Rechtsklick entfernt ihn.
 fn insert_chip(
     slot: usize,
     name: &str,
@@ -336,7 +336,9 @@ fn insert_chip(
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let tc = *t;
-    let mut c = slot_widgets::chip_in(name, fit, t).id(format!("master-insert-chip-{slot}"));
+    let mut c = slot_widgets::chip_in(name, fit, t)
+        .id(format!("master-insert-chip-{slot}"))
+        .debug_selector(move || format!("master-insert-chip-{slot}"));
     if bypassed {
         c = c.text_color(Hsla::from(t.text_dim));
     }
@@ -366,15 +368,19 @@ pub(crate) fn wire_insert_chip(
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |page, e: &MouseDownEvent, _, cx| {
-                page.open_master_menu(slot, e.position, cx);
+            cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let owner = InsertOwner::Master;
+                cx.emit(SongEvent::RemoveInsert { owner, slot });
             }),
         )
 }
 
 /// Das "+" eines freien Master Platzes, es öffnet die Effektauswahl.
 fn insert_plus(slot: usize, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
-    let face = slot_widgets::plus(t).id(format!("master-insert-plus-{slot}"));
+    let face = slot_widgets::plus(t)
+        .id(format!("master-insert-plus-{slot}"))
+        .debug_selector(move || format!("master-insert-plus-{slot}"));
     wire_insert_plus(face, slot, t, cx)
 }
 

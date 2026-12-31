@@ -873,6 +873,9 @@ mod full_mixer_tests;
 mod insert_drag_tests;
 mod insert_move;
 mod insert_open;
+mod insert_remove;
+#[cfg(test)]
+mod insert_remove_tests;
 mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
@@ -1244,6 +1247,7 @@ impl Shell {
                     },
                     cx,
                 ),
+                SongEvent::RemoveInsert { owner, slot } => shell.remove_insert((*owner, *slot), cx),
                 SongEvent::MasterBypass { slot } => {
                     shell.apply_mixer(&MixerEvent::MasterBypass { slot: *slot }, cx)
                 }
@@ -3253,6 +3257,10 @@ impl Shell {
             // Das Fenster entsteht beim nächsten Zeichnen, dort gibt es das gpui Fenster.
             self.effects.request((InsertOwner::Track(track), slot));
             cx.notify();
+            return;
+        }
+        if let MixerEvent::RemoveInsert { owner, slot } = *event {
+            self.remove_insert((owner, slot), cx);
             return;
         }
         if let MixerEvent::OpenChains { owner, at } = *event {
