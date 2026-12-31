@@ -6,6 +6,7 @@
 //! Ein Plugin des Systems wird zu `InsertKind::External` mit der Kennung seiner Instanz, der
 //! Abgleich holt sie aus dem [`crate::plugin_rack`]. Ein unbekannter Name bleibt ein leerer Platz.
 
+use crate::plan_build::layer_parent;
 use rustdaw_dsp::rack::RackKind;
 use rustdaw_engine::{INSERT_SLOTS, InsertKind};
 use rustdaw_model::{Project, Slot};
@@ -61,7 +62,9 @@ pub fn model_inserts(project: &Project) -> Vec<TrackInserts> {
         .iter()
         .map(|t| {
             let mut slots = [None; INSERT_SLOTS];
-            for (state, slot) in slots.iter_mut().zip(&t.inserts) {
+            // Eine Unterspur läuft durch die Kette ihrer Hauptspur (ADR 0096).
+            let own = layer_parent(project, t).is_none();
+            for (state, slot) in slots.iter_mut().zip(&t.inserts).filter(|_| own) {
                 *state = slot_state(slot);
             }
             TrackInserts { track: t.id, slots }
