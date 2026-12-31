@@ -365,8 +365,7 @@ pub fn apply(
         if let Some(t) = project.tracks.iter_mut().find(|t| t.id == *id) {
             // Einer MIDI Spur bleiben ihre Noten, andere können ihnen folgen (ADR 0075). Der Plan
             // Bauer spielt sie neben der Datei nicht.
-            t.clips
-                .retain(|c| matches!(c.content, ClipContent::Midi { .. }));
+            keep_beside_the_file(&mut t.clips);
             t.clips.push(clip);
             t.inserts = std::array::from_fn(|_| Slot::Empty);
             debug_assert_eq!(t.inserts.len(), INSERT_SLOTS);
@@ -374,6 +373,24 @@ pub fn apply(
     }
     assets.sort_by_key(|a| a.id);
     ids
+}
+
+/// Was eine eingefrorene Spur neben ihrer Datei behält: die Noten und die Automation der Clips,
+/// die hinter der Datei wirkt (Pegel, Pan, ADR 0089). Die Regler der Effekte stecken in ihr.
+/// Ein Audio Clip mit solcher Automation bleibt als leerer MIDI Clip, der nur sie trägt.
+fn keep_beside_the_file(clips: &mut Vec<Clip>) {
+    for clip in clips.iter_mut() {
+        clip.lanes
+            .retain(|l| !matches!(l.target, AutoTarget::Insert { .. }));
+    }
+    clips.retain(|c| matches!(c.content, ClipContent::Midi { .. }) || !c.lanes.is_empty());
+    for clip in clips {
+        if matches!(clip.content, ClipContent::Audio { .. }) {
+            clip.content = ClipContent::Midi { notes: Vec::new() };
+            clip.loop_len = None;
+            clip.loop_phase = Tick::ZERO;
+        }
+    }
 }
 
 /// Fortschritt eines Einfrierens von 0 bis 1, vom Hintergrund Task geschrieben und von der
