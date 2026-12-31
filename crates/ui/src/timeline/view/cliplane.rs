@@ -43,7 +43,7 @@ impl TimelineView {
         let near_edge = grab_zone(rect, x) != GrabZone::Body;
         let on_curve =
             lane_logic::hit(&lane, &self.viewport, h, x, y - top) != lane_logic::Hit::None;
-        (on_curve || !near_edge).then(|| LaneRow {
+        (on_curve || !near_edge).then_some(LaneRow {
             top,
             h,
             lane: Some(lane),
