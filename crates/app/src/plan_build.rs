@@ -183,6 +183,12 @@ pub fn build_live_plan(
             let mut opened = None;
             let mut cell: Option<StreamCell> = None;
             let mut looping = false;
+            // Passt ein ganzer Durchlauf in den Kopf der Schleife, braucht keiner einen eigenen an
+            // der Spielposition, sonst nähmen kurze Schleifen anderen Clips die Plätze weg.
+            let loop_head = u64::from(sample_rate) * LOOP_HEAD_MS / 1000;
+            let in_head = clip.loop_len.is_some_and(|l| {
+                l < clip.length && offset_of(l).saturating_sub(offset_of(Tick::ZERO)) <= loop_head
+            });
             for pass in plan_loop::passes(clip) {
                 let start = plan
                     .tempo
@@ -210,6 +216,7 @@ pub fn build_live_plan(
                     head.and_then(|(from, n)| source.read_head(from, n).map(|(l, r)| (from, l, r)));
                 let now = match &source {
                     Source::Memory(_) => None,
+                    Source::Stream(_) if in_head => None,
                     Source::Stream(_) => {
                         heads.span(&plan.tempo, sample_rate, asset, (start, len, offset))
                     }
@@ -228,9 +235,8 @@ pub fn build_live_plan(
                         cell = stream;
                         if let Some(cell) = cell.as_mut().filter(|_| pass.seam_out) {
                             let from = offset_of(Tick::ZERO);
-                            let frames = u64::from(sample_rate) * LOOP_HEAD_MS / 1000;
                             let pass_end = offset_of(clip.loop_len.unwrap_or_default());
-                            let n = frames.min(pass_end.saturating_sub(from)) as usize;
+                            let n = loop_head.min(pass_end.saturating_sub(from)) as usize;
                             if let Some((l, r)) = source.read_head(from, n) {
                                 cell.set_head(from, l, r);
                             }
