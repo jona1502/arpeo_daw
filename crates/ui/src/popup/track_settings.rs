@@ -29,6 +29,7 @@ use crate::midi_learn::ControlTarget;
 use crate::mixer::view::MixerEvent;
 use crate::mixer::{InsertChoice, clamp_db};
 use crate::palette::OpenCommandPalette;
+use crate::popup::effect_logic::InsertOwner;
 use crate::popup::track_settings_logic::{
     InsertRow, SETTINGS_TITLE_H, SETTINGS_W, SendRow, TrackSettingsInfo, TrackSettingsWindows,
     add_send_event, color_event, flag_event, info, insert_event, output_event, pan_event, title,
@@ -777,6 +778,12 @@ fn insert_rows(
                             MouseButton::Left,
                             cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
                                 shell.apply_mixer(&MixerEvent::OpenEffect { track, slot }, cx);
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
+                                shell.remove_insert((InsertOwner::Track(track), slot), cx);
                             }),
                         )
                         .child(name),
