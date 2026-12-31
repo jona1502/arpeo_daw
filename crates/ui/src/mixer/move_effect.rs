@@ -11,6 +11,9 @@ use crate::history::{Commands, Edit};
 use crate::history_size::lane_heap;
 use crate::mixer::master::MASTER_NAME;
 use crate::popup::effect_logic::{InsertOwner, Key};
+use crate::song::clip_lanes::{
+    SavedLanes, restore_lanes, retarget_slots, saved_bytes, saved_lanes,
+};
 use crate::song::plugin_choice::{copy_slot, fits};
 use crate::timeline::autolane_edit::lanes_mut;
 use crate::timeline::lane_target::{LaneOwner, lanes_of};
@@ -33,6 +36,9 @@ pub struct MoveEffectEdit {
     /// Lanes des neuen Besitzers, die ein früherer Effekt im Platz hinterließ und die dasselbe Ziel
     /// hätten wie eine mitziehende. Sie weichen, Zurücknehmen bringt sie wieder.
     displaced: Vec<(usize, AutoLane)>,
+    /// Die Clip Automation, die an einem der beiden Plätze hängt, wie sie vorher war. Die Clips
+    /// bleiben auf ihren Spuren, der Effekt nimmt sie nicht mit (ADR 0089).
+    clips: SavedLanes,
 }
 
 /// Der Edit dazu. `None` bei gleichem Besitzer, leerem altem oder belegtem neuem Platz, fehlender
@@ -77,6 +83,16 @@ pub fn move_effect_edit(project: &Project, from: Key, to: Key) -> Option<MoveEff
         placed: copy_slot(taken),
         lanes: moving.iter().map(|(at, lane)| (*at, lane.id)).collect(),
         displaced,
+        clips: [from, to]
+            .into_iter()
+            .filter_map(|(owner, slot)| match owner {
+                InsertOwner::Track(id) => {
+                    Some(saved_lanes(project, id, |s| usize::from(s) == slot))
+                }
+                InsertOwner::Master => None,
+            })
+            .flatten()
+            .collect(),
     })
 }
 
@@ -162,6 +178,13 @@ impl Edit for MoveEffectEdit {
         if let Some(lanes) = lanes_mut(project, lane_owner(self.to.0)) {
             lanes.retain(|l| !self.displaced.iter().any(|(_, d)| d.id == l.id));
         }
+        for (owner, slot) in [self.from, self.to] {
+            if let InsertOwner::Track(id) = owner
+                && let Some(track) = project.track_mut(id)
+            {
+                retarget_slots(&mut track.clips, |s| (usize::from(s) != slot).then_some(s));
+            }
+        }
         for (_, id) in &self.lanes {
             if let Some(lane) = take_lane(project, *id, self.from, self.to) {
                 put_lane(project, self.to.0, usize::MAX, lane);
@@ -183,11 +206,13 @@ impl Edit for MoveEffectEdit {
         for (at, lane) in &self.displaced {
             put_lane(project, self.to.0, *at, lane.clone());
         }
+        restore_lanes(project, &self.clips);
     }
 
     fn approx_bytes(&self) -> usize {
         std::mem::size_of_val(self)
             + self.lanes.len() * std::mem::size_of::<(usize, LaneId)>()
+            + saved_bytes(&self.clips)
             + self.displaced.iter().fold(0, |sum, (_, lane)| {
                 sum + std::mem::size_of::<(usize, AutoLane)>() + lane_heap(lane)
             })

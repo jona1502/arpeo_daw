@@ -11,7 +11,7 @@ use crate::fx_values::FxValues;
 use crate::history::Edit;
 use crate::mixer::full::insert_move::reorder_edit;
 use crate::mixer::move_effect::move_effect_edit;
-use crate::param_undo::InsertOwner;
+use crate::popup::effect_logic::InsertOwner;
 use crate::song::bounce::{JoinPlan, plan_join};
 use crate::song::import::AssetTable;
 
@@ -89,9 +89,18 @@ fn contiguous_clips_merge_their_points_without_changing_the_sound() {
 fn clips_whose_automation_cannot_be_merged_are_refused() {
     let one = || vec![pan(&[(0, 0.5)])];
     // Lücke, Überlappung, ein Clip ohne das Ziel, stumm gemischt.
-    assert_eq!(merged(&[clip(1, 0, 100, one()), clip(2, 150, 100, one())]), None);
-    assert_eq!(merged(&[clip(1, 0, 100, one()), clip(2, 50, 100, one())]), None);
-    assert_eq!(merged(&[clip(1, 0, 100, one()), clip(2, 100, 100, vec![])]), None);
+    assert_eq!(
+        merged(&[clip(1, 0, 100, one()), clip(2, 150, 100, one())]),
+        None
+    );
+    assert_eq!(
+        merged(&[clip(1, 0, 100, one()), clip(2, 50, 100, one())]),
+        None
+    );
+    assert_eq!(
+        merged(&[clip(1, 0, 100, one()), clip(2, 100, 100, vec![])]),
+        None
+    );
     let mut muted = clip(2, 100, 100, one());
     muted.muted = true;
     assert_eq!(merged(&[clip(1, 0, 100, one()), muted]), None);
@@ -100,7 +109,10 @@ fn clips_whose_automation_cannot_be_merged_are_refused() {
         AutoTarget::TrackPan(TrackId(1)),
         &[(0, 0.0, PointCurve::SCurve), (400, 1.0, PointCurve::Linear)],
     );
-    assert_eq!(merged(&[clip(1, 0, 100, vec![bent]), clip(2, 100, 100, one())]), None);
+    assert_eq!(
+        merged(&[clip(1, 0, 100, vec![bent]), clip(2, 100, 100, one())]),
+        None
+    );
 }
 
 fn project(clips: Vec<Clip>) -> Project {
@@ -156,7 +168,8 @@ fn with_inserts() -> Project {
             sidechain: None,
         };
     }
-    p.tracks.push(Track::new(TrackId(2), "b", Rgb(1, 2, 3), TrackKind::Audio));
+    p.tracks
+        .push(Track::new(TrackId(2), "b", Rgb(1, 2, 3), TrackKind::Audio));
     p
 }
 

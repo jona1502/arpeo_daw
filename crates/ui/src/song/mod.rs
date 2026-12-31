@@ -13,6 +13,7 @@ pub mod chord_edit;
 pub mod chord_feed;
 pub mod chord_import;
 pub mod chord_names;
+pub mod clip_lanes;
 pub mod clip_load;
 pub mod clip_notes;
 pub mod colors;

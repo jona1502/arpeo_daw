@@ -11,11 +11,12 @@
 use std::collections::BTreeSet;
 
 use rustdaw_model::{
-    AssetId, AutoMode, AutoTarget, Clip, ClipContent, ClipId, Fades, LaneId, Note, Project, Rgb,
-    Slot, Tick, Track, TrackId, TrackKind,
+    AssetId, AutoLane, AutoMode, AutoTarget, Clip, ClipContent, ClipId, Fades, LaneId, Note,
+    Project, Rgb, Slot, Tick, Track, TrackId, TrackKind,
 };
 
 use crate::history::{Commands, Edit};
+use crate::song::clip_lanes::merged_lanes;
 use crate::song::clip_notes::sounding_notes;
 use crate::song::import::AssetTable;
 use crate::timeline::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
@@ -133,9 +134,10 @@ pub fn plan_join(
     let clips = chosen(project, ids)?;
     let from = clips[0].clip.start;
     let until = clips.iter().map(|c| c.clip.end()).max().unwrap_or(from);
-    if clips.iter().any(|c| !c.clip.lanes.is_empty()) {
-        return Err("Clips mit eigener Automation lassen sich nicht verbinden".to_owned());
-    }
+    // Ihre Automation zieht nur mit, wenn sich dabei am Klang nichts ändert (ADR 0089).
+    let refuse = || "Clips mit eigener Automation lassen sich nicht verbinden".to_owned();
+    let lanes =
+        merged_lanes(&clips.iter().map(|c| &c.clip).collect::<Vec<_>>()).ok_or_else(refuse)?;
     let midi = clips
         .iter()
         .filter(|c| matches!(c.clip.content, ClipContent::Midi { .. }))
@@ -147,8 +149,12 @@ pub fn plan_join(
     } else {
         merge_parts(project, assets, &clips)
     };
+    // Gerendert wird vor dem Fader, die Automation hätte in der Datei keinen Platz.
+    if merged.is_none() && !lanes.is_empty() {
+        return Err(refuse());
+    }
     Ok(match merged {
-        Some(clip) => JoinPlan::Merge(join_edit(&clips, Some(clip))),
+        Some(clip) => JoinPlan::Merge(join_edit(&clips, Some(Clip { lanes, ..clip }))),
         None => JoinPlan::Render(RenderJoin {
             track: clips[0].track,
             from,
@@ -285,6 +291,26 @@ pub fn render_project(project: &Project, track: TrackId, ids: &[ClipId], dry: bo
         }
     }
     sub
+}
+
+/// Die Automation für Pegel und Pan, die der neue Clip einer gerenderten Spur bekommt: die der
+/// Clips `ids`. Die Regler der Effekte stecken in der Datei. `None`, wenn sie sich nicht ohne
+/// Klangänderung zu einem Clip verbinden lässt.
+pub fn mixer_lanes(project: &Project, ids: &[ClipId]) -> Option<Vec<AutoLane>> {
+    let mut clips: Vec<Clip> = ids
+        .iter()
+        .filter_map(|id| placement_of(project, *id))
+        .map(|p| p.clip)
+        .collect();
+    clips.sort_by_key(|c| c.start);
+    for clip in &mut clips {
+        clip.lanes
+            .retain(|l| !matches!(l.target, AutoTarget::Insert { .. }));
+    }
+    if clips.is_empty() {
+        return Some(Vec::new());
+    }
+    merged_lanes(&clips.iter().collect::<Vec<_>>())
 }
 
 /// Zusatz am Namen der neuen Spur.
