@@ -85,7 +85,32 @@ impl Shell {
             mode,
             ..UpdateHost::default()
         };
+        if mode == Mode::Active {
+            self.recall_update(cx);
+        }
         cx.notify();
+    }
+
+    /// Die Marke vom letzten Lauf steht gleich wieder da, ohne Anfrage.
+    fn recall_update(&mut self, cx: &mut Context<Self>) {
+        let port = self.updates.port.clone();
+        let work = cx.background_spawn(async move { port.remembered() });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |shell, cx| {
+                match result {
+                    Ok(Some(offer)) => {
+                        let skipped = shell.prefs.update_skipped();
+                        shell.updates.flow.remembered(offer, skipped.as_deref());
+                    }
+                    Ok(None) => {}
+                    Err(error) => shell.report_update_error(&error, true),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Ob es Befehle zum Suchen gibt.
@@ -209,6 +234,10 @@ impl Shell {
             }
             Outcome::Failed(error) => {
                 self.status = None;
+                // Von selbst nur einmal je Version.
+                if !manual && let UpdateError::ManualInstall(version) = &error {
+                    self.prefs.set_update_skipped(version);
+                }
                 self.report_update_error(&error, !manual);
             }
             _ => {}

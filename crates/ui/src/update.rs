@@ -108,6 +108,8 @@ pub enum UpdateError {
     ReadOnly,
     /// Ein benötigtes Programm fehlt.
     MissingTool(String),
+    /// Diese Version muss einmal von Hand installiert werden.
+    ManualInstall(String),
     /// Alles andere, als deutscher Satz.
     Other(String),
 }
@@ -117,6 +119,7 @@ impl UpdateError {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Signature => "Update verworfen: Signatur ungültig",
+            Self::ManualInstall(_) => "Bitte einmal von Hand installieren",
             _ => "Update nicht möglich",
         }
     }
@@ -143,6 +146,11 @@ impl UpdateError {
             Self::MissingTool(name) => {
                 format!("Das Programm „{name}“ fehlt. Installiere es und versuche es noch einmal.")
             }
+            Self::ManualInstall(version) => format!(
+                "Version {version} lässt sich nicht aus Arpeo heraus installieren. Lade sie von \
+                 https://github.com/jona1502/arpeo_daw/releases, entpacke sie und führe \
+                 install.sh aus. Projekte und Einstellungen bleiben erhalten."
+            ),
             Self::Other(text) => text.clone(),
         }
     }
@@ -156,6 +164,10 @@ pub trait Updater: Send + Sync {
     fn current_version(&self) -> String;
     /// Das Projektformat, das die laufende Version schreibt.
     fn project_format(&self) -> u32;
+    /// Das Angebot aus einem früheren Lauf, ohne Anfrage ans Netz und frisch geprüft.
+    fn remembered(&self) -> Result<Option<Offer>, UpdateError> {
+        Ok(None)
+    }
     /// Fragt nach einer neueren Version.
     fn check(&self) -> Result<Option<Offer>, UpdateError>;
     /// Lädt und prüft `offer`, meldet den Fortschritt und beachtet den Abbruch.
@@ -372,6 +384,13 @@ impl UpdateFlow {
         self.check.is_some()
     }
 
+    /// Das gemerkte Angebot vom letzten Lauf. Gilt nur, solange noch nichts bekannt ist.
+    pub fn remembered(&mut self, offer: Offer, skipped: Option<&str>) {
+        if self.phase == Phase::Idle && skipped != Some(offer.version.as_str()) {
+            self.phase = Phase::Available(offer);
+        }
+    }
+
     /// Beginnt eine Suche. `false`, wenn keine nötig ist: es läuft schon eine (ein Klick des
     /// Nutzers gilt dann für sie) oder eine Version wird geladen oder liegt bereit.
     pub fn start_check(&mut self, manual: bool) -> bool {
@@ -416,7 +435,12 @@ impl UpdateFlow {
                     Outcome::Silent
                 }
             }
-            Err(error) if manual || error == UpdateError::Signature => Outcome::Failed(error),
+            Err(error) if manual => Outcome::Failed(error),
+            // Von selbst gemeldet wird nur, was der Nutzer wissen muss.
+            Err(UpdateError::Signature) => Outcome::Failed(UpdateError::Signature),
+            Err(UpdateError::ManualInstall(version)) if skipped != Some(version.as_str()) => {
+                Outcome::Failed(UpdateError::ManualInstall(version))
+            }
             Err(_) => Outcome::Silent,
         }
     }
