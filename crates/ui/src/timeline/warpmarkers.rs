@@ -405,8 +405,18 @@ pub fn slid(clip: &Clip, by: i64) -> Clip {
     if let (ClipContent::Audio { markers, .. }, ClipContent::Audio { markers: new, .. }) =
         (&mut out.content, moved.content)
     {
+        // `offset` bleibt die Stelle im Material am Anfang des Inhalts, in Ticks der Datei.
+        let start = |m: &[WarpMarker]| source_at_tick(m, 0.0);
+        let ratio = match (start(markers), start(&new)) {
+            (Some(old), Some(new)) if old > 0.0 => Some(new.max(0.0) / old),
+            _ => None,
+        };
+        out.offset = match ratio {
+            // `as` sättigt.
+            Some(ratio) => Tick((clip.offset.0 as f64 * ratio).round() as u64),
+            None => Tick(clip.offset.0.saturating_add_signed(by.saturating_neg())),
+        };
         *markers = new;
-        out.offset = Tick(clip.offset.0.saturating_add_signed(by.saturating_neg()));
     }
     out
 }
