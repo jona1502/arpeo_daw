@@ -128,6 +128,10 @@ pub struct TimelineInput {
     pub previews: Vec<Preview>,
     /// Rahmen der Rahmenauswahl, lokal zur Zeitleiste.
     pub marquee: Option<Rect>,
+    /// Flächen des Zeitbereichs (ADR 0084), je Spurzeile.
+    pub time_range: Vec<Rect>,
+    /// Flächen am Ziel, während der Zeitbereich verschoben wird.
+    pub time_range_ghost: Vec<Rect>,
     /// Clips, die der laufende Radierzug berührt hat, sie werden rot hervorgehoben.
     pub erasing: Vec<ClipId>,
     /// Schnittlinie der Schere unter dem Zeiger.
@@ -330,6 +334,7 @@ fn paint_timeline(
         |window| {
             paint_rows(input, &viewport, peaks, &frame, window, cx);
             paint_loop_shade(input, &viewport, &frame, window);
+            paint_time_range(input, &frame, window);
             paint_tool_overlays(input, &frame, window);
         },
     );
@@ -1656,6 +1661,35 @@ fn paint_tool_overlays(input: &TimelineInput, frame: &Frame, window: &mut Window
         window.paint_quad(fill(
             frame.bounds(Rect::new(x, cut.y, CUT_LINE_W, cut.h)),
             hsla(input.theme.playhead),
+        ));
+    }
+}
+
+/// Deckkraft der Füllung des Zeitbereichs und Breite seiner Ränder.
+const RANGE_FILL_ALPHA: f32 = 0.24;
+const RANGE_EDGE_W: f32 = 2.0;
+
+/// Der Zeitbereich (Füllung und Ränder in der Akzentfarbe) und beim Verschieben sein Ziel als
+/// Umriss.
+fn paint_time_range(input: &TimelineInput, frame: &Frame, window: &mut Window) {
+    let accent = hsla(input.theme.accent);
+    for r in &input.time_range {
+        window.paint_quad(fill(frame.bounds(*r), accent.opacity(RANGE_FILL_ALPHA)));
+        for x in [r.x, r.right() - RANGE_EDGE_W] {
+            window.paint_quad(fill(
+                frame.bounds(Rect::new(x, r.y, RANGE_EDGE_W, r.h)),
+                accent,
+            ));
+        }
+    }
+    for r in &input.time_range_ghost {
+        window.paint_quad(quad(
+            frame.bounds(*r),
+            Corners::all(px(0.0)),
+            accent.opacity(MARQUEE_FILL_ALPHA),
+            Edges::all(px(RANGE_EDGE_W)),
+            accent,
+            BorderStyle::Dashed,
         ));
     }
 }

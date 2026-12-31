@@ -841,6 +841,8 @@ mod record_input_tests;
 mod stems_tests;
 #[cfg(test)]
 mod takes_tests;
+#[cfg(test)]
+mod timerange_tests;
 mod tune;
 #[cfg(test)]
 mod voice_pad_tests;

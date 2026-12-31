@@ -172,6 +172,11 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             ("S", "Gewählten Clip am Abspielkopf teilen"),
             ("E", "Radierer wählen"),
+            (
+                "R",
+                "Werkzeug Zeitbereich wählen (Entf, Strg+C, Strg+X, Strg+D und S gelten dann dem Bereich)",
+            ),
+            ("Umschalt+L", "Zeitbereich als Schleife"),
             ("L", "Schleife ein oder aus"),
             ("F", "Mitlaufen mit dem Abspielkopf ein oder aus"),
             ("Z", "Gewählte Clips zeigen"),
@@ -367,6 +372,10 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             (
                 "Ziehen mit dem Rahmenwerkzeug",
                 "Rahmen aufziehen, auch von einem Clip aus",
+            ),
+            (
+                "Ziehen mit dem Werkzeug Zeitbereich",
+                "Bereich über Spuren wählen (Umschalt erweitert), an den Rändern nachziehen, innen verschieben (Strg kopiert)",
             ),
             (
                 "Klick oder Ziehen mit dem Radierer",
