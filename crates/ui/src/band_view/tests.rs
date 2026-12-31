@@ -1,6 +1,5 @@
 use super::*;
-use crate::fx_params::{Control, FxKind, FxParam};
-use crate::widgets::knob::{KnobSpec, Mapping, Unit};
+use crate::fx_params::{FxKind, FxParam};
 
 const W: f32 = 880.0;
 const H: f32 = 220.0;
@@ -24,82 +23,19 @@ fn layout() -> BandLayout {
     BandLayout::of(kind()).expect("Beschreibung")
 }
 
-/// Die Regler von Multi 6 nach dem Plan: Multi 4, dann die freien Bänder 5 und 6 und je Band ein
-/// Schalter "Extern".
-pub(crate) fn six_band_params() -> Vec<FxParam> {
-    let knob = |name, min, max, default, mapping, unit| FxParam {
-        name,
-        control: Control::Knob(KnobSpec::new(min, max, default, mapping, unit)),
-    };
-    let toggle = |name| FxParam {
-        name,
-        control: Control::Toggle { default: false },
-    };
-    let mut all = params();
-    for (names, freq, q) in [
-        (
-            [
-                "5 Freq",
-                "5 Q",
-                "5 Schwelle",
-                "5 Bereich",
-                "5 Gain",
-                "5 Attack",
-                "5 Release",
-                "5 Ratio",
-                "5 Knie",
-                "5 Solo",
-                "5 Bypass",
-            ],
-            250.0,
-            1.0,
-        ),
-        (
-            [
-                "6 Freq",
-                "6 Q",
-                "6 Schwelle",
-                "6 Bereich",
-                "6 Gain",
-                "6 Attack",
-                "6 Release",
-                "6 Ratio",
-                "6 Knie",
-                "6 Solo",
-                "6 Bypass",
-            ],
-            4000.0,
-            1.4,
-        ),
-    ] {
-        use Mapping::{Linear, Log};
-        all.extend([
-            knob(names[0], 20.0, 20_000.0, freq, Log, Unit::Hz),
-            knob(names[1], 0.3, 10.0, q, Log, Unit::None),
-            knob(names[2], -60.0, 0.0, -24.0, Linear, Unit::Db),
-            knob(names[3], -60.0, 24.0, 0.0, Linear, Unit::Db),
-            knob(names[4], -12.0, 12.0, 0.0, Linear, Unit::Db),
-            knob(names[5], 0.5, 500.0, 8.0, Log, Unit::Ms),
-            knob(names[6], 5.0, 5000.0, 120.0, Log, Unit::Ms),
-            knob(names[7], 1.0, 20.0, 2.0, Log, Unit::None),
-            knob(names[8], 0.0, 24.0, 6.0, Linear, Unit::Db),
-            toggle(names[9]),
-            toggle(names[10]),
-        ]);
-    }
-    all.extend(
-        [
-            "1 Extern", "2 Extern", "3 Extern", "4 Extern", "5 Extern", "6 Extern",
-        ]
-        .map(toggle),
-    );
-    all
+fn six_kind() -> FxKind {
+    FxKind::from_name("Multi 6").expect("Multi 6")
 }
 
-pub(crate) fn six_band_layout() -> BandLayout {
-    let params = six_band_params();
-    let names: Vec<&str> = params.iter().map(|p| p.name).collect();
-    BandLayout::new(BandSpec { split: 4, free: 2 }, &names).expect("sechs Bänder")
+fn six_band_params() -> Vec<FxParam> {
+    let kind = six_kind();
+    (0..kind.param_count())
+        .filter_map(|i| kind.param(i))
+        .collect()
+}
+
+fn six_band_layout() -> BandLayout {
+    BandLayout::of(six_kind()).expect("sechs Bänder")
 }
 
 fn near(a: f32, b: f32, tol: f32) -> bool {
@@ -125,7 +61,7 @@ fn multi_4_is_described_as_four_split_bands() {
 }
 
 #[test]
-fn a_description_for_six_bands_adds_two_free_ones() {
+fn multi_6_is_described_as_four_split_and_two_free_bands() {
     let l = six_band_layout();
     assert_eq!(l.splits, [0, 1, 2]);
     assert_eq!(l.bands.len(), 6);
@@ -333,13 +269,16 @@ fn the_total_curve_shows_the_band_gain_and_adds_up_to_flat() {
     let gains = [12.0, 0.0, 0.0, 0.0];
     assert!(near(s.response_db(&gains, 25.0, 48_000.0), 12.0, 0.2));
     assert!(s.response_db(&gains, 4000.0, 48_000.0).abs() < 0.2);
-    // Ein freies Band wirkt als Glocke an seiner Frequenz.
+    // Ein freies Band wirkt als Glocke an seiner Frequenz, so breit wie sein Bandpass in der
+    // Engine.
     let p = six_band_params();
     let v = defaults(&p);
     let l = six_band_layout();
     let s = Scene::new(&l, &v);
     let gains = [0.0, 0.0, 0.0, 0.0, -6.0, 0.0];
     assert!(near(s.response_db(&gains, 250.0, 48_000.0), -6.0, 0.1));
+    // Eine Oktave daneben bei Güte 1.
+    assert!(near(s.response_db(&gains, 500.0, 48_000.0), -1.14, 0.05));
     assert!(s.response_db(&gains, 8000.0, 48_000.0).abs() < 0.1);
 }
 

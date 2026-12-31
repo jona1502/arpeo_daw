@@ -12,12 +12,10 @@ use rustdaw_model::Slot;
 
 use super::*;
 use crate::band_view::Handle;
-use crate::band_view::tests::{six_band_layout, six_band_params};
 use crate::link::{BandLevel, BandLevels, RecordingLink};
 use crate::midi_learn::ControlTarget;
 use crate::mock::demo_rows;
-use crate::popup::band_window::{BandEvent, BandWindow};
-use crate::widgets::knob::Knob;
+use crate::popup::band_window::BandWindow;
 
 /// Der kleinste Bildschirm, auf den das Fenster passen muss.
 const SCREEN: (f32, f32) = (1280.0, 720.0);
@@ -32,6 +30,11 @@ struct Setup<'a> {
 
 /// Multi 4 im ersten Platz der ersten Spur, sein Fenster offen in der erweiterten Ansicht.
 fn setup(cx: &mut TestAppContext) -> Setup<'_> {
+    setup_with(cx, "Multi 4")
+}
+
+/// Wie [`setup`] mit dem Effekt `effect`.
+fn setup_with<'a>(cx: &'a mut TestAppContext, effect: &'static str) -> Setup<'a> {
     cx.update(|cx| cx.bind_keys(crate::global_key_bindings()));
     let probe = RecordingLink::new();
     let link = Box::new(probe.clone());
@@ -45,7 +48,7 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
                     track.inserts = std::array::from_fn(|_| Slot::Empty);
                     track.lanes.clear();
                 }
-                project.tracks[0].inserts[0] = Slot::built_in("Multi 4");
+                project.tracks[0].inserts[0] = Slot::built_in(effect);
                 project.tracks[0].id
             })
         });
@@ -61,7 +64,7 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
         shell,
         probe,
         key,
-        kind: FxKind::from_name("Multi 4").unwrap(),
+        kind: FxKind::from_name(effect).unwrap(),
         cx,
     }
 }
@@ -532,116 +535,116 @@ fn the_analyzer_listens_to_the_slot_only_while_the_graph_is_shown(cx: &mut TestA
     assert_eq!(s.probe.analyzers().last(), Some(&None));
 }
 
+/// Index des Reglers `knob` (0 Frequenz bis 10 Bypass) im freien Band `band` (0 ist F1).
+fn free(band: usize, knob: usize) -> usize {
+    43 + 11 * band + knob
+}
+
 #[gpui::test]
-fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
-    let events: Rc<RefCell<Vec<BandEvent>>> = Rc::default();
-    let params = six_band_params();
-    let values: Vec<f32> = params.iter().map(|p| p.default_value()).collect();
-    let (view, cx) = cx.add_window_view(|_, cx| {
-        let theme = crate::theme::Theme::dark();
-        // Wie im Effektfenster tragen die Regler ihre Kennung.
-        let knobs = params
-            .iter()
-            .enumerate()
-            .map(|(i, p)| match p.control {
-                crate::fx_params::Control::Knob(spec) => Some(cx.new(|_| {
-                    let mut knob = Knob::new(spec, p.name, theme);
-                    knob.set_typable(i);
-                    knob
-                })),
-                _ => None,
-            })
-            .collect();
-        BandWindow::new(theme, six_band_layout(), params.clone(), &values, knobs, cx)
-    });
-    cx.simulate_resize(gpui::size(px(SCREEN.0), px(SCREEN.1)));
-    let heard = events.clone();
-    let _watch = cx.update(|_, cx| {
-        cx.subscribe(&view, move |_, event: &BandEvent, _| {
-            heard.borrow_mut().push(*event);
-        })
-    });
-    cx.run_until_parked();
-    let root = cx.debug_bounds("band-window").expect("Fenster");
-    let (window_w, window_h) = crate::popup::band_window::window_size(6);
+fn multi_6_shows_all_six_bands_on_a_small_screen(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, "Multi 6");
+    let root = s.bounds("band-window");
     assert!(
-        window_w <= 1240.0 && window_h <= 602.0,
-        "{window_w} x {window_h}"
+        root.left() >= px(0.0) && root.right() <= px(SCREEN.0),
+        "{root:?}"
     );
-    assert!(root.size.width <= px(1210.0));
-    for column in ["band-col-0", "band-col-4", "band-col-5"] {
-        let b = cx.debug_bounds(column).expect(column);
-        assert!(b.right() <= root.right(), "{column}");
-        // Als Wurzel füllt die Ansicht das Fenster, die Spalten enden weit darüber.
-        assert!(
-            b.bottom() - root.top() <= px(602.0 - 92.0),
-            "{column}: {b:?}"
-        );
+    assert!(s.bounds("effect-remove").bottom() <= px(SCREEN.1));
+    let (w, h) = crate::popup::effect_logic::window_size(Some(s.kind));
+    assert!(w <= 1240.0 && h <= 602.0, "{w} x {h}");
+    for band in 0..6 {
+        let column = s.bounds(name(format!("band-col-{band}")));
+        assert!(column.right() <= root.right() && column.bottom() <= root.bottom());
+        let knobs: Vec<usize> = if band < 4 {
+            (0..7).map(|knob| param(band, knob)).collect()
+        } else {
+            (0..9).map(|knob| free(band - 4, knob)).collect()
+        };
+        for index in knobs {
+            let what = name(format!("knob-{index}"));
+            let b = s.bounds(what);
+            assert!(
+                b.left() >= column.left() && b.right() <= column.right(),
+                "{what}"
+            );
+            assert!(b.bottom() <= column.bottom(), "{what}");
+        }
+        for switch in ["band-extern", "band-solo", "band-bypass"] {
+            let b = s.bounds(name(format!("{switch}-{band}")));
+            assert!(
+                b.left() >= column.left() && b.right() <= column.right(),
+                "{switch}"
+            );
+            assert!(b.size.width >= px(22.0) && b.size.height >= px(22.0));
+        }
     }
-    // Die freien Bänder zeigen Frequenz und Güte als Zahlen zum Stellen.
-    let column = cx.debug_bounds("band-col-5").unwrap();
-    for what in ["knob-54", "knob-55", "knob-58", "knob-59"] {
-        let b = cx.debug_bounds(what).expect(what);
-        assert!(
-            b.left() >= column.left() && b.right() <= column.right(),
-            "{what}"
-        );
-    }
-    let at = column.origin + point(px(30.0), px(10.0));
-    cx.simulate_click(at, Modifiers::default());
-    cx.run_until_parked();
-    assert_eq!(view.read_with(cx, |w, _| w.selected()), 5);
-    // Der Knoten des ersten freien Bandes führt Frequenz und Gain.
-    let node = view
-        .read_with(cx, |w, _| w.handle_point(Handle::Node(4)))
-        .expect("Knoten");
-    let none = Modifiers::default();
-    cx.simulate_mouse_down(node, MouseButton::Left, none);
-    cx.run_until_parked();
-    let to = node + point(px(60.0), px(-20.0));
-    cx.simulate_mouse_move(to, MouseButton::Left, none);
-    cx.simulate_mouse_up(to, MouseButton::Left, none);
-    cx.run_until_parked();
-    let changed: Vec<usize> = events
-        .borrow()
-        .iter()
-        .filter_map(|e| match *e {
-            BandEvent::Param { index, .. } => Some(index),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(changed, [43, 47]);
-    // Mausrad und Alt stellen am Knoten die Güte.
-    events.borrow_mut().clear();
-    let node = view
-        .read_with(cx, |w, _| w.handle_point(Handle::Node(4)))
-        .expect("Knoten");
-    cx.simulate_event(ScrollEvent {
+}
+
+#[gpui::test]
+fn the_free_bands_of_multi_6_work_in_one_step_each(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, "Multi 6");
+    // Ein Regler des zweiten freien Bandes.
+    let at = s.bounds(name(format!("knob-{}", free(1, 4)))).center();
+    s.drag(at, 0.0, -30.0);
+    assert!(s.value(free(1, 4)) > 0.0);
+    assert_eq!((s.steps(), s.selected()), (1, 5));
+    // Der Knoten des ersten führt Frequenz und Gain.
+    let node = s.handle(Handle::Node(4));
+    s.drag(node, 60.0, -20.0);
+    assert!(s.value(free(0, 0)) > 250.0 && s.value(free(0, 4)) > 0.0);
+    assert_eq!((s.steps(), s.selected()), (2, 4));
+    // Extern von F1.
+    s.click("band-extern-4");
+    assert_eq!(s.value(69), 1.0);
+    assert_eq!(s.steps(), 3);
+    // Die gemeinsame Schwelle führt alle sechs.
+    let at = s.bounds("knob-all-threshold").center();
+    let before = (s.value(3), s.value(free(1, 2)));
+    s.drag(at, 0.0, -10.0);
+    assert!(s.value(3) > before.0 && s.value(free(1, 2)) > before.1);
+    assert_eq!(s.steps(), 4);
+}
+
+#[gpui::test]
+fn the_width_of_a_free_band_follows_wheel_and_alt_on_its_node(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, "Multi 6");
+    let node = s.handle(Handle::Node(4));
+    s.cx.simulate_event(ScrollEvent {
         position: node,
         delta: ScrollDelta::Lines(point(0.0, 1.0)),
         ..ScrollEvent::default()
     });
+    s.cx.run_until_parked();
+    let wheeled = s.value(free(0, 1));
+    assert!(wheeled > 1.0, "{wheeled}");
     let alt = Modifiers {
         alt: true,
         ..Modifiers::default()
     };
-    cx.simulate_mouse_down(node, MouseButton::Left, alt);
-    cx.run_until_parked();
+    let node = s.handle(Handle::Node(4));
+    s.cx.simulate_mouse_down(node, MouseButton::Left, alt);
+    s.cx.run_until_parked();
     let to = node + point(px(0.0), px(-30.0));
-    cx.simulate_mouse_move(to, MouseButton::Left, alt);
-    cx.simulate_mouse_up(to, MouseButton::Left, alt);
-    cx.run_until_parked();
-    let q: Vec<f32> = events
-        .borrow()
-        .iter()
-        .map(|e| match *e {
-            BandEvent::Param { index, value } => {
-                assert_eq!(index, 44);
-                value
-            }
-            BandEvent::Menu { .. } => panic!("kein Menü"),
-        })
-        .collect();
-    assert_eq!(q.len(), 2, "{q:?}");
-    assert!(q[0] > 1.0 && q[1] > q[0], "{q:?}");
+    s.cx.simulate_mouse_move(to, MouseButton::Left, alt);
+    s.cx.simulate_mouse_up(to, MouseButton::Left, alt);
+    s.cx.run_until_parked();
+    assert!(s.value(free(0, 1)) > wheeled);
+    assert_eq!(s.value(free(0, 0)), 250.0);
+}
+
+#[gpui::test]
+fn the_six_readings_reach_the_window(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, "Multi 6");
+    let mut levels = BandLevels {
+        len: 6,
+        ..BandLevels::default()
+    };
+    levels.bands[5] = BandLevel {
+        change_db: -3.0,
+        level_db: -9.0,
+    };
+    s.probe.set_bands(s.key, levels);
+    s.shell.update(s.cx, |shell, cx| shell.tick(cx));
+    s.cx.run_until_parked();
+    let window = s.window();
+    assert_eq!(window.read_with(s.cx, |w, _| w.levels()), Some(levels));
 }
