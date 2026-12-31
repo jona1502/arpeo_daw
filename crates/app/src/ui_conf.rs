@@ -1446,6 +1446,24 @@ mod tests {
     }
 
     #[test]
+    fn the_update_settings_round_trip() {
+        for on in [true, false] {
+            let conf = UiConf {
+                update_check: Some(on),
+                update_checked: Some(1_700_000_000),
+                update_skip: Some("0.2.0".to_owned()),
+                ..UiConf::default()
+            };
+            let loaded = parse(&render(&conf));
+            assert_eq!((loaded.conf, loaded.warnings.len()), (conf, 0));
+        }
+        let empty = parse("update_check=\nupdate_checked=\nupdate_skip=\n");
+        assert_eq!((empty.conf, empty.warnings.len()), (UiConf::default(), 0));
+        assert_eq!(parse("update_check=halb\n").warnings.len(), 1);
+        assert_eq!(parse("update_checked=gestern\n").warnings.len(), 1);
+    }
+
+    #[test]
     fn hearing_notes_round_trips() {
         for on in [true, false] {
             let conf = UiConf {

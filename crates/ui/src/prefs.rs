@@ -400,6 +400,20 @@ mod tests {
     }
 
     #[test]
+    fn memory_preferences_keep_the_update_settings() {
+        let prefs = MemoryPreferences::default();
+        assert_eq!(prefs.update_check(), None, "noch nie gefragt");
+        assert_eq!(prefs.update_checked_at(), None);
+        assert_eq!(prefs.update_skipped(), None);
+        prefs.set_update_check(false);
+        prefs.set_update_checked_at(1_700_000_000);
+        prefs.set_update_skipped("0.2.0");
+        assert_eq!(prefs.update_check(), Some(false));
+        assert_eq!(prefs.update_checked_at(), Some(1_700_000_000));
+        assert_eq!(prefs.update_skipped().as_deref(), Some("0.2.0"));
+    }
+
+    #[test]
     fn memory_preferences_ignore_snap_off_as_default_grid() {
         let prefs = MemoryPreferences::default();
         prefs.set_default_grid(Snap::Bar);
