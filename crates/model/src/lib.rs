@@ -27,6 +27,7 @@ mod frozen;
 mod id;
 mod input;
 mod instrument;
+mod layer;
 mod marker;
 mod pad;
 mod param;
