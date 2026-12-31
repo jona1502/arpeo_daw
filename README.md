@@ -34,6 +34,10 @@ cd packaging/arch && makepkg -si
 
 Das Paket bringt `arpeo`, den Plugin Scanner, den Plugin Host und einen Eintrag im Startmenü mit.
 
+## Release vorbereiten
+
+`packaging/bundle.sh` baut das Archiv für andere Rechner. Der Workflow „Release“ (von Hand auf `main` starten, Version wie in `Cargo.toml`, Text aus `packaging/notes`) baut es in der CI und legt einen Entwurf an. Öffentlich wird er erst mit „Publish release“ auf GitHub.
+
 ## Plugins
 
 Arpeo lädt Plugins in den Formaten CLAP, LV2 und VST3, Effekte und Instrumente. Gesucht wird für CLAP in `$CLAP_PATH`, `~/.clap`, `/usr/lib/clap` und `/usr/local/lib/clap`, für LV2 in `$LV2_PATH`, `~/.lv2`, `/usr/lib/lv2` und `/usr/local/lib/lv2`, für VST3 in `$VST3_PATH`, `~/.vst3`, `/usr/lib/vst3` und `/usr/local/lib/vst3`. Weitere Ordner stehen in den Einstellungen unter "Plugins". Die Suche läuft bei jedem Start im Hintergrund. Gefundene Plugins stehen in jedem Menü eines Insert Platzes und links im Browser, Instrumente nur auf MIDI Spuren.
