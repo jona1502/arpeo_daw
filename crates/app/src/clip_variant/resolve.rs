@@ -134,8 +134,9 @@ pub struct LiveVariants {
     pending: HashSet<Key>,
     failed: HashSet<Key>,
     worker: Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)>,
-    /// Was jeder Clip zuletzt gespielt hat: Quelle und Fassung.
-    last: HashMap<ClipId, (AssetId, Variant)>,
+    /// Was jeder Clip zuletzt gespielt hat: Datei und Fassung. Die Datei, weil sich Kennungen
+    /// nach einem Wechsel des Projekts wiederholen.
+    last: HashMap<ClipId, (PathBuf, Variant)>,
     /// Die Quellen der fertigen Fassungen aus dem letzten [`LiveVariants::sources`].
     current: Vec<AssetSource>,
 }
@@ -165,15 +166,15 @@ impl LiveVariants {
             let Some((asset, variant)) = wanted(clip) else {
                 continue;
             };
-            let last = self.last.get(&clip.id).filter(|(a, _)| *a == asset);
-            for variant in variant.into_iter().chain(last.map(|(_, v)| *v)) {
+            let Some(source) = assets.iter().find(|a| a.id == asset) else {
+                continue;
+            };
+            let last = self.last_of(clip.id, &source.path);
+            for variant in variant.into_iter().chain(last) {
                 let id = self.ids.of(asset, variant);
                 if self.current.iter().any(|a| a.id == id) {
                     continue;
                 }
-                let Some(source) = assets.iter().find(|a| a.id == asset) else {
-                    continue;
-                };
                 if let Some(path) = self.path_of(&source.path, variant, rate) {
                     needed.push(path.clone());
                     self.current.push(copy_of(source, id, path));
@@ -182,6 +183,12 @@ impl LiveVariants {
         }
         super::tidy(needed);
         &self.current
+    }
+
+    /// Die zuletzt gespielte Fassung des Clips, wenn er noch dieselbe Datei hat.
+    fn last_of(&self, clip: ClipId, source: &Path) -> Option<Variant> {
+        let (path, variant) = self.last.get(&clip)?;
+        (path == source).then_some(*variant)
     }
 
     /// Die fertige Fassung, sonst `None` und ein Auftrag.
@@ -251,33 +258,30 @@ impl LiveVariants {
                 let Some((asset, variant)) = wanted(clip) else {
                     continue;
                 };
-                let last = self.last.get(&clip.id).filter(|(a, _)| *a == asset);
-                let last = last.map(|(_, v)| *v);
-                if variant.is_none() && last.is_none() {
+                if variant.is_none() {
+                    self.last.remove(&clip.id);
                     continue;
                 }
+                let Some(source) = assets.iter().find(|a| a.id == asset) else {
+                    continue;
+                };
+                let last = self.last_of(clip.id, &source.path);
                 let mut ready = |v: Variant| {
                     let id = self.ids.of(asset, v);
                     (self.current.iter().any(|a| a.id == id) && loaded(id)).then_some(id)
                 };
-                let (play, id) = match variant {
-                    None => {
-                        self.last.remove(&clip.id);
-                        continue;
-                    }
-                    Some(want) => match ready(want) {
-                        Some(id) => (Some(want), Some(id)),
-                        None => match last.and_then(|v| ready(v).map(|id| (v, id))) {
-                            Some((old, id)) => (Some(old), Some(id)),
-                            None => (None, None),
-                        },
-                    },
+                // Die gewünschte Fassung, sonst die von eben, sonst die Datei selbst.
+                let found = variant
+                    .into_iter()
+                    .chain(last)
+                    .find_map(|v| ready(v).map(|id| (v, id)));
+                let (play, id) = match found {
+                    Some((v, id)) => (Some(v), Some(id)),
+                    None => (None, None),
                 };
                 let mut clip_out = clip.clone();
                 // Rückwärts erst umgeschaltet, die Fassung fehlt noch: zurückrechnen.
-                if variant.is_some_and(|v| v.reversed) != play.is_some_and(|v| v.reversed)
-                    && let Some(source) = assets.iter().find(|a| a.id == asset)
-                {
+                if variant.is_some_and(|v| v.reversed) != play.is_some_and(|v| v.reversed) {
                     let file = FileLength::new(
                         source.nominal_ticks,
                         source.duration_seconds,
@@ -287,7 +291,7 @@ impl LiveVariants {
                 }
                 point_at(&mut clip_out, id.unwrap_or(asset));
                 if let Some(play) = play {
-                    self.last.insert(clip.id, (asset, play));
+                    self.last.insert(clip.id, (source.path.clone(), play));
                 }
                 if let Some(slot) = out
                     .to_mut()
