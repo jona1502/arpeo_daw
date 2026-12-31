@@ -1,6 +1,6 @@
-//! Gerechnete Fassungen für Rückwärts und Tonhöhe (ADR 0088).
+//! Gerechnete Fassungen für Rückwärts und Tonhöhe (ADR 0088) und Warp Marker (ADR 0090).
 //!
-//! Eine Fassung ist die ganze Quelle, rückwärts, verschoben oder beides, als 32 Bit Float WAV in
+//! Eine Fassung ist die ganze Quelle, rückwärts, verschoben, gewarpt oder alles, als 32 Bit Float WAV in
 //! der Rate der Engine. Die Engine spielt sie wie jede andere Datei, lange auch als Strom. Der
 //! Name folgt aus Quelle, Fassung und Rate: eine vorhandene Datei wird wieder benutzt. Die Quelle
 //! wird nur gelesen.
@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use rustdaw_dsp::pitchshift::{self, Quality};
+use rustdaw_dsp::warpstretch::{self, Anchor};
 use rustdaw_model::WarpQuality;
 use rustdaw_ui::song::pitch::Variant;
 
@@ -46,13 +47,16 @@ pub fn path_in(dir: &Path, source: &Path, variant: Variant, rate: u32) -> Result
         .map_or(0, |d| d.as_nanos());
     let full = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let beats = variant.quality == WarpQuality::Beats;
-    let key = format!(
+    let mut key = format!(
         "{VERSION}|{}|{}|{changed}|{rate}|{}|{}|{beats}",
         full.display(),
         meta.len(),
         variant.reversed,
         variant.cents,
     );
+    if let Some(curve) = &variant.warp {
+        key.push_str(&format!("|{:?}", curve.points()));
+    }
     // FNV-1a, über Läufe und Versionen stabil.
     let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
@@ -73,6 +77,9 @@ pub fn path_in(dir: &Path, source: &Path, variant: Variant, rate: u32) -> Result
     }
     if variant.cents != 0 {
         name.push_str(&format!("-{:+}ct", variant.cents));
+    }
+    if variant.warp.is_some() {
+        name.push_str("-warp");
     }
     Ok(dir.join(format!("{name}-{hash:016x}.wav")))
 }
@@ -115,7 +122,7 @@ impl Drop for Turn {
 pub fn ensure(dir: &Path, source: &Path, variant: Variant, rate: u32) -> Result<PathBuf, String> {
     // Die Quelle ist oft selbst eine gerechnete Datei, kein Aufräumen darf sie wegnehmen.
     let _held = stretch_refs::hold([source.to_path_buf()]);
-    let path = path_in(dir, source, variant, rate)?;
+    let path = path_in(dir, source, variant.clone(), rate)?;
     remember(&path);
     let _turn = Turn::take(&path);
     if path.is_file() {
@@ -124,7 +131,7 @@ pub fn ensure(dir: &Path, source: &Path, variant: Variant, rate: u32) -> Result<
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // Erst daneben schreiben: eine Datei unter dem richtigen Namen ist immer vollständig.
     let part = path.with_extension(format!("{}.part", std::process::id()));
-    let written = write(source, variant, rate, &part)
+    let written = write(source, &variant, rate, &part)
         .and_then(|()| std::fs::rename(&part, &path).map_err(|e| e.to_string()));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&part);
@@ -134,9 +141,9 @@ pub fn ensure(dir: &Path, source: &Path, variant: Variant, rate: u32) -> Result<
     Ok(path)
 }
 
-/// Rechnet die Fassung und schreibt sie nach `to`. Erst umdrehen, dann verschieben. Ein
-/// Nachfolger für Warp Marker dehnt hier stückweise, bevor [`pitchshift::shift`] läuft.
-fn write(source: &Path, variant: Variant, rate: u32, to: &Path) -> Result<(), String> {
+/// Rechnet die Fassung und schreibt sie nach `to`. Erst umdrehen, dann verschieben oder, mit
+/// Warp Markern, beides in einem Gang dehnen.
+fn write(source: &Path, variant: &Variant, rate: u32, to: &Path) -> Result<(), String> {
     let mono = stretch_file::wav_format(source).is_some_and(|(_, channels)| channels == 1);
     let audio = rustdaw_io::load_audio(source, rate).map_err(|e| e.to_string())?;
     let (mut left, mut right) = (audio.left, audio.right);
@@ -144,13 +151,33 @@ fn write(source: &Path, variant: Variant, rate: u32, to: &Path) -> Result<(), St
         left.reverse();
         right.reverse();
     }
-    if variant.cents != 0 {
+    if variant.cents != 0 || variant.warp.is_some() {
         let quality = match variant.quality {
             WarpQuality::Beats => Quality::Beats,
             WarpQuality::Tonal => Quality::Tonal,
         };
-        let shift = |input: &[f32], channels| {
-            pitchshift::shift(input, channels, rate as f32, variant.cents, 1.0, quality)
+        let anchors: Option<Vec<Anchor>> = variant.warp.as_ref().map(|curve| {
+            let frames = f64::from(rate) * 1e-6;
+            curve
+                .points()
+                .iter()
+                .map(|&(out, input)| Anchor {
+                    // `as` sättigt.
+                    out: (out as f64 * frames).round() as usize,
+                    input: input as f64 * frames,
+                })
+                .collect()
+        });
+        let shift = |input: &[f32], channels| match &anchors {
+            Some(anchors) => warpstretch::warp(
+                input,
+                channels,
+                rate as f32,
+                anchors,
+                variant.cents,
+                quality,
+            ),
+            None => pitchshift::shift(input, channels, rate as f32, variant.cents, 1.0, quality),
         };
         if mono {
             left = shift(&left, 1);

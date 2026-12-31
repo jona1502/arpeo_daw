@@ -165,6 +165,10 @@ fn a_pasted_clip_keeps_every_field() {
 #[test]
 fn a_tempo_change_retimes_loop_and_clip_automation() {
     let mut p = project();
+    // Mit Warp Markern bliebe alles in Ticks (ADR 0090), siehe den nächsten Test.
+    if let ClipContent::Audio { markers, .. } = &mut p.tracks[0].clips[0].content {
+        markers.clear();
+    }
     p.tempo_map = TempoMap::new(120.0, TimeSig::COMMON);
     let after_map = TempoMap::new(60.0, TimeSig::COMMON);
     let retime = Retimer::default()
@@ -177,6 +181,24 @@ fn a_tempo_change_retimes_loop_and_clip_automation() {
     assert_eq!(got.lanes[0].points[1].tick, Tick(960));
     retime.revert(&mut p);
     assert_eq!(p.tracks, before.tracks);
+}
+
+#[test]
+fn a_tempo_change_leaves_a_warped_clip_on_its_ticks() {
+    let mut p = project();
+    p.tempo_map = TempoMap::new(120.0, TimeSig::COMMON);
+    let before = p.tracks[0].clips[0].clone();
+    let after_map = TempoMap::new(60.0, TimeSig::COMMON);
+    let retime = Retimer::default()
+        .plan(&mut p, &AssetTable::new(), after_map)
+        .unwrap();
+    retime.apply(&mut p);
+    let got = &p.tracks[0].clips[0];
+    assert_eq!(
+        (got.length, got.loop_len, got.loop_phase),
+        (before.length, before.loop_len, before.loop_phase)
+    );
+    assert_eq!((&got.lanes, &got.content), (&before.lanes, &before.content));
 }
 
 #[test]

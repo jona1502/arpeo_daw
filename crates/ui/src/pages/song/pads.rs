@@ -48,6 +48,7 @@ fn edits_tracks(event: &TimelineEvent) -> bool {
             | TimelineEvent::NormalizeClips { .. }
             | TimelineEvent::JoinClips { .. }
             | TimelineEvent::BounceClips { .. }
+            | TimelineEvent::Warp(_)
     )
 }
 

@@ -54,6 +54,7 @@ impl TimelineView {
             || self.cancel_range_drag()
             || self.drag.cancel()
             || self.content_slip.take().is_some()
+            || self.warp_drag.take().is_some()
             || self.marquee.take().is_some()
             || self.eraser.take().is_some()
             || self.gain_drag.take().is_some()

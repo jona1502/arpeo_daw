@@ -112,3 +112,5 @@ mod take_feed;
 pub mod tempo_decode;
 pub mod tempo_ramp;
 pub mod ui_conf;
+#[cfg(all(test, feature = "gui"))]
+mod warp_render_tests;

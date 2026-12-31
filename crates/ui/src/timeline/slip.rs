@@ -12,6 +12,8 @@ use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick, TrackId};
 use super::edit::{
     ClipEditKind, ClipPlacement, DRAG_THRESHOLD_PX, Pointer, Preview, ReplaceClipEdit,
 };
+use super::warpmarkers::{slid, slide_limit};
+use crate::song::warp_curve::markers_of;
 
 /// Ein laufender Zug am Inhalt eines Clips.
 #[derive(Clone, Debug)]
@@ -23,6 +25,8 @@ pub struct ContentSlip {
     active: bool,
     index: usize,
     offset: Tick,
+    /// Mit Warp Markern wandern diese: um so viele Ticks nach rechts.
+    by: Option<i64>,
 }
 
 impl ContentSlip {
@@ -43,6 +47,7 @@ impl ContentSlip {
         Some(Self {
             track,
             offset: origin.offset,
+            by: markers_of(&origin).map(|_| 0),
             origin,
             index,
             grab_tick: if pointer.tick.is_finite() {
@@ -71,7 +76,17 @@ impl ContentSlip {
         }
         // Nach rechts wandert der Inhalt mit, der Offset wird kleiner. `as` sättigt.
         let delta = pointer.tick - self.grab_tick;
+        if let Some(by) = &mut self.by {
+            // `as` sättigt.
+            *by = (delta.round() as i64).min(slide_limit(&self.origin));
+        }
         self.offset = Tick((self.origin.offset.0 as f64 - delta).round().max(0.0) as u64);
+    }
+
+    /// Der gezogene Clip, wenn er Warp Marker hat: sie zeigen die Vorschau, nicht `offset`.
+    pub fn warped(&self) -> Option<Clip> {
+        let by = self.by?;
+        self.active.then(|| slid(&self.origin, by))
     }
 
     /// Die Vorschau, erst wenn die Schwelle überschritten ist.
@@ -90,7 +105,12 @@ impl ContentSlip {
     /// Beendet den Zug. Der Edit ersetzt den Clip an seinem Platz, `None` ohne echten Zug oder
     /// wenn der Offset gleich bleibt.
     pub fn finish(self) -> Option<ReplaceClipEdit> {
-        if !self.active || self.offset == self.origin.offset {
+        let slid = self.warped();
+        let same = match &slid {
+            Some(clip) => *clip == self.origin,
+            None => self.offset == self.origin.offset,
+        };
+        if !self.active || same {
             return None;
         }
         let before = ClipPlacement {
@@ -101,10 +121,10 @@ impl ContentSlip {
         Some(ReplaceClipEdit {
             kind: ClipEditKind::Slip,
             after: Some(ClipPlacement {
-                clip: Clip {
+                clip: slid.unwrap_or(Clip {
                     offset: self.offset,
                     ..self.origin
-                },
+                }),
                 ..before.clone()
             }),
             before: Some(before),

@@ -64,4 +64,5 @@ pub mod toolstrip;
 pub mod transients;
 pub mod view;
 pub mod viewport;
+pub mod warpmarkers;
 pub mod wave_cache;

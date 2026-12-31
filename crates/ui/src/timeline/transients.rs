@@ -24,7 +24,9 @@ use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of, sn
 use super::group::GroupClipEdit;
 use super::split::{ClipMenuItem, split_edit};
 use super::viewport::Snap;
+use super::warpmarkers::transient_ticks;
 use crate::history::Edit;
+use crate::song::warp_curve::markers_of;
 
 /// Reichweite des Einrastens an Einsätzen in Pixel.
 pub const MAGNET_PX: f32 = 8.0;
@@ -70,6 +72,10 @@ pub fn clip_transient_ticks(
     sample_rate: u32,
     frames: &[u64],
 ) -> Vec<Tick> {
+    if markers_of(clip).is_some() && sample_rate > 0 {
+        let rate = f64::from(sample_rate);
+        return transient_ticks(clip, frames.iter().map(|&f| f as f64 / rate));
+    }
     if clip.loop_len.is_none() {
         return span_ticks(project, clip, clock, sample_rate, frames);
     }
@@ -134,6 +140,13 @@ impl TransientMap {
         all.sort_unstable();
         all.dedup();
         Self { by_clip, all }
+    }
+
+    /// Dieselbe Karte, für die Clips in `clips` mit anderen Einsätzen.
+    pub fn replaced(&self, clips: HashMap<ClipId, Vec<Tick>>) -> Self {
+        let mut by_clip = self.by_clip.clone();
+        by_clip.extend(clips);
+        Self::from_clips(by_clip)
     }
 
     /// Die Einsätze von `clip`, leer wenn es keine gibt.

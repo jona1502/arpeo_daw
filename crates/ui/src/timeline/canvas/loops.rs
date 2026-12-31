@@ -6,6 +6,7 @@ use rustdaw_model::{Clip, ClipContent, Tick};
 
 use super::{Frame, hsla};
 use crate::design::CLIP_RADIUS;
+use crate::song::warp_curve::markers_of;
 use crate::theme::Theme;
 use crate::timeline::cliploop::passes;
 use crate::timeline::geometry::Rect;
@@ -37,8 +38,9 @@ pub(super) fn parts(clip: &Clip, rect: Rect, ppt: f64, view_w: f32) -> Vec<(Rect
                     ClipContent::Audio { .. } => clip.offset.saturating_add(pass.from),
                     ClipContent::Midi { .. } => clip.offset,
                 },
-                loop_len: None,
-                loop_phase: Tick::ZERO,
+                // Warp Marker stehen in Inhaltszeit: der Durchlauf behält seine Lage darin.
+                loop_len: markers_of(clip).and(clip.loop_len),
+                loop_phase: markers_of(clip).map_or(Tick::ZERO, |_| pass.from),
                 ..clip.clone()
             };
             Some((Rect::new(x, rect.y, w, rect.h), part))
