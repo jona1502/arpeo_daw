@@ -9,6 +9,7 @@ use rustdaw_model::{ClipContent, ClipId, PPQ, Project, TempoMap, Tick, TimeSig};
 
 use crate::history::{Commands, Edit, SetTempoEdit};
 use crate::song::import::AssetInfo;
+use crate::song::warp_curve::markers_of;
 use crate::tempo_detect::{BeatInfo, ClipBeats};
 use crate::timeline::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit};
 use crate::timeline::group::GroupClipEdit;
@@ -153,7 +154,8 @@ pub fn align_edit(
         let i = t.clips.iter().position(|c| c.id == clip)?;
         Some((t.id, i, t.clips.get(i)?))
     })?;
-    if !matches!(old.content, ClipContent::Audio { .. }) {
+    // Gewarpte Clips liegen schon über ihre Marker auf dem Takt.
+    if !matches!(old.content, ClipContent::Audio { .. }) || markers_of(old).is_some() {
         return None;
     }
     let bar = beats.bar_seconds;

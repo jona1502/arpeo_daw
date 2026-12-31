@@ -17,6 +17,7 @@ use rustdaw_model::{
 use crate::history::{Commands, Edit};
 use crate::history_size::{clip_heap, take_group_heap, tempo_map_heap};
 use crate::song::import::AssetTable;
+use crate::song::warp_curve::markers_of;
 
 /// Was sich an einem Clip oder Take ändert: beim Clip Länge, Offset, Ein und Ausblendung, beim
 /// Take Länge, Offset und Vorlauf.
@@ -368,12 +369,19 @@ impl Retimer {
             let end = clip.start.saturating_add(new_length);
             let end_seconds = new_map.tick_to_seconds(end);
             let out_start = new_map.seconds_to_tick(end_seconds - fade_out);
-            let new = [
-                new_length,
-                File::offset_ticks(file.as_ref(), new_map, offset),
-                ticks_from(new_map, clip.start, fade_in).min(new_length),
-                end.saturating_sub(out_start).min(new_length),
-            ];
+            let new_offset = File::offset_ticks(file.as_ref(), new_map, offset);
+            // Gewarpte Clips sind musikalisch: nur `offset` zählt in den neuen Ticks der Datei.
+            let warped = markers_of(clip).is_some();
+            let new = if warped {
+                [old[0], new_offset, old[2], old[3]]
+            } else {
+                [
+                    new_length,
+                    new_offset,
+                    ticks_from(new_map, clip.start, fade_in).min(new_length),
+                    end.saturating_sub(out_start).min(new_length),
+                ]
+            };
             let mut moved = clip.clone();
             set_ticks(&mut moved, new);
             let new = ticks_of(&moved.clamp_fades()).unwrap_or(new);
@@ -385,7 +393,9 @@ impl Retimer {
                     seconds: [length, offset, fade_in, fade_out],
                 },
             );
-            let inner = retimed_inner(clip, map, new_map);
+            let inner = (!warped)
+                .then(|| retimed_inner(clip, map, new_map))
+                .flatten();
             if new != old || inner.is_some() {
                 retime.clips.push(ClipRetime {
                     clip: clip.id,
