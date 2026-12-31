@@ -224,6 +224,12 @@ impl EffectLayer {
         self.knobs.get(&key)?.tune.as_ref()
     }
 
+    /// Die Farben der Regler im Fenster des Platzes.
+    #[cfg(test)]
+    pub(crate) fn knob_theme(&self, key: Key) -> Option<crate::theme::Theme> {
+        self.knobs.get(&key).map(|set| set.theme())
+    }
+
     /// Gibt den offenen Tune Fenstern Messwert und Verzögerung, die `read` für ihren Platz
     /// liefert, die Tonart des Projekts (ADR 0070) und die Spuren für die Melodie (ADR 0075).
     pub fn tick_tune(

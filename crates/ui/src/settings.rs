@@ -9,7 +9,7 @@ use crate::bpm_ask::BpmAnswer;
 use crate::prefs::Preferences;
 use crate::song::track_list::SlotWindow;
 use crate::song::track_view::TrackView;
-use crate::theme::ThemeMode;
+use crate::theme::{Accent, ThemeMode};
 use crate::timeline::viewport::Snap;
 
 /// Die Werte im Fenster, so wie sie gerade gelten.
@@ -17,6 +17,8 @@ use crate::timeline::viewport::Snap;
 pub struct Settings {
     /// Theme.
     pub theme: ThemeMode,
+    /// Akzentfarbe.
+    pub accent: Accent,
     /// Auto BPM an, wenn eine Sitzung beginnt.
     pub auto_bpm: bool,
     /// Loops beim Import ans Projekt Tempo anpassen.
@@ -46,6 +48,8 @@ pub struct Settings {
 pub enum Change {
     /// Theme wählen.
     Theme(ThemeMode),
+    /// Akzentfarbe wählen.
+    Accent(Accent),
     /// Auto BPM Vorgabe ein oder aus.
     AutoBpm(bool),
     /// Loops beim Import ans Projekt Tempo anpassen, ein oder aus.
@@ -72,6 +76,14 @@ pub enum Change {
     SendSlotsAll(bool),
 }
 
+/// Name einer Akzentfarbe in der Auswahl.
+pub fn accent_label(accent: Accent) -> &'static str {
+    match accent {
+        Accent::Orange => "Orange",
+        Accent::Green => "Grün",
+    }
+}
+
 /// Die Längen zur Wahl für den Audio Logger in Minuten, 0 ist aus (Speicher je Minute: rund
 /// 23 MB bei 48 kHz).
 pub const AUDIO_LOG_CHOICES: [u32; 5] = [0, 1, 5, 10, 15];
@@ -90,6 +102,7 @@ impl Settings {
     pub fn load(prefs: &dyn Preferences) -> Self {
         Self {
             theme: prefs.theme_mode(),
+            accent: prefs.accent(),
             auto_bpm: prefs.auto_bpm(),
             warp_import: prefs.warp_import(),
             auto_crossfade: prefs.auto_crossfade(),
@@ -111,6 +124,10 @@ impl Settings {
             Change::Theme(mode) if *mode != self.theme => {
                 self.theme = *mode;
                 prefs.set_theme_mode(*mode);
+            }
+            Change::Accent(accent) if *accent != self.accent => {
+                self.accent = *accent;
+                prefs.set_accent(*accent);
             }
             Change::AutoBpm(on) if *on != self.auto_bpm => {
                 self.auto_bpm = *on;
@@ -224,6 +241,22 @@ mod tests {
         assert_eq!(s.grid, Snap::DEFAULT);
         assert_eq!(s.bpm_answer, None);
         assert!(s.favorites.is_empty());
+        assert_eq!(s.accent, Accent::Orange);
+    }
+
+    #[test]
+    fn the_accent_is_stored_and_read_back() {
+        let prefs = MemoryPreferences::default();
+        let mut s = Settings::load(&prefs);
+        assert!(!s.apply(&Change::Accent(Accent::Orange), &prefs));
+        assert!(s.apply(&Change::Accent(Accent::Green), &prefs));
+        assert_eq!(prefs.accent(), Accent::Green);
+        assert_eq!(Settings::load(&prefs), s);
+        // Der Modus bleibt davon unberührt und umgekehrt.
+        assert!(s.apply(&Change::Theme(ThemeMode::Light), &prefs));
+        assert_eq!(prefs.accent(), Accent::Green);
+        assert_eq!(accent_label(Accent::Orange), "Orange");
+        assert_eq!(accent_label(Accent::Green), "Grün");
     }
 
     #[test]
