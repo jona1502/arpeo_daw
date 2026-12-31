@@ -174,7 +174,8 @@ impl<'a> MonitorFrames<'a> {
         let source = self.shared.sources.get(track);
         let source = source.map_or(FIRST_TWO, |s| s.load(Ordering::Relaxed));
         let (left, right) = ((source & 0xffff) as usize, (source >> 16) as usize);
-        self.samples.chunks_exact(MONITOR_CHANNELS).map(move |f| {
+        let (frames, _) = self.samples.as_chunks::<MONITOR_CHANNELS>();
+        frames.iter().map(move |f| {
             let at = |c: usize| f.get(c).copied().unwrap_or(0.0);
             (at(left), at(right))
         })
@@ -337,8 +338,8 @@ impl MonitorReader {
         }
         if take < n {
             // Leer: das letzte Frame halten und beim naechsten Mal wieder Vorrat sammeln.
-            for d in rest.chunks_exact_mut(MONITOR_CHANNELS) {
-                d.copy_from_slice(&self.held);
+            for d in rest.as_chunks_mut::<MONITOR_CHANNELS>().0 {
+                *d = self.held;
             }
             self.shared
                 .underrun
