@@ -145,31 +145,132 @@ impl Setup<'_> {
     }
 }
 
+/// Selektor aus einem zusammengesetzten Namen.
+fn name(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+/// Index des Reglers `knob` (0 Schwelle bis 6 Knie) im Band `band` von Multi 4.
+fn param(band: usize, knob: usize) -> usize {
+    let per = 14 + 7 * band;
+    [3 + band, per, 7 + band, per + 1, per + 2, per + 3, per + 4][knob]
+}
+
 #[gpui::test]
 fn the_window_fits_a_small_screen(cx: &mut TestAppContext) {
     let mut s = setup(cx);
     let root = s.bounds("band-window");
-    for part in ["band-graph", "band-card", "band-common", "band-chip-3"] {
+    for part in ["band-graph", "band-common", "band-col-0", "band-col-3"] {
         let b = s.bounds(part);
-        assert!(
-            b.left() >= root.left() && b.right() <= root.right(),
-            "{part}"
-        );
-        assert!(
-            b.top() >= root.top() && b.bottom() <= root.bottom(),
-            "{part}"
-        );
+        assert!(b.left() >= root.left() && b.right() <= root.right(), "{part}");
+        assert!(b.top() >= root.top() && b.bottom() <= root.bottom(), "{part}");
     }
-    let close = s.bounds("effect-name");
+    let title = s.bounds("effect-name");
     let remove = s.bounds("effect-remove");
-    assert!(close.top() >= px(0.0));
+    assert!(title.top() >= px(0.0));
     assert!(remove.bottom() <= px(SCREEN.1), "{remove:?}");
-    assert!(
-        root.left() >= px(0.0) && root.right() <= px(SCREEN.0),
-        "{root:?}"
-    );
+    assert!(root.left() >= px(0.0) && root.right() <= px(SCREEN.0), "{root:?}");
     let (w, h) = crate::popup::effect_logic::window_size(Some(s.kind));
-    assert!(w <= SCREEN.0 && h <= SCREEN.1, "{w} x {h}");
+    assert!(w <= 900.0 && h <= 602.0, "{w} x {h}");
+}
+
+#[gpui::test]
+fn every_knob_of_every_band_is_there_at_once(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    for band in 0..4 {
+        let column = s.bounds(name(format!("band-col-{band}")));
+        for knob in 0..7 {
+            let what = name(format!("knob-{}", param(band, knob)));
+            let b = s.bounds(what);
+            assert!(
+                b.left() >= column.left() && b.right() <= column.right(),
+                "{what}: {b:?} in {column:?}"
+            );
+            assert!(b.bottom() <= column.bottom(), "{what}");
+            // Die Schwelle steht als Zahl unter ihrem Pegel, die anderen sind Regler.
+            if knob > 0 {
+                assert!(b.size.width >= px(30.0) && b.size.height >= px(30.0), "{what}");
+            }
+        }
+        for switch in ["band-solo", "band-bypass"] {
+            let b = s.bounds(name(format!("{switch}-{band}")));
+            assert!(b.size.width >= px(22.0) && b.size.height >= px(22.0), "{switch}");
+            assert!(b.right() <= column.right(), "{switch}");
+        }
+        assert!(s.cx.debug_bounds(name(format!("band-meter-{band}"))).is_some());
+    }
+    // Die gemeinsamen Regler: Schwelle und Gain für alle, dann die von Multi 4.
+    let common = s.bounds("band-common");
+    for what in ["knob-all-threshold", "knob-all-gain", "knob-11", "knob-12", "knob-13", "knob-42"] {
+        let b = s.bounds(what);
+        assert!(b.left() >= common.left() && b.right() <= common.right(), "{what}");
+        assert!(b.bottom() <= common.bottom(), "{what}");
+    }
+}
+
+#[gpui::test]
+fn a_knob_of_any_band_turns_in_one_step_and_selects_it(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.bounds(name(format!("knob-{}", param(2, 4)))).center();
+    let before = s.value(param(2, 4));
+    s.drag(at, 0.0, -30.0);
+    assert!(s.value(param(2, 4)) > before);
+    assert_eq!(s.steps(), 1);
+    assert_eq!(s.selected(), 2);
+}
+
+#[gpui::test]
+fn the_meter_of_a_column_drags_its_threshold(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let meter = s.bounds("band-meter-1");
+    s.drag(meter.center(), 0.0, 30.0);
+    let turned = s.value(4);
+    assert!(turned < -20.0, "{turned}");
+    assert_eq!(s.steps(), 1);
+    assert_eq!(s.selected(), 1);
+    // Die Anzeige oben folgt.
+    assert!(s.handle(Handle::Threshold(1)).y > s.handle(Handle::Threshold(0)).y);
+    let at = s.bounds("band-meter-1").center();
+    s.double_click(at);
+    assert_eq!(s.value(4), -20.0);
+}
+
+#[gpui::test]
+fn the_shared_threshold_moves_every_band_in_one_step(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let start: Vec<f32> = (3..7).map(|i| s.value(i)).collect();
+    let at = s.bounds("knob-all-threshold").center();
+    s.drag(at, 0.0, -20.0);
+    let moved: Vec<f32> = (3..7).map(|i| s.value(i)).collect();
+    let by = moved[0] - start[0];
+    assert!(by > 1.0, "{by}");
+    for (a, b) in start.iter().zip(&moved) {
+        assert!((b - a - by).abs() < 1e-3, "{start:?} {moved:?}");
+    }
+    assert_eq!(s.steps(), 1);
+    // Doppelklick nimmt den Versatz zurück.
+    let at = s.bounds("knob-all-threshold").center();
+    s.double_click(at);
+    assert_eq!((3..7).map(|i| s.value(i)).collect::<Vec<_>>(), start);
+}
+
+#[gpui::test]
+fn the_shared_gain_starts_from_zero_after_a_single_change(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.bounds("knob-all-gain").center();
+    s.drag(at, 0.0, -20.0);
+    let raised = s.value(8);
+    assert!(raised > 2.0);
+    // Ein einzelnes Band danach: der Versatz gilt ab hier neu.
+    let (key, kind) = (s.key, s.kind);
+    s.shell.update(s.cx, |shell, cx| {
+        shell.set_effect_param(key, kind, 7, -6.0, cx);
+    });
+    s.cx.run_until_parked();
+    let at = s.bounds("knob-all-gain").center();
+    s.double_click(at);
+    assert_eq!(s.value(7), -6.0);
+    assert_eq!(s.value(8), raised);
 }
 
 #[gpui::test]
@@ -307,11 +408,12 @@ fn a_right_click_on_a_handle_opens_the_midi_menu(cx: &mut TestAppContext) {
 fn click_and_tab_choose_the_band(cx: &mut TestAppContext) {
     let mut s = setup(cx);
     assert_eq!(s.selected(), 0);
-    s.click("band-chip-2");
+    // Ein Klick in den Kopf der Spalte wählt das Band.
+    let column = s.bounds("band-col-2");
+    s.cx
+        .simulate_click(column.origin + point(px(30.0), px(10.0)), Modifiers::default());
+    s.cx.run_until_parked();
     assert_eq!(s.selected(), 2);
-    // Die Regler darunter gehören dem gewählten Band.
-    assert!(s.cx.debug_bounds("knob-value-5").is_some());
-    assert!(s.cx.debug_bounds("knob-value-3").is_none());
     s.keys("tab");
     assert_eq!(s.selected(), 3);
     s.keys("tab");
@@ -416,7 +518,7 @@ fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
                 _ => None,
             })
             .collect();
-        BandWindow::new(theme, six_band_layout(), params.clone(), &values, knobs)
+        BandWindow::new(theme, six_band_layout(), params.clone(), &values, knobs, cx)
     });
     cx.simulate_resize(gpui::size(px(SCREEN.0), px(SCREEN.1)));
     let heard = events.clone();
@@ -427,12 +529,21 @@ fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let root = cx.debug_bounds("band-window").expect("Fenster");
-    assert!(root.size.width <= px(SCREEN.0));
-    for chip in ["band-chip-0", "band-chip-4", "band-chip-5"] {
-        let b = cx.debug_bounds(chip).expect(chip);
-        assert!(b.right() <= root.right(), "{chip}");
+    let (window_w, window_h) = crate::popup::band_window::window_size(6);
+    assert!(window_w <= 1240.0 && window_h <= 602.0, "{window_w} x {window_h}");
+    assert!(root.size.width <= px(1210.0));
+    assert!(root.size.height <= px(602.0 - 92.0), "{root:?}");
+    for column in ["band-col-0", "band-col-4", "band-col-5"] {
+        let b = cx.debug_bounds(column).expect(column);
+        assert!(b.right() <= root.right() && b.bottom() <= root.bottom(), "{column}");
     }
-    let at = cx.debug_bounds("band-chip-5").unwrap().center();
+    // Die freien Bänder zeigen Frequenz und Güte als Zahlen zum Stellen.
+    let column = cx.debug_bounds("band-col-5").unwrap();
+    for what in ["knob-54", "knob-55", "knob-58", "knob-59"] {
+        let b = cx.debug_bounds(what).expect(what);
+        assert!(b.left() >= column.left() && b.right() <= column.right(), "{what}");
+    }
+    let at = column.origin + point(px(30.0), px(10.0));
     cx.simulate_click(at, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |w, _| w.selected()), 5);
