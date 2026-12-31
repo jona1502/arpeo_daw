@@ -15,6 +15,8 @@
 //!   gilt die Tempo Karte ab Tick 0.
 //! * Kein Dehnen: das Material läuft in Originalgeschwindigkeit, der Bereich endet spätestens am
 //!   Ende des Materials.
+//! * Ein stummer Clip (`Clip::muted`) fehlt im Plan. Eine Schleife wird in einen Bereich je
+//!   Durchlauf zerlegt und ihre Noten ausgerollt ([`crate::plan_loop`], ADR 0087).
 //! * Spuren in der Reihenfolge des Projekts, der Index im Plan ist der Index in
 //!   `Project::tracks`. Der Ausgang einer Spur (`Track::output`) wird zum Index ihres Busses im
 //!   Plan, ein Ausgang, den `Project::check_output` ablehnt, geht auf den Master.
@@ -41,13 +43,14 @@ use std::time::Instant;
 
 use crate::clip_loader::Source;
 use crate::play_heads::{HeadPlan, PlayHeads};
+use crate::plan_loop;
 use crate::sampler_source::sample_of;
 use rustdaw_dsp::player_table::player_params;
 use rustdaw_dsp::sample_player::Sample;
 use rustdaw_dsp::synth_table::synth_params;
 use rustdaw_engine::{
     AudioRegion, FadeShape, Guide, MAX_SENDS, NoteEvent, Plan, PlanInstrument, PlanKey, PlanSend,
-    PlanTap, PlanTrack, RegionFade, TempoTable,
+    PlanTap, PlanTrack, RegionFade, StreamCell, TempoTable,
 };
 use rustdaw_model::{
     AssetId, Clip, ClipContent, InstrumentKind, Note, PPQ, Project, Tick, Track, TrackKind,
@@ -149,7 +152,7 @@ pub fn build_live_plan(
         )
     });
     for (index, track) in project.tracks.iter().enumerate() {
-        for clip in &track.clips {
+        for clip in track.clips.iter().filter(|c| !c.muted) {
             let (asset, gain_db, fades) = match &clip.content {
                 ClipContent::Audio {
                     asset,
@@ -159,7 +162,7 @@ pub fn build_live_plan(
                 } => (*asset, *gain_db, *fades),
                 ClipContent::Midi { notes } => {
                     if !is_frozen_midi(track) {
-                        push_notes(&mut plan, index, clip, notes);
+                        push_notes(&mut plan, index, clip, &plan_loop::notes(clip, notes));
                     }
                     continue;
                 }
@@ -168,51 +171,88 @@ pub fn build_live_plan(
                 continue;
             };
             let timing = assets.iter().find(|a| a.id == asset);
-            let start = plan.tempo.tick_to_sample(clip.start.0);
-            let end = plan.tempo.tick_to_sample(clip.end().0);
-            let offset =
-                seconds_to_samples(offset_seconds(project, timing, clip.offset), sample_rate);
-            let material = source.len().saturating_sub(offset);
-            let len = end.saturating_sub(start).min(material);
-            if len == 0 {
-                continue;
-            }
-            // Gestreamte Bereiche in der Schleife bekommen den Kopf am Schleifenanfang im
-            // Speicher (ADR 0031), damit der Wechsel sofort klingt.
-            let head = plan
-                .loop_range
-                .and_then(|lp| head_span(sample_rate, (start, len, offset), lp))
-                .and_then(|(from, n)| source.read_head(from, n).map(|(l, r)| (from, l, r)));
-            let now = match &source {
-                Source::Memory(_) => None,
-                Source::Stream(_) => {
-                    heads.span(&plan.tempo, sample_rate, asset, (start, len, offset))
-                }
+            let clip_start = plan.tempo.tick_to_sample(clip.start.0);
+            let clip_end = plan.tempo.tick_to_sample(clip.end().0);
+            let fade = region_fade(&plan.tempo, clip, fades, clip_start, clip_end);
+            let offset_of = |content: Tick| {
+                let at = clip.offset.saturating_add(content);
+                seconds_to_samples(offset_seconds(project, timing, at), sample_rate)
             };
-            let now = now.and_then(|(from, n)| {
-                let (l, r) = heads.read(|| source.read_head(from, n))?;
-                Some((from, l, r))
-            });
-            // Ein Strom wird je Bereich geöffnet und sucht gleich auf den Offset.
-            let Some((source, mut cell)) = source.open(offset) else {
-                continue;
-            };
-            if let Some(cell) = cell.as_mut() {
-                for (from, l, r) in head.into_iter().chain(now) {
-                    cell.set_head(from, l, r);
+            // Ein Strom wird je Clip einmal geöffnet, alle Durchläufe teilen ihn. Am Anfang der
+            // Schleife bringt er einen Kopf im Speicher mit, so wartet keine Naht auf die Datei.
+            let mut opened = None;
+            let mut cell: Option<StreamCell> = None;
+            let mut looping = false;
+            for pass in plan_loop::passes(clip) {
+                let start = plan
+                    .tempo
+                    .tick_to_sample(clip.start.saturating_add(pass.at).0);
+                let end = plan
+                    .tempo
+                    .tick_to_sample(clip.start.saturating_add(pass.at).saturating_add(pass.length).0);
+                let offset = offset_of(pass.from);
+                let material = source.len().saturating_sub(offset);
+                let len = end.saturating_sub(start).min(material);
+                if len == 0 {
+                    continue;
                 }
+                // Gestreamte Bereiche in der Schleife bekommen den Kopf am Schleifenanfang im
+                // Speicher (ADR 0031), damit der Wechsel sofort klingt.
+                let head = plan
+                    .loop_range
+                    .filter(|_| !looping)
+                    .and_then(|lp| head_span(sample_rate, (start, len, offset), lp));
+                looping |= head.is_some();
+                let head =
+                    head.and_then(|(from, n)| source.read_head(from, n).map(|(l, r)| (from, l, r)));
+                let now = match &source {
+                    Source::Memory(_) => None,
+                    Source::Stream(_) => {
+                        heads.span(&plan.tempo, sample_rate, asset, (start, len, offset))
+                    }
+                };
+                let now = now.and_then(|(from, n)| {
+                    let (l, r) = heads.read(|| source.read_head(from, n))?;
+                    Some((from, l, r))
+                });
+                let audio = match &opened {
+                    Some(audio) => Arc::clone(audio),
+                    None => {
+                        // Ein Strom sucht gleich auf den Offset.
+                        let Some((audio, stream)) = source.open(offset) else {
+                            break;
+                        };
+                        cell = stream;
+                        if let Some(cell) = cell.as_mut().filter(|_| pass.seam_out) {
+                            let from = offset_of(Tick::ZERO);
+                            let frames = u64::from(sample_rate) * LOOP_HEAD_MS / 1000;
+                            let pass_end = offset_of(clip.loop_len.unwrap_or_default());
+                            let n = frames.min(pass_end.saturating_sub(from)) as usize;
+                            if let Some((l, r)) = source.read_head(from, n) {
+                                cell.set_head(from, l, r);
+                            }
+                        }
+                        opened = Some(Arc::clone(&audio));
+                        audio
+                    }
+                };
+                if let Some(cell) = cell.as_mut() {
+                    for (from, l, r) in head.into_iter().chain(now) {
+                        cell.set_head(from, l, r);
+                    }
+                }
+                plan.regions.push(AudioRegion {
+                    stream_slot: None,
+                    fade: plan_loop::in_pass(fade, &pass, sample_rate, start - clip_start, len),
+                    start_sample: start,
+                    len_samples: len,
+                    source_offset_samples: offset,
+                    gain: db_to_gain(gain_db),
+                    track: index,
+                    audio,
+                });
             }
             plan.streams.extend(cell);
-            plan.regions.push(AudioRegion {
-                stream_slot: None,
-                fade: region_fade(&plan.tempo, clip, fades, start, end),
-                start_sample: start,
-                len_samples: len,
-                source_offset_samples: offset,
-                gain: db_to_gain(gain_db),
-                track: index,
-                audio: source,
-            });
         }
     }
     plan.samples = samples(project, sample_rate, &mut audio);
@@ -287,6 +327,7 @@ fn region_fade(
         out_len: end.saturating_sub(out_start),
         out_from: out_start.saturating_sub(start),
         shape,
+        ..RegionFade::NONE
     }
 }
 
@@ -400,8 +441,9 @@ pub fn guides(project: &Project, sample_rate: u32, tempo: &TempoTable) -> Vec<Gu
     (project.tracks.iter().filter(midi))
         .map(|t| {
             let mut notes = Vec::new();
-            for clip in &t.clips {
+            for clip in t.clips.iter().filter(|c| !c.muted) {
                 if let ClipContent::Midi { notes: list } = &clip.content {
+                    let list = plan_loop::notes(clip, list);
                     let spans = list.iter().filter_map(|n| note_span(tempo, clip, n));
                     notes.extend(spans);
                 }

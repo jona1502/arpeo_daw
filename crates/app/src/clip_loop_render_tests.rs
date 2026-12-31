@@ -47,8 +47,11 @@ fn render_plan(plan: Plan, frames: usize) -> Vec<f32> {
     render_aligned(&mut engine, SR, frames).left
 }
 
+/// Bis zum Songende, dahinter spielt die Engine wieder von vorn.
 fn render(song: &Project) -> Vec<f32> {
-    render_plan(plan(song), 12 * BEAT)
+    let plan = plan(song);
+    let end = plan.song_end.unwrap_or(0) as usize;
+    render_plan(plan, end)
 }
 
 fn set_loop(song: &mut Project, clip: usize, len: u64, phase: u64) {
@@ -189,6 +192,7 @@ fn clip_fades_span_the_passes_of_a_loop() {
     let plain = render(&looped(4));
     let got = render(&p);
     let (start, end) = (BEAT, 5 * BEAT);
+    assert_eq!(got.len(), end);
     for i in start..end {
         if plain[i].abs() < 0.02 {
             continue;
@@ -206,7 +210,6 @@ fn a_muted_clip_is_silent() {
     let mut p = looped(4);
     p.tracks[0].clips[0].muted = true;
     assert!(plan(&p).regions.is_empty());
-    assert_eq!(peak(&render(&p)), 0.0);
     // Nur der stumme Clip schweigt, der daneben klingt.
     add_clip(&mut p, 0, 0, (6 * PPQ, PPQ, 0), 0.0);
     let out = render(&p);
@@ -271,7 +274,9 @@ fn a_muted_midi_clip_is_silent_and_leads_no_melody() {
     let built = plan(&p);
     assert!(built.notes.is_empty());
     assert!(built.guides.iter().all(|g| g.steps.is_empty()));
-    assert_eq!(peak(&render_plan(built, 6 * BEAT)), 0.0);
+    // Ein hörbarer Clip weit hinten, sonst spielte die Demo Engine ihr eigenes Muster.
+    add_midi_clip(&mut p, 0, (20 * PPQ, PPQ, 0), &[(0, PPQ, 60, 100)]);
+    assert_eq!(peak(&render_plan(plan(&p), 6 * BEAT)), 0.0);
 }
 
 #[test]
@@ -297,7 +302,7 @@ fn freeze_renders_loops_and_leaves_muted_clips_out() {
             &timing,
             (&[], None),
             |_| Some(Source::Memory(Arc::clone(&audio))),
-            &|_| true,
+            &|_| {},
         )
     };
     let mut p = looped(4);
