@@ -88,7 +88,7 @@ use crate::song::track_layout::{
     master_lanes_h, row_layout, track_blocks,
 };
 use crate::song::track_list::{self, SlotWindow, has_rec_button, toggle_edit};
-use crate::song::track_manage_view::{self, RowUi};
+use crate::song::track_manage_view::{self, MenuFamily, RowUi};
 use crate::song::track_ops::{
     NameInput, OpenMenu, TrackDrag, TrackManageEdit, TrackMenuItem, content_y, delete_edit,
     detach_edit, duplicate_edit, rename_edit, selection_after_delete,
@@ -1930,8 +1930,18 @@ impl SongPage {
             }
             TrackMenuItem::ShowTakes | TrackMenuItem::HideTakes => self.toggle_takes(track, cx),
             TrackMenuItem::ResetHeight => self.reset_height(Some(track), false, cx),
+            TrackMenuItem::Detach => self.detach_layer(track, cx),
+            // Braucht das Fenster, siehe `pick_menu_color`.
+            TrackMenuItem::Color => {}
         }
         cx.notify();
+    }
+
+    /// Der Eintrag "Farbe" des Spur Menüs: öffnet die Farbauswahl am Farbfeld der Spur.
+    pub(crate) fn pick_menu_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((track, _)) = self.menu.take_track() {
+            self.toggle_color_picker(track, window, cx);
+        }
     }
 
     /// Greift den Spurkopf bei Höhe `y` (Fenster): wählt die Spur, ob gezogen wird, zeigt sich
@@ -2652,8 +2662,12 @@ impl Render for SongPage {
                     .track(track)
                     .is_some_and(crate::monitor::has_monitor_button);
                 let custom = self.collapsed.is_custom(track);
+                let family = MenuFamily {
+                    layer: families::is_layer(&self.project, track),
+                    layers: layer_count(&self.project, track),
+                };
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, bounce, audio, custom, &t, cx,
+                    at, frozen, blocked, lanes, takes, bounce, audio, custom, family, &t, cx,
                 ))
             }
             _ => None,

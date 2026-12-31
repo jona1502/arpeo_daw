@@ -679,6 +679,10 @@ pub fn selection_after_delete(project: &Project, deleted: TrackId) -> Option<Tra
 pub enum TrackMenuItem {
     /// Namen am Ort ändern.
     Rename,
+    /// Die Farbauswahl öffnen (Menü einer Unterspur, sonst über das Farbfeld).
+    Color,
+    /// Die Unterspur von ihrer Hauptspur lösen (ADR 0096).
+    Detach,
     /// Kopie darunter anlegen.
     Duplicate,
     /// Spur samt Clips entfernen.
@@ -713,6 +717,8 @@ impl TrackMenuItem {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Rename => "Umbenennen",
+            Self::Color => "Farbe",
+            Self::Detach => "Zur eigenen Spur machen",
             Self::Duplicate => "Duplizieren",
             Self::Delete => "Löschen",
             Self::Settings => "Spur Einstellungen\u{2026}",
@@ -726,6 +732,33 @@ impl TrackMenuItem {
             Self::HideTakes => "Takes verbergen",
             Self::ResetHeight => "Höhe zurücksetzen",
         }
+    }
+
+    /// Die Beschriftung bei einer Spur mit `layers` Unterspuren: "Löschen" nennt sie mit.
+    pub fn text(self, layers: usize) -> String {
+        match (self, layers) {
+            (Self::Delete, 1) => format!("{} (mit 1 Unterspur)", self.label()),
+            (Self::Delete, 2..) => format!("{} (mit {layers} Unterspuren)", self.label()),
+            _ => self.label().to_owned(),
+        }
+    }
+
+    /// Die Einträge des Menüs einer Unterspur: ohne Einfrieren, dafür Farbe und "Zur eigenen
+    /// Spur machen".
+    pub fn for_layer(automation_shown: bool) -> Vec<TrackMenuItem> {
+        vec![
+            Self::Detach,
+            Self::Rename,
+            Self::Color,
+            Self::Duplicate,
+            Self::Delete,
+            Self::Settings,
+            if automation_shown {
+                Self::HideAutomation
+            } else {
+                Self::ShowAutomation
+            },
+        ]
     }
 
     /// Setzt bei einer Audio Spur "Eingang wählen" hinter die Einstellungen.
