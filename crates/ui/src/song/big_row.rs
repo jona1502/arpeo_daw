@@ -488,6 +488,8 @@ fn insert_column(
     let id = track.id;
     let mut column = slot_column(cols.inserts, t)
         .debug_selector(move || format!("insert-cell-{}", id.0))
+        // Auch neben einem Platz kein Spurmenü.
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _, _, _| page.mark_row_control()),

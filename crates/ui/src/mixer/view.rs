@@ -302,6 +302,13 @@ pub enum MixerEvent {
         /// Die Wahl.
         choice: InsertChoice,
     },
+    /// Rechtsklick auf einen belegten Insert Platz: die Shell entfernt den Effekt.
+    RemoveInsert {
+        /// Wessen Platz.
+        owner: InsertOwner,
+        /// Platz, 0 bis 9.
+        slot: usize,
+    },
     /// Der Ring eines belegten Master Platzes wurde geklickt: Bypass umlegen.
     MasterBypass {
         /// Platz im Master, 0 bis 9.
@@ -1540,10 +1547,15 @@ impl MixerView {
                     }))
                     .on_mouse_down(
                         gpui::MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            // Der Platz hat sein eigenes Menü, nicht das des Kanalzugs.
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            // Nie das Menü des Kanalzugs, auch nicht an einem freien Platz.
                             cx.stop_propagation();
-                            this.open_slot_menu(track, slot, e.position, cx);
+                            if filled {
+                                this.menu = None;
+                                let owner = track.map_or(InsertOwner::Master, InsertOwner::Track);
+                                cx.emit(MixerEvent::RemoveInsert { owner, slot });
+                                cx.notify();
+                            }
                         }),
                     );
                 let item = match drag {

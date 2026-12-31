@@ -174,6 +174,15 @@ impl SlotOwner {
         }
     }
 
+    /// Das Ereignis für den Rechtsklick auf den belegten Platz `slot`.
+    fn remove(self, slot: usize) -> MixerEvent {
+        let owner = match self {
+            SlotOwner::Track(id) => InsertOwner::Track(id),
+            SlotOwner::Master => InsertOwner::Master,
+        };
+        MixerEvent::RemoveInsert { owner, slot }
+    }
+
     /// Das Ereignis für den Ring des Platzes `slot`.
     fn bypass(self, slot: usize) -> MixerEvent {
         match self {
@@ -1380,9 +1389,11 @@ impl FullMixerView {
                         ))
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                 cx.stop_propagation();
-                                this.open_menu(owner.menu(slot), e.position, cx);
+                                this.menu = None;
+                                this.emit_mixer(owner.remove(slot), cx);
+                                cx.notify();
                             }),
                         );
                     let item = fxdrop::drag_source(item, drag, t);
@@ -1396,7 +1407,8 @@ impl FullMixerView {
                         .child("+")
                         .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                             this.open_menu(owner.menu(slot), e.position(), cx);
-                        }));
+                        }))
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
                     self.fx_zone(item, drop_target(slot), cx).into_any_element()
                 }
                 InsertRow::More(n) => base(format!("fm-ins-more-{key}"))

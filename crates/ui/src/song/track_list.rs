@@ -875,7 +875,9 @@ fn row(
         .h_full()
         .pl(px(INSERTS_PAD_L))
         .overflow_hidden()
-        .debug_selector(move || format!("insert-cell-{}", id.0));
+        .debug_selector(move || format!("insert-cell-{}", id.0))
+        // Auch neben einem Platz kein Spurmenü, sonst trifft ein knapper Klick "Löschen".
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
     } else if collapsed || cols.inserts < MIN_INSERTS_W {

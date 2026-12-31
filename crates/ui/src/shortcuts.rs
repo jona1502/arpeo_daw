@@ -293,7 +293,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             (
                 "Rechtsklick auf einen Insert Platz",
-                "Effekt wählen oder entfernen",
+                "Effekt sofort entfernen (auch in Spurliste, Master Zeile und Inspektor)",
             ),
             ("Doppelklick auf Fader", "Fader auf 0 dB zurücksetzen"),
             (

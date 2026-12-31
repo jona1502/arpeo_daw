@@ -326,7 +326,7 @@ pub(crate) fn slider(
     )
 }
 
-/// Ein belegter Master Platz: Linksklick öffnet das Effektfenster, Rechtsklick das Menü.
+/// Ein belegter Master Platz: Linksklick öffnet das Effektfenster, Rechtsklick entfernt ihn.
 fn insert_chip(
     slot: usize,
     name: &str,
@@ -368,8 +368,10 @@ pub(crate) fn wire_insert_chip(
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |page, e: &MouseDownEvent, _, cx| {
-                page.open_master_menu(slot, e.position, cx);
+            cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let owner = InsertOwner::Master;
+                cx.emit(SongEvent::RemoveInsert { owner, slot });
             }),
         )
 }

@@ -285,6 +285,13 @@ pub enum SongEvent {
         /// Die Wahl im Menü.
         choice: crate::mixer::InsertChoice,
     },
+    /// Rechtsklick auf einen belegten Insert Platz: die Shell entfernt den Effekt.
+    RemoveInsert {
+        /// Wessen Platz.
+        owner: crate::popup::effect_logic::InsertOwner,
+        /// Platz, 0 bis 9.
+        slot: usize,
+    },
     /// Bypass eines Master Platzes in der Master Zeile umlegen (ein Undo Schritt).
     MasterBypass {
         /// Platz im Master, 0 bis 9.
