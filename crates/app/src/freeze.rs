@@ -111,9 +111,38 @@ pub fn render_track(
     track: TrackId,
     sample_rate: u32,
     assets: &[AssetTiming],
-    (inserts, rack): (&[InsertSetting], Option<&PluginRack>),
+    effects: (&[InsertSetting], Option<&PluginRack>),
     audio: impl FnMut(AssetId) -> Option<Source>,
     progress: &dyn Fn(f32),
+) -> Result<AudioBuffer, String> {
+    render_track_with(
+        project,
+        track,
+        sample_rate,
+        assets,
+        effects,
+        audio,
+        SILENCE_SECONDS,
+        &|f| {
+            progress(f);
+            true
+        },
+    )
+}
+
+/// Wie [`render_track`], mit eigener Dauer der Stille, die den Ausklang beendet
+/// (`silence_seconds`). Liefert `progress` `false`, bricht der Render mit
+/// [`crate::bounce::CANCELLED`] ab.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_track_with(
+    project: &Project,
+    track: TrackId,
+    sample_rate: u32,
+    assets: &[AssetTiming],
+    (inserts, rack): (&[InsertSetting], Option<&PluginRack>),
+    audio: impl FnMut(AssetId) -> Option<Source>,
+    silence_seconds: f32,
+    progress: &dyn Fn(f32) -> bool,
 ) -> Result<AudioBuffer, String> {
     let source = project.track(track).ok_or("Spur nicht gefunden")?;
     // Ein Projekt aus zwei Kopien der Spur: Pan ganz links und ganz rechts (siehe Moduldoku).
@@ -200,7 +229,7 @@ pub fn render_track(
     // beginnt mit einer Lücke.
     engine.prepare();
     let latency = engine.latency_samples();
-    let silence = (SILENCE_SECONDS * rate) as usize;
+    let silence = (silence_seconds * rate) as usize;
     let mut out_l: Vec<f32> = Vec::with_capacity(song_end + silence);
     let mut out_r: Vec<f32> = Vec::with_capacity(song_end + silence);
     let mut block = vec![0.0f32; 2 * BLOCK_FRAMES];
@@ -226,7 +255,9 @@ pub fn render_track(
         }
         rendered += n;
         let pos = out_l.len();
-        progress((pos as f32 / song_end.max(1) as f32).min(0.99));
+        if !progress((pos as f32 / song_end.max(1) as f32).min(0.99)) {
+            return Err(crate::bounce::CANCELLED.to_owned());
+        }
         if pos >= song_end && pos - song_end.max(last_audible) >= silence {
             break;
         }
@@ -271,16 +302,19 @@ pub use port::FileFreezer;
 /// Die Anbindung an die Oberfläche: lädt die Dateien der Spur, rendert und schreibt die WAV.
 #[cfg(feature = "gui")]
 mod port {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use rustdaw_io::{WavFormat, write_wav};
     use rustdaw_ui::fx_params::FxKind;
     use rustdaw_ui::fx_values::defaults;
-    use rustdaw_ui::song::freeze::{FreezeProgress, FreezeRequest, FrozenFile, TrackFreezer};
+    use rustdaw_ui::song::freeze::{
+        BounceRequest, FreezeProgress, FreezeRequest, FrozenFile, TrackFreezer,
+    };
 
-    use super::{default_dir, insert_settings, render_track};
+    use super::{InsertSetting, default_dir, insert_settings, render_track};
+    use crate::bounce::{CANCELLED, render_span};
     use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS, LoadState};
     use crate::insert_model::insert_kind;
     use crate::plan_build::AssetTiming;
@@ -289,6 +323,8 @@ mod port {
 
     /// So lange wartet das Einfrieren auf das Laden der Dateien einer Spur.
     const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
+    /// So oft prüft das Warten auf das Laden, ob abgebrochen wurde.
+    const LOAD_STEP: Duration = Duration::from_millis(100);
 
     /// Einfrieren der Oberfläche: schreibt in den Ordner `dir` (siehe [`super::frozen_dir`]).
     #[derive(Clone)]
@@ -324,12 +360,22 @@ mod port {
         }
     }
 
-    impl TrackFreezer for FileFreezer {
-        fn freeze(
+    /// Alles, was ein Render braucht: Rate, Effekte und die Dateien im Speicher.
+    struct Loaded {
+        rate: u32,
+        inserts: Vec<InsertSetting>,
+        loader: ClipLoader,
+        timings: Vec<AssetTiming>,
+        /// Gedehnte Dateien darf bis zum Ende kein Aufräumen löschen.
+        _held: crate::stretch_refs::Hold,
+    }
+
+    impl FileFreezer {
+        fn load(
             &self,
             request: &FreezeRequest,
             progress: &FreezeProgress,
-        ) -> Result<FrozenFile, String> {
+        ) -> Result<Loaded, String> {
             let rate = engine_rate().unwrap_or(FALLBACK_RATE);
             if let Some(rack) = &self.rack {
                 rack.refresh(REFRESH);
@@ -346,8 +392,7 @@ mod port {
                 Some((insert_kind(kind), values))
             })?;
 
-            // Gedehnte Dateien darf bis zum Ende kein Aufräumen löschen.
-            let _held = crate::stretch_refs::hold(request.assets.iter().map(|a| a.path.clone()));
+            let held = crate::stretch_refs::hold(request.assets.iter().map(|a| a.path.clone()));
             // Alle Dateien der Spur ganz in den Speicher, auf die Rate der Engine.
             let mut loader = ClipLoader::new(rate, DEFAULT_WORKERS).map_err(|e| e.to_string())?;
             loader.set_stream_threshold(f64::INFINITY);
@@ -366,7 +411,16 @@ mod port {
                 let source = source.ok_or("Der Sampler hat keine Datei")?;
                 loader.request(asset, &source.path);
             }
-            loader.wait_idle(LOAD_TIMEOUT);
+            let deadline = Instant::now() + LOAD_TIMEOUT;
+            loop {
+                if progress.cancelled() {
+                    return Err(CANCELLED.to_owned());
+                }
+                loader.wait_idle(LOAD_STEP);
+                if loader.is_idle() || Instant::now() >= deadline {
+                    break;
+                }
+            }
             for (asset, state) in loader.states() {
                 match state {
                     LoadState::Failed(why) => {
@@ -377,7 +431,7 @@ mod port {
                 }
             }
 
-            let timings: Vec<AssetTiming> = request
+            let timings = request
                 .assets
                 .iter()
                 .map(|a| AssetTiming {
@@ -386,28 +440,104 @@ mod port {
                     nominal_ticks: a.nominal_ticks,
                 })
                 .collect();
-            let buffer = render_track(
-                project,
-                request.track,
+            Ok(Loaded {
                 rate,
-                &timings,
-                (&inserts, self.rack.as_deref()),
-                |a| loader.source(a),
-                &|f| progress.set(f),
-            )?;
+                inserts,
+                loader,
+                timings,
+                _held: held,
+            })
+        }
+
+        /// Ordner der gerenderten Datei, angelegt.
+        fn make_dir(&self) -> Result<PathBuf, String> {
             let dir = self
                 .dir
                 .clone()
                 .or_else(default_dir)
-                .ok_or("kein Ordner für eingefrorene Spuren")?;
+                .ok_or("kein Ordner für gerenderte Dateien")?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let path = dir.join(&request.file_name);
+            Ok(dir)
+        }
+    }
+
+    /// Ein Pfad in `dir`, den es noch nicht gibt: `name`, sonst `name-2`, `name-3`.
+    fn free_path(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        if !path.exists() {
+            return path;
+        }
+        let (stem, ext) = name.rsplit_once('.').unwrap_or((name, "wav"));
+        (2u32..)
+            .map(|n| dir.join(format!("{stem}-{n}.{ext}")))
+            .find(|p| !p.exists())
+            .unwrap_or(path)
+    }
+
+    impl TrackFreezer for FileFreezer {
+        fn freeze(
+            &self,
+            request: &FreezeRequest,
+            progress: &FreezeProgress,
+        ) -> Result<FrozenFile, String> {
+            let loaded = self.load(request, progress)?;
+            let buffer = render_track(
+                &request.project,
+                request.track,
+                loaded.rate,
+                &loaded.timings,
+                (&loaded.inserts, self.rack.as_deref()),
+                |a| loaded.loader.source(a),
+                &|f| progress.set(f),
+            )?;
+            let path = self.make_dir()?.join(&request.file_name);
             write_wav(&path, &buffer, WavFormat::Float32).map_err(|e| e.to_string())?;
             Ok(FrozenFile {
                 path,
                 frames: buffer.left.len() as u64,
-                sample_rate: rate,
+                sample_rate: loaded.rate,
             })
+        }
+
+        fn bounce(
+            &self,
+            request: &BounceRequest,
+            progress: &FreezeProgress,
+        ) -> Result<FrozenFile, String> {
+            let job = &request.render;
+            let loaded = self.load(job, progress)?;
+            let buffer = render_span(
+                &job.project,
+                job.track,
+                loaded.rate,
+                &loaded.timings,
+                (&loaded.inserts, self.rack.as_deref()),
+                |a| loaded.loader.source(a),
+                (request.from, request.tail),
+                &|f| {
+                    progress.set(f);
+                    !progress.cancelled()
+                },
+            )?;
+            if progress.cancelled() {
+                return Err(CANCELLED.to_owned());
+            }
+            let path = free_path(&self.make_dir()?, &job.file_name);
+            write_wav(&path, &buffer, WavFormat::Float32).map_err(|e| e.to_string())?;
+            // Während des Schreibens abgebrochen: die Datei geht wieder.
+            if progress.cancelled() {
+                let _ = std::fs::remove_file(&path);
+                return Err(CANCELLED.to_owned());
+            }
+            Ok(FrozenFile {
+                path,
+                frames: buffer.left.len() as u64,
+                sample_rate: loaded.rate,
+            })
+        }
+
+        fn discard(&self, path: &Path) {
+            let _ = std::fs::remove_file(path);
         }
     }
 }

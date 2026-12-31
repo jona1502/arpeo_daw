@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use rustdaw_model::{
     AssetId, AutoLane, AutoMode, AutoTarget, Clip, ClipContent, ClipId, Fades, INSERT_SLOTS,
@@ -359,9 +359,9 @@ pub fn apply(
 }
 
 /// Fortschritt eines Einfrierens von 0 bis 1, vom Hintergrund Task geschrieben und von der
-/// Oberfläche gelesen.
+/// Oberfläche gelesen. Trägt auch den Wunsch abzubrechen.
 #[derive(Clone, Debug, Default)]
-pub struct FreezeProgress(Arc<AtomicU32>);
+pub struct FreezeProgress(Arc<AtomicU32>, Arc<AtomicBool>);
 
 impl FreezeProgress {
     /// Neu bei 0.
@@ -382,6 +382,16 @@ impl FreezeProgress {
     /// Der Stand von 0 bis 1.
     pub fn get(&self) -> f32 {
         f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+
+    /// Bittet den Render aufzuhören.
+    pub fn cancel(&self) {
+        self.1.store(true, Ordering::Relaxed);
+    }
+
+    /// Ob abgebrochen werden soll.
+    pub fn cancelled(&self) -> bool {
+        self.1.load(Ordering::Relaxed)
     }
 }
 
@@ -422,6 +432,19 @@ pub struct FrozenFile {
     pub sample_rate: u32,
 }
 
+/// Auftrag an die app: einen Bereich einer Spur in eine neue Datei rendern ("Clips verbinden",
+/// "In neue Spur rendern", ADR 0085).
+#[derive(Clone, Debug)]
+pub struct BounceRequest {
+    /// Spur, Projekt und Dateiname wie beim Einfrieren. Das Projekt trägt auf der Spur nur die
+    /// Clips, die gerendert werden. Trocken: ohne Inserts.
+    pub render: FreezeRequest,
+    /// Die Datei beginnt hier (Beginn des ersten Clips).
+    pub from: Tick,
+    /// Mit dem Ausklang der Effekte, sonst endet die Datei mit dem letzten Clip.
+    pub tail: bool,
+}
+
 /// Rendert Spuren. Die app setzt das Trait um, `ui` rechnet und schreibt nie selbst. Der Aufruf
 /// darf lange blockieren, die Oberfläche ruft ihn nur aus einem Hintergrund Task.
 pub trait TrackFreezer: Send + Sync {
@@ -431,6 +454,19 @@ pub trait TrackFreezer: Send + Sync {
         request: &FreezeRequest,
         progress: &FreezeProgress,
     ) -> Result<FrozenFile, String>;
+
+    /// Rendert einen Bereich in eine neue Datei, die nichts überschreibt. Ein Abbruch über
+    /// `progress` liefert einen Fehler und hinterlässt keine Datei.
+    fn bounce(
+        &self,
+        _request: &BounceRequest,
+        _progress: &FreezeProgress,
+    ) -> Result<FrozenFile, String> {
+        Err("Rendern ist nicht angeschlossen".to_owned())
+    }
+
+    /// Entfernt eine Datei von [`TrackFreezer::bounce`], die niemand übernimmt.
+    fn discard(&self, _path: &std::path::Path) {}
 }
 
 /// Einfrieren, das nichts tut. Vorgabe, bis die app ein echtes einspeist.
