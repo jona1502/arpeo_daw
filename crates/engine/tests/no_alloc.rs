@@ -561,6 +561,12 @@ fn song_plan(id: u32, len: usize) -> Box<rustdaw_engine::Plan> {
         (0..len).map(|i| (i % 100) as f32 * 0.002).collect(),
         (0..len).map(|i| (i % 77) as f32 * 0.002).collect(),
     ));
+    const SHAPES: [FadeShape; 4] = [
+        FadeShape::Linear,
+        FadeShape::EqualPower,
+        FadeShape::Exponential,
+        FadeShape::SCurve,
+    ];
     let mut p = Plan::new(id, 48_000);
     p.tempo = TempoTable::from_bpm(48_000, 960, &[(0, 120.0), (1920, 90.0)]);
     p.tracks = vec![PlanTrack::default(); 3];
@@ -571,11 +577,9 @@ fn song_plan(id: u32, len: usize) -> Box<rustdaw_engine::Plan> {
                 in_len: 500,
                 out_len: 700,
                 out_from: 19_300,
-                shape: if i % 2 == 0 {
-                    FadeShape::Linear
-                } else {
-                    FadeShape::EqualPower
-                },
+                // Alle Formen, links und rechts verschieden.
+                in_shape: SHAPES[i % 4],
+                out_shape: SHAPES[(i + 1) % 4],
             },
             start_sample: i as u64 * 3000,
             len_samples: 20_000,
@@ -1953,7 +1957,8 @@ fn streamed_song_plan(id: u32, len: usize) -> Box<rustdaw_engine::Plan> {
                 in_len: 400,
                 out_len: 600,
                 out_from: 14_400,
-                shape: FadeShape::EqualPower,
+                in_shape: FadeShape::EqualPower,
+                out_shape: FadeShape::Exponential,
             },
             start_sample: k as u64 * 4_000,
             len_samples: 15_000,

@@ -636,7 +636,35 @@ pub(crate) mod tests {
         assert_eq!(f.in_len, 2400);
         assert_eq!(f.out_len, 12_000);
         assert_eq!(f.out_from, 48_000 - 12_000);
-        assert_eq!(f.shape, rustdaw_engine::FadeShape::EqualPower);
+        assert_eq!(f.in_shape, rustdaw_engine::FadeShape::EqualPower);
+        assert_eq!(f.out_shape, rustdaw_engine::FadeShape::EqualPower);
+    }
+
+    #[test]
+    fn each_side_keeps_its_own_fade_shape() {
+        use rustdaw_engine::FadeShape;
+        use rustdaw_model::FadeCurve;
+        let pairs = [
+            (FadeCurve::Linear, FadeShape::Linear),
+            (FadeCurve::EqualPower, FadeShape::EqualPower),
+            (FadeCurve::Exponential, FadeShape::Exponential),
+            (FadeCurve::SCurve, FadeShape::SCurve),
+        ];
+        for (i, (curve_in, in_shape)) in pairs.into_iter().enumerate() {
+            let (curve_out, out_shape) = pairs[(i + 1) % pairs.len()];
+            let mut p = project(120.0);
+            add_clip(&mut p, 0, 1, (0, 1920, 0), 0.0);
+            if let ClipContent::Audio { fades, .. } = &mut p.tracks[0].clips[0].content {
+                *fades = rustdaw_model::Fades {
+                    fade_in: Tick(96),
+                    fade_out: Tick(96),
+                    curve_in,
+                    curve_out,
+                };
+            }
+            let f = one_region(&plan_with(&p, &[], 96_000)).fade;
+            assert_eq!((f.in_shape, f.out_shape), (in_shape, out_shape));
+        }
     }
 
     #[test]

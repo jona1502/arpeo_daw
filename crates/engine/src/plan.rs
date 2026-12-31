@@ -1275,7 +1275,8 @@ mod tests {
             in_len: 100,
             out_len: 200,
             out_from: 800,
-            shape: FadeShape::Linear,
+            in_shape: FadeShape::Linear,
+            out_shape: FadeShape::Linear,
         };
         assert_eq!(f.gain(0), 0.0);
         assert!((f.gain(50) - 0.5).abs() < 1e-6);
@@ -1292,12 +1293,12 @@ mod tests {
     fn region_fade_equal_power_keeps_power_across_a_crossfade() {
         let out = RegionFade {
             out_len: 1000,
-            shape: FadeShape::EqualPower,
+            out_shape: FadeShape::EqualPower,
             ..RegionFade::NONE
         };
         let inn = RegionFade {
             in_len: 1000,
-            shape: FadeShape::EqualPower,
+            in_shape: FadeShape::EqualPower,
             ..RegionFade::NONE
         };
         for p in 0..1000 {
@@ -1312,7 +1313,8 @@ mod tests {
             in_len: u64::MAX,
             out_len: u64::MAX,
             out_from: u64::MAX,
-            shape: FadeShape::EqualPower,
+            in_shape: FadeShape::Exponential,
+            out_shape: FadeShape::SCurve,
         };
         for p in [0, 1, u64::MAX - 1, u64::MAX] {
             let g = f.gain(p);

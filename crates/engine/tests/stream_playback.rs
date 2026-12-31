@@ -121,7 +121,8 @@ fn fade() -> RegionFade {
         in_len: 300,
         out_len: 500,
         out_from: 2_500,
-        shape: FadeShape::EqualPower,
+        in_shape: FadeShape::EqualPower,
+        out_shape: FadeShape::EqualPower,
     }
 }
 
