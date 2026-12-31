@@ -81,6 +81,7 @@ pub mod transport;
 pub mod transpose_dialog;
 pub mod tune;
 pub mod tune_melody;
+pub mod update;
 pub mod voice_pad;
 pub mod widgets;
 
