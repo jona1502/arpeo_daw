@@ -8,6 +8,7 @@ use crate::timeline::autolane as lane_logic;
 use crate::timeline::clip_lane::{
     add_edit, choices, clip_of, commit, has, plot, remove_edit, view_of,
 };
+use crate::timeline::edit::grab_zone;
 use crate::timeline::lane_target::{LaneOwner, MenuEntry};
 use rustdaw_model::{AutoLane, AutoTarget};
 
@@ -15,8 +16,6 @@ use rustdaw_model::{AutoLane, AutoTarget};
 const AUTO_MENU_W: f32 = 196.0;
 /// Größte Höhe des Menüs, lange Parameterlisten rollen.
 const AUTO_MENU_H: f32 = 360.0;
-/// So nah am Rand eines Clips gehört ein Klick neben Punkt und Kurve weiter dem Rand.
-const EDGE_PX: f32 = 6.0;
 
 impl TimelineView {
     /// Die offene Kurve des Clips bei `(x, y)` als Zeile wie die einer Spur Lane.
@@ -40,7 +39,8 @@ impl TimelineView {
         }
         let found = placement_of(&self.project, clip)?.clip;
         let lane = view_of(&found, track, target)?;
-        let near_edge = x < rect.x + EDGE_PX || x > rect.right() - EDGE_PX;
+        // Neben Punkt und Kurve gehören die Ränder weiter dem Clip: Trimmen und Schleifengriff.
+        let near_edge = grab_zone(rect, x) != GrabZone::Body;
         let on_curve =
             lane_logic::hit(&lane, &self.viewport, h, x, y - top) != lane_logic::Hit::None;
         (on_curve || !near_edge).then(|| LaneRow {
