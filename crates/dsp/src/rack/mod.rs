@@ -357,7 +357,7 @@ macro_rules! kinds {
             /// Ob der Detektor auf eine andere Spur hoeren kann ([`RackEffect::process_keyed`]).
             #[must_use]
             pub fn takes_key(self) -> bool {
-                matches!(self, Self::VintageComp)
+                matches!(self, Self::VintageComp | Self::Multi6)
             }
 
             /// Kurzname. Er steht im Projekt und aendert sich deshalb nie.

@@ -3,12 +3,19 @@
 //! Die freien Baender liegen hintereinander vor den Weichen. Ein Bandpass nimmt heraus, worauf
 //! das Band hoert, und gibt es mit der Verstaerkung des Bandes zurueck: `x + bp * (g - 1)`. In
 //! Ruhe ist `g` genau 1 und das Signal bleibt unberuehrt, Multi 6 klingt dann Bit fuer Bit wie
-//! Multi 4. Ratio, Tempo, Mix und Output gelten fuer alle sechs. Solo eines freien Bandes hoert
-//! seinen Bandpass. Die Schalter "Extern" sind fuer den Sidechain, ohne Quelle hoert jedes Band
-//! intern. Die Latenz ist 0.
+//! Multi 4. Ratio, Tempo, Mix und Output gelten fuer alle sechs. Die Latenz ist 0.
+//!
+//! Ein Solo eines freien Bandes holt seinen Bereich aus dem, was die Baender der Weichen ohne
+//! dieses Solo stumm liessen. So klingt er genau einmal: allein oder neben dem Solo anderer
+//! Baender, ohne Ausloeschung, weil die Baender der Weichen untereinander phasengleich sind.
+//!
+//! Mit dem Schalter "Extern" hoert der Detektor eines Bandes statt des eigenen Signals den
+//! Sidechain, durch dieselben Weichen oder denselben Bandpass. Ohne Kabel hoert er intern, und
+//! ohne Schalter rechnet der Sidechain nichts.
 
 use super::band_dynamics::{
-    BANDS, CORE_PARAMS, Detector, FourBands, MIX, RATIO, SPEED, Settings, band_gain,
+    BANDS, CORE_PARAMS, Detector, FourBands, MIX, RATIO, SPEED, Settings, Tree, band_gain,
+    crossovers,
 };
 use super::multiband::{self, attack, gain, knee, range, ratio, release, threshold};
 use super::util::{Knobs, Steps, aim, linked_peak, valid_rate};
@@ -35,7 +42,9 @@ const BYPASS: usize = 10;
 /// Die freien Baender folgen auf die Regler von Multi 4.
 const FREE_AT: usize = CORE_PARAMS;
 /// Danach je Band der Schalter fuer den Sidechain.
-const COUNT: usize = FREE_AT + FREE * PER_FREE + BANDS + FREE;
+const EXTERN_AT: usize = FREE_AT + FREE * PER_FREE;
+const ALL_BANDS: usize = BANDS + FREE;
+const COUNT: usize = EXTERN_AT + ALL_BANDS;
 /// Release der Vorgabe in Millisekunden.
 const RELEASE_MS: f32 = 120.0;
 
@@ -141,10 +150,48 @@ fn detector_times(hz: f32) -> (f32, f32) {
     ((5.0 / hz).clamp(0.005, 0.040), 0.5 / hz)
 }
 
+/// Ein Bandpass je Kanal.
+struct Pass([Biquad; 2]);
+
+impl Pass {
+    fn new(sr: f32, hz: f32, q: f32) -> Self {
+        let filter = || Biquad::new(sr, FilterKind::BandPass, hz, q, 0.0);
+        Self([filter(), filter()])
+    }
+
+    fn tune(&mut self, hz: f32, q: f32, jump: bool) {
+        for filter in &mut self.0 {
+            filter.set_params(hz, q, 0.0);
+            if jump {
+                filter.snap();
+            }
+        }
+    }
+
+    fn run(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let [left, right] = &mut self.0;
+        [left.process_sample(x[0]), right.process_sample(x[1])]
+    }
+
+    fn reset(&mut self) {
+        self.0.iter_mut().for_each(Biquad::reset);
+    }
+}
+
+/// Was der Detektor eines Bandes hoert: das eigene Signal, mit `share` 1 den Schluessel.
+fn detected(own: f32, key: Option<f32>, share: f32) -> f32 {
+    key.map_or(own, |key| own + (key - own) * share)
+}
+
 /// Ein freies Band.
 struct Free {
-    /// Bandpass je Kanal.
-    filters: [Biquad; 2],
+    main: Pass,
+    /// Derselbe Bandpass fuer den Sidechain.
+    key: Pass,
+    /// Und fuer das Solo.
+    heard: Pass,
+    /// Ob das Solo gerade nichts hoert, sein Filter ist dann geloescht.
+    resting: bool,
     detector: Detector,
     gain: Ramp,
     /// Anteil am Ausgang beim Solo.
@@ -154,10 +201,12 @@ struct Free {
 
 impl Free {
     fn new(sr: f32, steps: Steps, hz: f32, q: f32) -> Self {
-        let filter = || Biquad::new(sr, FilterKind::BandPass, hz, q, 0.0);
         let (decay, half) = detector_times(hz);
         Self {
-            filters: [filter(), filter()],
+            main: Pass::new(sr, hz, q),
+            key: Pass::new(sr, hz, q),
+            heard: Pass::new(sr, hz, q),
+            resting: true,
             detector: Detector::new(decay, half, RELEASE_MS / 1_000.0),
             gain: steps.ramp(1.0),
             solo: steps.ramp(0.0),
@@ -165,29 +214,43 @@ impl Free {
         }
     }
 
-    fn tune(&mut self, hz: f32, q: f32, jump: bool) {
-        for filter in &mut self.filters {
-            filter.set_params(hz, q, 0.0);
-            if jump {
-                filter.snap();
-            }
-        }
+    /// `keyed`: ob der Sidechain gerade durch seinen Filter laeuft. Filter, durch die nichts
+    /// laeuft, springen zum Ziel, statt spaeter von der alten Stellung loszugleiten.
+    fn tune(&mut self, hz: f32, q: f32, jump: bool, keyed: bool) {
+        self.main.tune(hz, q, jump);
+        self.key.tune(hz, q, jump || !keyed);
+        self.heard.tune(hz, q, jump || self.resting);
         let (decay, half) = detector_times(hz);
         self.detector.retune(decay, half);
     }
 
-    /// Ein Sample: veraendert `x` und liefert, was beim Solo vom Band zu hoeren ist.
-    fn run(&mut self, x: &mut [f32; 2]) -> [f32; 2] {
-        let [left, right] = &mut self.filters;
-        let band = [left.process_sample(x[0]), right.process_sample(x[1])];
-        self.detector.feed(linked_peak(band[0], band[1]));
-        let (gain, solo) = (self.gain.tick(), self.solo.tick());
+    /// Ein Sample: veraendert `x`. `key` ist der Pegel des Sidechains im Band.
+    fn run(&mut self, x: &mut [f32; 2], key: Option<f32>, share: f32) {
+        let band = self.main.run(*x);
+        self.detector
+            .feed(detected(linked_peak(band[0], band[1]), key, share));
+        let gain = self.gain.tick();
         // In Ruhe bleibt das Signal unberuehrt.
         if gain != 1.0 {
             x[0] += band[0] * (gain - 1.0);
             x[1] += band[1] * (gain - 1.0);
         }
-        band.map(|v| v * gain * solo)
+    }
+
+    /// Nimmt beim Solo seinen Bereich aus `rest` und legt ihn zu `out`.
+    fn take_solo(&mut self, rest: &mut [f32; 2], out: &mut [f32; 2]) {
+        let solo = self.solo.tick();
+        if solo > 0.0 {
+            self.resting = false;
+            let band = self.heard.run(*rest);
+            for ((rest, out), band) in rest.iter_mut().zip(out).zip(band) {
+                *rest -= band * solo;
+                *out += band * solo;
+            }
+        } else if !self.resting {
+            self.resting = true;
+            self.heard.reset();
+        }
     }
 
     /// Bewegliche Aenderung, soweit sie im Signal ankommt.
@@ -203,6 +266,16 @@ pub struct Multi6 {
     knobs: Knobs<COUNT>,
     core: FourBands,
     free: [Free; FREE],
+    /// Die Weichen noch einmal fuer den Sidechain.
+    key_trees: [Tree; 2],
+    /// Je Band, wie weit der Detektor auf den Sidechain hoert, gleitet beim Schalten.
+    share: [f32; ALL_BANDS],
+    /// Ob ein Band ihn hoeren will.
+    listening: bool,
+    /// Ob der Sidechain gerade durch die Filter laeuft.
+    keyed: bool,
+    /// Je Band der Weichen, was ihm ein Solo nimmt.
+    muted: [Ramp; BANDS],
 }
 
 impl Multi6 {
@@ -216,12 +289,18 @@ impl Multi6 {
             let at = FREE_AT + PER_FREE * band;
             Free::new(sr, steps, knobs.get(at + FREQ), knobs.get(at + Q))
         });
+        let tree = || Tree::new(sr, crossovers(&knobs));
         Self {
             sr,
             steps,
+            key_trees: [tree(), tree()],
             knobs,
             core,
             free,
+            share: [0.0; ALL_BANDS],
+            listening: false,
+            keyed: false,
+            muted: [steps.ramp(0.0); BANDS],
         }
     }
 
@@ -238,13 +317,26 @@ impl Multi6 {
         let rate = self.steps.rate(self.sr);
         let knobs = &self.knobs;
         let of = |band: usize, knob: usize| knobs.get(FREE_AT + PER_FREE * band + knob);
+        for (i, share) in self.share.iter_mut().enumerate() {
+            *share = knobs.get(EXTERN_AT + i);
+        }
+        self.listening = self.share.iter().any(|&share| share > 0.0);
+        if moved {
+            let freqs = crossovers(knobs);
+            for tree in &mut self.key_trees {
+                tree.set(freqs, jump || !self.keyed);
+            }
+        }
         let solo = (0..FREE).fold(0.0f32, |most, i| most.max(of(i, SOLO)));
-        self.core.step(knobs, rate, turned, solo);
+        let muted = self.core.step(knobs, rate, turned, solo);
+        for (ramp, muted) in self.muted.iter_mut().zip(muted) {
+            aim(ramp, muted, jump);
+        }
         let (common, speed) = (knobs.get(RATIO), knobs.get(SPEED).max(0.1));
         let mix = knobs.get(MIX);
         for (i, band) in self.free.iter_mut().enumerate() {
             if moved {
-                band.tune(of(i, FREQ), of(i, Q), jump);
+                band.tune(of(i, FREQ), of(i, Q), jump, self.keyed);
             }
             let settings = Settings {
                 threshold_db: of(i, THRESHOLD),
@@ -263,6 +355,63 @@ impl Multi6 {
             aim(&mut band.solo, of(i, SOLO), jump);
         }
     }
+
+    /// Der Pegel des Sidechains je Band, `None` ohne Kabel oder ohne Schalter.
+    fn key_levels(&mut self, key: Option<[f32; 2]>) -> Option<[f32; ALL_BANDS]> {
+        let Some(key) = key.filter(|_| self.listening) else {
+            // Beim naechsten Mal fangen die Filter leer an.
+            if self.keyed {
+                self.keyed = false;
+                self.key_trees.iter_mut().for_each(Tree::reset);
+                self.free.iter_mut().for_each(|band| band.key.reset());
+            }
+            return None;
+        };
+        self.keyed = true;
+        let [tree_l, tree_r] = &mut self.key_trees;
+        let (left, right) = (tree_l.run(key[0]), tree_r.run(key[1]));
+        let mut levels = [0.0; ALL_BANDS];
+        for ((level, l), r) in levels.iter_mut().zip(left).zip(right) {
+            *level = linked_peak(l, r);
+        }
+        for (level, band) in levels.iter_mut().skip(BANDS).zip(&mut self.free) {
+            let [l, r] = band.key.run(key);
+            *level = linked_peak(l, r);
+        }
+        Some(levels)
+    }
+
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
+        for (n, (l, r)) in left.iter_mut().zip(right).enumerate() {
+            if self.steps.tick() {
+                self.step();
+            }
+            // Ein zu kurzer Schluessel ist am Ende still.
+            let at = |k: &[f32]| k.get(n).copied().unwrap_or(0.0);
+            let levels = self.key_levels(key.map(|(kl, kr)| [at(kl), at(kr)]));
+            let level = |band: usize| levels.and_then(|all| all.get(band).copied());
+            let mut x = [*l, *r];
+            for (i, band) in self.free.iter_mut().enumerate() {
+                let share = self.share.get(BANDS + i).copied().unwrap_or(0.0);
+                band.run(&mut x, level(BANDS + i), share);
+            }
+            let mut rest = [0.0f32; 2];
+            let (muted, share) = (&mut self.muted, &self.share);
+            let mut sum = self.core.sum(x[0], x[1], |i, bl, br| {
+                if let (Some(muted), Some(&share)) = (muted.get_mut(i), share.get(i)) {
+                    let gain = muted.tick();
+                    rest = [rest[0] + bl * gain, rest[1] + br * gain];
+                    detected(linked_peak(bl, br), level(i), share)
+                } else {
+                    linked_peak(bl, br)
+                }
+            });
+            for band in &mut self.free {
+                band.take_solo(&mut rest, &mut sum);
+            }
+            (*l, *r) = self.core.finish(sum);
+        }
+    }
 }
 
 impl Effect for Multi6 {
@@ -277,18 +426,7 @@ impl Effect for Multi6 {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        for (l, r) in left.iter_mut().zip(right) {
-            if self.steps.tick() {
-                self.step();
-            }
-            let mut x = [*l, *r];
-            let mut aside = [0.0f32; 2];
-            for band in &mut self.free {
-                let heard = band.run(&mut x);
-                aside = [aside[0] + heard[0], aside[1] + heard[1]];
-            }
-            (*l, *r) = self.core.tick(x[0], x[1], aside);
-        }
+        self.run(left, right, None);
     }
 }
 
@@ -301,6 +439,10 @@ impl RackEffect for Multi6 {
         self.knobs.set(index, value);
     }
 
+    fn process_keyed(&mut self, left: &mut [f32], right: &mut [f32], key: (&[f32], &[f32])) {
+        self.run(left, right, Some(key));
+    }
+
     fn reduction_db(&self) -> Option<f32> {
         let free = self.free.iter().map(|b| -b.change_db());
         Some(free.fold(self.core.reduction_db(), f32::max))
@@ -308,7 +450,7 @@ impl RackEffect for Multi6 {
 
     fn band_readings(&self) -> Option<BandReadings> {
         let mut out = BandReadings {
-            len: (BANDS + FREE) as u8,
+            len: ALL_BANDS as u8,
             bands: [BandReading::default(); MAX_BANDS],
         };
         let free = self.free.iter().map(|b| BandReading {
