@@ -216,12 +216,6 @@ fn both_mixers_and_the_inspector_remove_the_effect(cx: &mut TestAppContext) {
         "fm-ins-master-1",
         true,
     );
-    t.check(
-        "Inspektor",
-        &format!("insert-row-{key}-0"),
-        &format!("insert-row-{key}-3"),
-        false,
-    );
 }
 
 #[gpui::test]

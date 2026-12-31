@@ -283,7 +283,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
         rows: &[
             (
                 "Ziehen am Effekt",
-                "Auf einen freien Platz verschieben, auf einem belegten tauschen (Spurliste, Mixer, Inspektor, auch auf andere Spuren und den Master)",
+                "Auf einen freien Platz verschieben, auf einem belegten tauschen (Spurliste, Mixer, auch auf andere Spuren und den Master)",
             ),
             (
                 "Umschalt beim Loslassen",
@@ -307,7 +307,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             (
                 "Rechtsklick auf einen Insert Platz",
-                "Effekt sofort entfernen (auch in Spurliste, Master Zeile und Inspektor)",
+                "Effekt sofort entfernen (auch in Spurliste und Master Zeile)",
             ),
             ("Doppelklick auf Fader", "Fader auf 0 dB zurücksetzen"),
             (
@@ -351,7 +351,19 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
                 "Klick auf + bei Sends / Rechtsklick auf einen Send",
                 "Send auf eine Send Spur anlegen / entfernen",
             ),
+            (
+                "Klick auf einen Send / auf seinen Ring",
+                "Send Fenster mit Ziel, Pegel, Pan und PRE/POST / Send stumm schalten",
+            ),
             ("Mausrad über einem Send", "Send Pegel in 0,5 dB Schritten"),
+            (
+                "Klick auf In / Out",
+                "Eingang und Ausgang des Kanalzugs wählen",
+            ),
+            (
+                "Rechtsklick auf einen Kanalzug",
+                "Menü mit Umbenennen, Farbe, Spur Einstellungen, Duplizieren und Löschen",
+            ),
             (
                 "Ziehen / Mausrad / Doppelklick am Pan Regler",
                 "Pan ändern (Umschalt fein) / auf Mitte setzen",

@@ -1,7 +1,5 @@
-//! Zustand des Inspektors ohne gpui: offen oder eingeklappt, welcher Spur er folgt, welcher
-//! Effekt Reiter offen ist, und die Reglerwerte der Effekte der gewählten Spur.
-//!
-//! Die Ansicht in [`crate::mixer::full::inspector`] zeichnet nur, was hier entschieden wird.
+//! Effekte der gewählten Spur ohne gpui: die belegten Plätze, ihre wichtigsten Regler und die
+//! Reglerwerte, wie die Shell sie dem Vollbild Mixer gibt.
 
 use rustdaw_model::{Slot, Track, TrackId};
 
@@ -12,28 +10,7 @@ use crate::popup::effect_logic::{InsertOwner, Key};
 /// Höchstens so viele Regler zeigt ein Effekt Reiter (sie passen nebeneinander in die Spalte).
 pub const MAIN_CONTROLS: usize = 5;
 
-/// Navigation im Inspektor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InspectorNav {
-    /// Ob der Inspektor aufgeklappt ist. Wird in den Einstellungen gemerkt.
-    pub open: bool,
-    /// Die Spur, der Reiter und Ziehen gehören.
-    track: Option<TrackId>,
-    /// Platz des offenen Effekt Reiters.
-    tab: Option<usize>,
-}
-
-impl Default for InspectorNav {
-    fn default() -> Self {
-        Self {
-            open: true,
-            track: None,
-            tab: None,
-        }
-    }
-}
-
-/// Die Effekt Reiter einer Spur: die belegten Plätze von A nach J mit dem Namen des Plugins.
+/// Die Effekte einer Spur: die belegten Plätze von A nach J mit dem Namen des Plugins.
 pub fn effect_tabs(track: &Track) -> impl Iterator<Item = (usize, &str)> {
     track
         .inserts
@@ -43,74 +20,6 @@ pub fn effect_tabs(track: &Track) -> impl Iterator<Item = (usize, &str)> {
             Slot::Plugin { name, .. } => Some((slot, name.as_str())),
             Slot::Empty => None,
         })
-}
-
-impl InspectorNav {
-    /// Folgt der gewählten Spur. Wechselt die Spur, öffnet der erste Effekt Reiter. Wird der
-    /// offene Platz leer, rückt der erste belegte nach. Liefert `true` bei einer Änderung.
-    pub fn follow(&mut self, track: Option<&Track>) -> bool {
-        let before = (self.track, self.tab);
-        let id = track.map(|t| t.id);
-        if id != self.track {
-            self.track = id;
-            self.tab = track.and_then(first_effect);
-        } else if let Some(t) = track
-            && !self.tab.is_some_and(|slot| occupied(t, slot))
-        {
-            self.tab = first_effect(t);
-        }
-        (self.track, self.tab) != before
-    }
-
-    /// Die Spur, der der Inspektor gerade folgt.
-    pub fn track(&self) -> Option<TrackId> {
-        self.track
-    }
-
-    /// Platz des offenen Effekt Reiters.
-    pub fn tab(&self) -> Option<usize> {
-        self.tab
-    }
-
-    /// Öffnet den Reiter des Platzes `slot`, nur bei belegtem Platz der gefolgten Spur.
-    pub fn select_tab(&mut self, track: &Track, slot: usize) -> bool {
-        if self.track != Some(track.id) || !occupied(track, slot) || self.tab == Some(slot) {
-            return false;
-        }
-        self.tab = Some(slot);
-        true
-    }
-
-    /// Die Plätze `from` und `to` haben getauscht (siehe [`crate::mixer::full::insert_move`]):
-    /// der offene Reiter wandert mit seinem Effekt.
-    pub fn moved(&mut self, from: usize, to: usize) {
-        let Some(tab) = self.tab else {
-            return;
-        };
-        self.tab = Some(if tab == from {
-            to
-        } else if tab == to {
-            from
-        } else {
-            tab
-        });
-    }
-
-    /// Klappt auf oder ein, liefert den neuen Zustand.
-    pub fn toggle(&mut self) -> bool {
-        self.open = !self.open;
-        self.open
-    }
-}
-
-/// Ob der Platz `slot` der Spur belegt ist.
-fn occupied(track: &Track, slot: usize) -> bool {
-    matches!(track.inserts.get(slot), Some(Slot::Plugin { .. }))
-}
-
-/// Der erste belegte Platz der Spur.
-fn first_effect(track: &Track) -> Option<usize> {
-    effect_tabs(track).next().map(|(slot, _)| slot)
 }
 
 /// Die Engine Indizes der Regler, die ein Effekt Reiter zeigt: beim EQ die Gains der fünf
@@ -129,7 +38,7 @@ pub fn main_params(kind: FxKind) -> impl Iterator<Item = usize> {
 }
 
 /// Reglerwerte der eingebauten Effekte einer Spur, wie die Shell sie dem Mixer gibt. Die Werte
-/// selbst leben in den Effektfenstern ([`FxValues`]), der Inspektor zeigt eine Kopie.
+/// selbst leben in den Effektfenstern ([`FxValues`]), der Mixer zeigt eine Kopie.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FxSnapshot {
     /// Die Spur.
@@ -204,67 +113,6 @@ mod tests {
             t.inserts[slot] = plugin(name);
         }
         t
-    }
-
-    #[test]
-    fn switching_the_track_opens_its_first_effect_tab() {
-        let lead = track(0, &[(1, "EQ"), (3, "Comp")]);
-        let bass = track(1, &[(4, "Sat")]);
-        let mut nav = InspectorNav::default();
-        assert!(nav.follow(Some(&lead)));
-        assert_eq!((nav.track(), nav.tab()), (Some(TrackId(0)), Some(1)));
-        assert!(nav.select_tab(&lead, 3));
-        assert_eq!(nav.tab(), Some(3));
-        assert!(!nav.select_tab(&lead, 2), "leerer Platz");
-        assert!(!nav.follow(Some(&lead)), "gleiche Spur behält den Reiter");
-        assert_eq!(nav.tab(), Some(3));
-        assert!(nav.follow(Some(&bass)));
-        assert_eq!((nav.track(), nav.tab()), (Some(TrackId(1)), Some(4)));
-        assert!(!nav.select_tab(&lead, 1), "andere Spur");
-        assert!(nav.follow(None));
-        assert_eq!((nav.track(), nav.tab()), (None, None));
-    }
-
-    #[test]
-    fn emptied_tab_falls_back_to_the_first_effect() {
-        let mut lead = track(0, &[(1, "EQ"), (3, "Comp")]);
-        let mut nav = InspectorNav::default();
-        nav.follow(Some(&lead));
-        nav.select_tab(&lead, 3);
-        lead.inserts[3] = Slot::Empty;
-        assert!(nav.follow(Some(&lead)));
-        assert_eq!(nav.tab(), Some(1));
-        lead.inserts[1] = Slot::Empty;
-        assert!(nav.follow(Some(&lead)));
-        assert_eq!(nav.tab(), None);
-        lead.inserts[6] = plugin("Delay");
-        assert!(nav.follow(Some(&lead)));
-        assert_eq!(nav.tab(), Some(6));
-    }
-
-    #[test]
-    fn the_open_tab_follows_its_effect_when_dragged() {
-        let lead = track(0, &[(0, "EQ"), (1, "Comp"), (2, "DeEss")]);
-        let mut nav = InspectorNav::default();
-        nav.follow(Some(&lead));
-        nav.moved(0, 2);
-        assert_eq!(nav.tab(), Some(2), "EQ wandert nach C");
-        nav.select_tab(&lead, 1);
-        nav.moved(0, 2);
-        assert_eq!(nav.tab(), Some(1), "Comp bleibt stehen");
-        nav.moved(2, 1);
-        assert_eq!(nav.tab(), Some(2), "Comp tauscht nach C");
-        nav.moved(5, 6);
-        assert_eq!(nav.tab(), Some(2), "andere Plätze unberührt");
-    }
-
-    #[test]
-    fn collapsing_toggles_and_starts_open() {
-        let mut nav = InspectorNav::default();
-        assert!(nav.open);
-        assert!(!nav.toggle());
-        assert!(!nav.open);
-        assert!(nav.toggle());
     }
 
     #[test]

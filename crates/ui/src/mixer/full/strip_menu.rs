@@ -8,7 +8,7 @@ use gpui::{
     MouseButton, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px,
 };
-use rustdaw_model::{Rgb, Track, TrackId};
+use rustdaw_model::{Rgb, Track, TrackId, TrackKind};
 
 use super::view::FullMixerView;
 use crate::design::{
@@ -260,11 +260,17 @@ impl FullMixerView {
                 .into_any_element(),
             _ => {
                 let full = SharedString::from(track.name.clone());
+                let kind = match track.kind {
+                    TrackKind::Audio => "Audio",
+                    TrackKind::Midi => "MIDI",
+                    TrackKind::Bus => "Bus",
+                };
+                let tip = SharedString::from(format!("{full} \u{b7} {kind}"));
                 let theme = t;
                 base.id(format!("full-mixer-name-{}", id.0))
                     .truncate()
-                    .child(full.clone())
-                    .hint(move || NameTip(full.clone(), theme))
+                    .child(full)
+                    .hint(move || NameTip(tip.clone(), theme))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -347,6 +353,7 @@ impl FullMixerView {
                 panel = panel.child(
                     div()
                         .id(format!("full-mixer-strip-menu-{i}"))
+                        .debug_selector(move || format!("full-mixer-strip-menu-{i}"))
                         .flex()
                         .items_center()
                         .h(px(INSERT_MENU_ITEM_H))

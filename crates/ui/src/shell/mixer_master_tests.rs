@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, px, size};
-use rustdaw_model::{Slot, TrackKind};
+use rustdaw_model::{Slot, Track, TrackKind};
 
 use super::*;
 use crate::link::RecordingLink;
@@ -50,7 +50,9 @@ fn open(cx: &mut TestAppContext, inserts: usize) -> Setup<'_> {
                 (first.id, bus)
             })
         });
-        shell.song_page.update(cx, |page, cx| page.select_track(Some(ids.0), cx));
+        shell
+            .song_page
+            .update(cx, |page, cx| page.select_track(Some(ids.0), cx));
         shell.toggle_full_mixer(cx);
         ids
     });
@@ -72,7 +74,8 @@ impl Setup<'_> {
 
     fn get(&mut self, id: impl Into<String>) -> Bounds<Pixels> {
         let id = id.into();
-        self.find(id.clone()).unwrap_or_else(|| panic!("{id} fehlt"))
+        self.find(id.clone())
+            .unwrap_or_else(|| panic!("{id} fehlt"))
     }
 
     fn click(&mut self, id: impl Into<String>) {
@@ -150,7 +153,6 @@ fn ten_slots_show_when_there_is_room_and_plus_n_when_not(cx: &mut TestAppContext
     assert_eq!(t.insert_rows_shown(), 10);
     assert!(t.find(format!("fm-ins-more-{}", a.0)).is_none());
     t.resize(1600.0, 720.0);
-    t.lower(Some(160.0));
     let shown = t.insert_rows_shown();
     assert!((1..10).contains(&shown), "{shown}");
     assert!(t.find(format!("fm-ins-more-{}", a.0)).is_some());
@@ -176,7 +178,8 @@ fn the_master_column_is_complete_and_usable(cx: &mut TestAppContext) {
     let mut t = open(cx, 2);
     let port = Rc::new(Counting::default());
     let shared = port.clone();
-    t.shell.update(t.cx, |shell, cx| shell.set_master_loudness(shared, cx));
+    t.shell
+        .update(t.cx, |shell, cx| shell.set_master_loudness(shared, cx));
     for (w, h) in [(1600.0, 1000.0), (1280.0, 720.0), (1600.0, 1400.0)] {
         t.resize(w, h);
         let panel = t.get("full-mixer-master");
@@ -266,6 +269,21 @@ fn input_and_output_are_fields_of_the_strip(cx: &mut TestAppContext) {
 fn a_send_opens_its_panel_with_pan_and_pre_post(cx: &mut TestAppContext) {
     let mut t = open(cx, 1);
     let a = t.a;
+    let other = t.shell.update(t.cx, |shell, cx| {
+        let id = shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |project| {
+                let id = project.next_track_id();
+                let colour = project.tracks[0].color;
+                project
+                    .tracks
+                    .push(Track::new(id, "Echo", colour, TrackKind::Bus));
+                id
+            })
+        });
+        cx.notify();
+        id
+    });
+    t.cx.run_until_parked();
     t.click(format!("fm-send-ring-{}-0", a.0));
     assert!(t.project().track(a).unwrap().sends[0].mute, "Stumm am Zug");
     assert!(t.find("fm-send-panel").is_none(), "der Ring öffnet nichts");
@@ -279,14 +297,17 @@ fn a_send_opens_its_panel_with_pan_and_pre_post(cx: &mut TestAppContext) {
     send.pre_fader = !send.pre_fader;
     send.mute = false;
     send.level_db = -9.0;
+    assert_ne!(send.target, Some(other));
+    send.target = Some(other);
     popup.update(t.cx, |_, cx| cx.emit(SendPopupEvent::Changed(send)));
     t.cx.run_until_parked();
     assert_eq!(t.project().track(a).unwrap().sends[0], send);
     t.cx.simulate_keystrokes("escape");
     t.cx.run_until_parked();
     assert!(t.find("fm-send-panel").is_none());
-    t.shell
-        .read_with(t.cx, |s, _| assert!(s.full_mixer_open, "Escape nur das Fenster"));
+    t.shell.read_with(t.cx, |s, _| {
+        assert!(s.full_mixer_open, "Escape nur das Fenster")
+    });
 }
 
 #[gpui::test]
@@ -295,10 +316,8 @@ fn the_strip_menu_reaches_the_track_settings(cx: &mut TestAppContext) {
     let a = t.a;
     let strip = t.get(format!("full-mixer-strip-{}", a.0));
     let head = gpui::point(strip.center().x, strip.top() + px(8.0));
-    t.cx
-        .simulate_mouse_down(head, MouseButton::Right, Modifiers::default());
-    t.cx
-        .simulate_mouse_up(head, MouseButton::Right, Modifiers::default());
+    t.cx.simulate_mouse_down(head, MouseButton::Right, Modifiers::default());
+    t.cx.simulate_mouse_up(head, MouseButton::Right, Modifiers::default());
     t.cx.run_until_parked();
     // Umbenennen, Farbe, Spur Einstellungen, Duplizieren, Löschen.
     assert!(t.find("full-mixer-strip-menu-4").is_some());
@@ -334,5 +353,8 @@ fn many_tracks_scroll_and_nothing_overlaps_at_1280(cx: &mut TestAppContext) {
     assert!(master.right() <= px(1280.5));
     let last = t.project().tracks.iter().map(|t| t.id.0).max().unwrap();
     let far = t.get(format!("full-mixer-strip-{last}"));
-    assert!(far.left() > strips.right(), "erst nach dem Scrollen zu sehen");
+    assert!(
+        far.left() > strips.right(),
+        "erst nach dem Scrollen zu sehen"
+    );
 }

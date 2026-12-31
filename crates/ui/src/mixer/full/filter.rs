@@ -3,8 +3,9 @@
 //! Der Filter "Output" zeigt für einen Bus die Spuren, deren Ausgang (`Track::output`) auf ihn
 //! zeigt, und den Bus selbst. Die Wahl "Bus" bestimmt, welcher Bus im Reiter Sends hervorgehoben wird.
 
-use rustdaw_model::{Project, Track, TrackId, TrackKind};
+use rustdaw_model::{Project, SEND_SLOTS, Track, TrackId, TrackKind};
 
+use crate::mixer::full::layout::INSERT_SLOTS;
 use crate::mixer::strip::strip_order;
 
 /// Ein Reiter der oberen Leiste.
@@ -65,18 +66,11 @@ pub struct Sections {
     pub highlight_bus: bool,
 }
 
-/// Zeilen der Insert Liste im Reiter Channels: vier Plugins und "+", wie im Entwurf.
-pub const COMPACT_INSERT_ROWS: usize = 5;
-/// Zeilen der Send Liste im Reiter Channels: zwei Sends und "+".
-pub const COMPACT_SEND_ROWS: usize = 3;
-
 /// Die Abschnitte des Kanalzugs für den Reiter.
 pub fn sections(tab: MixerTab) -> Sections {
     let (inserts, sends) = match tab {
-        MixerTab::Channels => (
-            Rows::Compact(COMPACT_INSERT_ROWS),
-            Rows::Compact(COMPACT_SEND_ROWS),
-        ),
+        // Höchstzahlen, wie viele Zeilen wirklich passen, rechnet `layout::fit`.
+        MixerTab::Channels => (Rows::Compact(INSERT_SLOTS), Rows::Compact(SEND_SLOTS)),
         MixerTab::Inserts => (Rows::All, Rows::Hidden),
         MixerTab::Sends | MixerTab::Routing => (Rows::Hidden, Rows::All),
     };
@@ -85,24 +79,6 @@ pub fn sections(tab: MixerTab) -> Sections {
         sends,
         arrows: tab == MixerTab::Routing,
         highlight_bus: tab == MixerTab::Sends,
-    }
-}
-
-/// Wo der Master LUFS und True Peak zeigt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoudnessSlot {
-    /// Groß an der Stelle der Sends.
-    SendsArea,
-    /// Klein im Platz des Pan Reglers, wenn die Sends fehlen (Reiter Inserts).
-    PanBlock,
-}
-
-/// Der Platz für LUFS und True Peak am Master bei diesen Abschnitten.
-pub fn loudness_slot(sections: Sections) -> LoudnessSlot {
-    if sections.sends == Rows::Hidden {
-        LoudnessSlot::PanBlock
-    } else {
-        LoudnessSlot::SendsArea
     }
 }
 
@@ -192,24 +168,6 @@ mod tests {
     use super::*;
     use rustdaw_model::Rgb;
 
-    #[test]
-    fn loudness_is_shown_in_every_tab_at_exactly_one_place() {
-        for tab in [
-            MixerTab::Channels,
-            MixerTab::Inserts,
-            MixerTab::Sends,
-            MixerTab::Routing,
-        ] {
-            let slot = loudness_slot(sections(tab));
-            let want = if tab == MixerTab::Inserts {
-                LoudnessSlot::PanBlock
-            } else {
-                LoudnessSlot::SendsArea
-            };
-            assert_eq!(slot, want, "{tab:?}");
-        }
-    }
-
     fn add(p: &mut Project, name: &str, kind: TrackKind) -> TrackId {
         let id = p.next_track_id();
         p.tracks.push(Track::new(id, name, Rgb(1, 2, 3), kind));
@@ -243,8 +201,8 @@ mod tests {
     #[test]
     fn channels_is_compact_and_the_other_tabs_focus_one_section() {
         let c = sections(MixerTab::Channels);
-        assert_eq!(c.inserts, Rows::Compact(COMPACT_INSERT_ROWS));
-        assert_eq!(c.sends, Rows::Compact(COMPACT_SEND_ROWS));
+        assert_eq!(c.inserts, Rows::Compact(INSERT_SLOTS));
+        assert_eq!(c.sends, Rows::Compact(SEND_SLOTS));
         assert!(!c.arrows && !c.highlight_bus);
         let i = sections(MixerTab::Inserts);
         assert_eq!((i.inserts, i.sends), (Rows::All, Rows::Hidden));
