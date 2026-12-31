@@ -736,6 +736,7 @@ mod tests {
         let mut m = Multi6::new(SR);
         for i in 0..4 {
             m.set_param(3 + i, -30.0);
+            m.set_param(7 + i, 0.0);
             m.set_param(crossover(i, 4), 0.0);
             if band >= 4 {
                 m.set_param(crossover(i, CROSS_BYPASS), 1.0);
@@ -924,7 +925,7 @@ mod tests {
         // Freie Baender, Baender der Weichen, Frequenzen mitten im Gehoerten.
         let cases: [(&[usize], [f32; 3]); 4] = [
             (&[five, cross(1)], [250.0, 320.0, 500.0]),
-            (&[five, cross(2)], [250.0, 2_200.0, 3_000.0]),
+            (&[five, cross(2)], [250.0, 1_900.0, 2_400.0]),
             (&[five, cross(0)], [50.0, 70.0, 250.0]),
             (&[five, six, cross(0)], [60.0, 250.0, 4_000.0]),
         ];
