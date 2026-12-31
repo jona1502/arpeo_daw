@@ -1837,7 +1837,8 @@ fn input_monitoring_neither_allocates_nor_frees_in_push_or_render() {
     );
 }
 
-/// Ausgleich um die mitgehoerte Spur und Abbau eines Staus im Ring (ADR 0074).
+/// Ausgleich um die mitgehoerte Spur, auch durch Gruppe, Send und Sidechain, und Abbau eines
+/// Staus im Ring (ADR 0074).
 #[test]
 fn monitoring_beside_a_latent_effect_neither_allocates_nor_frees() {
     use rustdaw_engine::{InsertKind, InsertTarget, Plan, PlanTrack, TempoTable};
@@ -1852,12 +1853,31 @@ fn monitoring_beside_a_latent_effect_neither_allocates_nor_frees() {
     .unwrap();
     let mut plan = Plan::new(1, 48_000);
     plan.tempo = TempoTable::constant(1.0);
-    plan.tracks = (0..2)
+    plan.tracks = (0..4)
         .map(|c| PlanTrack {
             inserts: Some(c),
             ..PlanTrack::default()
         })
         .collect();
+    // Spur 1 in die Gruppe 2 mit Send in den Bus 3, Spur 0 duckt sich unter ihr.
+    plan.tracks[1].output = Some(2);
+    plan.tracks[1].sends[0] = Some(rustdaw_engine::PlanSend {
+        target: 3,
+        level: 0.5,
+        pre_fader: false,
+        pan: 0.0,
+    });
+    plan.keys = vec![rustdaw_engine::PlanKey {
+        track: 0,
+        slot: 1,
+        source: 1,
+    }];
+    plan.taps = vec![rustdaw_engine::PlanTap {
+        track: 1,
+        slot: 0,
+        output: 0,
+        target: 3,
+    }];
     tx.set_plan(Box::new(plan)).unwrap();
     tx.send(Command::Play).unwrap();
     let block = [0.2f32; 2 * 64];
