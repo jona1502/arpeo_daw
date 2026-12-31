@@ -812,6 +812,8 @@ mod count_in;
 #[cfg(test)]
 mod count_in_tests;
 #[cfg(test)]
+mod dialog_tests;
+#[cfg(test)]
 mod echo_tests;
 mod export;
 #[cfg(test)]

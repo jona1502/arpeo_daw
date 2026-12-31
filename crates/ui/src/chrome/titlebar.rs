@@ -75,6 +75,7 @@ pub fn view(
         });
         div()
             .id(menu.label())
+            .debug_selector(move || format!("menu-{}", menu.label()))
             .relative()
             .flex()
             .flex_none()
