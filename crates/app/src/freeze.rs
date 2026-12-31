@@ -20,6 +20,7 @@ use rustdaw_io::AudioBuffer;
 use rustdaw_model::{AssetId, AutoLane, AutoTarget, Project, Slot, TrackId};
 
 use crate::clip_loader::Source;
+use crate::export::render::push;
 use crate::plan_build::{AssetTiming, build_plan, guides};
 use crate::plugin_rack::{Connected, NamedPlugin, OfflinePlugins, PluginRack};
 
@@ -202,32 +203,34 @@ pub(crate) fn render_track_with(
                 }
                 continue;
             }
-            tx.send(Command::SetInsertKind {
+            // Zehn Plätze mit vielen Reglern sind mehr Befehle, als der Ring fasst.
+            let mut send = |cmd| {
+                push(&mut tx, &mut engine, cmd).map_err(|_| "Befehlswarteschlange voll".to_owned())
+            };
+            send(Command::SetInsertKind {
                 target,
                 slot: i.slot,
                 kind: Some(i.kind),
-            })
-            .map_err(full)?;
+            })?;
             for (param, value) in i.values.iter().enumerate() {
-                tx.send(Command::SetInsertParam {
+                send(Command::SetInsertParam {
                     target,
                     slot: i.slot,
                     param: param as u8,
                     value: *value,
-                })
-                .map_err(full)?;
+                })?;
             }
-            tx.send(Command::SetInsertBypass {
+            send(Command::SetInsertBypass {
                 target,
                 slot: i.slot,
                 bypass: i.bypass,
-            })
-            .map_err(full)?;
+            })?;
         }
     }
     // Der Master steht sonst auf 0,8. Vor dem ersten Block gesetzt springt er ohne Rampe.
-    tx.send(Command::SetMaster(1.0)).map_err(full)?;
-    tx.send(Command::Play).map_err(full)?;
+    for cmd in [Command::SetMaster(1.0), Command::Play] {
+        push(&mut tx, &mut engine, cmd).map_err(|_| "Befehlswarteschlange voll".to_owned())?;
+    }
 
     // Erst Plan und Befehle übernehmen, sonst fehlt die Latenz ihrer Inserts und die Datei
     // beginnt mit einer Lücke.
