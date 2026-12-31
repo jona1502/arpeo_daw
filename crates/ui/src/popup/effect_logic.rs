@@ -4,6 +4,7 @@
 //! Spur und Platz ([`Key`]), und zieht mit, wenn sein Effekt den Platz wechselt. Die Ansicht in [`crate::popup::effect`] zeichnet nur, was hier
 //! entschieden wird.
 
+use crate::band_view::BandLayout;
 use crate::fx_look::{Plan, Width};
 use crate::fx_params::FxKind;
 use crate::popup::effect_cables::Wiring;
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 use rustdaw_model::{Project, Slot, Track, TrackId};
 
 use crate::instrument::{self, is_instrument};
+use crate::popup::band_window;
 
 use crate::mixer::full::insert_move::SlotOrder;
 
@@ -67,6 +69,7 @@ pub const EQ_WINDOW_H: f32 = 650.0;
 pub fn window_size(kind: Option<FxKind>) -> (f32, f32) {
     match kind {
         Some(FxKind::Eq) => (EQ_WINDOW_W, EQ_WINDOW_H),
+        Some(kind) if BandLayout::of(kind).is_some() => band_window::window_size(),
         Some(kind) => Plan::of(kind).size(),
         None => (EFFECT_W, EFFECT_TITLE_H),
     }

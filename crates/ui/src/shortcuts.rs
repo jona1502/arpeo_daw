@@ -493,6 +493,18 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
                 "Zurücksetzen",
                 "Knopf in der Titelleiste, setzt alle Regler des Effekts auf den Standard",
             ),
+            (
+                "Klick auf einen Wert in Multi 4",
+                "Wert tippen, Eingabe übernimmt, Esc bricht ab",
+            ),
+            (
+                "Ziehen in der Anzeige von Multi 4",
+                "Trennfrequenz, Bereich oder Schwelle stellen, mit Umschalt fein",
+            ),
+            (
+                "Tab / Umschalt+Tab in Multi 4",
+                "Nächstes oder voriges Band wählen",
+            ),
             ("Esc", "Effektfenster schließen"),
         ],
     },
@@ -980,5 +992,7 @@ mod tests {
         assert!(has_row(rows, "Doppelklick auf einen Regler"));
         assert!(has_row(rows, "Mausrad auf einem Regler"));
         assert!(has_row(rows, "Zurücksetzen"));
+        assert!(has_row(rows, "Klick auf einen Wert in Multi 4"));
+        assert!(has_row(rows, "Tab"));
     }
 }

@@ -372,7 +372,12 @@ fn label(text: &'static str, color: Hsla) -> gpui::Div {
 }
 
 /// Streckenzug durch `points` (Pixel).
-fn stroke(window: &mut Window, width: f32, points: impl IntoIterator<Item = (f32, f32)>, c: Hsla) {
+pub(crate) fn stroke(
+    window: &mut Window,
+    width: f32,
+    points: impl IntoIterator<Item = (f32, f32)>,
+    c: Hsla,
+) {
     let mut path = gpui::PathBuilder::stroke(px(width));
     for (i, (x, y)) in points.into_iter().enumerate() {
         let p = point(px(x), px(y));
@@ -388,7 +393,7 @@ fn stroke(window: &mut Window, width: f32, points: impl IntoIterator<Item = (f32
 }
 
 /// Gefüllte Fläche unter `points` bis zur Linie `floor_y`.
-fn area(window: &mut Window, points: &[(f32, f32)], floor_y: f32, c: Hsla) {
+pub(crate) fn area(window: &mut Window, points: &[(f32, f32)], floor_y: f32, c: Hsla) {
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return;
     };

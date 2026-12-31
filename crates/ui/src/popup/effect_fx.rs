@@ -15,6 +15,7 @@ use gpui::{
     ParentElement, Styled, Subscription, Window, canvas, div, fill, point, px, size,
 };
 
+use crate::band_view::BandLayout;
 use crate::clip_curve::{self, CLIP_MAX_IN};
 use crate::comp_curve::{self, CURVE_MAX_DB, CURVE_MIN_DB, CompShape};
 use crate::design::POPUP_RADIUS;
@@ -28,6 +29,7 @@ use crate::instrument::is_instrument;
 use crate::layer;
 use crate::loudness::is_loudness;
 use crate::midi_learn::ControlTarget;
+use crate::popup::band_window::{self, BandEvent, BandWindow};
 use crate::popup::echo_row::EchoRow;
 use crate::popup::effect_cables::SidechainPick;
 use crate::popup::effect_logic::{EQ_WINDOW_H, EQ_WINDOW_W, InsertOwner, Key};
@@ -88,6 +90,9 @@ pub struct KnobSet {
     lists: Vec<Option<Entity<Dropdown>>>,
     /// Beim EQ die Kurve mit Spektrum und Knoten (ADR 0050).
     pub(crate) plot: Option<Entity<EqPlot>>,
+    /// Bei Kompressoren mit mehreren Bändern das grafische Fenster der erweiterten Ansicht
+    /// (ADR 0095).
+    pub(crate) bands: Option<Entity<BandWindow>>,
     /// Bei Pitch das XY Feld für Tonhöhe und Formant.
     pad: Option<Entity<VoicePad>>,
     /// Bei Delay und Bandecho die Notenwerte für die Zeit.
@@ -240,6 +245,31 @@ impl KnobSet {
             ));
             plot
         });
+        let bands = BandLayout::of(kind).map(|layout| {
+            for (index, knob) in knobs.iter().enumerate() {
+                if let Some(knob) = knob {
+                    knob.update(cx, |k, _| k.set_typable(index));
+                }
+            }
+            let params = (0..kind.param_count())
+                .filter_map(|i| kind.param(i))
+                .collect();
+            let faces = knobs.clone();
+            let view = cx.new(|_| BandWindow::new(*theme, layout, params, values, faces));
+            subscriptions.push(cx.subscribe(
+                &view,
+                move |shell: &mut Shell, _, event: &BandEvent, cx| match *event {
+                    BandEvent::Param { index, value } => {
+                        shell.set_inspector_param(key, kind, index, value, cx);
+                    }
+                    BandEvent::Menu { index, at } => {
+                        let target = ControlTarget::Effect { key, kind, index };
+                        shell.open_midi_menu(target, at, cx);
+                    }
+                },
+            ));
+            view
+        });
         let sample = (kind == FxKind::Sampler).then(|| {
             let view = cx.new(|_| SampleView::new(values, *theme));
             subscriptions.push(cx.subscribe(
@@ -289,6 +319,7 @@ impl KnobSet {
             knobs,
             lists,
             plot,
+            bands,
             pad,
             echo,
             meter,
@@ -308,6 +339,7 @@ impl KnobSet {
     pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Shell>) {
         self.advanced = advanced;
         let simple = self.simple();
+        let short = self.band_names();
         for (index, knob) in self.knobs.iter().enumerate() {
             let (Some(knob), Some(param)) = (knob, self.kind.param(index)) else {
                 continue;
@@ -320,6 +352,11 @@ impl KnobSet {
                 }
                 (None, Some(item)) => (KNOB_SIZE, item.size.1, item.label),
                 (None, None) => (KNOB_SIZE, KNOB_H, param.name),
+            };
+            // Im Bandfenster steht das Band über den Reglern, sie brauchen nur ihren Namen.
+            let (face, height, label) = match short.iter().find(|(i, _)| *i == index) {
+                Some(&(_, name)) => (KNOB_SIZE, KNOB_H, name),
+                None => (face, height, label),
             };
             knob.update(cx, |k, cx| k.dress(face, height, label, cx));
         }
@@ -338,6 +375,29 @@ impl KnobSet {
             let simple = simple.is_some();
             loudness.update(cx, |l, cx| l.set_simple(simple, cx));
         }
+    }
+
+    /// Die kurzen Namen der Regler im Bandfenster, solange es gezeigt wird.
+    fn band_names(&self) -> Vec<(usize, &'static str)> {
+        if !self.bands_shown() {
+            return Vec::new();
+        }
+        let Some(layout) = BandLayout::of(self.kind) else {
+            return Vec::new();
+        };
+        let common = layout.common.iter();
+        let common = common.filter_map(|&i| Some((i, self.kind.param(i)?.name)));
+        layout
+            .bands
+            .iter()
+            .flat_map(|b| b.knobs())
+            .chain(common)
+            .collect()
+    }
+
+    /// Ob gerade das grafische Fenster mit den Bändern steht.
+    pub fn bands_shown(&self) -> bool {
+        self.bands.is_some() && self.simple().is_none()
     }
 
     /// Der Aufbau der einfachen Ansicht, solange sie gilt.
@@ -367,6 +427,7 @@ impl KnobSet {
     /// Breite und Höhe des Fensters.
     pub fn size(&self) -> (f32, f32) {
         match (self.kind, self.simple()) {
+            _ if self.bands_shown() => band_window::window_size(),
             (FxKind::Eq, _) => (EQ_WINDOW_W, EQ_WINDOW_H),
             (_, Some(simple)) => simple.size(),
             (_, None) => self.plan.size(),
@@ -396,6 +457,9 @@ impl KnobSet {
         }
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_theme(*theme, cx));
+        }
+        if let Some(bands) = &self.bands {
+            bands.update(cx, |b, cx| b.set_theme(*theme, cx));
         }
         if let Some(pad) = &self.pad {
             pad.update(cx, |p, cx| p.set_theme(*theme, cx));
@@ -429,6 +493,9 @@ impl KnobSet {
         }
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_value(index, value, cx));
+        }
+        if let Some(bands) = &self.bands {
+            bands.update(cx, |b, cx| b.set_value(index, value, cx));
         }
         if let Some(pad) = &self.pad {
             pad.update(cx, |p, cx| p.set_value(index, value, cx));
@@ -490,6 +557,9 @@ pub fn fx_body(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let kind = set.kind;
+    if let Some(bands) = set.bands.as_ref().filter(|_| set.bands_shown()) {
+        return bands.clone().into_any_element();
+    }
     let current = values.values(key, kind);
     let follows = set
         .tune
