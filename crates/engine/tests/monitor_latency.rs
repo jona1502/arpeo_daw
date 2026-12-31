@@ -99,6 +99,11 @@ struct Rig {
 
 /// Spur 0 singt (Kette 0), Spur 1 spielt nichts. Master: Soft Clip.
 fn rig(s: Setup) -> Rig {
+    rig_routed(s, |_| ())
+}
+
+/// Wie [`rig`], `route` aendert die Spuren des Plans: Spur 0 singt, Spur 1 ist die andere.
+fn rig_routed(s: Setup, route: impl Fn(&mut Vec<PlanTrack>)) -> Rig {
     let (mut engine, mut tx) = demo_engine(SR as f32);
     let (input, control) = engine.take_monitor().unwrap();
     tx.send(Command::SetMaster(1.0)).unwrap();
@@ -128,6 +133,7 @@ fn rig(s: Setup) -> Rig {
             ..PlanTrack::default()
         })
         .collect();
+    route(&mut plan.tracks);
     plan.regions = vec![silence()];
     tx.set_plan(Box::new(plan)).unwrap();
     if s.playing {
@@ -546,4 +552,71 @@ fn the_song_stays_latency_samples_behind_while_monitoring() {
             );
         }
     }
+}
+
+/// Haengt Busse an: Spur 2 ist die Gruppe oder Hauptspur, Spur 3 eine Gruppe darueber.
+fn bus(tracks: &mut Vec<PlanTrack>, output: Option<usize>) {
+    tracks.push(PlanTrack {
+        inserts: Some(tracks.len()),
+        output,
+        ..PlanTrack::default()
+    });
+}
+
+/// Die Stimme durch Gruppen und Hauptspuren, mit der langsamen Spur daneben oder darin.
+#[test]
+fn what_you_hear_of_yourself_does_not_depend_on_the_busses() {
+    type Route = (&'static str, fn(&mut Vec<PlanTrack>));
+    let routes: [Route; 6] = [
+        ("direkt", |_| ()),
+        ("Gruppe", |t| {
+            bus(t, None);
+            t[0].output = Some(2);
+        }),
+        ("Gruppe mit ihr darin", |t| {
+            bus(t, None);
+            t[0].output = Some(2);
+            t[1].output = Some(2);
+        }),
+        ("Unterspur", |t| {
+            bus(t, None);
+            (t[0].output, t[0].layer) = (Some(2), true);
+        }),
+        ("Unterspur neben ihr", |t| {
+            bus(t, None);
+            for i in [0, 1] {
+                (t[i].output, t[i].layer) = (Some(2), true);
+            }
+        }),
+        ("Unterspur, Gruppe darueber", |t| {
+            bus(t, Some(3));
+            bus(t, None);
+            (t[0].output, t[0].layer) = (Some(2), true);
+        }),
+    ];
+    println!("Weg (langsame Spur laeuft mit) | Live aus 64 256 1024 | Live an 64 256 1024");
+    let mut flat = Vec::new();
+    let mut wrong = Vec::new();
+    for (name, route) in routes {
+        let mut row = Vec::new();
+        for live in [false, true] {
+            for block in [64, 256, 1024] {
+                let setup = Setup {
+                    live,
+                    echo: true,
+                    slow: Slow::OtherTrack,
+                    playing: true,
+                };
+                let mut r = rig_routed(setup, route);
+                row.push(delay_of(&mut r, &mut Streams::new(block, 0)));
+            }
+        }
+        println!("{name:26} | {:?} | {:?}", &row[..3], &row[3..]);
+        if flat.is_empty() {
+            flat = row;
+        } else if row != flat {
+            wrong.push(format!("{name}: {row:?} statt {flat:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
