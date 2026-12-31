@@ -130,7 +130,7 @@ use crate::tempo_detect::{
     ClipBeats, NoDetector, TempoDetector, beats_for_clips, detected_message, file_names,
     missing_message,
 };
-use crate::theme::{Theme, ThemeMode};
+use crate::theme::{Accent, Theme, ThemeMode};
 use crate::timeline::autorec::Recorder;
 use crate::timeline::edit::resize_edit;
 use crate::timeline::edit::{ClipEditKind, ReplaceClipEdit};
@@ -794,6 +794,11 @@ impl ShellState {
         self.link.insert_reduction(key)
     }
 
+    /// Die Bänder des Effekts im Platz, siehe [`EngineLink::insert_bands`].
+    pub fn insert_bands(&self, key: Key) -> Option<crate::link::BandLevels> {
+        self.link.insert_bands(key)
+    }
+
     /// Was die Tonhöhen Korrektur im Platz hört, siehe [`EngineLink::insert_pitch`].
     pub fn insert_pitch(&self, key: Key) -> Option<crate::link::PitchFrame> {
         self.link.insert_pitch(key)
@@ -854,6 +859,8 @@ impl ShellState {
     }
 }
 
+#[cfg(test)]
+mod accent_tests;
 #[cfg(test)]
 mod beat_timeline_tests;
 pub(crate) mod bpm_entry;
@@ -966,6 +973,7 @@ pub struct Shell {
     /// Proben der gehörten Position, um live Noten an ihrer Ankunftszeit einzuordnen.
     trail: Trail,
     mode: ThemeMode,
+    accent: Accent,
     theme: Theme,
     state: ShellState,
     focus: FocusHandle,
@@ -1411,6 +1419,7 @@ impl Shell {
             punch_take: None,
             loop_take: None,
             mode: ThemeMode::default(),
+            accent: Accent::default(),
             theme,
             state: ShellState::new(link),
             focus: cx.focus_handle(),
@@ -1558,6 +1567,7 @@ impl Shell {
         let state = &self.state;
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
+        self.effects.tick_bands(|key| state.insert_bands(key));
         self.sync_tune(now, dt, cx);
         self.sync_latency(cx);
         self.sync_loudness(now, dt, cx);
@@ -1871,6 +1881,7 @@ impl Shell {
         let settings = Settings::load(&*self.prefs);
         self.chrome.apply_settings(&settings);
         self.chrome.click = self.prefs.click_settings();
+        self.accent = settings.accent;
         self.set_theme_mode(settings.theme, cx);
         let snap = settings.startup_snap();
         let view = self.prefs.track_view();
@@ -2597,7 +2608,7 @@ impl Shell {
     /// Setzt das Theme und gibt es an Step Grid, Browser und die übrigen Ansichten weiter.
     fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         self.mode = mode;
-        self.theme = Theme::for_mode(self.mode);
+        self.theme = Theme::new(self.mode, self.accent);
         let theme = self.theme;
         self.grid.update(cx, |grid, cx| grid.set_theme(theme, cx));
         self.browser
@@ -2859,6 +2870,10 @@ impl Shell {
     fn on_setting_changed(&mut self, change: &Change, cx: &mut Context<Self>) {
         match change {
             Change::Theme(mode) => self.set_theme_mode(*mode, cx),
+            Change::Accent(accent) => {
+                self.accent = *accent;
+                self.set_theme_mode(self.mode, cx);
+            }
             Change::AutoBpm(on) => self.chrome.auto_bpm = *on,
             // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher.
             Change::BpmAnswer(_) | Change::WarpImport(_) => {}

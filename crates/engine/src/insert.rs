@@ -171,7 +171,7 @@ use rustdaw_dsp::flanger::Flanger;
 use rustdaw_dsp::gate::Gate;
 use rustdaw_dsp::limiter::Limiter;
 use rustdaw_dsp::phaser::Phaser;
-use rustdaw_dsp::rack::{PitchReading, RackEffect, RackKind};
+use rustdaw_dsp::rack::{BandReadings, PitchReading, RackEffect, RackKind};
 use rustdaw_dsp::reverb::Reverb;
 use rustdaw_dsp::saturation::{Saturation, SaturationMode};
 use rustdaw_dsp::smooth::{Ramp, ramp_len};
@@ -469,6 +469,14 @@ impl InsertFx {
             Self::DeEsser(fx) => Some(fx.gain_reduction_db()),
             Self::Denoise(fx, _) => Some(fx.gain_reduction_db()),
             Self::Rack(_, fx, _) => fx.reduction_db(),
+            _ => None,
+        }
+    }
+
+    /// Pegel und Aenderung je Band, `None` bei Arten ohne Baender dafuer.
+    pub fn band_readings(&self) -> Option<BandReadings> {
+        match self {
+            Self::Rack(_, fx, _) => fx.band_readings(),
             _ => None,
         }
     }
@@ -1578,6 +1586,9 @@ impl InsertChain {
             {
                 if let Some(db) = fx.reduction_db() {
                     writer.report(index, db);
+                }
+                if let Some(bands) = fx.band_readings() {
+                    writer.report_bands(index, &bands);
                 }
                 if let Some(reading) = fx.pitch_reading() {
                     writer.report_pitch(index, &reading);

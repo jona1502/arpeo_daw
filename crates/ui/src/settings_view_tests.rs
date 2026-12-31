@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use gpui::{Entity, Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, size};
+use gpui::{
+    Entity, Focusable, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Point, ScrollDelta,
+    ScrollEvent, TestAppContext, VisualTestContext, size,
+};
 
 use super::*;
 use crate::layout_tests::{SMALLEST, assert_apart, assert_inside, bounds, window};
@@ -10,11 +13,13 @@ use crate::plugin_settings::{
     BlockedEntry, EntryFormat, EntryKind, NoPlugins, PluginEntry, ScanReport,
 };
 use crate::prefs::MemoryPreferences;
+use crate::theme::{Accent, ThemeMode};
 
 const SECTIONS: [&str; 5] = ["Allgemein", "Bearbeiten", "Browser", "Plugins", "Audio"];
 
-const LABELS: [&str; 6] = [
+const LABELS: [&str; 7] = [
     "Theme",
+    "Akzentfarbe",
     "Insert Plätze in der Spurliste",
     "Send Plätze in der Spurliste",
     "BPM automatisch erkennen?",
@@ -92,6 +97,7 @@ fn content(full: bool) -> Vec<String> {
     }
     for (name, count) in [
         ("theme", 2),
+        ("accent", 2),
         ("insert-slots", 2),
         ("send-slots", 2),
         ("answer", bpm_answer_choices().len()),
@@ -227,4 +233,53 @@ fn long_labels_wrap_before_the_buttons(cx: &mut TestAppContext) {
         let cell = bounds(cx, &format!("settings-label-{label}"));
         assert_inside(cx, &format!("settings-text-{label}"), cell);
     }
+}
+
+fn accent_of(view: &Entity<SettingsWindow>, cx: &mut VisualTestContext) -> Accent {
+    view.read_with(cx, |w, _| w.settings.accent)
+}
+
+#[gpui::test]
+fn a_click_on_a_swatch_picks_the_accent_at_once(cx: &mut TestAppContext) {
+    let (view, cx) = open(false, (1280.0, 800.0), cx);
+    let at = cx.debug_bounds("settings-accent-1").expect("Grün").center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(accent_of(&view, cx), Accent::Green);
+    view.read_with(cx, |w, _| {
+        assert_eq!(w.theme, Theme::new(ThemeMode::Dark, Accent::Green));
+    });
+    // Der Modus wechselt, der Akzent bleibt.
+    let at = cx.debug_bounds("settings-theme-1").expect("Hell").center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    view.read_with(cx, |w, _| {
+        assert_eq!(w.theme, Theme::new(ThemeMode::Light, Accent::Green));
+    });
+}
+
+/// Drückt und lässt die Taste los, `on_click` reagiert erst beim Loslassen.
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_swatches_are_reachable_with_the_keyboard(cx: &mut TestAppContext) {
+    let (view, cx) = open(false, (1280.0, 800.0), cx);
+    view.update_in(cx, |w, window, cx| window.focus(&w.focus_handle(cx), cx));
+    cx.run_until_parked();
+    press(cx, "tab");
+    press(cx, "tab");
+    press(cx, "enter");
+    assert_eq!(accent_of(&view, cx), Accent::Green);
+    press(cx, "shift-tab");
+    press(cx, "space");
+    assert_eq!(accent_of(&view, cx), Accent::Orange);
 }
