@@ -1118,3 +1118,54 @@ fn only_its_own_midi_assignments_are_replaced(cx: &mut TestAppContext) {
 
 #[path = "../relink_tests.rs"]
 mod relink;
+
+/// Speichern, während die Datei einer Aufnahme noch gelesen wird: der Clip kommt trotzdem an
+/// und steht beim nächsten Speichern in der Datei.
+#[gpui::test]
+fn saving_while_a_recording_is_read_keeps_the_take(cx: &mut TestAppContext) {
+    let store = Arc::new(FakeStore::default());
+    let probe = crate::link::RecordingLink::new();
+    let link = Box::new(probe.clone());
+    let port = store.clone();
+    let (shell, cx) = cx.add_window_view(|_, cx| {
+        let mut shell = Shell::new(link, crate::mock::demo_rows(), cx);
+        shell.set_project_store(port);
+        shell.set_audio_probe(Arc::new(FakeProbe), cx);
+        shell
+    });
+    cx.run_until_parked();
+    add_track(&shell, cx);
+    command(&shell, cx, FileCommand::Save);
+    pick(cx, "/projects/Song");
+    shell.update(cx, |s, cx| {
+        s.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| p.tracks[0].rec_arm = true);
+        });
+        s.toggle_recording(cx);
+    });
+    cx.run_until_parked();
+    shell.update(cx, |s, cx| s.stop(cx));
+    cx.run_until_parked();
+    probe.push_recorded(crate::link::Recorded {
+        path: Some("/r/mic.wav".into()),
+        start: Tick(0),
+        lead_micros: 0,
+        wait_micros: Some(0),
+        note: None,
+        landing: crate::link::Landing::Armed,
+    });
+    shell.update(cx, |s, cx| {
+        s.collect_recordings(cx);
+        s.file_command(FileCommand::Save, cx);
+    });
+    cx.run_until_parked();
+    let clips = |p: &Project| p.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let now = shell.read_with(cx, |s, cx| s.song_page.read(cx).project().clone());
+    assert_eq!(clips(&now), 1);
+    command(&shell, cx, FileCommand::Save);
+    let state = store.state();
+    assert_eq!(
+        clips(&state.saves.last().expect("gespeichert").document.project),
+        1
+    );
+}

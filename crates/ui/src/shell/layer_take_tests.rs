@@ -388,6 +388,8 @@ fn a_loop_recording_puts_the_whole_group_on_one_layer(cx: &mut TestAppContext) {
     });
     assert_eq!(after.tracks[1].take_groups.len(), 1);
     valid(&after);
+    let text = status(&shell, cx);
+    assert!(!text.contains("Ohne Clip"), "{text}");
     shell.update(cx, |shell, cx| shell.undo(cx));
     cx.run_until_parked();
     assert_eq!(shell.read_with(cx, project).tracks, before.tracks);
@@ -557,4 +559,251 @@ fn an_empty_audio_take_does_not_join_the_midi_step_with_older_ones(cx: &mut Test
     assert_eq!(undone.tracks.len(), 2);
     assert!(undone.tracks[1].clips.is_empty());
     assert_eq!(undone.tracks[0].volume_db, -3.0, "nur der MIDI Schritt");
+}
+
+/// Stoppt und holt die Datei ab, der Hintergrundjob (Länge und Peaks) läuft noch nicht.
+fn collect(
+    shell: &Entity<Shell>,
+    probe: &RecordingLink,
+    cx: &mut VisualTestContext,
+    recorded: Recorded,
+) {
+    shell.update(cx, |shell, cx| shell.stop(cx));
+    cx.run_until_parked();
+    probe.push_recorded(recorded);
+    shell.update(cx, |shell, cx| shell.collect_recordings(cx));
+}
+
+fn record(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |shell, cx| shell.toggle_recording(cx));
+    cx.run_until_parked();
+}
+
+fn mic() -> Recorded {
+    take(Some(0), Some("/r/mic.wav"))
+}
+
+/// Alle Clips, die nicht das alte Material sind.
+fn taken(project: &Project) -> usize {
+    let clips = project.tracks.iter().flat_map(|t| &t.clips);
+    clips.filter(|c| c.name != "alt").count()
+}
+
+fn status(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
+    shell.read_with(cx, |shell, _| {
+        let status = shell.status.as_ref();
+        status.map_or_else(String::new, |(text, _)| text.to_string())
+    })
+}
+
+/// Zurück bis zum Anfang und wieder vor: jeder Stand ist gültig, der letzte derselbe.
+fn history_holds(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    let after = shell.read_with(cx, project);
+    let mut undone = 0;
+    while shell.read_with(cx, |s, _| s.state.history().can_undo()) {
+        shell.update(cx, |shell, cx| shell.undo(cx));
+        cx.run_until_parked();
+        undone += 1;
+        valid(&shell.read_with(cx, project));
+    }
+    for _ in 0..undone {
+        shell.update(cx, |shell, cx| shell.redo(cx));
+        cx.run_until_parked();
+        valid(&shell.read_with(cx, project));
+    }
+    assert_eq!(shell.read_with(cx, project).tracks, after.tracks);
+}
+
+/// Was der Nutzer in der Zeit zwischen Stopp und Clip tun kann. `layer` ist die neue Unterspur.
+fn during_reading(shell: &Entity<Shell>, cx: &mut VisualTestContext, action: &str, layer: TrackId) {
+    shell.update(cx, |shell, cx| match action {
+        "undo" => shell.undo(cx),
+        "undo redo" => {
+            shell.undo(cx);
+            shell.redo(cx);
+        }
+        "undo undo" => {
+            shell.undo(cx);
+            shell.undo(cx);
+        }
+        _ => shell.song_page.update(cx, |page, cx| match action {
+            "Unterspur löschen" => page.delete_track(layer, cx),
+            "Hauptspur löschen" => page.delete_track(MIC, cx),
+            "eigenständig" => page.detach_layer(layer, cx),
+            other => panic!("{other}"),
+        }),
+    });
+}
+
+#[gpui::test]
+fn whatever_happens_while_the_file_is_read_the_take_lands(cx: &mut TestAppContext) {
+    for action in [
+        "undo",
+        "undo redo",
+        "undo undo",
+        "Unterspur löschen",
+        "Hauptspur löschen",
+        "eigenständig",
+    ] {
+        let (shell, probe, cx) = open(cx, true);
+        // Ein Schritt von vorher, damit "undo undo" etwas zurückzunehmen hat.
+        shell.update(cx, |shell, cx| {
+            shell.apply_mixer(
+                &MixerEvent::Volume {
+                    track: MIC,
+                    from: 0.0,
+                    to: -3.0,
+                },
+                cx,
+            );
+        });
+        record(&shell, cx);
+        let layer = shell.read_with(cx, project).tracks[1].id;
+        collect(&shell, &probe, cx, mic());
+        during_reading(&shell, cx, action, layer);
+        cx.run_until_parked();
+        let after = shell.read_with(cx, project);
+        valid(&after);
+        assert_eq!(taken(&after), 1, "{action}: {}", status(&shell, cx));
+        history_holds(&shell, cx);
+    }
+}
+
+#[gpui::test]
+fn a_take_whose_track_was_deleted_says_where_the_file_is(cx: &mut TestAppContext) {
+    // Ohne Material nimmt die Spur selbst auf, es gibt keine Unterspur, die wiederkommt.
+    let (shell, probe, cx) = open(cx, false);
+    record(&shell, cx);
+    collect(&shell, &probe, cx, mic());
+    shell.update(cx, |shell, cx| {
+        shell
+            .song_page
+            .update(cx, |page, cx| page.delete_track(MIC, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(taken(&shell.read_with(cx, project)), 0);
+    let text = status(&shell, cx);
+    assert!(text.contains("/r/mic.wav"), "{text}");
+}
+
+#[gpui::test]
+fn another_project_while_the_file_is_read_or_delivered_names_the_file(cx: &mut TestAppContext) {
+    for delivered in [true, false] {
+        let (shell, probe, cx) = open(cx, true);
+        record(&shell, cx);
+        let switch = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+            shell.update(cx, |shell, cx| {
+                shell.song_page.update(cx, |page, cx| {
+                    let other = ProjectDocument::default();
+                    page.replace_document(&other, Default::default(), cx);
+                });
+            });
+        };
+        if delivered {
+            collect(&shell, &probe, cx, mic());
+            switch(&shell, cx);
+        } else {
+            shell.update(cx, |shell, cx| shell.stop(cx));
+            switch(&shell, cx);
+            probe.push_recorded(mic());
+            shell.update(cx, |shell, cx| shell.collect_recordings(cx));
+        }
+        cx.run_until_parked();
+        assert_eq!(taken(&shell.read_with(cx, project)), 0);
+        let text = status(&shell, cx);
+        assert!(text.contains("/r/mic.wav"), "{delivered}: {text}");
+    }
+}
+
+#[gpui::test]
+fn the_window_does_not_close_while_the_file_is_read(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, false);
+    record(&shell, cx);
+    collect(&shell, &probe, cx, mic());
+    shell.update(cx, |shell, cx| assert!(!shell.may_close(cx)));
+    assert!(status(&shell, cx).contains("eingelesen"));
+    cx.run_until_parked();
+    assert_eq!(taken(&shell.read_with(cx, project)), 1);
+}
+
+#[gpui::test]
+fn a_new_recording_keeps_the_range_of_the_one_before(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, false);
+    record(&shell, cx);
+    // Die erste Aufnahme lief mit Punch bis 1 s, die Datei ist 2 s lang.
+    shell.update(cx, |shell, cx| {
+        shell.punch_take = Some((Tick(0), Tick(1920)));
+        shell.stop(cx);
+    });
+    record(&shell, cx);
+    probe.push_recorded(mic());
+    shell.update(cx, |shell, cx| shell.collect_recordings(cx));
+    cx.run_until_parked();
+    let after = shell.read_with(cx, project);
+    let clips = after.tracks.iter().flat_map(|t| &t.clips);
+    let lengths: Vec<Tick> = clips.map(|c| c.length).collect();
+    assert_eq!(lengths, [Tick(1920)]);
+}
+
+#[gpui::test]
+fn an_aborted_take_leaves_the_layer_of_the_next_one(cx: &mut TestAppContext) {
+    // Die zweite Aufnahme läuft schon, wenn die erste ohne Material ausgewertet wird.
+    for second_has_material in [true, false] {
+        let (shell, probe, cx) = open(cx, true);
+        let before = shell.read_with(cx, project);
+        let steps = shell.read_with(cx, |s, _| s.state.history().undo_len());
+        record(&shell, cx);
+        let layer = shell.read_with(cx, project).tracks[1].id;
+        shell.update(cx, |shell, cx| shell.stop(cx));
+        record(&shell, cx);
+        probe.push_recorded(take(None, Some("/r/a.wav")));
+        shell.update(cx, |shell, cx| shell.collect_recordings(cx));
+        cx.run_until_parked();
+        assert!(shell.read_with(cx, project).track(layer).is_some());
+        let second = if second_has_material {
+            mic()
+        } else {
+            take(None, Some("/r/b.wav"))
+        };
+        land(&shell, &probe, cx, second);
+        let after = shell.read_with(cx, project);
+        valid(&after);
+        if second_has_material {
+            assert_eq!(after.track(layer).map(|t| t.clips.len()), Some(1));
+            history_holds(&shell, cx);
+        } else {
+            assert_eq!(after.tracks, before.tracks);
+            assert_eq!(
+                shell.read_with(cx, |s, _| s.state.history().undo_len()),
+                steps
+            );
+        }
+    }
+}
+
+/// Eine Datei, die sich nicht lesen lässt.
+struct Broken;
+
+impl AudioProbe for Broken {
+    fn probe(&self, _: &Path) -> Result<AudioInfo, ProbeError> {
+        Err(ProbeError::Unsupported)
+    }
+}
+
+#[gpui::test]
+fn an_unreadable_file_is_named(cx: &mut TestAppContext) {
+    for landing in [
+        Landing::Armed,
+        Landing::NewTrackStarting("Resample".to_owned()),
+    ] {
+        let (shell, probe, cx) = open(cx, false);
+        shell.update(cx, |shell, cx| {
+            shell.set_audio_probe(Arc::new(Broken), cx);
+        });
+        record(&shell, cx);
+        let recorded = Recorded { landing, ..mic() };
+        land(&shell, &probe, cx, recorded);
+        let text = status(&shell, cx);
+        assert!(text.contains("/r/mic.wav"), "{text}");
+    }
 }

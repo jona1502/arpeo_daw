@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use rustdaw_model::{
     AssetId, Clip, ClipContent, ClipId, Fades, FrozenTrack, InputChannels, Project,
     ProjectDocument, Rgb, Take, TakeGroup, TakeGroupId, TakeId, Tick, Track, TrackId, TrackKind,
@@ -380,7 +382,7 @@ fn a_take_is_one_step_with_layer_arm_and_clip() {
     let take = LayerTake::prepare(&mut p, None, &at(1));
     let layer = p.tracks[1].id;
     let clips = TakeEdit::Clips(recorded(&mut p, layer, 1000, 3000));
-    let step = take.finish(&mut p, clips).step;
+    let step = take.finish(&mut p, clips, &BTreeSet::new()).step;
     step.apply_project(&mut p);
     let after = p.tracks.clone();
     assert_eq!(get(&p, layer).clips.len(), 1);
@@ -401,7 +403,7 @@ fn a_layer_that_got_no_clip_disappears_again() {
     let none = TakeEdit::Clips(ImportAudioEdit {
         entries: Vec::new(),
     });
-    let step = take.finish(&mut p, none).step;
+    let step = take.finish(&mut p, none, &BTreeSet::new()).step;
     assert_eq!(p.tracks, before);
     assert!(step.layers.is_empty() && step.arms.is_empty());
 }
@@ -489,4 +491,56 @@ fn the_monitor_switch_wanders_and_comes_back_when_the_layer_goes() {
     assert!(monitor.is_on(layer) && !monitor.is_on(VOCAL), "Redo");
     monitor.unfollow(VOCAL, layer);
     assert!(monitor.is_on(VOCAL) && !monitor.is_on(layer));
+}
+
+#[test]
+fn a_clip_that_dodges_onto_an_unused_new_layer_keeps_it() {
+    let mut p = project();
+    // Vocal ist am Start frei, hat aber später Material, Gitarre ist belegt.
+    let two = add_layer(&mut p, VOCAL, "Vocal 2");
+    p.track_mut(two).unwrap().rec_arm = true;
+    add_clip(&mut p, VOCAL, 4, 8);
+    add_clip(&mut p, two, 0, 2);
+    let take = LayerTake::prepare(&mut p, None, &at(1));
+    assert_eq!(armed(&p), ["Vocal", "Vocal 3"]);
+    // Nur die Datei von Vocal kommt an, die neue Lage bleibt ohne eigene Aufnahme.
+    let clips = TakeEdit::Clips(recorded(&mut p, VOCAL, 1000, 6000));
+    let step = take.finish(&mut p, clips, &BTreeSet::new()).step;
+    step.apply_project(&mut p);
+    valid(&p);
+    let takes = |t: &Track| t.clips.iter().filter(|c| c.start == Tick(SEC)).count();
+    assert_eq!(
+        p.tracks.iter().map(takes).sum::<usize>(),
+        1,
+        "{:?}",
+        names(&p)
+    );
+}
+
+#[test]
+fn a_new_layer_behind_a_removed_one_stays_in_the_family() {
+    let mut p = project();
+    add_clip(&mut p, VOCAL, 0, 2);
+    let mut edit = recorded(&mut p, VOCAL, 2000, 6000);
+    let gone = add_layer(&mut p, VOCAL, "Vocal 2");
+    add_clip(&mut p, VOCAL, 4, 8);
+    add_clip(&mut p, gone, 0, 3);
+    dodge(&mut p, &mut edit);
+    p.tracks.retain(|t| t.id != gone);
+    edit.apply_project(&mut p);
+    valid(&p);
+}
+
+#[test]
+fn finishing_keeps_the_lanes_of_other_takes() {
+    let mut p = project();
+    add_clip(&mut p, VOCAL, 0, 4);
+    let take = LayerTake::prepare(&mut p, None, &at(1));
+    let layer = p.tracks[1].id;
+    let keep = BTreeSet::from([layer]);
+    let none = TakeEdit::Clips(ImportAudioEdit {
+        entries: Vec::new(),
+    });
+    take.finish(&mut p, none, &keep);
+    assert!(p.track(layer).is_some_and(|t| t.rec_arm));
 }
