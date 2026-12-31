@@ -1,8 +1,9 @@
 //! Der Updater der app hinter dem Port der Oberfläche (ADR 0100).
 //!
 //! Alles Eigene liegt unter `$XDG_CACHE_HOME/arpeo/update`: das gemerkte Angebot samt Signatur
-//! (`offer/`), geladene Archive (`downloads/`) und je Prozess ein Ordner zum Entpacken
-//! (`unpacked/<pid>`). Aufgeräumt wird nur dort, und nur, was diese Datei selbst anlegt.
+//! (`offer.json`), geladene Archive (`downloads/`) und je Prozess ein Ordner zum Suchen
+//! (`check/<pid>`) und Entpacken (`unpacked/<pid>`). Geschrieben und gelöscht wird nur dort,
+//! keiner dieser Ordner darf ein Link sein, und aufgeräumt wird nur, was diese Datei anlegt.
 //!
 //! Adresse, Schlüssel und `curl` stehen fest, nichts davon kommt aus der Umgebung oder einer
 //! Datei.
@@ -16,6 +17,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustdaw_plugins::private_fs::{create_private_dir_all, write_atomic};
 use rustdaw_ui::update::{Mode, Offer, Progress, Staged, UpdateError, Updater};
+use serde::{Deserialize, Serialize};
 
 use super::fetch::{Curl, FetchError, Fetcher, part_path};
 use super::install::{self, InstallKind, Layout};
@@ -27,10 +29,11 @@ use super::verify::{MAX_SIGNATURE, VerifyError, verify_manifest};
 use super::{enabled, public_keys};
 use crate::running::process_alive;
 
-const MANIFEST: &str = "manifest.json";
-const SIGNATURE: &str = "manifest.minisig";
-const ADDRESS: &str = "url";
-const MAX_ADDRESS: u64 = 4096;
+const REMEMBERED: &str = "offer.json";
+/// Manifest und Signatur, als JSON Text höchstens doppelt so groß, dazu die Adresse.
+const MAX_REMEMBERED: u64 = 2 * (MAX_MANIFEST + MAX_SIGNATURE) + 4096;
+/// So lange wartet ein Download, bis ein anderer Zugriff auf die Sperre vorbei ist.
+const LOCK_TRIES: u32 = 20;
 /// So lange ruht die Suche, wenn GitHub ablehnt und keine Zeit nennt.
 const LIMITED_FOR: u64 = 60 * 60;
 /// Abstand, in dem der Fortschritt gelesen wird.
@@ -64,6 +67,14 @@ struct Parts {
     current: Version,
     fetcher: Box<dyn Fetcher + Send + Sync>,
     restart: Restart,
+}
+
+/// Das gemerkte Angebot auf der Platte, in einer Datei, damit nie zwei Stände gemischt werden.
+#[derive(Serialize, Deserialize)]
+struct Remembered {
+    manifest: String,
+    signature: String,
+    url: String,
 }
 
 #[derive(Default)]
@@ -127,17 +138,29 @@ impl AppUpdater {
         }
     }
 
-    fn offer_dir(&self) -> PathBuf {
-        self.parts.dir.join("offer")
-    }
-
     fn downloads(&self) -> PathBuf {
         self.parts.dir.join("downloads")
     }
 
-    fn own_unpack_dir(&self) -> PathBuf {
-        let pid = std::process::id().to_string();
-        self.parts.dir.join("unpacked").join(pid)
+    /// Der eigene Unterordner `name`, angelegt, nie ein Link.
+    fn own(&self, name: &str) -> Result<PathBuf, UpdateError> {
+        let path = self.parts.dir.join(name);
+        create_private_dir_all(&path).map_err(|e| file_error(&e))?;
+        if !is_real_dir(&path) {
+            return Err(UpdateError::Other(format!(
+                "{} ist kein Ordner",
+                path.display()
+            )));
+        }
+        Ok(path)
+    }
+
+    /// Entfernt den Ordner dieses Prozesses unter `name`.
+    fn remove_own(&self, name: &str) {
+        let folder = self.parts.dir.join(name);
+        if is_real_dir(&folder) {
+            let _ = fs::remove_dir_all(folder.join(std::process::id().to_string()));
+        }
     }
 
     /// Das bekannte Angebot zur Version `version`.
@@ -153,33 +176,26 @@ impl AppUpdater {
 
     /// Merkt sich das Angebot für den nächsten Start, mit allem, was es erneut prüfen lässt.
     fn store(&self, offer: &releases::Offer) -> io::Result<()> {
-        let dir = self.offer_dir();
-        create_private_dir_all(&dir)?;
-        write_atomic(&dir.join(MANIFEST), &offer.signed)?;
-        write_atomic(&dir.join(SIGNATURE), offer.signature.as_bytes())?;
-        write_atomic(&dir.join(ADDRESS), offer.archive_url.as_bytes())
+        let remembered = Remembered {
+            manifest: String::from_utf8(offer.signed.clone()).map_err(io::Error::other)?,
+            signature: offer.signature.clone(),
+            url: offer.archive_url.clone(),
+        };
+        let bytes = serde_json::to_vec(&remembered).map_err(io::Error::other)?;
+        write_atomic(&self.parts.dir.join(REMEMBERED), &bytes)
     }
 
-    /// Manifest, Signatur und Adresse vom letzten Mal, ungeprüft.
-    fn stored(&self) -> Option<(Vec<u8>, String, String)> {
-        let dir = self.offer_dir();
-        let read = |name: &str, max: u64| {
-            let mut bytes = Vec::new();
-            let file = File::open(dir.join(name)).ok()?;
-            file.take(max + 1).read_to_end(&mut bytes).ok()?;
-            (bytes.len() as u64 <= max).then_some(bytes)
-        };
-        let manifest = read(MANIFEST, MAX_MANIFEST)?;
-        let signature = String::from_utf8(read(SIGNATURE, MAX_SIGNATURE)?).ok()?;
-        let address = String::from_utf8(read(ADDRESS, MAX_ADDRESS)?).ok()?;
-        Some((manifest, signature, address))
+    /// Das Angebot vom letzten Mal, ungeprüft.
+    fn stored(&self) -> Option<Remembered> {
+        let mut bytes = Vec::new();
+        let file = File::open(self.parts.dir.join(REMEMBERED)).ok()?;
+        file.take(MAX_REMEMBERED).read_to_end(&mut bytes).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     /// Angebot und Downloads verwerfen.
     fn forget(&self) {
-        for name in [MANIFEST, SIGNATURE, ADDRESS] {
-            let _ = fs::remove_file(self.offer_dir().join(name));
-        }
+        let _ = fs::remove_file(self.parts.dir.join(REMEMBERED));
         {
             let mut state = self.state();
             state.offer = None;
@@ -243,11 +259,21 @@ impl AppUpdater {
 
     /// Lädt das Archiv, ein schon geladenes wird geprüft und wiederverwendet.
     fn load(&self, offer: &releases::Offer, cancel: &AtomicBool) -> Result<PathBuf, UpdateError> {
-        create_private_dir_all(&self.parts.dir).map_err(|e| file_error(&e))?;
-        let downloads = self.downloads();
-        let lock = self.download_lock().ok_or_else(|| {
-            UpdateError::Other("Ein anderes Arpeo lädt das Update gerade.".to_owned())
-        })?;
+        let downloads = self.own("downloads")?;
+        let mut tries = 0;
+        let lock = loop {
+            // Auch das Aufräumen hält die Sperre kurz.
+            match self.download_lock() {
+                Some(lock) => break lock,
+                None if tries < LOCK_TRIES => std::thread::sleep(PROGRESS_EVERY),
+                None => {
+                    return Err(UpdateError::Other(
+                        "Ein anderes Arpeo lädt das Update gerade.".to_owned(),
+                    ));
+                }
+            }
+            tries += 1;
+        };
         let fetcher: &(dyn Fetcher + Send + Sync) = &*self.parts.fetcher;
         let result = releases::download(fetcher, offer, &downloads, cancel);
         drop(lock);
@@ -256,7 +282,7 @@ impl AppUpdater {
 
     /// Der entpackte, nach dem Manifest geprüfte Ordner des Angebots.
     fn unpacked(&self, offer: &releases::Offer) -> Result<PathBuf, UpdateError> {
-        let into = self.own_unpack_dir();
+        let into = self.own("unpacked")?.join(std::process::id().to_string());
         let root = into.join(root_name(&offer.manifest.version));
         if self.state().unpacked.as_ref() == Some(&root) && root.is_dir() {
             return Ok(root);
@@ -375,16 +401,18 @@ impl Updater for AppUpdater {
         if self.parts.mode != Mode::Active {
             return Ok(None);
         }
-        let Some((signed, signature, archive_url)) = self.stored() else {
+        let Some(stored) = self.stored() else {
+            // Nicht verwerfen: die Suche nebenan schreibt vielleicht gerade.
             self.tidy(None);
             return Ok(None);
         };
+        let (signed, signature) = (stored.manifest.into_bytes(), stored.signature);
         let current = self.parts.current.clone();
         match verify_manifest(&signed, &signature, &self.keys(), current) {
             Ok(manifest) => {
                 let offer = releases::Offer {
                     manifest,
-                    archive_url,
+                    archive_url: stored.url,
                     signed,
                     signature,
                 };
@@ -410,8 +438,7 @@ impl Updater for AppUpdater {
         if now() < self.state().limited_until {
             return Err(UpdateError::RateLimited);
         }
-        let own = std::process::id().to_string();
-        let scratch = self.parts.dir.join("check").join(own);
+        let scratch = self.own("check")?.join(std::process::id().to_string());
         let found = releases::check(
             &*self.parts.fetcher,
             &self.keys(),
@@ -419,7 +446,7 @@ impl Updater for AppUpdater {
             &scratch,
             &AtomicBool::new(false),
         );
-        let _ = fs::remove_dir_all(&scratch);
+        self.remove_own("check");
         match found {
             Ok(Some(offer)) => {
                 // Ohne Merker fehlt nach einem Neustart nur die Marke.
@@ -484,7 +511,7 @@ impl Updater for AppUpdater {
         }
         self.parts.restart.request(project);
         self.state().unpacked = None;
-        let _ = fs::remove_dir_all(self.own_unpack_dir());
+        self.remove_own("unpacked");
         Ok(())
     }
 }
