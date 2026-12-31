@@ -67,10 +67,6 @@ pub trait Preferences {
     fn track_view(&self) -> TrackView;
     /// Merkt die Ansicht der Spurliste.
     fn set_track_view(&self, view: TrackView);
-    /// Ob der Inspektor im Vollbild Mixer aufgeklappt ist, ohne Angabe ja.
-    fn mixer_inspector(&self) -> bool;
-    /// Merkt, ob der Inspektor im Vollbild Mixer aufgeklappt ist.
-    fn set_mixer_inspector(&self, open: bool);
     /// Ob die Plugin Reihe im Vollbild Mixer aufgeklappt ist, ohne Angabe ja.
     fn mixer_chain_open(&self) -> bool;
     /// Merkt, ob die Plugin Reihe aufgeklappt ist.
@@ -116,7 +112,6 @@ pub struct MemoryPreferences {
     grid: Cell<Snap>,
     snap_on: Cell<bool>,
     track_view: Cell<TrackView>,
-    inspector: Cell<bool>,
     chain_open: Cell<bool>,
     chain_height: Cell<u32>,
     overview: Cell<bool>,
@@ -141,7 +136,6 @@ impl Default for MemoryPreferences {
             grid: Cell::new(Snap::DEFAULT),
             snap_on: Cell::new(true),
             track_view: Cell::new(TrackView::default()),
-            inspector: Cell::new(true),
             chain_open: Cell::new(true),
             chain_height: Cell::new(DEFAULT_H as u32),
             click: Cell::new(ClickSettings::default()),
@@ -250,14 +244,6 @@ impl Preferences for MemoryPreferences {
 
     fn set_track_view(&self, view: TrackView) {
         self.track_view.set(view);
-    }
-
-    fn mixer_inspector(&self) -> bool {
-        self.inspector.get()
-    }
-
-    fn set_mixer_inspector(&self, open: bool) {
-        self.inspector.set(open);
     }
 
     fn mixer_chain_open(&self) -> bool {
@@ -375,17 +361,6 @@ mod tests {
         };
         prefs.set_click_settings(quiet);
         assert_eq!(prefs.click_settings(), quiet);
-    }
-
-    #[test]
-    fn memory_preferences_keep_the_mixer_inspector() {
-        let prefs = MemoryPreferences::default();
-        assert!(prefs.mixer_inspector());
-        prefs.set_mixer_inspector(false);
-        prefs.set_auto_bpm(false);
-        assert!(!prefs.mixer_inspector());
-        prefs.set_mixer_inspector(true);
-        assert!(prefs.mixer_inspector());
     }
 
     #[test]

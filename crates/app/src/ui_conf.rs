@@ -9,7 +9,7 @@
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
 //! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
-//! sowie `mixer_inspector` (`on`, `off`) für den Inspektor im Vollbild Mixer und `audio_log`
+//! sowie `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
 //! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll.
 //! Fehlt ein Schlüssel oder ist er leer, gilt der Standard. Zeilen unbekannter Schlüssel bleiben
@@ -165,8 +165,6 @@ pub struct UiConf {
     pub track_sends_all: Option<bool>,
     /// Art der Spurliste (`track_view=`), `None` heißt Spalten.
     pub track_mode: Option<TrackModeSetting>,
-    /// Inspektor im Vollbild Mixer aufgeklappt (`mixer_inspector=on` oder `off`), `None` heißt an.
-    pub mixer_inspector: Option<bool>,
     /// Plugin Reihe im Vollbild Mixer aufgeklappt (`mixer_chain=on` oder `off`), `None` heißt an.
     pub mixer_chain: Option<bool>,
     /// Höhe der Plugin Reihe in Pixeln (`mixer_chain_height=250`), `None` heißt 250.
@@ -282,11 +280,8 @@ pub fn parse(text: &str) -> Loaded {
                     &mut c.track_sends_all
                 });
             }
-            "mixer_inspector" => {
-                parse_switch(&mut loaded, line_no, key, value, |c| {
-                    &mut c.mixer_inspector
-                });
-            }
+            // Gab es bis zur Master Spalte, alte Dateien laden ohne Warnung.
+            "mixer_inspector" => {}
             "mixer_chain" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| &mut c.mixer_chain);
             }
@@ -486,9 +481,6 @@ pub fn render(conf: &UiConf) -> String {
             TrackModeSetting::Sidebar => "sidebar",
         };
         text.push_str(&format!("track_view={name}\n"));
-    }
-    if let Some(on) = conf.mixer_inspector {
-        text.push_str(&format!("mixer_inspector={}\n", switch(on)));
     }
     if let Some(on) = conf.mixer_chain {
         text.push_str(&format!("mixer_chain={}\n", switch(on)));
@@ -789,14 +781,6 @@ mod file_prefs {
             });
         }
 
-        fn mixer_inspector(&self) -> bool {
-            self.conf.borrow().mixer_inspector.unwrap_or(true)
-        }
-
-        fn set_mixer_inspector(&self, open: bool) {
-            self.update(|conf| conf.mixer_inspector = Some(open));
-        }
-
         fn mixer_chain_open(&self) -> bool {
             self.conf.borrow().mixer_chain.unwrap_or(true)
         }
@@ -1065,21 +1049,6 @@ mod file_prefs {
                 let click = FilePreferences::open(Some(path.clone())).click_settings();
                 assert_eq!((click.count_in, click.count_in_play), (count_in, false));
             }
-        }
-
-        #[test]
-        fn the_mixer_inspector_persists_across_a_restart() {
-            let dir = TempDir::new("prefs-inspector");
-            let path = dir.0.join("ui.conf");
-            let prefs = FilePreferences::open(Some(path.clone()));
-            assert!(prefs.mixer_inspector());
-            prefs.set_mixer_inspector(false);
-            prefs.set_auto_bpm(false);
-            let again = FilePreferences::open(Some(path.clone()));
-            assert!(!again.mixer_inspector());
-            assert!(!again.auto_bpm());
-            again.set_mixer_inspector(true);
-            assert!(FilePreferences::open(Some(path)).mixer_inspector());
         }
 
         #[test]
@@ -1358,22 +1327,12 @@ mod tests {
     }
 
     #[test]
-    fn the_mixer_inspector_round_trips() {
-        let conf = UiConf {
-            mixer_inspector: Some(false),
-            ..UiConf::default()
-        };
-        let text = render(&conf);
-        assert!(text.contains("mixer_inspector=off\n"), "{text}");
-        let loaded = parse(&text);
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-        assert_eq!(loaded.conf, conf);
-        assert_eq!(
-            parse("mixer_inspector=on\n").conf.mixer_inspector,
-            Some(true)
-        );
-        assert_eq!(parse("mixer_inspector=\n").conf.mixer_inspector, None);
-        assert_eq!(parse("mixer_inspector=halb\n").warnings.len(), 1);
+    fn the_removed_mixer_inspector_key_loads_without_a_warning() {
+        for value in ["on", "off", "", "halb"] {
+            let loaded = parse(&format!("mixer_inspector={value}\n"));
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+            assert_eq!(loaded.conf, UiConf::default());
+        }
     }
 
     #[test]
