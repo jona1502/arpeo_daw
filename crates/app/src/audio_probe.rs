@@ -154,6 +154,23 @@ mod tests {
     }
 
     #[test]
+    fn a_side_of_a_stereo_take_becomes_its_own_mono_file() {
+        let file = TempWav::new("sides");
+        write_i16(&file, 8000, 100, &[16_384, -8_192]);
+        let mono = mono_copy(&file.0, 1).unwrap();
+        let again = mono_copy(&file.0, 1).unwrap();
+        assert_ne!(mono, again, "nichts wird überschrieben");
+        assert_ne!(mono, file.0);
+        let mut reader = hound::WavReader::open(&mono).unwrap();
+        assert_eq!(reader.spec().channels, 1);
+        let got: Vec<i16> = reader.samples().map(Result::unwrap).collect();
+        assert_eq!(got, [-8_192; 100]);
+        assert!(mono_copy(&file.0, 2).is_err(), "die Seite gibt es nicht");
+        let _ = std::fs::remove_file(mono);
+        let _ = std::fs::remove_file(again);
+    }
+
+    #[test]
     fn mono_duration_and_peaks() {
         let file = TempWav::new("mono");
         write_i16(&file, 8000, 16_000, &[16_384]);
