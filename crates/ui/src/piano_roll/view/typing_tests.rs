@@ -100,3 +100,16 @@ fn a_key_held_while_arming_during_playback_is_not_recorded(cx: &mut TestAppConte
     });
     assert!(edits.borrow().is_empty(), "{edits:?}");
 }
+
+#[gpui::test]
+fn during_a_take_on_armed_tracks_the_open_clip_is_left_alone(cx: &mut TestAppContext) {
+    let (view, edits) = view(cx);
+    view.update(cx, |view, _| view.set_take(true));
+    tick(&view, cx, false, 0);
+    view.update(cx, |view, cx| {
+        view.typing_key("y", cx);
+        view.typing_key_up("y", cx);
+        view.set_typing_mode(false, cx);
+    });
+    assert!(edits.borrow().is_empty(), "{edits:?}");
+}

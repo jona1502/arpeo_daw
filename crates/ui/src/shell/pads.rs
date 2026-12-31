@@ -31,7 +31,8 @@ impl Shell {
 
     /// Undo und Redo können ein Pad wählen, während die Aufnahme läuft: dann endet sie.
     pub(super) fn stop_capture_for_pad(&mut self, cx: &mut Context<Self>) {
-        if self.capturing && self.song_page.read(cx).pad_playing() {
+        let running = self.capturing || self.midi_take.is_some();
+        if running && self.song_page.read(cx).pad_playing() {
             self.stop(cx);
         }
     }

@@ -28,6 +28,7 @@ pub mod loop_takes;
 pub mod master_row;
 pub mod master_row_view;
 pub mod midi_files;
+pub mod midi_take;
 pub mod new_track;
 pub mod pads;
 pub mod page_logic;

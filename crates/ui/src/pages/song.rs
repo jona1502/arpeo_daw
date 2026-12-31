@@ -28,7 +28,7 @@ use gpui::{
     Point, Render, ScrollEvent, Styled, Subscription, Window, canvas, div, prelude::FluentBuilder,
     px,
 };
-use rustdaw_model::{ClipId, Project, Rgb, Tick, TrackId, TrackKind};
+use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TrackId, TrackKind};
 use rustdaw_protocol::Event;
 
 use crate::design::{CHORD_LANE_H, RULER_H, TEMPO_LANE_H, TRACK_HEADER_H};
@@ -163,6 +163,9 @@ pub enum SongEvent {
     ImportMidi(Box<ImportMidiEdit>),
     /// Meldung für die Titelleiste, etwa das Ergebnis eines Imports.
     Status(String),
+    /// Die Clips einer beendeten Aufnahme liegen (oder es gibt keine), nach ihren Edits. Die
+    /// Shell fasst sie mit der MIDI Aufnahme zu einem Schritt zusammen (ADR 0081).
+    RecordingPlaced,
     /// Nach [`SongEvent::ImportAudio`]: die Dateinamen der angelegten Clips. Die Shell fragt dann
     /// (je nach Auto BPM), ob das Tempo erkannt werden soll.
     AudioImported(Vec<PathBuf>),
@@ -850,6 +853,17 @@ impl SongPage {
         });
     }
 
+    /// Zeigt die wachsenden Clips der laufenden MIDI Aufnahme (ADR 0081), leer nimmt sie weg.
+    pub fn set_live_midi(&mut self, clips: Vec<(TrackId, Clip)>, cx: &mut Context<Self>) {
+        self.timeline
+            .update(cx, |timeline, cx| timeline.set_live_midi(clips, cx));
+    }
+
+    /// Die gezeigten wachsenden MIDI Clips.
+    pub fn live_midi(&self, cx: &App) -> Vec<(TrackId, Clip)> {
+        self.timeline.read(cx).live_midi().to_vec()
+    }
+
     /// Nimmt den wachsenden Clip weg.
     pub fn clear_live_take(&mut self, cx: &mut Context<Self>) {
         self.timeline
@@ -926,6 +940,7 @@ impl SongPage {
             }
             None => "Datei nicht lesbar, kein Clip angelegt".to_owned(),
         };
+        cx.emit(SongEvent::RecordingPlaced);
         cx.emit(SongEvent::Status(text));
         self.project_edited(cx);
     }
@@ -952,6 +967,7 @@ impl SongPage {
                 wait_seconds: timing.wait_micros as f64 / 1e6,
             };
             if self.finish_loop_recording(&file, looped_timing, punch, cx) {
+                cx.emit(SongEvent::RecordingPlaced);
                 return;
             }
         }
@@ -975,6 +991,7 @@ impl SongPage {
         };
         // Der echte Clip steht jetzt am selben Platz (oder es gibt keinen): die Anzeige geht.
         self.clear_live_take(cx);
+        cx.emit(SongEvent::RecordingPlaced);
         cx.emit(SongEvent::Status(text));
         self.project_edited(cx);
     }

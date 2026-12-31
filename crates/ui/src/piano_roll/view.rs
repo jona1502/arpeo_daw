@@ -329,6 +329,8 @@ pub struct PianoRollView {
     /// Die Position steht trotz Play (Vorzähler), und ob sie seit dem letzten Takt losging.
     position_held: bool,
     held_into_start: bool,
+    /// Scharfe MIDI Spuren nehmen gerade selbst auf (siehe `set_take`).
+    take: bool,
     /// Letzte Position im Clip während des Durchlaufs, Ende für gehaltene Noten bei Stop.
     record_at: Tick,
     /// Transportstand vom Besitzer.
@@ -403,6 +405,7 @@ impl PianoRollView {
             record: None,
             position_held: false,
             held_into_start: false,
+            take: false,
             record_at: Tick::ZERO,
             transport: TransportInfo::default(),
             board: None,
