@@ -1,6 +1,6 @@
 # 0096 Unterspuren beim Aufnehmen
 
-Status: Vorschlag, braucht vor dem Merge die Zustimmung beider Personen (ändert `model`). Ersetzt [0052-unterspuren.md](0052-unterspuren.md).
+Status: Angenommen (ändert `model`). Ersetzt [0052-unterspuren.md](0052-unterspuren.md).
 
 ## Problem
 
