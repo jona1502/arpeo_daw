@@ -293,16 +293,15 @@ fn heard_after(e: &mut Engine, input: &mut MonitorInput) -> usize {
 }
 
 #[test]
-fn a_monitored_track_with_live_does_not_wait_for_other_tracks() {
+fn a_monitored_track_does_not_wait_for_other_tracks() {
     for others in [0, 1, 3] {
         let (mut e, mut tx, mut input, _ctl) = monitored(|tx| {
             for slot in 0..others {
                 wait(tx, InsertTarget::Plan(0), slot);
             }
         });
-        // Ohne "Live" gilt der Ausgleich wie immer.
-        let normal = heard_after(&mut e, &mut input);
-        assert_eq!(normal, LATE.max(others * WAIT), "{others}");
+        // Ohne "Live" zaehlt nur der eigene Effekt.
+        assert_eq!(heard_after(&mut e, &mut input), LATE, "{others}");
         live(&mut tx, TUNE, true);
         assert_eq!(heard_after(&mut e, &mut input), 0, "{others}");
         // Die Latenz des Ausgangs bleibt, die anderen Spuren liegen richtig.
@@ -323,9 +322,9 @@ fn a_monitored_track_with_live_still_waits_in_its_group() {
     assert_eq!(heard_after(&mut e, &mut input), WAIT);
 }
 
-/// Wer sich hoert, wartet auch nicht auf die Quelle seines Sidechains. Ohne "Live" schon.
+/// Wer sich hoert, wartet auch nicht auf die Quelle seines Sidechains.
 #[test]
-fn a_monitored_track_with_live_does_not_wait_for_its_key() {
+fn a_monitored_track_does_not_wait_for_its_key() {
     let mut plan = pair(0, &[0.0]);
     plan.keys = vec![rustdaw_engine::PlanKey {
         track: 1,
@@ -335,7 +334,7 @@ fn a_monitored_track_with_live_does_not_wait_for_its_key() {
     let (mut e, mut tx) = start(plan, TUNE, |tx| wait(tx, InsertTarget::Plan(0), 0));
     let (mut input, ctl) = e.take_monitor().unwrap();
     ctl.set_track(1, true);
-    assert_eq!(heard_after(&mut e, &mut input), WAIT);
+    assert_eq!(heard_after(&mut e, &mut input), LATE);
     live(&mut tx, TUNE, true);
     assert_eq!(heard_after(&mut e, &mut input), 0);
 }
@@ -347,27 +346,68 @@ fn a_monitored_track_with_live_still_waits_for_the_master_inserts() {
     assert_eq!(heard_after(&mut e, &mut input), WAIT);
 }
 
+/// Groesste Abweichung einer Seite vom Clip an seinem Platz.
+fn astray(out: &[[f32; 2]], done: usize, latency: usize) -> f32 {
+    let song = sine();
+    let at = |(i, f): (usize, &[f32; 2])| (f[1] - song[done + i - latency]).abs();
+    out.iter().enumerate().map(at).fold(0.0, f32::max)
+}
+
+/// Mithoeren an und aus, waehrend der Clip derselben Spur laeuft: er wartet dann vor der Kette
+/// statt dahinter und bleibt auf jedem Frame an seinem Platz (ADR 0074). Mit "Live" wartet er so
+/// lange wie die andere Spur, ohne "Live" um den eigenen Effekt weniger.
 #[test]
-fn the_end_of_monitoring_brings_the_compensation_back() {
+fn monitoring_leaves_the_clips_of_the_track_where_they_are() {
+    for (on, other) in [(true, WAIT), (false, 4 * WAIT)] {
+        for block in [64, 256, 1000] {
+            let more = |tx: &mut CommandSender| {
+                tx.install(InsertTarget::Plan(0), 0, delay(other)).unwrap();
+            };
+            let (mut e, mut tx) = start(pair(0, &sine()), TUNE, more);
+            let (mut input, ctl) = e.take_monitor().unwrap();
+            live(&mut tx, TUNE, on);
+            let latency = base() + other;
+            let mut out = render(&mut e, 12_000, block);
+            for monitored in [true, false, true] {
+                let done = out.len();
+                ctl.set_track(1, monitored);
+                for _ in 0..12_000 / block {
+                    input.push(&vec![0.0; 2 * block], 2);
+                    out.extend(render(&mut e, block, block));
+                }
+                assert_eq!(e.latency_samples(), latency);
+                let worst = astray(&out[done..], done, latency);
+                assert!(
+                    worst <= TOL,
+                    "Live {on}, {monitored}, Block {block}: {worst}"
+                );
+            }
+        }
+    }
+}
+
+/// Steht der Clip, faellt die Spur in den normalen Ausgleich zurueck, ohne Spur davon.
+#[test]
+fn a_quiet_track_returns_to_the_normal_compensation() {
     let more = |tx: &mut CommandSender| wait(tx, InsertTarget::Plan(0), 0);
     let (mut e, mut tx) = start(pair(0, &sine()), TUNE, more);
     let (mut input, ctl) = e.take_monitor().unwrap();
     live(&mut tx, TUNE, true);
-    let mut out = render(&mut e, 12_000, 256);
+    render(&mut e, 12_000, 256);
     ctl.set_track(1, true);
     for _ in 0..40 {
         input.push(&[0.0; 512], 2);
-        out.extend(render(&mut e, 256, 256));
+        render(&mut e, 256, 256);
     }
-    // Beim Mithoeren wartet die ganze Spur nicht, also auch ihr Clip nicht: er liegt vorn.
-    let ahead = &out[out.len() - 2_000..];
-    assert!(ahead.iter().any(|f| (f[0] - f[1]).abs() > 0.01));
+    tx.send(Command::Stop).unwrap();
+    render(&mut e, 48_000, 256);
     ctl.set_track(1, false);
-    let done = out.len();
-    out.extend(render(&mut e, 12_000, 256));
-    assert_in_place(&out[done..], done, base() + WAIT, "danach");
-    let s = steepest(&out[6_000..], 1);
-    assert!(s < 2.0 * STEP, "Knack: {s}");
+    render(&mut e, 48_000, 256);
+    tx.send(Command::Seek { tick: 0 }).unwrap();
+    tx.send(Command::Play).unwrap();
+    e.prepare();
+    let out = render(&mut e, 12_000, 256);
+    assert_in_place(&out, 0, base() + WAIT, "danach");
 }
 
 // Kein Knacks, auch kein leiser.
