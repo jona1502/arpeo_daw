@@ -959,4 +959,23 @@ mod tests {
         let plain = Some(fnv1a(text.as_bytes()));
         assert_eq!(track_hash(&p, TrackId(2), &leads), plain);
     }
+    /// Fester Wert aus dem Stand vor den neuen Clip Feldern (ADR 0080): ändert er sich, tauen
+    /// beim Öffnen alle eingefrorenen Spuren auf.
+    #[test]
+    fn a_plain_audio_clip_keeps_its_old_hash() {
+        use rustdaw_model::{FadeCurve, Warp, WarpQuality};
+        let mut p = Project::new("T");
+        let mut t = Track::new(TrackId(1), "A", Rgb(1, 2, 3), TrackKind::Audio);
+        let mut clip = audio_clip(1, 960, 3840, 7);
+        if let ClipContent::Audio { fades, warp, .. } = &mut clip.content {
+            fades.fade_in = Tick(120);
+            fades.fade_out = Tick(240);
+            fades.curve = FadeCurve::EqualPower;
+            *warp = Warp::new(100.0, true, WarpQuality::Tonal);
+        }
+        t.clips.push(clip);
+        p.tracks = vec![t];
+        assert_eq!(track_hash(&p, TrackId(1), &Leads::default()), Some(6_959_386_323_278_022_224));
+    }
+
 }
