@@ -28,8 +28,8 @@ use crate::fx_params::FxKind;
 use crate::fx_values::FxValues;
 use crate::mixer::full::chain_card;
 use crate::mixer::full::chain_layout::{
-    CARD_GAP, ChainItem, DEFAULT_H, HANDLE_H, HEAD_H, ROW_PAD, clamp_height, items, plugin_count,
-    visible,
+    CARD_GAP, COMPACT_HEAD_H, COMPACT_ROW_PAD, ChainItem, DEFAULT_H, FULL_H, HANDLE_H, HEAD_H,
+    ROW_PAD, clamp_height, items, plugin_count, visible,
 };
 use crate::mixer::full::eq_plot::EqPlot;
 use crate::mixer::full::view::{FullMixerEvent, FullMixerView};
@@ -107,11 +107,12 @@ pub struct ChainState {
     /// Ob der Master statt der gewählten Spur gezeigt wird.
     pub(super) master: bool,
     pub(super) values: ChainValues,
-    /// Wem Regler, Kurven und Anzeigen gehören, in welchem Theme sie gebaut sind.
-    pub(super) built_for: Option<(InsertOwner, Theme)>,
+    /// Wem Regler, Kurven und Anzeigen gehören, in welchem Theme und ob flach sie gebaut sind.
+    pub(super) built_for: Option<(InsertOwner, Theme, bool)>,
     /// Die Latenz des Kanals im Kopf, angelegt beim ersten Stand der Engine, und wessen sie ist.
     latency: Option<(InsertOwner, Entity<LatencyLine>)>,
-
+    /// Die Fensterhöhe, in der zuletzt an der Oberkante gezogen wurde.
+    dragged_at: Option<f32>,
     pub(super) knobs: HashMap<(usize, usize), CardKnob>,
     pub(super) curves: HashMap<usize, EqPlot>,
     pub(super) meters: HashMap<usize, (FxKind, Entity<GrMeter>)>,
@@ -133,6 +134,7 @@ impl Default for ChainState {
             values: ChainValues::default(),
             built_for: None,
             latency: None,
+            dragged_at: None,
             knobs: HashMap::new(),
             curves: HashMap::new(),
             meters: HashMap::new(),
@@ -178,6 +180,7 @@ impl FullMixerView {
     pub fn set_chain_prefs(&mut self, open: bool, height: f32, cx: &mut Context<Self>) {
         self.chain.open = open;
         self.chain.height = height;
+        self.chain.dragged_at = None;
         cx.notify();
     }
 
@@ -187,7 +190,7 @@ impl FullMixerView {
             return;
         }
         self.chain.values = values;
-        if self.chain.built_for.map(|(owner, _)| owner) == self.chain.values.owner {
+        if self.chain.built_for.map(|(owner, ..)| owner) == self.chain.values.owner {
             for (&(slot, index), card) in &self.chain.knobs {
                 let values = self.chain.values.values(slot, card.kind);
                 if let Some(&value) = values.and_then(|v| v.get(index)) {
@@ -257,7 +260,8 @@ impl FullMixerView {
     /// Höhe der Reihe in einem Fenster der Höhe `viewport_h`.
     fn chain_height(&self, viewport_h: f32) -> f32 {
         if self.chain.open {
-            clamp_height(self.chain.height, viewport_h)
+            let dragged = self.chain.dragged_at == Some(viewport_h);
+            clamp_height(self.chain.height, viewport_h, dragged)
         } else {
             HEAD_H
         }
@@ -303,13 +307,13 @@ impl FullMixerView {
 
     /// Vergisst Regler, Kurven und Anzeigen, wenn Kanal oder Theme wechseln, und beginnt bei
     /// einem neuen Kanal wieder links.
-    fn chain_rebuild(&mut self, owner: InsertOwner) {
+    fn chain_rebuild(&mut self, owner: InsertOwner, compact: bool) {
         let theme = self.theme();
-        let built = (owner, theme);
+        let built = (owner, theme, compact);
         if self.chain.built_for == Some(built) {
             return;
         }
-        if self.chain.built_for.map(|(o, _)| o) != Some(owner) {
+        if self.chain.built_for.map(|(o, ..)| o) != Some(owner) {
             self.chain.scroll.set_offset(point(px(0.0), px(0.0)));
         }
         self.chain.built_for = Some(built);
@@ -328,7 +332,8 @@ impl FullMixerView {
         let Some((start_y, start_h)) = self.chain.resize else {
             return;
         };
-        let height = clamp_height(start_h + start_y - y, viewport_h);
+        self.chain.dragged_at = Some(viewport_h);
+        let height = clamp_height(start_h + start_y - y, viewport_h, true);
         if height != self.chain.height {
             self.chain.height = height;
             cx.notify();
@@ -367,18 +372,21 @@ impl FullMixerView {
             .w_full()
             .h(px(height))
             .overflow_hidden()
-            .border_t_1()
             .border_color(Hsla::from(t.border))
             .bg(Hsla::from(t.background))
             .text_color(Hsla::from(t.text));
         if !self.chain.open {
+            // Ohne Griff trennt eine Linie, sie zählt zur Höhe.
             return panel
-                .child(self.chain_head(channel.as_ref(), cx))
+                .border_t_1()
+                .child(self.chain_head(channel.as_ref(), HEAD_H - 1.0, cx))
                 .into_any_element();
         }
-        let body_h = height - HANDLE_H - HEAD_H;
+        let compact = height < FULL_H;
+        let head_h = if compact { COMPACT_HEAD_H } else { HEAD_H };
+        let body_h = height - HANDLE_H - head_h;
         let body = match channel.as_ref() {
-            Some(channel) => self.chain_cards(channel, body_h, window_w, cx),
+            Some(channel) => self.chain_cards(channel, body_h, compact, window_w, cx),
             None => div()
                 .debug_selector(|| "chain-hint".into())
                 .px(px(12.0))
@@ -390,7 +398,7 @@ impl FullMixerView {
         };
         panel
             .child(self.chain_handle(cx))
-            .child(self.chain_head(channel.as_ref(), cx))
+            .child(self.chain_head(channel.as_ref(), head_h, cx))
             .child(body)
             .into_any_element()
     }
@@ -457,7 +465,12 @@ impl FullMixerView {
     }
 
     /// Kopfzeile: Farbe, Name, Zahl der Plugins, "Ketten …" und der Pfeil zum Zuklappen.
-    fn chain_head(&self, channel: Option<&Channel>, cx: &mut Context<Self>) -> impl IntoElement {
+    fn chain_head(
+        &self,
+        channel: Option<&Channel>,
+        head_h: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let t = self.theme();
         let button = |id: &'static str| {
             div()
@@ -481,7 +494,7 @@ impl FullMixerView {
             .flex_none()
             .items_center()
             .gap(px(10.0))
-            .h(px(HEAD_H))
+            .h(px(head_h))
             .px(px(12.0));
         if let Some(channel) = channel {
             let owner = channel.owner;
@@ -570,11 +583,12 @@ impl FullMixerView {
         &mut self,
         channel: &Channel,
         body_h: f32,
+        compact: bool,
         window_w: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = channel.owner;
-        self.chain_rebuild(owner);
+        self.chain_rebuild(owner, compact);
         let parts = items(&channel.slots);
         let widths: Vec<f32> = parts
             .iter()
@@ -587,7 +601,7 @@ impl FullMixerView {
         let end = (total + 2.0 * ROW_PAD - view).max(0.0);
         let scrolled = (-f32::from(self.chain.scroll.offset().x)).clamp(0.0, end);
         let seen = visible(&widths, scrolled - ROW_PAD, view);
-        let card_h = body_h - ROW_PAD;
+        let card_h = body_h - if compact { COMPACT_ROW_PAD } else { ROW_PAD };
         let children: Vec<AnyElement> = parts
             .into_iter()
             .zip(&widths)
@@ -595,7 +609,12 @@ impl FullMixerView {
             .map(|(i, (item, &width))| match item {
                 _ if !seen.contains(&i) => div().flex_none().w(px(width)).into_any_element(),
                 ChainItem::Card(slot) => {
-                    chain_card::card(self, owner, slot, &channel.slots[slot], width, card_h, cx)
+                    let size = chain_card::CardSize {
+                        width,
+                        height: card_h,
+                        compact,
+                    };
+                    chain_card::card(self, owner, slot, &channel.slots[slot], size, cx)
                 }
                 ChainItem::Gap(slot) => chain_card::gap(self, owner, slot, card_h, cx),
                 ChainItem::Add(slot) => chain_card::add(self, owner, slot, card_h, cx),

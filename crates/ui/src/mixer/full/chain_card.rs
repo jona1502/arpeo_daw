@@ -37,7 +37,23 @@ use crate::popup::tone_view::tone_curve_view;
 use crate::shell::midi_learn::midi_click;
 use crate::song::plugin_choice::vendor_of;
 use crate::theme::Theme;
-use crate::widgets::knob::{KNOB_H, Knob, KnobEvent};
+use crate::widgets::knob::{KNOB_H, KNOB_TEXT_H, Knob, KnobEvent};
+
+/// Größe einer Karte.
+#[derive(Clone, Copy)]
+pub(super) struct CardSize {
+    pub(super) width: f32,
+    pub(super) height: f32,
+    /// Flach: ohne Kurve, mit kleinen Reglern.
+    pub(super) compact: bool,
+}
+
+/// Durchmesser der Regler einer flachen Karte und ihr Rand oben und unten.
+const COMPACT_KNOB: f32 = 22.0;
+const COMPACT_PAD: f32 = 4.0;
+const COMPACT_GAP: f32 = 2.0;
+/// Höhe eines Reglers einer flachen Karte.
+const COMPACT_KNOB_H: f32 = COMPACT_KNOB + KNOB_TEXT_H;
 
 /// Höhe der Kopfzeile einer Karte.
 const TOP_H: f32 = 20.0;
@@ -128,7 +144,14 @@ pub(super) fn gap(
         .child(slot_letter(slot).to_string())
         .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             this.open_slot_menu(owner, slot, e.position(), cx);
-        }));
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.insert_right_click(owner, slot, e.position, cx);
+            }),
+        );
     mixer
         .fx_zone(el, target(owner, slot), false, cx)
         .into_any_element()
@@ -155,7 +178,14 @@ pub(super) fn add(
         .child("+")
         .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             this.open_slot_menu(owner, slot, e.position(), cx);
-        }));
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.insert_right_click(owner, slot, e.position, cx);
+            }),
+        );
     mixer
         .fx_zone(el, target(owner, slot), false, cx)
         .into_any_element()
@@ -167,8 +197,7 @@ pub(super) fn card(
     owner: InsertOwner,
     slot: usize,
     insert: &Slot,
-    width: f32,
-    height: f32,
+    size: CardSize,
     cx: &mut Context<FullMixerView>,
 ) -> AnyElement {
     let t = mixer.theme();
@@ -186,7 +215,7 @@ pub(super) fn card(
         Some(_) => None,
     };
     let body = match kind {
-        Some(kind) => builtin_body(mixer, owner, slot, kind, width, height, cx),
+        Some(kind) => builtin_body(mixer, owner, slot, kind, size, cx),
         None => {
             let vendor = external.as_ref().and_then(vendor_of);
             plugin_body(owner, slot, vendor, &t, cx)
@@ -251,11 +280,17 @@ pub(super) fn card(
             }),
         );
     let head = fxdrop::drag_source(head, drag, t);
-    let el = frame(width, height, &t)
+    let (pad, gap) = if size.compact {
+        (COMPACT_PAD, COMPACT_GAP)
+    } else {
+        (CARD_PAD, INNER_GAP)
+    };
+    let el = frame(size.width, size.height, &t)
         .id(("chain-card", slot))
         .debug_selector(move || format!("chain-card-{slot}"))
-        .p(px(CARD_PAD))
-        .gap(px(INNER_GAP))
+        .px(px(CARD_PAD))
+        .py(px(pad))
+        .gap(px(gap))
         .bg(Hsla::from(t.surface))
         .cursor_pointer()
         .child(head)
@@ -322,8 +357,7 @@ fn builtin_body(
     owner: InsertOwner,
     slot: usize,
     kind: FxKind,
-    width: f32,
-    height: f32,
+    size: CardSize,
     cx: &mut Context<FullMixerView>,
 ) -> AnyElement {
     let values = match mixer.chain.values.values(slot, kind) {
@@ -331,21 +365,37 @@ fn builtin_body(
         _ => defaults(kind),
     };
     // Zwei Ränder, Rahmen, Kopf, Regler und zwei Abstände gehen ab.
-    let free = height - 2.0 * CARD_PAD - 2.0 - TOP_H - KNOB_H - 2.0 * INNER_GAP;
-    let shown = (free >= MIN_DISPLAY_H)
-        .then(|| display(mixer, slot, kind, &values, width, free, cx))
+    let free = size.height - 2.0 * CARD_PAD - 2.0 - TOP_H - KNOB_H - 2.0 * INNER_GAP;
+    let shown = (!size.compact && free >= MIN_DISPLAY_H)
+        .then(|| display(mixer, slot, kind, &values, size.width, free, cx))
         .flatten();
     let knobs = card_params(kind)
         .into_iter()
         .enumerate()
-        .filter_map(|(n, index)| knob(mixer, owner, slot, kind, n, index, &values, cx))
+        .filter_map(|(n, index)| {
+            let place = KnobPlace {
+                owner,
+                slot,
+                kind,
+                n,
+                index,
+                compact: size.compact,
+            };
+            knob(mixer, place, &values, cx)
+        })
         .collect::<Vec<_>>();
-    div()
+    let knob_h = if size.compact { COMPACT_KNOB_H } else { KNOB_H };
+    let row = div()
         .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .gap(px(INNER_GAP))
+        .flex_none()
+        .justify_around()
+        .h(px(knob_h))
+        .children(knobs);
+    let body = div().flex().flex_col().flex_1().min_h_0().justify_end();
+    if size.compact {
+        return body.child(row).into_any_element();
+    }
+    body.gap(px(INNER_GAP))
         .child(
             div()
                 .flex()
@@ -356,14 +406,7 @@ fn builtin_body(
                 .overflow_hidden()
                 .children(shown),
         )
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .justify_around()
-                .h(px(KNOB_H))
-                .children(knobs),
-        )
+        .child(row)
         .into_any_element()
 }
 
@@ -502,18 +545,34 @@ fn eq_curve(plot: &EqPlot, h: f32, t: &Theme) -> AnyElement {
     .into_any_element()
 }
 
-/// Der `n`-te Regler der Karte zum Engine Index `index`. Ein Rechtsklick weist MIDI zu.
-#[allow(clippy::too_many_arguments)]
-fn knob(
-    mixer: &mut FullMixerView,
+/// Wo ein Regler sitzt.
+#[derive(Clone, Copy)]
+struct KnobPlace {
     owner: InsertOwner,
     slot: usize,
     kind: FxKind,
+    /// Der wievielte Regler der Karte.
     n: usize,
+    /// Engine Index.
     index: usize,
+    compact: bool,
+}
+
+/// Ein Regler einer Karte. Ein Rechtsklick weist MIDI zu.
+fn knob(
+    mixer: &mut FullMixerView,
+    place: KnobPlace,
     values: &[f32],
     cx: &mut Context<FullMixerView>,
 ) -> Option<AnyElement> {
+    let KnobPlace {
+        owner,
+        slot,
+        kind,
+        n,
+        index,
+        compact,
+    } = place;
     let param = kind.param(index)?;
     let Control::Knob(spec) = param.control else {
         return None;
@@ -538,6 +597,9 @@ fn knob(
         let knob = cx.new(|cx| {
             let mut k = Knob::new(shown_spec(param.name, spec), label, theme);
             k.set_value(start, cx);
+            if compact {
+                k.dress(COMPACT_KNOB, COMPACT_KNOB_H, label, cx);
+            }
             k
         });
         let subscription = cx.subscribe(&knob, move |this, _, event: &KnobEvent, cx| {

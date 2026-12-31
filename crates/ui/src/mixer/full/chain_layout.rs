@@ -4,23 +4,31 @@ use std::ops::Range;
 
 use rustdaw_model::Slot;
 
-use crate::design::{TITLEBAR_H, TRANSPORT_H};
 use crate::fx_params::{Control, FxKind};
+use crate::mixer::full::filter::{MixerTab, Rows, Sections, sections};
 use crate::mixer::full::inspector_state::main_params;
-use crate::mixer::full::layout::SUBBAR_H;
+use crate::mixer::full::layout::{FADER_MIN_H, area_height, fixed_height};
 
 /// Höhe des Griffs an der oberen Kante.
 pub const HANDLE_H: f32 = 6.0;
 /// Höhe der Kopfzeile, zugeklappt ist sie alles, was bleibt.
 pub const HEAD_H: f32 = 34.0;
-/// Rand unter und neben den Karten.
+/// Dasselbe in der flachen Reihe.
+pub const COMPACT_HEAD_H: f32 = 28.0;
+/// Rand neben und unter den Karten.
 pub const ROW_PAD: f32 = 8.0;
+/// Rand unter den Karten der flachen Reihe.
+pub const COMPACT_ROW_PAD: f32 = 4.0;
 /// Höhe des offenen Bereichs ohne gemerkte Höhe.
 pub const DEFAULT_H: f32 = 250.0;
-/// Kleinste Höhe des offenen Bereichs, die Regler bleiben ganz sichtbar.
-pub const MIN_H: f32 = 180.0;
-/// So viel Höhe behalten die Kanalzüge darüber mindestens.
-const MIN_STRIPS_H: f32 = 220.0;
+/// Niedriger ist die Reihe flach: keine Kurven, kleine Regler.
+pub const FULL_H: f32 = 170.0;
+/// Kleinste Höhe des offenen Bereichs, die flachen Karten passen ganz.
+pub const COMPACT_H: f32 = 128.0;
+/// So viel Höhe behalten die Kanalzüge, wenn man die Reihe selbst höher zieht.
+const DRAGGED_STRIPS_H: f32 = 220.0;
+/// So viele Insert Zeilen zeigen die Kanalzüge mindestens, solange man nicht selbst zieht.
+const KEPT_ROWS: usize = 3;
 /// Abstand zwischen zwei Karten.
 pub const CARD_GAP: f32 = 8.0;
 /// Innenabstand einer Karte.
@@ -78,7 +86,7 @@ pub fn items(slots: &[Slot]) -> Vec<ChainItem> {
     out
 }
 
-/// Die Engine Indizes der Regler einer Karte: die wichtigsten wie im Inspektor, beim EQ die
+/// Die Engine Indizes der Regler einer Karte: die wichtigsten, beim EQ die
 /// Gains unten, in der Mitte und oben.
 pub fn card_params(kind: FxKind) -> Vec<usize> {
     let knob = |i: &usize| {
@@ -133,17 +141,33 @@ pub fn visible(widths: &[f32], scrolled: f32, view: f32) -> Range<usize> {
     first..last.max(first)
 }
 
-/// Die größte Höhe des Bereichs in einem Fenster der Höhe `viewport_h`.
-fn max_height(viewport_h: f32) -> f32 {
-    (viewport_h - TITLEBAR_H - TRANSPORT_H - SUBBAR_H - MIN_STRIPS_H).max(MIN_H)
+/// So hoch sind die Kanalzüge mit [`KEPT_ROWS`] Insert Zeilen, einem Send und der kleinsten
+/// Fader Bahn.
+pub fn strips_need() -> f32 {
+    let sections = Sections {
+        inserts: Rows::Compact(KEPT_ROWS),
+        sends: Rows::Compact(1),
+        ..sections(MixerTab::Channels)
+    };
+    fixed_height(sections) + FADER_MIN_H
 }
 
-/// Die Höhe des offenen Bereichs: die gewünschte, in den Grenzen des Fensters.
-pub fn clamp_height(wanted: f32, viewport_h: f32) -> f32 {
-    if !wanted.is_finite() {
-        return DEFAULT_H;
-    }
-    wanted.clamp(MIN_H, max_height(viewport_h))
+/// Die Höhe des offenen Bereichs in einem Fenster der Höhe `viewport_h`: die gewünschte, so
+/// weit die Kanalzüge darüber ihre Zeilen und den Fader behalten. Wer die Reihe in diesem
+/// Fenster selbst gezogen hat (`dragged`), darf sie höher machen.
+pub fn clamp_height(wanted: f32, viewport_h: f32, dragged: bool) -> f32 {
+    let wanted = if wanted.is_finite() {
+        wanted
+    } else {
+        DEFAULT_H
+    };
+    let keep = if dragged {
+        DRAGGED_STRIPS_H
+    } else {
+        strips_need()
+    };
+    let max = area_height(viewport_h, 0.0) - keep;
+    wanted.clamp(COMPACT_H, max.max(COMPACT_H))
 }
 
 #[cfg(test)]
@@ -199,11 +223,16 @@ mod tests {
     }
 
     #[test]
-    fn the_height_keeps_room_for_the_strips() {
-        assert_eq!(clamp_height(250.0, 1000.0), 250.0);
-        assert_eq!(clamp_height(10.0, 1000.0), MIN_H);
-        assert!(clamp_height(2000.0, 720.0) <= 720.0 - MIN_STRIPS_H);
-        assert_eq!(clamp_height(250.0, 100.0), MIN_H);
-        assert_eq!(clamp_height(f32::NAN, 1000.0), DEFAULT_H);
+    fn the_height_keeps_rows_and_fader_of_the_strips() {
+        assert_eq!(clamp_height(250.0, 1000.0, false), 250.0);
+        assert_eq!(clamp_height(10.0, 1000.0, false), COMPACT_H);
+        let low = clamp_height(250.0, 720.0, false);
+        assert!((COMPACT_H..FULL_H).contains(&low), "{low}");
+        assert!(area_height(720.0, low) >= strips_need());
+        // Selbst gezogen darf sie höher sein.
+        assert_eq!(clamp_height(250.0, 720.0, true), 250.0);
+        assert!(clamp_height(2000.0, 720.0, true) <= area_height(720.0, DRAGGED_STRIPS_H));
+        assert_eq!(clamp_height(250.0, 100.0, false), COMPACT_H);
+        assert_eq!(clamp_height(f32::NAN, 1000.0, false), DEFAULT_H);
     }
 }

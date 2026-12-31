@@ -333,8 +333,10 @@ fn the_ring_bypasses_and_the_right_click_acts_like_on_an_insert(cx: &mut TestApp
     assert!(t.windows().is_empty(), "der Ring öffnet kein Fenster");
     t.undo();
     assert!(!bypassed(&mut t));
-    // Wie auf dem Insert Platz im Mixer (ohne Menü: der Effekt geht).
+    // Wie auf dem Insert Platz im Mixer: das Menü des Effekts.
     t.right_click("chain-head-0");
+    assert_eq!(t.names(a)[0], "Comp", "nichts entfernt");
+    t.click("insert-context-remove");
     assert_eq!(t.names(a)[0], "-");
 }
 
@@ -405,7 +407,8 @@ fn many_effects_scroll_sideways_and_only_visible_cards_are_drawn(cx: &mut TestAp
     let mut t = setup(cx, &["Comp"; 10], (1280.0, 720.0));
     assert!(t.sees("chain-card-0"));
     assert!(!t.sees("chain-card-9"));
-    let at = t.at("chain-cards");
+    // Über dem Kopf einer Karte: über einem Regler dreht das Rad ihn.
+    let at = t.at("chain-head-0");
     // Das Mausrad allein, ohne Umschalt.
     t.cx.simulate_event(ScrollEvent {
         position: at,
@@ -468,4 +471,25 @@ fn the_reduction_is_read_per_tick_and_only_while_open(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut t), Some(6.0));
     t.click("chain-toggle");
     assert_eq!(shown(&mut t), None);
+}
+
+#[gpui::test]
+fn a_right_click_on_a_free_place_and_on_the_master_column_opens_the_menu(cx: &mut TestAppContext) {
+    let mut t = setup(cx, &["Comp", "", "Comp"], WIDE);
+    t.act(|s, cx| {
+        s.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| p.master_inserts[0] = Slot::built_in("EQ"));
+        });
+    });
+    // Mit etwas in der Zwischenablage gibt es auch auf freien Plätzen ein Menü.
+    t.right_click("chain-head-0");
+    t.click("insert-context-copy");
+    for free in ["chain-gap-1", "chain-add-3"] {
+        t.right_click(free);
+        assert!(t.sees("insert-context-paste"), "{free}");
+        t.cx.simulate_keystrokes("escape");
+        t.cx.run_until_parked();
+    }
+    t.right_click("fm-ins-master-0");
+    assert!(t.sees("insert-context-remove"), "Master Spalte");
 }

@@ -45,7 +45,9 @@ pub const BUTTONS_H: f32 = 24.0;
 pub const FADER_MIN_H: f32 = 90.0;
 /// So viele Insert Plätze hat eine Spur.
 pub const INSERT_SLOTS: usize = 10;
-/// So viele Send Zeilen bekommen ihren Platz vor den Inserts, damit sie nicht verschwinden.
+/// So viele Insert Zeilen und Send Zeilen kommen vor allen weiteren, damit keine der beiden
+/// Listen verschwindet.
+const INSERTS_FIRST: usize = 3;
 const SENDS_FIRST: usize = 2;
 /// Kleinster Abstand zweier Beschriftungen der dB Skala.
 pub const MIN_TICK_GAP: f32 = 11.0;
@@ -130,8 +132,8 @@ pub fn demand(
 /// Aufteilung der Höhe `area_h` auf die Abschnitte `base` eines Reiters: die Zeilenzahlen der
 /// Listen und die Länge der Fader Bahn.
 ///
-/// Kompakte Listen wachsen Zeile für Zeile bis zu ihrem Bedarf: erst zwei Sends, dann die
-/// Inserts, dann die übrigen Sends. Was bleibt, bekommt der Fader, mindestens
+/// Kompakte Listen wachsen Zeile für Zeile bis zu ihrem Bedarf: erst drei Inserts, dann zwei
+/// Sends, dann die übrigen Inserts und Sends. Was bleibt, bekommt der Fader, mindestens
 /// [`FADER_MIN_H`] (dann scrollt der Bereich).
 pub fn fit(area_h: f32, base: Sections, demand: Demand) -> (Sections, f32) {
     let area_h = if area_h.is_finite() { area_h } else { 0.0 };
@@ -152,6 +154,9 @@ pub fn fit(area_h: f32, base: Sections, demand: Demand) -> (Sections, f32) {
             };
             fixed_height(sections) + FADER_MIN_H <= area_h
         };
+        while i < want_i.min(INSERTS_FIRST) && fits(i + 1, s) {
+            i += 1;
+        }
         while s < want_s.min(SENDS_FIRST) && fits(i, s + 1) {
             s += 1;
         }

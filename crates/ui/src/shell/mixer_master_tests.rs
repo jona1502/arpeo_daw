@@ -181,8 +181,11 @@ fn at_720_px_three_effects_stay_visible_under_the_open_row(cx: &mut TestAppConte
 fn ten_slots_show_when_there_is_room_and_plus_n_when_not(cx: &mut TestAppContext) {
     let mut t = open(cx, 10);
     let a = t.a;
+    // Ohne Plugin Reihe ist bei 1000 px Platz für alle.
+    t.row_open(false);
     assert_eq!(t.insert_rows_shown(), 10);
     assert!(t.find(format!("fm-ins-more-{}", a.0)).is_none());
+    t.row_open(true);
     t.resize(1600.0, 720.0);
     let shown = t.insert_rows_shown();
     assert!((1..10).contains(&shown), "{shown}");
