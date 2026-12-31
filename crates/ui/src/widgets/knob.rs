@@ -6,14 +6,16 @@
 //! des Reglers verteilt wird. [`Knob`] ist die gpui Ansicht dazu.
 
 use gpui::{
-    Context, DispatchPhase, EventEmitter, FontWeight, Hsla, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Point, Render,
-    ScrollDelta, SharedString, Styled, Window, canvas, div, point, px,
+    Context, DispatchPhase, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Point, Render, ScrollDelta, SharedString, Styled, Window, canvas, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::design::{FONT_CHIP, FONT_SMALL};
 use crate::piano_roll::notes::pitch_name;
 use crate::theme::Theme;
+use crate::widgets::caret::typed;
 
 /// Kennlinie vom Wert auf den Weg des Reglers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +152,34 @@ impl KnobSpec {
         };
         let at = self.to_frac(value);
         (start.min(at), start.max(at))
+    }
+
+    /// Liest getippten Text in der Einheit des Reglers, mit Komma oder Punkt, die Einheit darf
+    /// dahinter stehen ("1,5k", "2 s", "35 %", "4:1"). Geklemmt, `None` bei Unsinn.
+    pub fn parse(&self, text: &str) -> Option<f32> {
+        let text = text.to_lowercase().replace(' ', "").replace(',', ".");
+        let units: &[(&str, f32)] = match self.unit {
+            Unit::Hz => &[("khz", 1000.0), ("hz", 1.0), ("k", 1000.0)],
+            Unit::Ms => &[("ms", 1.0), ("s", 1000.0)],
+            Unit::Db => &[("db", 1.0)],
+            Unit::Percent => &[("%", 1.0)],
+            Unit::None => &[(":1", 1.0)],
+            Unit::Cent => &[("ct", 1.0)],
+            Unit::Semitones => &[("ht", 1.0)],
+            Unit::Lufs => &[("lufs", 1.0)],
+            Unit::Dbtp => &[("dbtp", 1.0)],
+            Unit::Steps | Unit::Note => &[],
+        };
+        let (number, factor) = units
+            .iter()
+            .find_map(|&(unit, factor)| Some((text.strip_suffix(unit)?, factor)))
+            .unwrap_or((text.as_str(), 1.0));
+        let value: f32 = number.parse().ok()?;
+        let value = match self.unit {
+            Unit::Percent => value / 100.0,
+            _ => value * factor,
+        };
+        value.is_finite().then(|| self.clamp(value))
     }
 
     /// Text zum Wert mit Einheit, etwa "1,5 kHz", "-3,0 dB", "250 ms", "35 %".
@@ -358,6 +388,21 @@ const ARC_SWEEP_DEG: f32 = 270.0;
 /// Pixel eines Rastschritts bei einem Mausrad mit genauem Weg (Touchpad).
 const WHEEL_PIXELS_PER_NOTCH: f32 = 20.0;
 
+/// So weit darf die Maus beim Klick auf den Wert wackeln, ohne dass es ein Zug ist.
+const CLICK_SLOP: f32 = 2.0;
+/// Längster getippter Text.
+const TYPED_MAX: usize = 10;
+
+/// Die laufende Eingabe eines Werts.
+struct Typing {
+    text: String,
+    /// Noch nichts getippt: das erste Zeichen ersetzt den ganzen Text.
+    fresh: bool,
+    focus: FocusHandle,
+    /// Wo der Fokus vorher lag, dorthin geht er zurück.
+    before: Option<FocusHandle>,
+}
+
 /// Ereignis eines [`Knob`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KnobEvent {
@@ -368,7 +413,8 @@ pub enum KnobEvent {
 /// Drehregler als gpui Ansicht mit Wert und Beschriftung darunter.
 ///
 /// Senkrecht ziehen ändert den Wert, Umschalt gedrückt macht es fein, ein Doppelklick setzt
-/// den Standard, das Mausrad stuft (mit Umschalt fein). Änderungen kommen als [`KnobEvent`].
+/// den Standard, das Mausrad stuft (mit Umschalt fein). Nach [`Knob::set_typable`] tippt ein
+/// Klick auf den Wert eine Zahl. Änderungen kommen als [`KnobEvent`].
 pub struct Knob {
     state: KnobState,
     label: SharedString,
@@ -377,6 +423,11 @@ pub struct Knob {
     face: f32,
     /// Höhe samt Wert und Name in Pixeln.
     height: f32,
+    /// Kennung des Werts, wenn er sich tippen lässt.
+    typable: Option<usize>,
+    /// Stelle des Klicks auf den Wert, solange daraus kein Zug wurde.
+    pressed_value: Option<f32>,
+    typing: Option<Typing>,
 }
 
 impl Knob {
@@ -388,6 +439,9 @@ impl Knob {
             theme,
             face: KNOB_SIZE,
             height: KNOB_H,
+            typable: None,
+            pressed_value: None,
+            typing: None,
         }
     }
 
@@ -404,6 +458,11 @@ impl Knob {
         self.height = height.max(face + KNOB_TEXT_H);
         self.label = label.into();
         cx.notify();
+    }
+
+    /// Ein Klick auf den Wert öffnet ab jetzt eine Eingabe, `id` kennzeichnet ihn im Fenster.
+    pub fn set_typable(&mut self, id: usize) {
+        self.typable = Some(id);
     }
 
     /// Der aktuelle Wert.
@@ -433,6 +492,8 @@ impl Knob {
 
     fn on_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         if event.click_count >= 2 {
+            self.typing = None;
+            self.pressed_value = None;
             let changed = self.state.reset();
             self.report(changed, cx);
         } else {
@@ -452,16 +513,86 @@ impl Knob {
             cx.notify();
             return;
         }
-        let changed = self
-            .state
-            .drag_to(f32::from(event.position.y), event.modifiers.shift);
+        let y = f32::from(event.position.y);
+        if let Some(at) = self.pressed_value {
+            if (y - at).abs() <= CLICK_SLOP {
+                return;
+            }
+            self.pressed_value = None;
+        }
+        let changed = self.state.drag_to(y, event.modifiers.shift);
         self.report(changed, cx);
     }
 
-    fn on_up(&mut self, cx: &mut Context<Self>) {
+    fn on_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.state.is_dragging() {
             self.state.end_drag();
             cx.notify();
+        }
+        if self.pressed_value.take().is_some() {
+            let focus = cx.focus_handle();
+            let before = window.focused(cx);
+            window.focus(&focus, cx);
+            self.typing = Some(Typing {
+                text: self.state.spec().format(self.state.value()),
+                fresh: true,
+                focus,
+                before,
+            });
+            cx.notify();
+        }
+    }
+
+    /// Beendet die Eingabe, mit `keep` gilt das Getippte.
+    fn end_typing(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(typing) = self.typing.take() else {
+            return;
+        };
+        if window.focused(cx).as_ref() == Some(&typing.focus)
+            && let Some(before) = &typing.before
+        {
+            window.focus(before, cx);
+        }
+        let value = (keep && !typing.fresh)
+            .then(|| self.state.spec().parse(&typing.text))
+            .flatten();
+        let changed = value.is_some_and(|v| self.state.set_value(v));
+        self.report(changed, cx);
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(typing) = &mut self.typing else {
+            return;
+        };
+        // Escape und Tab gehören der Eingabe, nicht dem Fenster.
+        cx.stop_propagation();
+        let k = &event.keystroke;
+        match k.key.as_str() {
+            "escape" => self.end_typing(false, window, cx),
+            "enter" => self.end_typing(true, window, cx),
+            "backspace" | "delete" => {
+                if std::mem::take(&mut typing.fresh) {
+                    typing.text.clear();
+                } else {
+                    typing.text.pop();
+                }
+                cx.notify();
+            }
+            _ => {
+                let m = &k.modifiers;
+                let text = (k.key_char.as_deref())
+                    .filter(|_| !(m.control || m.alt || m.platform))
+                    .unwrap_or_default();
+                for c in text.chars().filter(|&c| !c.is_control()) {
+                    if std::mem::take(&mut typing.fresh) {
+                        typing.text.clear();
+                    }
+                    if typing.text.chars().count() < TYPED_MAX {
+                        typing.text.push(c);
+                    }
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -476,6 +607,40 @@ impl Knob {
 }
 
 impl EventEmitter<KnobEvent> for Knob {}
+
+impl Knob {
+    /// Der Wert unter der Scheibe, beim Tippen das Eingabefeld.
+    fn value_line(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let t = self.theme;
+        let line = div()
+            .line_height(px(VALUE_H))
+            .text_size(px(FONT_CHIP))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(Hsla::from(t.text));
+        if let Some(typing) = &self.typing {
+            return line
+                .flex()
+                .px(px(3.0))
+                .rounded(px(3.0))
+                .bg(Hsla::from(t.control))
+                .child(typed(typing.text.clone()));
+        }
+        let text = self.state.spec().format(self.state.value());
+        match self.typable {
+            None => line.child(text),
+            Some(id) => line
+                .debug_selector(move || format!("knob-value-{id}"))
+                .cursor_text()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, _, _| {
+                        this.pressed_value = Some(f32::from(e.position.y));
+                    }),
+                )
+                .child(text),
+        }
+    }
+}
 
 /// Punkt auf dem Kreis um `center` beim Winkel `deg` (Grad, Uhrzeigersinn, y nach unten).
 fn on_circle(center: Point<gpui::Pixels>, radius: f32, deg: f32) -> Point<gpui::Pixels> {
@@ -552,9 +717,9 @@ impl Render for Knob {
                         }
                     });
                     let released = entity.clone();
-                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                         if phase == DispatchPhase::Bubble {
-                            released.update(cx, |this, cx| this.on_up(cx));
+                            released.update(cx, |this, cx| this.on_up(window, cx));
                         }
                     });
                 },
@@ -576,18 +741,24 @@ impl Render for Knob {
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| this.on_down(event, cx)),
             )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, window, cx| this.on_up(window, cx)),
+            )
             .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
                 this.on_scroll(event.delta, event.modifiers.shift, cx);
             }))
+            .when_some(self.typing.as_ref(), |d, typing| {
+                d.track_focus(&typing.focus)
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                        this.on_key(e, window, cx);
+                    }))
+                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                        this.end_typing(true, window, cx);
+                    }))
+            })
             .child(div().flex().flex_1().items_center().child(face))
-            .child(
-                div()
-                    .line_height(px(VALUE_H))
-                    .text_size(px(FONT_CHIP))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(Hsla::from(t.text))
-                    .child(self.state.spec().format(self.state.value())),
-            )
+            .child(self.value_line(cx))
             .child(
                 div()
                     .line_height(px(LABEL_H))
