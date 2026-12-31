@@ -229,16 +229,25 @@ fn install_with(
     Ok(())
 }
 
-/// Legt das entpackte Archiv `bundle` als `version` ab, ohne umzuschalten.
-pub fn stage(layout: &Layout, bundle: &Path, version: &Version) -> io::Result<()> {
-    let _lock = lock_update(layout, LOCK_WAIT)?;
-    stage_locked(layout, bundle, version, &mut |_| Ok(()))
+/// Das Update aus dem Programm: legt das geprüfte, entpackte Archiv `bundle` als `version` ab und
+/// schaltet darauf um, in einem Zug unter derselben Sperre. So räumt niemand die Version weg, die
+/// noch nicht aktiv ist. Ist schon diese oder eine neuere aktiv, geschieht nichts.
+pub fn upgrade(layout: &Layout, bundle: &Path, version: &Version) -> io::Result<()> {
+    upgrade_with(layout, bundle, version, &mut |_| Ok(()))
 }
 
-/// Schaltet auf die abgelegte Version `version` um, die bisherige bleibt als Vorversion.
-pub fn activate(layout: &Layout, version: &Version) -> io::Result<()> {
+fn upgrade_with(
+    layout: &Layout,
+    bundle: &Path,
+    version: &Version,
+    step: Hook<'_>,
+) -> io::Result<()> {
     let _lock = lock_update(layout, LOCK_WAIT)?;
-    switch(layout, version, Links::Keep, &mut |_| Ok(()))?;
+    if layout.current().is_some_and(|current| current >= *version) {
+        return Ok(());
+    }
+    stage_locked(layout, bundle, version, step)?;
+    switch(layout, version, Links::Keep, step)?;
     refresh(layout);
     Ok(())
 }
@@ -258,11 +267,12 @@ fn rollback_with(layout: &Layout, step: Hook<'_>) -> io::Result<Version> {
     if layout.current().as_ref() == Some(&previous) {
         return Err(none());
     }
+    let left = layout.current();
     preflight(&layout.version_dir(&previous), &previous)?;
     step(Step::Current)?;
     point(layout, "current", &previous)?;
     warn(step(Step::Previous).and_then(|()| std::fs::remove_file(layout.root().join("previous"))));
-    warn(link_shares(layout, &previous, step));
+    warn(link_shares(layout, &previous, left.as_ref(), step));
     refresh(layout);
     Ok(previous)
 }
@@ -277,7 +287,7 @@ pub(super) fn fall_back(layout: &Layout, failed: &Version, own: &Version) -> io:
     point(layout, "current", own)?;
     // Die kaputte Version ist kein Ziel für ein Rollback.
     warn(std::fs::remove_file(layout.root().join("previous")));
-    warn(link_shares(layout, own, &mut |_| Ok(())));
+    warn(link_shares(layout, own, Some(failed), &mut |_| Ok(())));
     refresh(layout);
     Ok(())
 }
@@ -332,8 +342,10 @@ fn files_below(dir: &Path, below: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// Kopiert alles unter `bin/` und `share/`: beim Update aus dem Programm ist das genau die Liste
+/// des signierten Manifests, neue Dateien eines Release kommen so mit.
 fn copy_bundle(bundle: &Path, into: &Path, step: Hook<'_>) -> io::Result<Vec<PathBuf>> {
-    let mut files: Vec<PathBuf> = BINARIES.iter().map(|b| Path::new("bin").join(b)).collect();
+    let mut files = files_below(bundle, Path::new("bin"))?;
     files.extend(files_below(bundle, Path::new("share"))?);
     for file in &files {
         step(Step::Copy)?;
@@ -341,12 +353,11 @@ fn copy_bundle(bundle: &Path, into: &Path, step: Hook<'_>) -> io::Result<Vec<Pat
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mode = if file.starts_with("bin") {
-            0o755
-        } else {
-            0o644
-        };
-        std::fs::copy(bundle.join(file), &target)
+        let source = bundle.join(file);
+        let executable = file.starts_with("bin")
+            || std::fs::metadata(&source)?.permissions().mode() & 0o111 != 0;
+        let mode = if executable { 0o755 } else { 0o644 };
+        std::fs::copy(&source, &target)
             .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode))?;
         File::open(&target)?.sync_all()?;
@@ -496,7 +507,7 @@ fn switch(layout: &Layout, version: &Version, links: Links, step: Hook<'_>) -> i
     if links == Links::Create || std::fs::symlink_metadata(&bin).is_ok() {
         step(Step::BinLink)?;
         link(layout, &bin, Path::new("lib/arpeo/current/bin/arpeo"))?;
-        warn(link_shares(layout, version, step));
+        warn(link_shares(layout, version, old.as_ref(), step));
     }
     warn(prune(layout, step));
     Ok(())
@@ -550,15 +561,48 @@ fn link(layout: &Layout, path: &Path, inside: &Path) -> io::Result<()> {
     replace_link(path, &target)
 }
 
-/// Menü, Symbole, Dateityp und Lizenzen zeigen auf die aktive Version.
-fn link_shares(layout: &Layout, version: &Version, step: Hook<'_>) -> io::Result<()> {
-    let dir = layout.version_dir(version);
-    for file in files_below(&dir, Path::new("share"))? {
+/// Menü, Symbole, Dateityp und Lizenzen zeigen auf die aktive Version. Links auf Dateien, die nur
+/// die bisherige `old` hatte, gehen weg.
+fn link_shares(
+    layout: &Layout,
+    version: &Version,
+    old: Option<&Version>,
+    step: Hook<'_>,
+) -> io::Result<()> {
+    let shares = |version: &Version| {
+        let dir = layout.version_dir(version);
+        files_below(&dir, Path::new("share"))
+    };
+    let files = shares(version)?;
+    for file in &files {
         step(Step::ShareLink)?;
-        let inside = Path::new("lib/arpeo/current").join(&file);
-        link(layout, &layout.prefix.join(&file), &inside)?;
+        let inside = Path::new("lib/arpeo/current").join(file);
+        link(layout, &layout.prefix.join(file), &inside)?;
+    }
+    let gone = match old {
+        Some(old) if layout.version_dir(old).join("share").is_dir() => shares(old)?,
+        _ => Vec::new(),
+    };
+    for file in gone.iter().filter(|f| !files.contains(f)) {
+        let path = layout.prefix.join(file);
+        let inside = Path::new("lib/arpeo/current").join(file);
+        if std::fs::read_link(&path).is_ok_and(|target| target.ends_with(&inside)) {
+            step(Step::ShareLink)?;
+            std::fs::remove_file(&path)?;
+            remove_empty_folders(&layout.prefix.join("share"), &path);
+        }
     }
     Ok(())
+}
+
+/// Räumt die leeren Ordner über `path` weg, höchstens bis unter `share`.
+fn remove_empty_folders(share: &Path, path: &Path) {
+    let folders = path.ancestors().skip(1);
+    for folder in folders.take_while(|f| *f != share && f.starts_with(share)) {
+        if std::fs::remove_dir(folder).is_err() {
+            break;
+        }
+    }
 }
 
 /// Die `Exec` Zeile für das Programm `path`, mit den Maskierungen der Desktop Entry Spezifikation.

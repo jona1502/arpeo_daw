@@ -1,8 +1,8 @@
 //! Updates aus signierten GitHub Releases (ADR 0100), nur unter Linux.
 //!
-//! Ablauf: [`releases::check`], [`releases::download`], [`unpack::unpack`], [`install::stage`],
-//! [`install::activate`], Neustart über [`relaunch`]. Alles blockiert und gehört in einen
-//! Hintergrund Thread, nie in den Audio Thread.
+//! Ablauf: [`releases::check`], [`releases::download`], [`unpack::unpack`],
+//! [`install::upgrade`], Neustart über [`relaunch`]. Alles blockiert und gehört nie in den Audio
+//! Thread.
 
 pub mod fetch;
 pub mod install;
