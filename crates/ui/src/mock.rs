@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 use rustdaw_model::{PPQ, Tick, TrackId};
 use rustdaw_protocol::{Command, Event, Level, MeterTarget};
 
-use crate::link::{EngineLink, MASTER_VOLUME};
+use crate::link::{BandLevel, BandLevels, EngineLink, MASTER_VOLUME};
+use crate::popup::effect_logic::InsertOwner;
 use crate::step_grid::TrackRow;
 
 /// Kleinstes Tempo, wie in der echten Engine.
@@ -459,6 +460,28 @@ impl<C: Clock> EngineLink for MockEngine<C> {
         }
     }
 
+    /// Die Mock Engine kennt keine Effekte. Damit die Fenster etwas zeigen, liefert sie während
+    /// der Wiedergabe für jeden Platz sechs Bänder, die sich verschieden schnell bewegen.
+    fn insert_bands(&self, _: (InsertOwner, usize)) -> Option<BandLevels> {
+        if !self.playing {
+            return None;
+        }
+        let secs = self.clock.now().as_secs_f32();
+        let mut levels = BandLevels {
+            len: 6,
+            ..BandLevels::default()
+        };
+        for (i, band) in levels.bands.iter_mut().enumerate() {
+            let i = i as f32;
+            let swing = 0.5 + 0.5 * (secs * (2.0 + 0.7 * i) + i).sin();
+            *band = BandLevel {
+                change_db: -(4.0 + i) * swing,
+                level_db: -36.0 + 24.0 * swing,
+            };
+        }
+        Some(levels)
+    }
+
     fn set_loop_range(&mut self, range: Option<(Tick, Tick)>) {
         self.catch_up();
         self.loop_range = range.and_then(|(s, e)| (s < e).then_some((s.0, e.0)));
@@ -492,7 +515,6 @@ impl<C: Clock> EngineLink for MockEngine<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::popup::effect_logic::InsertOwner;
     use rustdaw_model::Tick;
     use std::cell::Cell;
     use std::rc::Rc;

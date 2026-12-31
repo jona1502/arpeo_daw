@@ -180,6 +180,35 @@ pub struct ToneFrame {
     pub cents: f32,
 }
 
+/// Was ein Band eines Effekts gerade tut, Teil von [`BandLevels`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandLevel {
+    /// Bewegliche Änderung des Pegels in dB, negativ senkt. Feste Regler zählen nicht.
+    pub change_db: f32,
+    /// Pegel, den der Detektor des Bandes hört, in dB zu Vollaussteuerung.
+    pub level_db: f32,
+}
+
+/// Die Bänder eines Effekts mit mehreren Bändern (ADR 0067), die ersten `len` gelten. Nur
+/// Anzeige: nichts davon gelangt ins Projekt.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandLevels {
+    /// Zahl der gültigen Bänder.
+    pub len: u8,
+    /// Die Bänder in der Reihenfolge des Effekts, ab `len` ohne Bedeutung.
+    pub bands: [BandLevel; 6],
+}
+
+impl BandLevels {
+    /// Die gültigen Bänder.
+    #[must_use]
+    pub fn bands(&self) -> &[BandLevel] {
+        self.bands
+            .get(..usize::from(self.len))
+            .unwrap_or(&self.bands)
+    }
+}
+
 /// Ein Bild der Spektrum Anzeige eines Insert Platzes (ADR 0050). Nur Anzeige: nichts davon
 /// gelangt ins Projekt.
 #[derive(Clone, Debug, PartialEq)]
@@ -288,6 +317,14 @@ pub trait EngineLink: 'static {
     fn insert_reduction(&self, target: (InsertOwner, usize)) -> f32 {
         let _ = target;
         0.0
+    }
+
+    /// Pegel und Änderung je Band des Effekts im Insert Platz im letzten Block (ADR 0067).
+    /// `None` ohne Wiedergabe, im Bypass und bei Effekten ohne Bänder. Wer nichts misst,
+    /// ignoriert es (Voreinstellung).
+    fn insert_bands(&self, target: (InsertOwner, usize)) -> Option<BandLevels> {
+        let _ = target;
+        None
     }
 
     /// Was die Tonhöhen Korrektur im Insert Platz gerade hört (ADR 0070), `None` im Bypass
