@@ -1,7 +1,7 @@
 # Baut Arpeo aus diesem Checkout, ohne Netz außer für die Crates:
 #   cd packaging/arch && makepkg -si
 pkgname=arpeo
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Musikproduktion mit Timeline, Mixer und CLAP Plugins'
 arch=('x86_64')

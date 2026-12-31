@@ -5231,7 +5231,7 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-analysis"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ebur128",
  "realfft",
@@ -5239,7 +5239,7 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "audio_thread_priority",
  "cpal",
@@ -5261,14 +5261,14 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-dsp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "realfft",
 ]
 
 [[package]]
 name = "rustdaw-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hound",
  "rtrb",
@@ -5278,7 +5278,7 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-io"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hound",
  "rtrb",
@@ -5288,7 +5288,7 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5296,7 +5296,7 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-plugins"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clack-extensions",
  "clack-host",
@@ -5310,14 +5310,14 @@ dependencies = [
 
 [[package]]
 name = "rustdaw-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rustdaw-model",
 ]
 
 [[package]]
 name = "rustdaw-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gpui",
  "gpui_platform",
