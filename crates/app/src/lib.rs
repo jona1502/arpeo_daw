@@ -48,6 +48,7 @@ pub mod insert_params;
 pub mod insert_sync;
 pub mod json;
 pub mod latency;
+pub mod launch;
 pub mod live_peaks;
 pub mod loudness;
 #[cfg(feature = "gui")]
@@ -97,6 +98,8 @@ pub mod record_port;
 pub mod rt_priority;
 pub mod running;
 pub mod sampler_source;
+#[cfg(unix)]
+pub mod single_instance;
 #[cfg(feature = "gui")]
 pub mod song_port;
 pub mod spectrum_port;
