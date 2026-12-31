@@ -367,3 +367,54 @@ fn a_one_sided_take_on_a_dodged_layer_also_sets_the_armed_track(cx: &mut TestApp
         });
     });
 }
+
+#[gpui::test]
+fn folded_layers_still_count_for_the_length_of_the_song(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(cx, true, (1920.0, 1080.0));
+    let len = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        shell.read_with(cx, |s, cx| {
+            s.song_page.read(cx).timeline().read(cx).song_len()
+        })
+    };
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| {
+                // Nur die Unterspur hat einen Clip, weit hinten.
+                let mut clip = crate::song::demo::demo_project().tracks[0].clips[0].clone();
+                clip.start = Tick(96_000);
+                p.tracks[1].clips.push(clip);
+            });
+        });
+    });
+    cx.run_until_parked();
+    let open_len = len(&shell, cx);
+    assert!(open_len > Tick(96_000));
+    click(cx, "layer-fold-0");
+    assert_eq!(len(&shell, cx), open_len);
+}
+
+#[gpui::test]
+fn the_menu_opens_the_color_picker_of_a_layer(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(cx, true, (1920.0, 1080.0));
+    open_track_menu(cx, TWO);
+    pick(cx, TrackMenuItem::Color);
+    let picker = shell.read_with(cx, |s, cx| s.song_page.read(cx).color_picker());
+    assert_eq!(picker, Some(TWO));
+}
+
+#[gpui::test]
+fn the_settings_of_a_layer_offer_no_output_and_no_inserts(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(cx, true, (1920.0, 1080.0));
+    let info = |id| {
+        shell.read_with(cx, |s, cx| {
+            let project = s.song_page.read(cx).project();
+            crate::popup::track_settings_logic::info(project, id, false, false)
+        })
+    };
+    let layer = info(TWO).expect("Spur");
+    assert_eq!(layer.layer_of.as_deref(), Some("Vocal"));
+    assert_eq!(layer.output_label, "über Vocal");
+    assert!(layer.inserts.is_empty() && layer.outputs.is_empty() && !layer.can_send);
+    let main = info(VOCAL).expect("Spur");
+    assert_eq!((main.layer_of, main.inserts.len()), (None, 10));
+}
