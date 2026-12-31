@@ -7,6 +7,8 @@
 use crate::fx_params::{FxParam, choice, knob, toggle};
 use crate::widgets::knob::{KnobSpec, Mapping, Unit};
 
+mod multiband;
+
 /// Index des Effekts mit diesem Kurznamen.
 pub(crate) fn index(name: &str) -> Option<u8> {
     let at = RACK.iter().position(|(n, _)| *n == name)?;
@@ -25,7 +27,7 @@ pub(crate) fn params(index: u8) -> &'static [FxParam] {
 }
 
 /// Kurzname und Regler je Effekt.
-const RACK: [(&str, &[FxParam]); 38] = [
+const RACK: [(&str, &[FxParam]); 39] = [
     (
         "Pre 73",
         &[
@@ -373,67 +375,8 @@ const RACK: [(&str, &[FxParam]); 38] = [
             ),
         ],
     ),
-    (
-        "Multi 4",
-        &[
-            knob(
-                "Trenn 1",
-                KnobSpec::new(40.0, 500.0, 120.0, Mapping::Log, Unit::Hz),
-            ),
-            knob(
-                "Trenn 2",
-                KnobSpec::new(300.0, 4000.0, 1000.0, Mapping::Log, Unit::Hz),
-            ),
-            knob(
-                "Trenn 3",
-                KnobSpec::new(2000.0, 16000.0, 5000.0, Mapping::Log, Unit::Hz),
-            ),
-            knob(
-                "1 Schwelle",
-                KnobSpec::new(-60.0, 0.0, -20.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "2 Schwelle",
-                KnobSpec::new(-60.0, 0.0, -20.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "3 Schwelle",
-                KnobSpec::new(-60.0, 0.0, -22.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "4 Schwelle",
-                KnobSpec::new(-60.0, 0.0, -26.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "1 Gain",
-                KnobSpec::new(-12.0, 12.0, 2.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "2 Gain",
-                KnobSpec::new(-12.0, 12.0, 2.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "3 Gain",
-                KnobSpec::new(-12.0, 12.0, 2.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "4 Gain",
-                KnobSpec::new(-12.0, 12.0, 2.0, Mapping::Linear, Unit::Db),
-            ),
-            knob(
-                "Ratio",
-                KnobSpec::new(1.0, 20.0, 2.0, Mapping::Log, Unit::None),
-            ),
-            knob(
-                "Tempo",
-                KnobSpec::new(0.25, 4.0, 1.0, Mapping::Log, Unit::None),
-            ),
-            knob(
-                "Mix",
-                KnobSpec::new(0.0, 1.0, 1.0, Mapping::Linear, Unit::Percent),
-            ),
-        ],
-    ),
+    ("Multi 4", &multiband::MULTI4),
+    ("Multi 6", &multiband::MULTI6),
     (
         "MV Lift",
         &[

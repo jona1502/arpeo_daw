@@ -904,6 +904,8 @@ impl ShellState {
 #[cfg(test)]
 mod accent_tests;
 #[cfg(test)]
+mod bandwindow_tests;
+#[cfg(test)]
 mod beat_timeline_tests;
 pub(crate) mod bpm_entry;
 #[cfg(test)]
@@ -1670,7 +1672,7 @@ impl Shell {
         let state = &self.state;
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
-        self.effects.tick_bands(|key| state.insert_bands(key));
+        self.effects.tick_bands(|key| state.insert_bands(key), cx);
         self.sync_tune(now, dt, cx);
         self.sync_latency(cx);
         self.sync_loudness(now, dt, cx);

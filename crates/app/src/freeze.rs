@@ -20,6 +20,7 @@ use rustdaw_io::AudioBuffer;
 use rustdaw_model::{AssetId, AutoLane, AutoTarget, Project, Slot, Track, TrackId};
 
 use crate::clip_loader::Source;
+use crate::export::render::push;
 use crate::plan_build::{AssetTiming, build_plan, guides, layer_parent};
 use crate::plugin_rack::{Connected, NamedPlugin, OfflinePlugins, PluginRack};
 
@@ -241,32 +242,34 @@ pub(crate) fn render_track_with(
                 }
                 continue;
             }
-            tx.send(Command::SetInsertKind {
+            // Zehn Plätze mit vielen Reglern sind mehr Befehle, als der Ring fasst.
+            let mut send = |cmd| {
+                push(&mut tx, &mut engine, cmd).map_err(|_| "Befehlswarteschlange voll".to_owned())
+            };
+            send(Command::SetInsertKind {
                 target,
                 slot: i.slot,
                 kind: Some(i.kind),
-            })
-            .map_err(full)?;
+            })?;
             for (param, value) in i.values.iter().enumerate() {
-                tx.send(Command::SetInsertParam {
+                send(Command::SetInsertParam {
                     target,
                     slot: i.slot,
                     param: param as u8,
                     value: *value,
-                })
-                .map_err(full)?;
+                })?;
             }
-            tx.send(Command::SetInsertBypass {
+            send(Command::SetInsertBypass {
                 target,
                 slot: i.slot,
                 bypass: i.bypass,
-            })
-            .map_err(full)?;
+            })?;
         }
     }
     // Der Master steht sonst auf 0,8. Vor dem ersten Block gesetzt springt er ohne Rampe.
-    tx.send(Command::SetMaster(1.0)).map_err(full)?;
-    tx.send(Command::Play).map_err(full)?;
+    for cmd in [Command::SetMaster(1.0), Command::Play] {
+        push(&mut tx, &mut engine, cmd).map_err(|_| "Befehlswarteschlange voll".to_owned())?;
+    }
 
     // Erst Plan und Befehle übernehmen, sonst fehlt die Latenz ihrer Inserts und die Datei
     // beginnt mit einer Lücke.
@@ -787,6 +790,61 @@ mod tests {
         assert_eq!(plan.regions.len(), 1, "genau ein Bereich");
         let frozen = play_live(plan, &[], frames);
         let diff = max_diff(&live, &frozen);
+        assert!(diff < 1e-6, "eingefroren weicht um {diff} ab");
+    }
+
+    /// Zehn Plätze mit so vielen Reglern, wie das Rack höchstens zulässt, sind mehr Befehle, als
+    /// der Ring der Engine auf einmal fasst.
+    #[test]
+    fn a_full_chain_of_effects_with_many_knobs_still_fits_the_command_ring() {
+        let kind = InsertKind::Rack(rustdaw_dsp::rack::RackKind::Multiband);
+        let ins: Vec<InsertSetting> = (0..INSERT_SLOTS)
+            .map(|slot| InsertSetting {
+                slot,
+                kind,
+                bypass: false,
+                values: vec![0.5; 96],
+                plugin: None,
+            })
+            .collect();
+        let p = song();
+        let rendered = render_track(&p, TrackId(0), SR, &timing(), (&ins, None), source, &|_| {});
+        assert!(peak(&rendered.expect("Render")) > 0.0);
+    }
+
+    #[test]
+    fn a_frozen_multi_6_sounds_like_the_live_one() {
+        let p = song();
+        let kind = rustdaw_dsp::rack::RackKind::Multi6;
+        let mut values: Vec<f32> = kind.params().iter().map(|p| p.default).collect();
+        // Band 5 auf 220 Hz mit +9 dB, eine Schwelle tiefer und der letzte Regler.
+        (values[43], values[47], values[3], values[70]) = (220.0, 9.0, -40.0, 1.0);
+        let ins = vec![InsertSetting {
+            slot: 0,
+            kind: InsertKind::Rack(kind),
+            bypass: false,
+            values,
+            plugin: None,
+        }];
+        let frames = 2 * SR as usize;
+        let live = play_live(build_plan(1, SR, &p, &timing(), source), &ins, frames);
+        let render = |ins: &[InsertSetting]| {
+            render_track(&p, TrackId(0), SR, &timing(), (ins, None), source, &|_| {})
+                .expect("Render")
+        };
+        let frozen = render(&ins);
+        assert!(peak(&frozen) > 0.02, "der Test braucht Signal");
+        let file = Arc::new(ClipAudio::new(frozen.left.clone(), frozen.right.clone()));
+        let q = substituted(&p, frozen.left.len());
+        let q_timing = [AssetTiming {
+            id: AssetId(99),
+            duration_seconds: frozen.left.len() as f64 / f64::from(SR),
+            nominal_ticks: rustdaw_model::Tick(20_000),
+        }];
+        let plan = build_plan(2, SR, &q, &q_timing, |a| {
+            (a == AssetId(99)).then(|| Source::Memory(file.clone()))
+        });
+        let diff = max_diff(&live, &play_live(plan, &[], frames));
         assert!(diff < 1e-6, "eingefroren weicht um {diff} ab");
     }
 

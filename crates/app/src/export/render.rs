@@ -488,7 +488,11 @@ fn shift(plan: &mut Plan, by: u64) {
 }
 
 /// Schickt einen Befehl. Ist der Ring voll, holt ein leerer Block die Befehle ab.
-fn push(tx: &mut CommandSender, engine: &mut Engine, cmd: Command) -> Result<(), RenderError> {
+pub(crate) fn push(
+    tx: &mut CommandSender,
+    engine: &mut Engine,
+    cmd: Command,
+) -> Result<(), RenderError> {
     if tx.send(cmd).is_ok() {
         return Ok(());
     }
