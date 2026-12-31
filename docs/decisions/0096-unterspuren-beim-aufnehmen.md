@@ -40,6 +40,8 @@ Version 4 wird nur geschrieben, wenn es eine Unterspur gibt, sonst weiter Versio
 * Stumm und Solo der Hauptspur gelten für alle Lagen. Löschen der Hauptspur löscht die Lagen mit.
 * Familien lassen sich vorerst nicht einfrieren.
 
+Plan, Export und Rendern (`app`): Der Export macht aus einer Familie einen Stem auf den Namen der Hauptspur, auch trocken mit Pegel, Pan und Stumm der Unterspuren. "In neue Spur rendern" rechnet bei der Hauptspur die ganze Familie durch ihre Inserts in eine eigene Spur hinter den Unterspuren, eine Unterspur wird trocken gerendert und bleibt Unterspur. Eine schon eingefrorene Spur, die eine Unterspur bekommt, gilt nicht mehr als eingefroren und rechnet live.
+
 ## Folgen
 
 * Effekte gelten für alle Lagen, kein Plugin läuft doppelt.

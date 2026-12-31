@@ -32,6 +32,7 @@ use rustdaw_plugins::client::{HostCommand, HostConfig, PluginControl, spawn};
 use rustdaw_plugins::control::{Caps, ParamInfo};
 
 use crate::freeze::InsertSetting;
+use crate::plan_build::layer_parent;
 use crate::plugin_fx::{HostedFx, PIECE, SILENT_TOKEN, SilentInstrument};
 
 /// Abstand der Fragen nach dem Stand eines Plugins.
@@ -332,7 +333,9 @@ impl OfflinePlugin {
 
 /// Alle Plugins des Projekts mit den Anschlüssen, die es braucht.
 fn references(project: &Project) -> impl Iterator<Item = (&PluginRef, Connected)> {
-    let on_tracks = project.tracks.iter().flat_map(|t| {
+    // Was eine Unterspur an Plätzen mitbringt, läuft nie (ADR 0096).
+    let own = |t: &&rustdaw_model::Track| layer_parent(project, t).is_none();
+    let on_tracks = project.tracks.iter().filter(own).flat_map(|t| {
         let active = project.active_cables(t);
         let slots = t.inserts.iter().enumerate();
         slots.filter_map(move |(slot, s)| {

@@ -32,9 +32,15 @@ pub fn render_span(
     (from, tail): (Tick, bool),
     progress: &dyn Fn(f32) -> bool,
 ) -> Result<AudioBuffer, String> {
-    let end = project
+    // Die Unterspuren einer Hauptspur gehen mit in die Datei.
+    let family = project
         .track(track)
-        .and_then(|t| t.clips.iter().map(|c| c.end()).max())
+        .into_iter()
+        .chain(project.layers(track));
+    let end = family
+        .flat_map(|t| &t.clips)
+        .map(|c| c.end())
+        .max()
         .ok_or("Die Spur hat nichts zu rendern")?;
     let tempo = tempo_table(sample_rate, project);
     let sample = |tick: Tick| usize::try_from(tempo.tick_to_sample(tick.0)).ok();

@@ -16,6 +16,10 @@
 //! laufen, alles andere, was auf den Master ginge, geht in einen stummen Bus. Die Summe aller
 //! Spuren, die auf den Master gehen, ist so der Mix, ohne Master Inserts.
 //!
+//! **Unterspuren (ADR 0096).** Eine Familie ist ein Stem, der der Hauptspur ([`Stem::track`]).
+//! Ihre Unterspuren zählen zu ihrem Inhalt, mit eigenem Pegel, Pan, Stumm, Solo und ihrer
+//! Automation, auch trocken: das ist, was in die Kette der Hauptspur geht.
+//!
 //! Trocken bleibt nur der eigene Inhalt der Spur, vor Inserts, Fader, Pan und Automation. Von
 //! den Plugins spielen nur Instrumente. Ein weiterer Ausgang eines Instruments zählt zum Inhalt
 //! der Spur, auf der er spielt.
@@ -31,7 +35,7 @@ use rustdaw_model::{AssetId, Clip, ClipContent, Project, Slot, Track, TrackId};
 
 use crate::clip_loader::Source;
 use crate::freeze::{InsertSetting, MAX_TAIL_SECONDS};
-use crate::plan_build::{AssetTiming, build_plan, is_frozen_midi, note_span};
+use crate::plan_build::{AssetTiming, build_plan, is_frozen_midi, layer_parent, note_span};
 use crate::plugin_rack::{Connected, OfflinePlugins, PluginRack};
 
 /// Verworfene Frames vor dem Song, ein Vielfaches der Blockgröße, damit die Stücke der Engine
@@ -205,6 +209,46 @@ fn unmuted(plan: &Plan, i: usize) -> bool {
     !plan.tracks[i].mute || lanes.any(|l| l.target == PlanTarget::TrackMute(i))
 }
 
+/// Die Hauptspuren, deren eigener Inhalt wegen eines Solos auf einer Unterspur schweigt, wie in
+/// der Engine: außer die Hauptspur hat selbst Solo oder gibt in eines (`PlanTrack::layer`).
+fn shut_by_layers(plan: &Plan) -> Vec<bool> {
+    let tracks = &plan.tracks;
+    let solos: Vec<usize> = (0..tracks.len()).filter(|&i| tracks[i].solo).collect();
+    let fed = |i: usize| solos.iter().any(|&s| reaches(plan, i, s, Ways::Faders));
+    (0..tracks.len())
+        .map(|i| {
+            let below = |t: &PlanTrack| t.layer && t.solo && t.output == Some(i);
+            tracks.iter().any(below) && !fed(i)
+        })
+        .collect()
+}
+
+/// Löst jedes Solo vorab auf, sonst änderte das Umleiten für den Stem `stem` den Solo Weg.
+/// Liegt er darauf, wird alles abseits stumm, eine gewählte Spur abseits klingt trotzdem.
+fn resolve_solo(plan: &mut Plan, stem: usize) {
+    if !plan.tracks.iter().any(|t| t.solo) {
+        return;
+    }
+    let path = on_solo_path(plan);
+    if path[stem] {
+        let shut = shut_by_layers(plan);
+        plan.regions.retain(|r| !shut[r.track]);
+        plan.notes.retain(|n| !shut[n.track]);
+    }
+    for (track, on) in plan.tracks.iter_mut().zip(&path) {
+        track.solo = false;
+        track.mute |= path[stem] && !on;
+    }
+    plan.lanes
+        .retain(|l| !matches!(l.target, PlanTarget::TrackMute(i) if path[stem] && !path[i]));
+}
+
+/// Ob Spur `i` eine Unterspur der Spur `of` ist.
+fn layer_of(plan: &Plan, i: usize, of: usize) -> bool {
+    let track = plan.tracks.get(i);
+    track.is_some_and(|t| t.layer && t.output == Some(of))
+}
+
 /// Nimmt alles weg, was ab `end` beginnt, und schneidet dort ab, was darüber hinaus läuft.
 fn truncate(plan: &mut Plan, end: u64) {
     plan.regions.retain(|r| r.start_sample < end);
@@ -286,6 +330,9 @@ pub fn stem_infos(job: &ExportJob) -> Vec<StemInfo> {
         taps.any(|t| clips[t.track] && is_instrument(tracks[t.track].inserts.get(t.slot)))
     };
     let count = tracks.len().min(plan.tracks.len());
+    // Ob eine hörbare Unterspur der Spur `i` eigene Clips hat.
+    let layered =
+        |i: usize| (0..count).any(|j| layer_of(&plan, j, i) && unmuted(&plan, j) && clips[j]);
     // Ob in `i` etwas klingt, wenn `sources` eigene Clips spielen.
     let filled = |sources: &[bool], i: usize| {
         sources[i] || i < count && (0..count).any(|j| sources[j] && arrives(j, i))
@@ -304,7 +351,7 @@ pub fn stem_infos(job: &ExportJob) -> Vec<StemInfo> {
         .map(|i| StemInfo {
             audible: i < count && heard[i],
             content: filled(&clips, i),
-            own: clips[i] || i < count && played(i),
+            own: clips[i] || i < count && played(i) || layered(i),
             in_song: filled(&song, i),
             in_loop: filled(&within, i),
         })
@@ -345,16 +392,7 @@ fn isolate(plan: &mut Plan, stem: usize) -> Result<(), RenderError> {
             track.inserts = None;
         }
     }
-    // Solo vorab auflösen, sonst änderte das Umleiten den Solo Weg.
-    if plan.tracks.iter().any(|t| t.solo) {
-        let path = on_solo_path(plan);
-        for (track, on) in plan.tracks.iter_mut().zip(&path) {
-            track.solo = false;
-            track.mute |= path[stem] && !on;
-        }
-        plan.lanes
-            .retain(|l| !matches!(l.target, PlanTarget::TrackMute(i) if path[stem] && !path[i]));
-    }
+    resolve_solo(plan, stem);
     plan.tracks[stem].mute = false;
     let sink = add_sink(plan, &feeds)?;
     for (i, track) in plan.tracks.iter_mut().enumerate() {
@@ -376,23 +414,34 @@ fn isolate_dry(
     stem: usize,
     instrument: &dyn Fn(usize, usize) -> bool,
 ) -> Result<(), RenderError> {
+    // Der Stem und seine Unterspuren.
+    let family: Vec<bool> = (0..plan.tracks.len())
+        .map(|i| i == stem || layer_of(plan, i, stem))
+        .collect();
     let feeds: Vec<bool> = (0..plan.tracks.len())
         .map(|i| {
             let mut taps = plan
                 .taps
                 .iter()
-                .filter(|t| (t.track, t.target) == (i, stem));
-            i == stem || taps.any(|t| instrument(i, t.slot))
+                .filter(|t| t.track == i && family[t.target]);
+            family[i] || taps.any(|t| instrument(i, t.slot))
         })
         .collect();
-    plan.regions.retain(|r| r.track == stem);
+    // Trocken zählt nur das Solo innerhalb der Familie.
+    resolve_solo(plan, stem);
+    plan.regions.retain(|r| family[r.track]);
     plan.notes.retain(|n| feeds[n.track]);
     plan.keys.clear();
     plan.taps
         .retain(|t| feeds[t.track] && instrument(t.track, t.slot));
-    plan.lanes.retain(|l| {
-        matches!(l.target, PlanTarget::External { track, slot, .. }
-            if feeds[track] && instrument(track, usize::from(slot)))
+    plan.lanes.retain(|l| match l.target {
+        PlanTarget::External { track, slot, .. } => {
+            feeds[track] && instrument(track, usize::from(slot))
+        }
+        PlanTarget::TrackVolume(i) | PlanTarget::TrackPan(i) | PlanTarget::TrackMute(i) => {
+            i != stem && family[i]
+        }
+        _ => false,
     });
     let sink = add_sink(plan, &feeds)?;
     for (i, track) in plan
@@ -401,6 +450,11 @@ fn isolate_dry(
         .enumerate()
         .filter(|(i, _)| *i != sink)
     {
+        // Eine Unterspur behält, was sie in die Hauptspur gibt.
+        if i != stem && family.get(i) == Some(&true) {
+            track.inserts = None;
+            continue;
+        }
         *track = PlanTrack {
             gain: if i == stem { DRY_GAIN } else { 1.0 },
             inserts: track.inserts.filter(|_| feeds.get(i) == Some(&true)),
@@ -512,6 +566,8 @@ pub fn render(
         .iter()
         .enumerate()
         .take(PLAN_MIX_TRACKS)
+        // Eine Unterspur hat keine eigene Kette.
+        .filter(|(_, t)| layer_parent(job.project, t).is_none())
         .filter_map(|(i, t)| {
             let (_, set) = job.inserts.iter().find(|(id, _)| *id == t.id)?;
             let set: Vec<_> = set.iter().filter(|s| !dry || plays(s)).cloned().collect();

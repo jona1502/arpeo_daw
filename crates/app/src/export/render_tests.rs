@@ -11,6 +11,9 @@ use crate::offline::render_aligned;
 use crate::plan_build::build_plan;
 use crate::plan_build::tests::{add_clip, add_midi_clip, project};
 
+#[path = "layer_tests.rs"]
+mod layers;
+
 const SR: u32 = 48_000;
 
 /// Zwei Sekunden Audio, links und rechts verschieden.
