@@ -61,7 +61,7 @@ pub fn layer_name(name: &str, selector: String) -> Div {
         })
 }
 
-/// "über <Hauptspur>" in einer Zeile, rechts gekürzt, voll im Hinweis.
+/// "über Vocal" in einer Zeile, rechts gekürzt, voll im Hinweis.
 pub fn over_line(text: String, selector: String, t: &Theme) -> Stateful<Div> {
     let tc = *t;
     let tip = SharedString::from(text.clone());
