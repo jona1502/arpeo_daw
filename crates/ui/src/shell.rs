@@ -4129,6 +4129,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
+        crate::dialog::use_theme(t, cx);
         self.finish_hidden_mixer_rename(cx);
         self.rescue_orphaned_focus(window, cx);
         if self.audio_settings.take_open_request() && self.audio_settings.view().is_none() {
@@ -4144,7 +4145,10 @@ impl Render for Shell {
         if let Some(request) = self.stretch_request.take() {
             self.open_stretch_dialog(request, window, cx);
         }
-        if let Some(paths) = self.bpm_request.take() {
+        // Unter einer Rückfrage ginge das Fenster auf und bekäme ihren Fokus nicht zurück.
+        if !window.has_active_prompt()
+            && let Some(paths) = self.bpm_request.take()
+        {
             self.open_bpm_dialog(paths, window, cx);
         }
         self.run_file_requests(window, cx);

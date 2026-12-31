@@ -134,8 +134,9 @@ impl Shell {
         }
         let shell = cx.weak_entity();
         self.midi_learn.keys = open.then(|| {
-            cx.intercept_keystrokes(move |event, _, cx| {
-                if event.keystroke.key != "escape" {
+            cx.intercept_keystrokes(move |event, window, cx| {
+                // Bei offener Rückfrage gehört Escape ihr.
+                if event.keystroke.key != "escape" || window.has_active_prompt() {
                     return;
                 }
                 cx.stop_propagation();

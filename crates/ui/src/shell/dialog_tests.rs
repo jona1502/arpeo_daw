@@ -14,7 +14,7 @@ use crate::mock::demo_rows;
 
 /// Die Rückfrage, die im Test gezeichnet wird.
 fn install(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_prompt_builder(gpui::fallback_prompt_renderer));
+    cx.update(crate::dialog::install);
 }
 
 fn is_open(cx: &mut VisualTestContext) -> bool {
