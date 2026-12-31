@@ -5,8 +5,9 @@
 //! wie bei echten Aufnahmen: je 50 ms, wie periodisch der Ausgang im Vergleich zum Eingang ist.
 
 use super::Tuner;
-use super::probe::{cents_off, note_hz, run};
+use super::probe::{cents_off, note_hz, run, voice};
 use super::track::Tracker;
+use crate::effect::Effect;
 use crate::rack::RackEffect;
 use crate::testutil::{SR, noise};
 use std::f64::consts::TAU;
@@ -222,4 +223,25 @@ fn the_clear_tone_after_creak_is_heard_at_its_own_pitch() {
         }
     }
     assert!(late.is_empty(), "{late:?}");
+}
+
+/// Springt die Stimme oder die Erkennung um eine Oktave, ist die Note dieselbe: nie darf die
+/// Korrektur zwischenzeitlich zwoelf Halbtoene verlangen.
+#[test]
+fn an_octave_jump_never_asks_for_an_octave_of_correction() {
+    for (from, to) in [(57.2, 69.2), (69.2, 57.2)] {
+        for hard in [false, true] {
+            let x = voice(SR, 1.0, |t| note_hz(if t < 0.5 { from } else { to }));
+            let mut fx = build(hard, false);
+            let mut worst = 0.0f32;
+            let (mut l, mut r) = (x.clone(), x);
+            for (l, r) in l.chunks_mut(48).zip(r.chunks_mut(48)) {
+                fx.process(l, r);
+                if let Some(tone) = fx.reading().tone {
+                    worst = worst.max(tone.cents.abs());
+                }
+            }
+            assert!(worst < 150.0, "{from} -> {to}, Hart {hard}: {worst} Cent");
+        }
+    }
 }
