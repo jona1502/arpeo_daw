@@ -95,18 +95,20 @@ impl Edit for GroupClipEdit {
             ClipEditKind::Paste => "einfügen",
             _ => "verschieben",
         };
-        // Im Modus Shuffle zählen nur die bearbeiteten Clips, nicht die nachrückenden.
+        // Im Modus Shuffle zählen nur die bearbeiteten Clips, nicht die nachrückenden, und
+        // Überblendungen, die von selbst entstehen, gehören zum Schritt.
         let main: Vec<&ReplaceClipEdit> = self
             .edits
             .iter()
-            .filter(|e| e.kind != ClipEditKind::Shift)
+            .filter(|e| !matches!(e.kind, ClipEditKind::Shift | ClipEditKind::AutoFade))
             .collect();
+        let shuffled = self.edits.iter().any(|e| e.kind == ClipEditKind::Shift);
         // Ein einzelner Clip heißt wie sein eigener Edit, mit Namen.
         let base = match main.as_slice() {
             [one] => one.label(),
             _ => format!("{} Clips {what}", main.len()),
         };
-        if main.len() == self.edits.len() {
+        if !shuffled {
             base
         } else {
             format!("{base} (Shuffle)")

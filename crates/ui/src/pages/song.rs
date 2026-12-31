@@ -117,6 +117,7 @@ mod freeze;
 mod lanes;
 mod master;
 mod midi;
+mod normalize;
 mod pads;
 mod project;
 mod sample;
@@ -1105,6 +1106,12 @@ impl SongPage {
         self.toolstrip
             .update(cx, |strip, cx| strip.set_snap(snap, cx));
         cx.notify();
+    }
+
+    /// Schaltet die automatischen Überblendungen ein oder aus.
+    pub fn set_auto_crossfade(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.timeline
+            .update(cx, |timeline, _| timeline.set_auto_crossfade(on));
     }
 
     /// Zähler der Projektänderungen. Ändert er sich, hat sich das Projekt geändert.
@@ -2259,6 +2266,11 @@ impl SongPage {
             TimelineEvent::AlignClips { clips } => {
                 if !self.refuse_comp_clips(clips, cx) {
                     cx.emit(SongEvent::AlignRequest(clips.clone()));
+                }
+            }
+            TimelineEvent::NormalizeClips { clips } => {
+                if !self.refuse_comp_clips(clips, cx) {
+                    self.normalize_clips(clips, cx);
                 }
             }
             TimelineEvent::Comp { track, group, kind } => self.on_comp(*track, group, *kind, cx),

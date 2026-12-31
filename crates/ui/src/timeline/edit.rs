@@ -493,6 +493,9 @@ pub enum ClipEditKind {
     Align,
     /// Aus der Zwischenablage eingefügt.
     Paste,
+    /// Von selbst gesetzte oder gelöste Überblendung, Teil eines anderen Schritts
+    /// (siehe [`super::autofade`]).
+    AutoFade,
 }
 
 /// Ersetzt einen Clip durch einen anderen: `before` fliegt raus, `after` kommt hinein. Mit nur
@@ -642,6 +645,7 @@ impl Edit for ReplaceClipEdit {
             ClipEditKind::Stretch => "an Projekt Tempo anpassen",
             ClipEditKind::Align => "auf Takt ausrichten",
             ClipEditKind::Paste => "einfügen",
+            ClipEditKind::AutoFade => "Blende ändern",
         };
         if name.is_empty() {
             format!("Clip {what}")

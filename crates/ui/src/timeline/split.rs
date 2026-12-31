@@ -26,6 +26,8 @@ pub enum ClipMenuItem {
     SplitAtMouse,
     /// Piano Roll öffnen (nur MIDI).
     OpenPianoRoll,
+    /// Die gewählten Audio Clips auf -1 dBFS normalisieren (nur Audio).
+    Normalize,
     /// Clip Gain auf 0 dB zurücksetzen (nur Audio mit Gain ungleich 0 dB).
     ResetGain,
     /// Mit dem überlappenden Nachbarn überblenden (nur Audio mit Überlapp).
@@ -63,6 +65,7 @@ impl ClipMenuItem {
             Self::SplitAtPlayhead => "Teilen am Abspielkopf",
             Self::SplitAtMouse => "Teilen an der Maus",
             Self::OpenPianoRoll => "In Piano Roll öffnen",
+            Self::Normalize => "Normalisieren",
             Self::ResetGain => "Clip Gain zurücksetzen",
             Self::Crossfade => "Crossfade",
             Self::DetectTempo => "Tempo aus Clip erkennen",
@@ -158,6 +161,7 @@ pub fn menu_items(
         if crossfade_edit(project, clip).is_some() {
             items.push(ClipMenuItem::Crossfade);
         }
+        items.push(ClipMenuItem::Normalize);
         items.push(ClipMenuItem::DetectTempo);
         items.push(ClipMenuItem::AlignToBeat);
         items.push(ClipMenuItem::StretchToTempo);
@@ -373,6 +377,7 @@ mod tests {
                 SplitAtPlayhead,
                 SplitAtMouse,
                 ResetGain,
+                Normalize,
                 DetectTempo,
                 AlignToBeat,
                 StretchToTempo,
@@ -387,6 +392,7 @@ mod tests {
                 Copy,
                 Duplicate,
                 ResetGain,
+                Normalize,
                 DetectTempo,
                 AlignToBeat,
                 StretchToTempo,
@@ -423,6 +429,15 @@ mod tests {
         };
         assert!(!at(&p, 11).contains(&ClipMenuItem::ResetGain), "0 dB");
         assert_eq!(ClipMenuItem::ResetGain.label(), "Clip Gain zurücksetzen");
+    }
+
+    #[test]
+    fn normalize_is_offered_for_audio_clips_only() {
+        let p = project();
+        let at = |id: u32| menu_items(&p, ClipId(id), Tick(0), Tick(0));
+        assert!(at(10).contains(&ClipMenuItem::Normalize));
+        assert!(!at(20).contains(&ClipMenuItem::Normalize), "MIDI");
+        assert_eq!(ClipMenuItem::Normalize.label(), "Normalisieren");
     }
 
     #[test]

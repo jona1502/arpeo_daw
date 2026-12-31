@@ -59,6 +59,7 @@ use super::arrange::{
     commit_name, drag_section, finish_section_drag, header_hit, initial_text, next_section_name,
     plan_section,
 };
+use super::autofade::{triggers, with_autofade, with_autofade_group};
 use super::autolane_edit::LaneEdit;
 use super::canvas::{LaneTip, TimelineInput, timeline_canvas};
 use super::chordlane::header_height;
@@ -190,6 +191,11 @@ pub enum TimelineEvent {
     /// die Historie. Bei Kopie und Duplikat folgt danach ein [`TimelineEvent::Select`] auf den
     /// neuen Clip, bei Löschen eines auf `None`.
     Edit(Box<ReplaceClipEdit>),
+    /// "Normalisieren" im Clip Menü: die Pegel liest der Besitzer im Hintergrund.
+    NormalizeClips {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+    },
     /// Eintrag "Einfügen" im Clip Menü. Der Besitzer kennt die gewählte Spur und ruft
     /// [`TimelineView::paste_clipboard`].
     PasteRequest,
@@ -389,6 +395,8 @@ pub struct TimelineView {
     snap: Snap,
     /// Edit Modus für Clips, siehe [`EditMode`].
     edit_mode: EditMode,
+    /// Ob überlappende Audio Clips von selbst überblendet werden (siehe [`super::autofade`]).
+    auto_crossfade: bool,
     arrange_drag: Option<Drag>,
     editing: Option<Editing>,
     menu: Option<Menu>,
@@ -561,6 +569,7 @@ impl TimelineView {
             extra_rows: 0,
             snap: Snap::DEFAULT,
             edit_mode: EditMode::Grid,
+            auto_crossfade: true,
             arrange_drag: None,
             editing: None,
             menu: None,
@@ -1110,8 +1119,21 @@ impl TimelineView {
         }
     }
 
-    /// Spiegelt einen Edit in der eigenen Kopie des Projekts und meldet ihn.
+    /// Schaltet die automatischen Überblendungen ein oder aus.
+    pub fn set_auto_crossfade(&mut self, on: bool) {
+        self.auto_crossfade = on;
+    }
+
+    /// Spiegelt einen Edit in der eigenen Kopie des Projekts und meldet ihn. Zieht er
+    /// Überblendungen nach sich, gehen sie im selben Schritt mit.
     fn emit_edit(&mut self, edit: ReplaceClipEdit, cx: &mut Context<Self>) {
+        if self.auto_crossfade && triggers(edit.kind) {
+            let group = with_autofade(&self.project, edit.clone());
+            if group.edits.len() > 1 {
+                self.send_group_edit(group, cx);
+                return;
+            }
+        }
         edit.apply_project(Arc::make_mut(&mut self.project));
         cx.emit(TimelineEvent::Edit(Box::new(edit)));
     }
@@ -1131,8 +1153,16 @@ impl TimelineView {
         cx.emit(TimelineEvent::Select(primary));
     }
 
+    /// Wie [`Self::emit_edit`] für mehrere Clips.
+    fn emit_group_edit(&mut self, mut edit: GroupClipEdit, cx: &mut Context<Self>) {
+        if self.auto_crossfade {
+            edit = with_autofade_group(&self.project, edit);
+        }
+        self.send_group_edit(edit, cx);
+    }
+
     /// Spiegelt einen Gruppen Edit in der eigenen Kopie des Projekts und meldet ihn.
-    fn emit_group_edit(&mut self, edit: GroupClipEdit, cx: &mut Context<Self>) {
+    fn send_group_edit(&mut self, edit: GroupClipEdit, cx: &mut Context<Self>) {
         let project = Arc::make_mut(&mut self.project);
         edit.reserve_ids(project);
         edit.apply_project(project);
@@ -2025,6 +2055,10 @@ impl TimelineView {
                 cx.emit(TimelineEvent::AlignClips { clips });
             }
             ClipMenuItem::ResetGain => self.reset_gain_of(clip, cx),
+            ClipMenuItem::Normalize => {
+                let clips = self.targets_of(clip);
+                cx.emit(TimelineEvent::NormalizeClips { clips });
+            }
             ClipMenuItem::Crossfade => self.crossfade_clip(clip, cx),
             ClipMenuItem::ToggleTransients => self.toggle_transients(cx),
             ClipMenuItem::SplitAtTransients => {
