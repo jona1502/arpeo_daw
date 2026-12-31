@@ -232,10 +232,14 @@ mod updates {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
+    use std::sync::Arc;
+
     use rustdaw_app::launch;
     use rustdaw_app::update::Version;
     use rustdaw_app::update::install::{self, InstallKind, Layout, VersionLock};
+    use rustdaw_app::update::port::AppUpdater;
     use rustdaw_app::update::relaunch::{self, Outcome, Restart};
+    use rustdaw_ui::update::Updater;
 
     fn detect(exe: &Path) -> InstallKind {
         let home = std::env::var_os("HOME").unwrap_or_default();
@@ -314,21 +318,21 @@ mod updates {
     /// Was ein normaler Lauf für Updates hält.
     pub struct Session {
         exe: Option<PathBuf>,
+        kind: InstallKind,
         /// Sperrt die laufende Version gegen das Aufräumen.
         _held: Option<VersionLock>,
         ready: Option<PathBuf>,
         failed: Option<String>,
         restarted: bool,
-        /// Die Oberfläche verlangt hier den Neustart nach einem Update.
-        pub restart: Restart,
+        /// Der Updater verlangt hier den Neustart.
+        restart: Restart,
     }
 
     impl Session {
         pub fn new(args: &[OsString], exe: Option<PathBuf>) -> Self {
-            let held = match exe.as_deref().map(detect) {
-                Some(InstallKind::Managed { layout, version }) => {
-                    install::hold(&layout, &version).ok()
-                }
+            let kind = exe.as_deref().map_or(InstallKind::Unknown, detect);
+            let held = match &kind {
+                InstallKind::Managed { layout, version } => install::hold(layout, version).ok(),
                 _ => None,
             };
             let ready = launch::switch(args, relaunch::RESTARTED);
@@ -338,6 +342,7 @@ mod updates {
                 ready: ready.filter(|r| !r.is_empty()).map(PathBuf::from),
                 failed: failed.map(|v| v.to_string_lossy().into_owned()),
                 exe,
+                kind,
                 _held: held,
                 restart: Restart::default(),
             }
@@ -346,6 +351,11 @@ mod updates {
         /// Ob dieser Lauf ein Neustart ist. Er geht nie an eine andere Instanz.
         pub fn restarted(&self) -> bool {
             self.restarted
+        }
+
+        /// Der Updater für diese Installation.
+        pub fn updater(&self) -> Arc<dyn Updater> {
+            Arc::new(AppUpdater::new(&self.kind, self.restart.clone()))
         }
 
         /// Meldungen für die Statusleiste.
@@ -362,10 +372,12 @@ mod updates {
             Some(Box::new(move || relaunch::signal_ready(&file)))
         }
 
-        /// Nach dem Ende des Fensters: auf Wunsch mit `project` neu starten.
-        pub fn finish(&self, project: Option<&Path>) {
-            if let Some(exe) = self.exe.as_deref().filter(|_| self.restart.requested()) {
-                let e = relaunch::exec_watcher(exe, project);
+        /// Nach dem Ende des Fensters: auf Wunsch neu starten.
+        pub fn finish(&self) {
+            if let Some(exe) = self.exe.as_deref()
+                && let Some(project) = self.restart.take()
+            {
+                let e = relaunch::exec_watcher(exe, project.as_deref());
                 eprintln!("arpeo: Neustart gescheitert: {e}");
             }
         }
@@ -377,6 +389,9 @@ mod updates {
 mod updates {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use rustdaw_ui::update::{NoUpdater, Updater};
 
     pub fn command(_args: &[OsString], _exe: Option<&Path>) -> Option<i32> {
         None
@@ -393,6 +408,10 @@ mod updates {
             false
         }
 
+        pub fn updater(&self) -> Arc<dyn Updater> {
+            Arc::new(NoUpdater)
+        }
+
         pub fn notices(&self) -> Vec<String> {
             Vec::new()
         }
@@ -401,7 +420,7 @@ mod updates {
             None
         }
 
-        pub fn finish(&self, _project: Option<&Path>) {}
+        pub fn finish(&self) {}
     }
 }
 
@@ -542,7 +561,12 @@ fn main() {
     for notice in update.notices() {
         eprintln!("arpeo: {notice}");
     }
-    let opened = store.clone();
+    // Die Mock Engine fragt auch nicht im Netz.
+    let updater: Arc<dyn rustdaw_ui::update::Updater> = if mock_requested() {
+        Arc::new(rustdaw_ui::update::NoUpdater)
+    } else {
+        update.updater()
+    };
     rustdaw_ui::run_with_ports(
         link,
         rows,
@@ -573,9 +597,8 @@ fn main() {
             file_search: Arc::new(FsFileSearch::default()),
             open_requests,
             on_ready: update.on_ready(),
-            // Noch nicht angebunden, bis dahin sind Updates aus.
-            updater: Arc::new(rustdaw_ui::update::NoUpdater),
+            updater,
         },
     );
-    update.finish(opened.open_file().as_deref());
+    update.finish();
 }

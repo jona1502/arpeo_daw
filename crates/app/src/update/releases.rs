@@ -42,6 +42,9 @@ pub struct Offer {
     pub manifest: Manifest,
     /// Adresse des Archivs.
     pub archive_url: String,
+    /// Die Byte des Manifests und seine Signatur, um das Angebot später erneut zu prüfen.
+    pub signed: Vec<u8>,
+    pub signature: String,
 }
 
 /// Warum die Suche oder das Laden nicht geklappt hat.
@@ -195,7 +198,7 @@ pub fn check(
     else {
         return Ok(None);
     };
-    let manifest = read_remote(
+    let signed = read_remote(
         fetcher,
         &newest.manifest_url,
         &dir.join(manifest_name(&newest.version)),
@@ -210,7 +213,7 @@ pub fn check(
         cancel,
     )?;
     let signature = String::from_utf8(signature).map_err(|_| VerifyError::BadSignature)?;
-    let manifest = verify_manifest(&manifest, &signature, keys, current.clone())?;
+    let manifest = verify_manifest(&signed, &signature, keys, current.clone())?;
     // Ein echtes Manifest unter einem fremden Tag wäre ein Zurück durch die Hintertür.
     if manifest.version != newest.version {
         return Err(VerifyError::Manifest("die Version passt nicht zum Tag".to_owned()).into());
@@ -218,6 +221,8 @@ pub fn check(
     Ok(Some(Offer {
         manifest,
         archive_url: newest.archive_url,
+        signed,
+        signature,
     }))
 }
 

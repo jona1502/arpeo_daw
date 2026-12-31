@@ -161,7 +161,7 @@ impl Curl {
     /// Ein Skript anstelle von `curl`, gestartet über `sh`, damit die Tests keine frisch
     /// geschriebene Datei ausführen müssen.
     #[cfg(test)]
-    fn script(script: &Path) -> Self {
+    pub(crate) fn script(script: &Path) -> Self {
         Self {
             program: "sh".into(),
             lead: vec![script.into()],

@@ -7,6 +7,8 @@
 pub mod fetch;
 pub mod install;
 pub mod manifest;
+#[cfg(feature = "gui")]
+pub mod port;
 pub mod relaunch;
 pub mod releases;
 pub mod unpack;

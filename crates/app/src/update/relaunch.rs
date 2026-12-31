@@ -9,10 +9,9 @@
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::Version;
@@ -28,23 +27,24 @@ pub const FAILED: &str = "--update-failed";
 /// So lange darf die neue Version bis zum Fenster brauchen, dann gilt sie als hängend.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Der Wunsch der Oberfläche, nach dem Schließen neu zu starten.
+/// Der Wunsch, nach dem Schließen neu zu starten.
 #[derive(Clone, Debug, Default)]
-pub struct Restart(Arc<AtomicBool>);
+pub struct Restart(Arc<Mutex<Option<Option<PathBuf>>>>);
 
 impl Restart {
-    /// Nach dem Ende des Fensters neu starten. Erst verlangen, wenn das Schließen feststeht.
-    pub fn request(&self) {
-        self.0.store(true, Ordering::Relaxed);
+    fn slot(&self) -> MutexGuard<'_, Option<Option<PathBuf>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Nimmt den Wunsch zurück, etwa nach "Abbrechen" bei der Frage zum Speichern.
-    pub fn cancel(&self) {
-        self.0.store(false, Ordering::Relaxed);
+    /// Nach dem Ende des Fensters neu starten und `project` wieder öffnen. Erst verlangen, wenn
+    /// das Schließen feststeht.
+    pub fn request(&self, project: Option<&Path>) {
+        *self.slot() = Some(project.map(Path::to_path_buf));
     }
 
-    pub fn requested(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+    /// Holt den Wunsch ab, `Some` mit dem Projekt.
+    pub fn take(&self) -> Option<Option<PathBuf>> {
+        self.slot().take()
     }
 }
 
