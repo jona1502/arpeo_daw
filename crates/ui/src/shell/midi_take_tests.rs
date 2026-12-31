@@ -9,7 +9,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use rustdaw_model::{Clip, ClipContent, Note, Rgb, Track, TrackId, TrackKind};
 
 use super::*;
-use crate::link::{Landing, Recorded, RecordingLink};
+use crate::link::{Landing, LiveMsg, Recorded, RecordingLink};
 use crate::mock::demo_rows;
 use crate::song::import::{AudioInfo, AudioProbe, ProbeError};
 
@@ -377,5 +377,37 @@ fn resampling_the_master_takes_the_midi_along(cx: &mut TestAppContext) {
         midi(shell, &probe, 60, 90, cx);
         shell.stop(cx);
         assert_eq!(clips(shell, KEYS, cx).len(), 1);
+    });
+}
+
+#[gpui::test]
+fn live_notes_sound_on_every_armed_midi_track(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true, false);
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| {
+                let mut track = Track::new(TrackId(3), "Pad", Rgb(7, 8, 9), TrackKind::Midi);
+                track.rec_arm = true;
+                p.tracks.push(track);
+            });
+        });
+        shell.tick(cx);
+        assert_eq!(probe.targets().last(), Some(&vec![0, 2]), "MIDI Eingang");
+        shell.apply_piano(
+            &PianoRollEvent::LiveNote {
+                pitch: 60,
+                velocity: 90,
+            },
+            cx,
+        );
+        let played: Vec<usize> = probe
+            .live()
+            .iter()
+            .filter_map(|m| match m {
+                LiveMsg::On { track, .. } => Some(*track),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(played, [0, 2]);
     });
 }

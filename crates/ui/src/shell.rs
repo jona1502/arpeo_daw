@@ -4572,9 +4572,9 @@ mod tests {
     #[test]
     fn the_midi_target_and_played_notes_pass_through_the_link() {
         let (mut s, probe) = state();
-        s.set_live_target(Some(3));
-        s.set_live_target(None);
-        assert_eq!(probe.targets(), [Some(3), None]);
+        s.set_live_targets(&[1, 3]);
+        s.set_live_targets(&[]);
+        assert_eq!(probe.targets(), [vec![1, 3], vec![]]);
         probe.push_played(60, 100);
         probe.push_played(60, 0);
         assert_eq!(s.take_played_notes(), [(60, 100), (60, 0)]);

@@ -636,6 +636,51 @@ mod tests {
         )
     }
 
+    fn targets(tracks: &[usize]) -> Arc<LiveTargets> {
+        let targets = Arc::new(LiveTargets::default());
+        targets.set(tracks);
+        targets
+    }
+
+    fn handed(router: &mut MidiRouter, number: u8) -> Vec<LiveNote> {
+        let mut out = Vec::new();
+        router.hand_over(number, &mut |note| out.push(note));
+        out
+    }
+
+    #[test]
+    fn several_targets_play_together_and_a_dropped_one_is_released() {
+        let target = targets(&[1, 70]);
+        let (tx, _rx) = std::sync::mpsc::sync_channel(16);
+        let mut r = MidiRouter::new(LiveSlot::default(), Arc::clone(&target), tx);
+        assert_eq!(
+            r.route(MidiMsg::On {
+                pitch: 60,
+                velocity: 90
+            }),
+            [LiveNote::on(1, 60, 90), LiveNote::on(70, 60, 90)]
+        );
+        r.route(MidiMsg::Control {
+            number: 64,
+            value: 127,
+        });
+        // Spur 1 fällt weg, während Taste und Pedal halten: sie klingt aus und bekommt das
+        // Pedal in Ruhe, Spur 70 spielt ohne Unterbrechung weiter.
+        target.set(&[70]);
+        assert_eq!(
+            r.route(MidiMsg::Off { pitch: 60 }),
+            [
+                LiveNote::all_off(1),
+                LiveNote::control(1, 64, 0),
+                LiveNote::off(70, 60)
+            ]
+        );
+        assert_eq!(
+            r.release(),
+            [LiveNote::all_off(70), LiveNote::control(70, 64, 0)]
+        );
+    }
+
     #[test]
     fn midi_bytes_become_notes() {
         assert_eq!(
@@ -693,7 +738,7 @@ mod tests {
     fn a_chosen_port_plays_into_the_ring_and_reports_the_notes() {
         let fake = Fake::with_ports(&["Keys:Keys MIDI 1 20:0"]);
         let (mut hub, _slot, mut engine) = hub(&fake);
-        hub.set_target(Some(2));
+        hub.set_targets(&[2]);
         hub.set_input(Some("Keys:Keys MIDI 1".into()));
         assert!(fake.is_open());
         assert_eq!(
@@ -717,7 +762,7 @@ mod tests {
         let (mut engine, _tx) = demo_engine(48_000.0);
         let slot: LiveSlot = Arc::default();
         *slot.lock().unwrap() = engine.take_live_notes();
-        let target = Arc::new(AtomicUsize::new(NO_TARGET));
+        let target = Arc::new(LiveTargets::default());
         let (tx, _rx) = std::sync::mpsc::sync_channel(16);
         let mut r = MidiRouter::new(Arc::clone(&slot), Arc::clone(&target), tx);
         // Ohne Ziel kein Ereignis fuer die Engine.
@@ -728,7 +773,7 @@ mod tests {
             })
             .is_empty()
         );
-        target.store(1, Ordering::Relaxed);
+        target.set(&[1]);
         assert_eq!(
             r.route(MidiMsg::On {
                 pitch: 60,
@@ -736,7 +781,7 @@ mod tests {
             }),
             [LiveNote::on(1, 60, 100)]
         );
-        target.store(3, Ordering::Relaxed);
+        target.set(&[3]);
         let moved = r.route(MidiMsg::On {
             pitch: 62,
             velocity: 80,
@@ -751,7 +796,7 @@ mod tests {
 
     #[test]
     fn a_track_left_with_a_turned_wheel_gets_it_back_to_rest() {
-        let target = Arc::new(AtomicUsize::new(1));
+        let target = targets(&[1]);
         let (tx, rx) = std::sync::mpsc::sync_channel(16);
         let mut r = MidiRouter::new(LiveSlot::default(), Arc::clone(&target), tx);
         let turn = |number, value| MidiMsg::Control { number, value };
@@ -761,7 +806,7 @@ mod tests {
         r.route(turn(64, 127));
         r.route(turn(64, 0));
         r.route(turn(7, 100)); // Lautstärke hat keine Ruhelage
-        target.store(2, Ordering::Relaxed);
+        target.set(&[2]);
         assert_eq!(
             r.route(turn(1, 91)),
             [
@@ -782,7 +827,7 @@ mod tests {
 
     #[test]
     fn an_assigned_controller_leaves_the_instrument_and_rests_there() {
-        let target = Arc::new(AtomicUsize::new(1));
+        let target = targets(&[1]);
         let (tx, _rx) = std::sync::mpsc::sync_channel(16);
         let surface = Arc::new(ControlSurface::default());
         let mut r =
@@ -792,9 +837,9 @@ mod tests {
         assert!(surface.take().is_empty(), "nicht zugewiesen");
         assert_eq!(r.turned, [false, false, true, true]);
         surface.claim(&[(0, 64)], false);
-        assert_eq!(r.hand_over(64), Some(LiveNote::control(1, 64, 0)));
-        assert_eq!(r.hand_over(64), None, "nur einmal");
-        assert_eq!(r.hand_over(7), None, "keine Ruhelage");
+        assert_eq!(handed(&mut r, 64), [LiveNote::control(1, 64, 0)]);
+        assert_eq!(handed(&mut r, 64), [], "nur einmal");
+        assert_eq!(handed(&mut r, 7), [], "keine Ruhelage");
         r.handle(&[0xB0, 64, 127]);
         r.handle(&[0xB1, 64, 127]);
         assert_eq!(surface.take(), [((0, 64), 1.0)]);
@@ -851,7 +896,7 @@ mod tests {
         *slot.lock().unwrap() = engine.take_live_notes();
         let (tx, _rx) = std::sync::mpsc::sync_channel(16);
         let surface = Arc::new(ControlSurface::default());
-        let mut r = MidiRouter::new(slot, Arc::new(AtomicUsize::new(0)), tx)
+        let mut r = MidiRouter::new(slot, targets(&[0]), tx)
             .with_surface(Arc::clone(&surface));
         r.handle(&[0xB0, 64, 127]);
         surface.claim(&[(0, 64)], false);
@@ -885,7 +930,7 @@ mod tests {
     fn no_choice_closes_the_port_and_releases_the_voices() {
         let fake = Fake::with_ports(&["Keys 20:0"]);
         let (mut hub, slot, _engine) = hub(&fake);
-        hub.set_target(Some(0));
+        hub.set_targets(&[0]);
         hub.set_input(Some("Keys".into()));
         fake.send(&[0x90, 60, 100]);
         hub.set_input(None);
