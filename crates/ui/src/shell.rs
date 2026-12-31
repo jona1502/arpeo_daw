@@ -828,6 +828,8 @@ mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
+#[cfg(test)]
+mod menu_escape_tests;
 mod midi;
 pub(crate) mod midi_learn;
 mod pads;
