@@ -19,6 +19,8 @@ pub struct Settings {
     pub auto_bpm: bool,
     /// Loops beim Import ans Projekt Tempo anpassen.
     pub warp_import: bool,
+    /// Ob überlappende Audio Clips von selbst überblendet werden.
+    pub auto_crossfade: bool,
     /// Standard Raster, nie [`Snap::Off`].
     pub grid: Snap,
     /// Einrasten an, wenn eine Sitzung beginnt.
@@ -42,6 +44,8 @@ pub enum Change {
     AutoBpm(bool),
     /// Loops beim Import ans Projekt Tempo anpassen, ein oder aus.
     WarpImport(bool),
+    /// Automatische Überblendungen.
+    AutoCrossfade(bool),
     /// Gemerkte Antwort ändern, `None` vergisst sie.
     BpmAnswer(Option<BpmAnswer>),
     /// Standard Raster wählen.
@@ -78,6 +82,7 @@ impl Settings {
             theme: prefs.theme_mode(),
             auto_bpm: prefs.auto_bpm(),
             warp_import: prefs.warp_import(),
+            auto_crossfade: prefs.auto_crossfade(),
             grid: prefs.default_grid(),
             snap_on: prefs.default_snap_on(),
             bpm_answer: prefs.bpm_answer(),
@@ -102,6 +107,10 @@ impl Settings {
             Change::WarpImport(on) if *on != self.warp_import => {
                 self.warp_import = *on;
                 prefs.set_warp_import(*on);
+            }
+            Change::AutoCrossfade(on) if *on != self.auto_crossfade => {
+                self.auto_crossfade = *on;
+                prefs.set_auto_crossfade(*on);
             }
             Change::BpmAnswer(answer) if *answer != self.bpm_answer => {
                 self.bpm_answer = *answer;

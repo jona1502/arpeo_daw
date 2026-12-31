@@ -1107,6 +1107,12 @@ impl SongPage {
         cx.notify();
     }
 
+    /// Schaltet die automatischen Überblendungen ein oder aus.
+    pub fn set_auto_crossfade(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.timeline
+            .update(cx, |timeline, _| timeline.set_auto_crossfade(on));
+    }
+
     /// Zähler der Projektänderungen. Ändert er sich, hat sich das Projekt geändert.
     pub fn revision(&self) -> u64 {
         self.revision
