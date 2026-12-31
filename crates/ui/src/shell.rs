@@ -112,6 +112,7 @@ use crate::song::clip_load::{ClipLoadFeed, ClipLoadPort, PlayWait, play_ready};
 use crate::song::import::{Anchor, AudioProbe, DropTarget, armed_audio_tracks};
 use crate::song::inserts::{self, InsertEdit, SetSlotEdit};
 use crate::song::midi_files::ImportMidiEdit;
+use crate::song::midi_take::{MidiTake, armed_midi_tracks};
 use crate::song::page_logic::recording_not_played_status;
 use crate::song::plugin_choice;
 use crate::song::publish::{PlayPoint, SongFeed, SongKey, SongSink, SongSnapshot};
@@ -440,6 +441,11 @@ impl ShellState {
         let cmds = self.history.redo_in(project).unwrap_or_default();
         self.send_all(&cmds);
         cmds
+    }
+
+    /// Fasst die zwei neuesten Schritte zu einem zusammen, siehe [`History::join_last`].
+    pub fn join_last_steps(&mut self, label: &str) {
+        self.history.join_last(label);
     }
 
     /// Zeichnet eine Änderung auf, die die Ansicht schon am Projekt vorgenommen hat.
@@ -828,6 +834,7 @@ mod loop_record_tests;
 mod loudness;
 mod midi;
 pub(crate) mod midi_learn;
+mod midi_take;
 mod pads;
 mod piano;
 #[cfg(test)]
@@ -1021,6 +1028,11 @@ pub struct Shell {
     /// Hält den Timer am Leben, mit der Shell endet auch er.
     /// Der Platz, dessen Spektrum die Engine gerade liefert (ein offenes EQ Fenster).
     analyzed: Option<Key>,
+    /// Die laufende MIDI Aufnahme auf scharfe MIDI Spuren (ADR 0081).
+    midi_take: Option<MidiTake>,
+    /// Stand der Historie nach der MIDI Aufnahme, solange die Audio Clips derselben Aufnahme
+    /// noch fehlen.
+    take_join: Option<u64>,
     /// Aufnahme von Automation (Touch, Latch, Write), siehe [`record`].
     rec: Recorder,
     /// Die Parameter der Plugins, wie Zeitleiste und Aufnahme der Automation sie kennen, mit dem
@@ -1064,6 +1076,7 @@ impl Shell {
                 SongEvent::SetColor(edit) => shell.state.record((**edit).clone()),
                 SongEvent::ToggleLoop => shell.toggle_looping(cx),
                 SongEvent::ImportAudio(edit) => shell.state.record((**edit).clone()),
+                SongEvent::RecordingPlaced => shell.join_take(),
                 SongEvent::ImportMidi(edit) => {
                     shell.state.record_midi_import((**edit).clone());
                     shell.forward_events(cx);
@@ -1357,6 +1370,8 @@ impl Shell {
             clip_loads: ClipLoadFeed::default(),
             load_frame: Instant::now(),
             analyzed: None,
+            midi_take: None,
+            take_join: None,
             rec: Recorder::new(),
             lane_params: Arc::default(),
             lane_params_of: None,
@@ -1408,6 +1423,7 @@ impl Shell {
         self.sync_chords(cx);
         self.sync_typing(cx);
         self.sync_midi(cx);
+        self.midi_take_tick(cx);
         self.midi_tick(now, cx);
         self.sync_live_take(cx);
         self.sync_spectrum(dt, cx);
@@ -3452,6 +3468,7 @@ impl Shell {
             pitch,
             velocity,
         });
+        self.midi_take_note(pitch, velocity, cx);
     }
 
     /// "MIDI erfassen": legt die letzte live gespielte Phrase als MIDI Clip an (ein Undo Schritt).
@@ -3693,7 +3710,8 @@ impl Shell {
     /// [`ShellState::request_play`]), ein zweites Play bricht das Warten ab.
     /// Schaltet die Aufnahme. Ist mindestens eine Audio Spur scharf, nimmt die Engine vom
     /// Eingang auf (ADR 0027), mit dem Schalter "Master aufnehmen" (ADR 0030) stattdessen den
-    /// Master, auch ohne scharfe Spur. Die Wiedergabe startet, wenn sie nicht läuft. Beim Ausschalten
+    /// Master, auch ohne scharfe Spur. Scharfe MIDI Spuren nehmen dabei die live gespielten
+    /// Noten auf (ADR 0081). Die Wiedergabe startet, wenn sie nicht läuft. Beim Ausschalten
     /// bleibt die Wiedergabe, die fertige Datei wird in [`Self::collect_recordings`] zum Clip.
     pub(crate) fn toggle_recording(&mut self, cx: &mut Context<Self>) {
         // Die Aufnahme landet auf der Zeitleiste, während ein Pad spielt wäre ihre Stelle falsch.
@@ -3717,39 +3735,55 @@ impl Shell {
             return;
         }
         self.chrome.recording = !self.chrome.recording;
-        if self.chrome.recording && self.record_master {
-            self.capturing = true;
-            self.state.record_start_master();
-            self.play_for_take(cx);
-        } else if self.chrome.recording {
-            if armed_audio_tracks(self.song_page.read(cx).project()).is_empty() {
+        if self.chrome.recording {
+            self.take_join = None;
+            let project = self.song_page.read(cx).project();
+            let audio = !armed_audio_tracks(project).is_empty();
+            let midi = armed_midi_tracks(project);
+            if !self.record_master && !audio && midi.is_empty() {
                 self.status = Some((
-                    "Keine Audio Spur scharf, es wird nichts aufgenommen".into(),
+                    "Keine Spur scharf, es wird nichts aufgenommen".into(),
                     Instant::now(),
                 ));
             } else {
-                self.capturing = true;
-                // Ein Rest der letzten Aufnahme würde sonst mit der neuen verwachsen.
-                self.song_page
-                    .update(cx, |page, cx| page.clear_live_take(cx));
-                self.punch_take = self
-                    .chrome
-                    .punch
-                    .then(|| self.song_page.read(cx).loop_range(cx))
-                    .flatten();
-                self.loop_take = self
-                    .chrome
-                    .looping
-                    .then(|| self.song_page.read(cx).loop_range(cx))
-                    .flatten();
-                self.state.record_start();
+                if self.record_master {
+                    self.capturing = true;
+                    self.state.record_start_master();
+                } else if audio {
+                    self.start_input_take(cx);
+                }
+                if !midi.is_empty() {
+                    self.begin_midi_take(midi, cx);
+                }
                 self.play_for_take(cx);
             }
-        } else if self.capturing {
-            self.capturing = false;
-            self.state.record_stop();
+        } else {
+            self.end_midi_take(cx);
+            if self.capturing {
+                self.capturing = false;
+                self.state.record_stop();
+            }
         }
         cx.notify();
+    }
+
+    /// Die Aufnahme vom Eingang auf die scharfen Audio Spuren.
+    fn start_input_take(&mut self, cx: &mut Context<Self>) {
+        self.capturing = true;
+        // Ein Rest der letzten Aufnahme würde sonst mit der neuen verwachsen.
+        self.song_page
+            .update(cx, |page, cx| page.clear_live_take(cx));
+        self.punch_take = self
+            .chrome
+            .punch
+            .then(|| self.song_page.read(cx).loop_range(cx))
+            .flatten();
+        self.loop_take = self
+            .chrome
+            .looping
+            .then(|| self.song_page.read(cx).loop_range(cx))
+            .flatten();
+        self.state.record_start();
     }
 
     /// Die Wiedergabe für eine Aufnahme: startet sie, wenn sie steht. Ein schon wartendes Play
@@ -3869,6 +3903,8 @@ impl Shell {
     }
 
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
+        // Vor dem Stopp, solange die Position noch gilt.
+        self.end_midi_take(cx);
         let take = std::mem::take(&mut self.capturing);
         // Auch ohne scharfe Spur (nichts aufgenommen) geht der Aufnahme Knopf mit Stop aus.
         self.chrome.recording = false;
@@ -3879,6 +3915,10 @@ impl Shell {
     }
 
     pub(crate) fn pause(&mut self, cx: &mut Context<Self>) {
+        if self.midi_take.is_some() && self.state.transport.playing {
+            self.end_midi_take(cx);
+            self.chrome.recording = false;
+        }
         let take = self.capturing && self.state.transport.playing;
         if take {
             self.capturing = false;
@@ -3899,6 +3939,7 @@ impl Shell {
         }
         // Eine laufende Aufnahme von Automation endet an dieser Stelle und beginnt am Ziel neu.
         self.rec_seek();
+        self.midi_take_seek();
         self.state.seek(tick);
         self.forward_events(cx);
         cx.notify();
@@ -3934,6 +3975,9 @@ impl Shell {
         let ready = self.play_ready(cx);
         // Stoppt die Leertaste eine laufende Wiedergabe, endet eine Aufnahme wie beim Stop Knopf.
         let stopping = self.state.transport.playing && !self.state.play_waiting();
+        if stopping {
+            self.end_midi_take(cx);
+        }
         let take = stopping && std::mem::take(&mut self.capturing);
         if stopping {
             self.chrome.recording = false;

@@ -149,6 +149,8 @@ pub struct TimelineInput {
     pub punch: bool,
     /// Der wachsende Clip einer laufenden Aufnahme, er liegt auf jeder scharfen Audio Spur.
     pub live: LiveFeed,
+    /// Wachsende Clips der MIDI Aufnahme (ADR 0081), liegen über den Clips ihrer Spur.
+    pub live_midi: Rc<Vec<(TrackId, Clip)>>,
     /// Marker, nach Tick sortiert.
     pub markers: Vec<Marker>,
     /// Ladezustand der Audio Quellen: ladende Clips liegen gedämpft mit Balken, gescheiterte
@@ -471,6 +473,15 @@ fn paint_rows(
         }
         if let Some(live) = input.live.get().filter(|_| armed.contains(&track.id)) {
             paint_live_clip(&live, project, viewport, (top, row_h), t, frame, window, cx);
+        }
+        for (_, clip) in input.live_midi.iter().filter(|(id, _)| *id == track.id) {
+            let rect = clip_rect(clip, viewport, top, row_h);
+            if rect.w >= 1.0 {
+                let gain = gain_view(input, clip, false);
+                paint_clip(
+                    clip, track, rect, false, gain, viewport, peaks, t, frame, window, cx,
+                );
+            }
         }
         // Die Vorschau liegt als oberster Clip auf ihrer Zielspur.
         for (_, clip) in ghosts.iter().filter(|(pv, _)| pv.track == track.id) {

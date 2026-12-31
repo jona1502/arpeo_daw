@@ -500,6 +500,47 @@ impl Edit for ReplaceProjectEdit {
     }
 }
 
+/// Zwei Edits als ein Schritt, der zweite nach dem ersten. Für Edits ohne Insert Effekte: die
+/// Zugriffe auf Reglerwerte reicht er nicht durch.
+#[derive(Debug)]
+struct JoinedEdit {
+    label: String,
+    parts: [Box<dyn Edit>; 2],
+}
+
+impl Edit for JoinedEdit {
+    fn apply(&self, out: &mut Commands) {
+        self.parts.iter().for_each(|p| p.apply(out));
+    }
+
+    fn revert(&self, out: &mut Commands) {
+        self.parts.iter().rev().for_each(|p| p.revert(out));
+    }
+
+    fn apply_project(&self, project: &mut Project) {
+        self.parts.iter().for_each(|p| p.apply_project(project));
+    }
+
+    fn revert_project(&self, project: &mut Project) {
+        self.parts
+            .iter()
+            .rev()
+            .for_each(|p| p.revert_project(project));
+    }
+
+    fn assets(&self, out: &mut BTreeSet<AssetId>) {
+        self.parts.iter().for_each(|p| p.assets(out));
+    }
+
+    fn approx_bytes(&self) -> usize {
+        self.parts.iter().map(|p| p.approx_bytes()).sum()
+    }
+
+    fn label(&self) -> String {
+        self.label.clone()
+    }
+}
+
 /// Ein Schritt der Historie: der Edit und seine geschätzte Größe, einmal beim Aufzeichnen
 /// gemessen, damit das Kappen nicht jedes Mal alle Projekte durchläuft.
 struct Step {
@@ -608,6 +649,31 @@ impl History {
         self.bytes += step.bytes;
         self.undo.push_back(step);
         self.trim();
+    }
+
+    /// Fasst die zwei neuesten Schritte zu einem mit dem Namen `label` zusammen, etwa die MIDI
+    /// und die Audio Clips einer Aufnahme (ADR 0081). Mit weniger als zwei Schritten geschieht
+    /// nichts.
+    pub fn join_last(&mut self, label: &str) {
+        if self.undo.len() < 2 {
+            return;
+        }
+        let (Some(second), Some(first)) = (self.undo.pop_back(), self.undo.pop_back()) else {
+            return;
+        };
+        self.bytes -= first.bytes + second.bytes;
+        let mut lost = first.lost;
+        lost.extend(second.lost);
+        let mut step = Step::new(Box::new(JoinedEdit {
+            label: label.to_owned(),
+            parts: [first.edit, second.edit],
+        }));
+        step.lost = lost;
+        self.bytes += step.bytes;
+        self.undo.push_back(step);
+        // Nichts Späteres verschmilzt mit dem zusammengefassten Schritt.
+        self.last_push = None;
+        self.revision += 1;
     }
 
     /// Lässt die ältesten Schritte fallen, solange es mehr als `capacity` sind oder ihre
