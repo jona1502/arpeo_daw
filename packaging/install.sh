@@ -2,6 +2,9 @@
 # Installiert Arpeo für den angemeldeten Nutzer nach ~/.local, oder nach $PREFIX.
 #   ./install.sh            installieren
 #   ./install.sh --remove   wieder entfernen, Projekte und Einstellungen bleiben
+#
+# Die Programme liegen je Version in $PREFIX/lib/arpeo/versions, $PREFIX/bin/arpeo und die
+# Einträge in $PREFIX/share zeigen auf die aktive. Eine ältere flache Installation wird umgestellt.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
@@ -10,6 +13,7 @@ files='bin/arpeo bin/rustdaw-plugin-scan bin/rustdaw-plugin-host
 share/applications/arpeo.desktop share/icons/hicolor/scalable/apps/arpeo.svg
 share/icons/hicolor/scalable/mimetypes/application-x-arpeo.svg share/mime/packages/arpeo.xml
 share/licenses/arpeo/LICENSE share/licenses/arpeo/THIRD-PARTY.txt'
+lib=$prefix/lib/arpeo
 # Liest Dateitypen, Startmenü und Symbole neu ein, soweit die Werkzeuge da sind.
 refresh() {
   if command -v update-mime-database >/dev/null 2>&1 && [ -d "$prefix/share/mime/packages" ]; then
@@ -25,7 +29,17 @@ refresh() {
   fi
 }
 if [ "${1:-}" = --remove ]; then
+  # Eine spätere Version kann mehr Einträge angelegt haben als dieses Archiv kennt.
+  for version in "$lib"/versions/*; do
+    [ -d "$version/share" ] || continue
+    (cd "$version" && find share -type f) | while IFS= read -r f; do
+      if [ -L "$prefix/$f" ]; then rm -f "$prefix/$f"; fi
+    done
+  done
   for f in $files; do rm -f "$prefix/$f"; done
+  rm -rf "$lib/versions"
+  rm -f "$lib/current" "$lib/previous" "$lib/update.lock" "$lib"/ready-*
+  rmdir "$lib" 2>/dev/null || true
   refresh
   echo "Arpeo ist aus $prefix entfernt."
   exit 0
@@ -35,17 +49,8 @@ if missing=$(ldd "$here/bin/arpeo" "$here/bin/rustdaw-plugin-host" | grep 'not f
   echo "$missing" >&2
   exit 1
 fi
-for f in $files; do
-  mode=644
-  case $f in bin/*) mode=755 ;; esac
-  install -Dm$mode "$here/$f" "$prefix/$f"
-done
-# Das Startmenü kennt den Ordner oft nicht aus dem PATH, deshalb steht dort der volle Pfad.
-entry=$prefix/share/applications/arpeo.desktop
-# In Anführungszeichen, mit den Maskierungen der Desktop Entry Spezifikation, dann für sed.
-path=$(printf '%s' "$prefix/bin/arpeo" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')
-line=$(printf '%s' "Exec=\"$path\" %f" | sed 's/[\\&|]/\\&/g')
-sed "s|^Exec=.*|$line|" "$here/share/applications/arpeo.desktop" >"$entry"
+# Das Umschalten selbst macht Arpeo, derselbe Weg wie beim Update aus dem Programm.
+"$here/bin/arpeo" "--install=$prefix"
 refresh
 echo "Arpeo liegt in $prefix/bin/arpeo."
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "Hinweis: $prefix/bin steht nicht im PATH." ;; esac
