@@ -568,7 +568,9 @@ fn multi_6_shows_all_six_bands_on_a_small_screen(cx: &mut TestAppContext) {
             );
             assert!(b.bottom() <= column.bottom(), "{what}");
         }
-        for switch in ["band-extern", "band-solo", "band-bypass"] {
+        // "Extern" bleibt verborgen, bis der Sidechain je Band etwas tut.
+        assert!(s.cx.debug_bounds(name(format!("band-extern-{band}"))).is_none());
+        for switch in ["band-solo", "band-bypass"] {
             let b = s.bounds(name(format!("{switch}-{band}")));
             assert!(
                 b.left() >= column.left() && b.right() <= column.right(),
@@ -577,6 +579,37 @@ fn multi_6_shows_all_six_bands_on_a_small_screen(cx: &mut TestAppContext) {
             assert!(b.size.width >= px(22.0) && b.size.height >= px(22.0));
         }
     }
+}
+
+#[gpui::test]
+fn the_names_of_the_free_bands_stand_clear_of_their_nodes(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, "Multi 6");
+    let graph = s.bounds("band-graph");
+    for (label, band) in [("band-name-4", 4), ("band-name-5", 5)] {
+        let name = s.bounds(label);
+        let node = s.handle(Handle::Node(band));
+        // Oben am Rand, unter "Band n", weit über Knoten und Kurve.
+        assert!(name.top() <= graph.top() + px(32.0), "{name:?}");
+        assert!(name.bottom() + px(20.0) < node.y, "{name:?} {node:?}");
+        assert!((name.center().x - node.x).abs() < px(2.0));
+    }
+    // Liegt der Knoten selbst oben, steht der Name darunter.
+    let node = s.handle(Handle::Node(4));
+    s.drag(node, 0.0, -200.0);
+    let node = s.handle(Handle::Node(4));
+    assert!(s.bounds("band-name-4").top() > node.y + px(8.0));
+}
+
+#[gpui::test]
+fn the_rows_of_a_column_have_air_between_them(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    for (above, below) in [(2, 3), (1, 4), (3, 5), (4, 6)] {
+        let upper = s.bounds(name(format!("knob-{}", param(0, above))));
+        let lower = s.bounds(name(format!("knob-{}", param(0, below))));
+        assert!(lower.top() - upper.bottom() >= px(6.0), "{upper:?} {lower:?}");
+    }
+    let (_, h) = crate::popup::effect_logic::window_size(Some(s.kind));
+    assert!(h <= 600.0, "{h}");
 }
 
 #[gpui::test]
@@ -592,9 +625,9 @@ fn the_free_bands_of_multi_6_work_in_one_step_each(cx: &mut TestAppContext) {
     s.drag(node, 60.0, -20.0);
     assert!(s.value(free(0, 0)) > 250.0 && s.value(free(0, 4)) > 0.0);
     assert_eq!((s.steps(), s.selected()), (2, 4));
-    // Extern von F1.
-    s.click("band-extern-4");
-    assert_eq!(s.value(69), 1.0);
+    // Solo von F1.
+    s.click("band-solo-4");
+    assert_eq!(s.value(free(0, 9)), 1.0);
     assert_eq!(s.steps(), 3);
     // Die gemeinsame Schwelle führt alle sechs.
     let at = s.bounds("knob-all-threshold").center();

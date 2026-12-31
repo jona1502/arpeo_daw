@@ -474,7 +474,10 @@ mod tests {
         w.move_to(A, (400.0, 300.0), VIEW);
         assert_eq!(w.position(A, VIEW), Some((400.0, 300.0)));
         w.move_to(A, (-80.0, 9999.0), VIEW);
-        assert_eq!(w.position(A, VIEW), Some((0.0, VIEW.1 - EFFECT_TITLE_H)));
+        assert_eq!(
+            w.position(A, VIEW),
+            Some((WINDOW_GAP, VIEW.1 - EFFECT_TITLE_H - WINDOW_GAP))
+        );
         w.move_to(A, (400.0, 300.0), VIEW);
         w.close(A);
         assert_eq!(w.position(A, VIEW), None);
@@ -490,7 +493,10 @@ mod tests {
         let small = (800.0, 500.0);
         assert_eq!(
             w.position(A, small),
-            Some((small.0 - EFFECT_W, small.1 - EFFECT_TITLE_H))
+            Some((
+                small.0 - EFFECT_W - WINDOW_GAP,
+                small.1 - EFFECT_TITLE_H - WINDOW_GAP
+            ))
         );
     }
 
@@ -558,11 +564,31 @@ mod tests {
         let (ew, eh) = window_size(Some(FxKind::Eq));
         assert_eq!(
             w.position(A, VIEW),
-            Some((VIEW.0 - ew, 300.0f32.min(VIEW.1 - eh)))
+            Some((VIEW.0 - ew - WINDOW_GAP, 300.0f32.min(VIEW.1 - eh - WINDOW_GAP)))
         );
         assert_eq!(w.size(A), window_size(Some(FxKind::Eq)));
         assert_eq!(w.size(B), (EFFECT_W, EFFECT_TITLE_H));
         w.move_to(A, (0.0, 9999.0), VIEW);
-        assert_eq!(w.position(A, VIEW), Some((0.0, VIEW.1 - eh)));
+        assert_eq!(
+            w.position(A, VIEW),
+            Some((WINDOW_GAP, VIEW.1 - eh - WINDOW_GAP))
+        );
+    }
+
+    #[test]
+    fn windows_keep_a_gap_to_the_edges_of_the_main_window() {
+        let view = (1680.0, 900.0);
+        let mut w = EffectWindows::default();
+        w.open(A, view);
+        w.set_size(A, (1238.0, 600.0));
+        // Beim Öffnen passt die gewünschte Stelle nicht: rechts bleiben 8 Pixel.
+        assert_eq!(w.position(A, view).map(|p| p.0), Some(1680.0 - 1238.0 - 8.0));
+        w.move_to(A, (9999.0, 9999.0), view);
+        assert_eq!(w.position(A, view), Some((434.0, 292.0)));
+        w.move_to(A, (-9999.0, -9999.0), view);
+        assert_eq!(w.position(A, view), Some((8.0, 8.0)));
+        // Ist für den Abstand kein Platz, zählt nur, dass das Fenster ganz zu sehen ist.
+        w.move_to(A, (9999.0, 9999.0), view);
+        assert_eq!(w.position(A, (1240.0, 600.0)), Some((2.0, 0.0)));
     }
 }
