@@ -307,7 +307,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             (
                 "Rechtsklick auf einen Insert Platz",
-                "Effekt sofort entfernen (auch in Spurliste, Master Zeile und Inspektor)",
+                "Menü: Öffnen, Bypass, Kopieren, Einfügen, Ersetzen, Entfernen (auch in Spurliste, Master Zeile und Inspektor)",
             ),
             ("Doppelklick auf Fader", "Fader auf 0 dB zurücksetzen"),
             (
@@ -345,7 +345,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             (
                 "Klick auf + bei Inserts / Rechtsklick auf einen Insert",
-                "Effekt einsetzen / entfernen",
+                "Effekt einsetzen / Menü des Effekts",
             ),
             (
                 "Klick auf + bei Sends / Rechtsklick auf einen Send",

@@ -67,9 +67,15 @@ impl SlotHost for SongPage {
         self.open_insert_menu(track, slot, at, cx);
     }
 
-    fn remove_by_right_click(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>) {
+    fn open_insert_context(
+        &mut self,
+        track: TrackId,
+        slot: usize,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let owner = InsertOwner::Track(track);
-        cx.emit(SongEvent::RemoveInsert { owner, slot });
+        cx.emit(SongEvent::InsertContext { owner, slot, at });
     }
 
     fn insert_slot_action(

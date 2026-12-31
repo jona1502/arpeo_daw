@@ -27,7 +27,6 @@ use crate::design::{
     CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, ICON_S, INSERT_MENU_ITEM_H,
     INSERT_MENU_PAD_X, INSERT_MENU_W, MENU_MAX_H,
 };
-use crate::fx_chains::CHAINS_ENTRY;
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::history::TrackFlag;
 use crate::master_loudness::{LoudnessView, true_peak_over};
@@ -52,9 +51,7 @@ use crate::mixer::output::{output_label, output_options};
 use crate::mixer::strip::is_audible;
 use crate::mixer::view::MixerEvent;
 use crate::mixer::view::NameTip;
-use crate::mixer::{
-    FADER_RESET_DB, InsertChoice, PAN_RESET, choice_label, clamp_db, clamp_pan, slot_menu_of,
-};
+use crate::mixer::{FADER_RESET_DB, InsertChoice, PAN_RESET, clamp_db, clamp_pan, slot_menu_of};
 use crate::mixer::{SlotMenu, slot_menu};
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
@@ -174,13 +171,13 @@ impl SlotOwner {
         }
     }
 
-    /// Das Ereignis für den Rechtsklick auf den belegten Platz `slot`.
-    fn remove(self, slot: usize) -> MixerEvent {
+    /// Das Ereignis für den Rechtsklick auf den Platz `slot` an der Stelle `at`.
+    fn context(self, slot: usize, at: Point<Pixels>) -> MixerEvent {
         let owner = match self {
             SlotOwner::Track(id) => InsertOwner::Track(id),
             SlotOwner::Master => InsertOwner::Master,
         };
-        MixerEvent::RemoveInsert { owner, slot }
+        MixerEvent::InsertContext { owner, slot, at }
     }
 
     /// Das Ereignis für den Ring des Platzes `slot`.
@@ -751,14 +748,8 @@ impl FullMixerView {
                     MenuEntry::new(MenuPick::Bus(b), bus_label(p, Some(b)), Some(b) == self.bus)
                 })
                 .collect(),
-            MenuKind::Insert { .. } | MenuKind::MasterInsert { .. } => match self.slot_menu(kind) {
-                Some(SlotMenu::Taken) => vec![MenuEntry::new(
-                    MenuPick::Insert(InsertChoice::Remove),
-                    choice_label(InsertChoice::Remove),
-                    false,
-                )],
-                _ => Vec::new(),
-            },
+            // Die Auswahl eines Effekts zeichnet `menu_element`, das Menü eines Effekts die Shell.
+            MenuKind::Insert { .. } | MenuKind::MasterInsert { .. } => Vec::new(),
             MenuKind::AddSend { .. } => send_targets(p)
                 .into_iter()
                 .map(|t| MenuEntry::new(MenuPick::AddSend(t.id), t.name, false))
@@ -786,7 +777,7 @@ impl FullMixerView {
     fn menu_element(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.theme;
         let menu = self.menu?;
-        let mut entries = self.menu_entries(menu.kind);
+        let entries = self.menu_entries(menu.kind);
         let owner = match menu.kind {
             MenuKind::Insert { track, .. } => Some(InsertOwner::Track(track)),
             MenuKind::MasterInsert { .. } => Some(InsertOwner::Master),
@@ -812,10 +803,6 @@ impl FullMixerView {
                 this.pick(MenuPick::Chains(owner), cx);
             }));
             return Some(menu_at(menu.at, panel));
-        }
-        if let Some(owner) = owner.filter(|_| !entries.is_empty()) {
-            let pick = MenuPick::Chains(owner);
-            entries.insert(0, MenuEntry::new(pick, CHAINS_ENTRY.into(), false));
         }
         if entries.is_empty() {
             return None;
@@ -1393,10 +1380,10 @@ impl FullMixerView {
                         ))
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.menu = None;
-                                this.emit_mixer(owner.remove(slot), cx);
+                                this.emit_mixer(owner.context(slot, e.position), cx);
                                 cx.notify();
                             }),
                         );
@@ -1417,7 +1404,15 @@ impl FullMixerView {
                         .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                             this.open_menu(owner.menu(slot), e.position(), cx);
                         }))
-                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.menu = None;
+                                this.emit_mixer(owner.context(slot, e.position), cx);
+                                cx.notify();
+                            }),
+                        );
                     self.fx_zone(item, drop_target(slot), false, cx)
                         .into_any_element()
                 }

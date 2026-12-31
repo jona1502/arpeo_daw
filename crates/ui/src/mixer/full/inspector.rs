@@ -328,9 +328,15 @@ impl SlotHost for FullMixerView {
         self.open_insert_menu(track, slot, at, cx);
     }
 
-    fn remove_by_right_click(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>) {
+    fn open_insert_context(
+        &mut self,
+        track: TrackId,
+        slot: usize,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let owner = InsertOwner::Track(track);
-        self.emit_mixer(MixerEvent::RemoveInsert { owner, slot }, cx);
+        self.emit_mixer(MixerEvent::InsertContext { owner, slot, at }, cx);
     }
 
     fn insert_slot_action(
