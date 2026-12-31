@@ -1,7 +1,9 @@
 name: Release
 
-# Baut das Archiv und legt damit einen ENTWURF eines GitHub Release an. Öffentlich wird er erst, wenn
-# ihn jemand auf GitHub veröffentlicht, erst dann entsteht auch der Tag.
+# Schritt "entwurf" baut das Archiv samt Manifest und legt damit einen ENTWURF eines GitHub Release an.
+# Danach signiert packaging/sign-release.sh das Manifest auf dem eigenen Rechner, und Schritt
+# "veroeffentlichen" prüft die Signatur, bevor er den Entwurf freigibt (ADR 0100). Erst dann entsteht
+# der Tag. Liegt in packaging/keys kein Schlüssel, wird ohne Signatur veröffentlicht.
 # Ein Pull Request, der das Paket ändert, baut nur zur Probe.
 
 on:
@@ -10,6 +12,11 @@ on:
       version:
         description: "Version wie in Cargo.toml, zum Beispiel 0.1.0"
         required: true
+      schritt:
+        description: "entwurf baut, veroeffentlichen prüft die Signatur und gibt den Entwurf frei"
+        type: choice
+        options: [entwurf, veroeffentlichen]
+        default: entwurf
   pull_request:
     branches: [main]
     paths:
@@ -30,6 +37,7 @@ env:
 jobs:
   bundle:
     name: bundle
+    if: github.event_name != 'workflow_dispatch' || inputs.schritt == 'entwurf'
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -58,12 +66,18 @@ jobs:
           PREFIX="$PWD/ziel" probe/*/install.sh --remove
           test ! -e ziel/bin/arpeo
           test ! -e ziel/share/mime/packages/arpeo.xml
+      - name: Manifest prüfen
+        run: |
+          archiv=$(echo dist/*.tar.zst)
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          python3 -I packaging/manifest.py check "${archiv%.tar.zst}.manifest.json" "$archiv" "$version"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arpeo-linux
           path: |
             dist/*.tar.zst
             dist/*.sha256
+            dist/*.manifest.json
           if-no-files-found: error
 
   draft:
@@ -73,12 +87,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Für die Bescheinigung, aus welchem Lauf und Commit die Dateien stammen.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arpeo-linux
           path: dist
+      - name: Herkunft bescheinigen
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.zst
+            dist/*.manifest.json
       - name: Entwurf anlegen
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,3 +109,45 @@ jobs:
         run: >-
           gh release create "v$VERSION" dist/* --draft --prerelease --target "$GITHUB_SHA"
           --title "Arpeo $VERSION" --notes-file "packaging/notes/$VERSION.md"
+
+  publish:
+    name: publish
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.schritt == 'veroeffentlichen'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Signatur prüfen und veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          name="arpeo-$VERSION-x86_64-linux"
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
+          [ "$draft" = true ] || { echo "$tag ist kein Entwurf"; exit 1; }
+          shopt -s nullglob
+          keys=(packaging/keys/*.pub)
+          if [ "${#keys[@]}" -eq 0 ]; then
+            echo "::notice::Kein Schlüssel in packaging/keys, $tag wird ohne Signatur veröffentlicht"
+          else
+            sudo apt-get update
+            sudo apt-get install -y minisign
+            mkdir release
+            gh release download "$tag" --dir release --pattern "$name.tar.zst" \
+              --pattern "$name.manifest.json" --pattern "$name.manifest.json.minisig"
+            manifest="release/$name.manifest.json"
+            # Die App nimmt nur Signaturen mit Hash vorab an, ihre zweite Zeile beginnt mit RU.
+            sed -n 2p "$manifest.minisig" | grep -q '^RU'
+            valid=
+            for key in "${keys[@]}"; do
+              if minisign -V -q -p "$key" -m "$manifest" -x "$manifest.minisig"; then valid=1; fi
+            done
+            [ -n "$valid" ] || { echo "Die Signatur passt zu keinem Schlüssel"; exit 1; }
+            python3 -I packaging/manifest.py check "$manifest" "release/$name.tar.zst" "$VERSION"
+          fi
+          gh release edit "$tag" --draft=false
