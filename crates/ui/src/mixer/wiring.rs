@@ -43,7 +43,7 @@ pub enum MixerEdit {
     /// Ein Insert im Stack des Inspektors verschieben.
     Reorder(ReorderSlotEdit),
     /// Ein Insert zu einem anderen Besitzer verschieben oder über einen kopieren.
-    MoveEffect(MoveEffectEdit),
+    MoveEffect(Box<MoveEffectEdit>),
     /// Einsetzen, Entfernen oder Bypass eines Master Inserts.
     Master(SetMasterSlotEdit),
     /// Ausgang einer Spur.
@@ -119,10 +119,10 @@ impl MixerEdit {
                 MixerEdit::Reorder(reorder_edit(project, owner.into(), from, to)?)
             }
             MixerEvent::MoveEffect { from, to } => {
-                MixerEdit::MoveEffect(move_effect_edit(project, key(from), key(to))?)
+                MixerEdit::MoveEffect(Box::new(move_effect_edit(project, key(from), key(to))?))
             }
             MixerEvent::CopyOver { from, to } => {
-                MixerEdit::MoveEffect(copy_over_edit(project, key(from), key(to))?)
+                MixerEdit::MoveEffect(Box::new(copy_over_edit(project, key(from), key(to))?))
             }
             MixerEvent::SendPrePost { track, slot, pre } => {
                 change_send(project, track, slot, |s| s.pre_fader = pre)?
@@ -167,7 +167,7 @@ impl MixerEdit {
             MixerEdit::Color(e) => e,
             MixerEdit::Send(e) => e,
             MixerEdit::Reorder(e) => e,
-            MixerEdit::MoveEffect(e) => e,
+            MixerEdit::MoveEffect(e) => e.as_ref(),
             MixerEdit::Master(e) => e,
             MixerEdit::Output(e) => e,
             MixerEdit::Input(e) => e,
