@@ -1458,8 +1458,13 @@ mod tests {
             header_label("INSERTS", "INS", w, HEADER_SHORT_TITLE_W),
             Some("INS".to_string())
         );
+        // Schmale Spalten der großen Zeile behalten den kurzen Titel.
+        assert_eq!(
+            header_label("INSERTS", "INS", w, 90.0),
+            Some("INS".to_string())
+        );
         // Darunter passt neben dem Umschalter kein Titel mehr, er fällt weg.
-        assert_eq!(header_label("INSERTS", "INS", w, 110.0), None);
+        assert_eq!(header_label("INSERTS", "INS", w, 70.0), None);
     }
 
     #[test]

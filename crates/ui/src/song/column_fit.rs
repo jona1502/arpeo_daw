@@ -126,20 +126,32 @@ pub fn fit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::{INSERTS_W, SENDS_W, TRACK_NAME_W};
+    use crate::design::{INSERTS_W, IO_W, SENDS_W, TRACK_NAME_W};
 
     const NONE: Shown = Shown {
         inserts: false,
         sends: false,
     };
 
-    fn auto(budget: f32, prev: Option<usize>) -> Fit {
-        fit(ColumnWidths::default(), Shown::ALL, NONE, budget, prev)
+    /// Die Wahl der großen Zeile: alle Spalten in ihrer Standardbreite.
+    fn big() -> ColumnWidths {
+        ColumnWidths {
+            io: IO_W,
+            ..ColumnWidths::default()
+        }
     }
 
-    fn widths(f: Fit) -> (f32, f32, f32) {
-        (f.widths.track, f.widths.inserts, f.widths.sends)
+    fn auto(budget: f32, prev: Option<usize>) -> Fit {
+        fit(big(), Shown::ALL, NONE, budget, prev)
     }
+
+    /// TRACK, INSERTS, SENDS, I/O.
+    fn widths(f: Fit) -> (f32, f32, f32, f32) {
+        let w = f.widths;
+        (w.track, w.inserts, w.sends, w.io)
+    }
+
+    const ALL_W: f32 = TRACK_NAME_W + INSERTS_W + SENDS_W + IO_W;
 
     #[test]
     fn the_budget_leaves_half_the_window_to_the_timeline() {
@@ -154,48 +166,48 @@ mod tests {
     fn enough_room_keeps_the_chosen_widths() {
         assert_eq!(
             widths(auto(716.0, None)),
-            (TRACK_NAME_W, INSERTS_W, SENDS_W)
+            (TRACK_NAME_W, INSERTS_W, SENDS_W, IO_W)
         );
     }
 
     #[test]
-    fn sends_get_narrower_before_inserts() {
-        let (t, i, s) = widths(auto(596.0, None));
+    fn io_gets_narrower_first_then_sends_then_inserts() {
+        let w = |budget| widths(auto(budget, None));
+        let io = IO_W - 10.0;
+        assert_eq!(w(ALL_W - 10.0), (TRACK_NAME_W, INSERTS_W, SENDS_W, io));
+        let sends = SENDS_W - (38.0 - (IO_W - NARROW_IO_W));
         assert_eq!(
-            (t, i, s),
-            (TRACK_NAME_W, INSERTS_W, 596.0 - TRACK_NAME_W - INSERTS_W)
+            w(ALL_W - 38.0),
+            (TRACK_NAME_W, INSERTS_W, sends, NARROW_IO_W)
         );
-        let (t, i, s) = widths(auto(500.0, None));
-        assert_eq!((t, i, s), (TRACK_NAME_W, 151.0, MIN_SENDS_W));
+        let narrow = TRACK_NAME_W + NARROW_INSERTS_W + NARROW_SENDS_W + NARROW_IO_W;
+        assert_eq!(
+            w(narrow),
+            (TRACK_NAME_W, NARROW_INSERTS_W, NARROW_SENDS_W, NARROW_IO_W)
+        );
     }
 
     #[test]
-    fn then_compact_then_hidden_sends_first() {
-        assert_eq!(
-            widths(auto(430.0, None)),
-            (TRACK_NAME_W, INSERTS_W.min(115.0), COMPACT_COL_W)
-        );
-        assert_eq!(
-            widths(auto(396.0, None)),
-            (TRACK_NAME_W, COMPACT_COL_W, COMPACT_COL_W)
-        );
-        assert_eq!(
-            widths(auto(376.0, None)),
-            (TRACK_NAME_W, COMPACT_COL_W, 0.0)
-        );
-        assert_eq!(widths(auto(300.0, None)), (TRACK_NAME_W, 0.0, 0.0));
-        assert_eq!(widths(auto(100.0, None)), (MIN_TRACK_W, 0.0, 0.0));
+    fn then_io_closes_then_sends_then_inserts() {
+        let w = |budget| widths(auto(budget, None));
+        // Ohne I/O haben die anderen wieder ihre volle Breite.
+        assert_eq!(w(500.0), (TRACK_NAME_W, INSERTS_W, SENDS_W, 0.0));
+        // 1280 px mit offenem Browser: die Inserts bleiben.
+        assert_eq!(w(396.0), (TRACK_NAME_W, INSERTS_W, 0.0, 0.0));
+        assert_eq!(w(340.0), (TRACK_NAME_W, 101.0, 0.0, 0.0));
+        assert_eq!(w(300.0), (TRACK_NAME_W, 0.0, 0.0, 0.0));
+        assert_eq!(w(100.0), (MIN_TRACK_W, 0.0, 0.0, 0.0));
     }
 
     #[test]
     fn a_column_comes_back_only_with_some_spare_room() {
-        let need = TRACK_NAME_W + 2.0 * COMPACT_COL_W;
+        let need = TRACK_NAME_W + NARROW_INSERTS_W + NARROW_SENDS_W;
         let hidden = auto(need - 1.0, None);
         assert_eq!(hidden.widths.sends, 0.0);
         let still = auto(need + 1.0, Some(hidden.step));
         assert_eq!(still.widths.sends, 0.0);
         let back = auto(need + HYSTERESIS, Some(still.step));
-        assert_eq!(back.widths.sends, COMPACT_COL_W);
+        assert!(back.widths.sends >= NARROW_SENDS_W);
         // Und geht erst wieder, wenn es wirklich nicht mehr passt.
         assert_eq!(auto(need, Some(back.step)).step, back.step);
         // Dieselbe Eingabe mit der eigenen Stufe ändert nichts.
@@ -208,8 +220,11 @@ mod tests {
             inserts: false,
             sends: true,
         };
-        let f = fit(ColumnWidths::default(), Shown::ALL, forced, 300.0, None);
-        assert_eq!(widths(f), (300.0 - MIN_SENDS_W, 0.0, MIN_SENDS_W));
+        let f = fit(big(), Shown::ALL, forced, 300.0, None);
+        assert_eq!(
+            widths(f),
+            (300.0 - NARROW_SENDS_W, 0.0, NARROW_SENDS_W, 0.0)
+        );
     }
 
     #[test]
@@ -218,7 +233,10 @@ mod tests {
             inserts: false,
             sends: true,
         };
-        let f = fit(ColumnWidths::default(), wanted, NONE, 2000.0, None);
-        assert_eq!(widths(f), (TRACK_NAME_W, 0.0, SENDS_W));
+        let f = fit(big(), wanted, NONE, 2000.0, None);
+        assert_eq!(widths(f), (TRACK_NAME_W, 0.0, SENDS_W, IO_W));
+        // Ohne I/O (Seitenleiste) bleibt es auch mit viel Platz weg.
+        let f = fit(ColumnWidths::default(), Shown::ALL, NONE, 2000.0, None);
+        assert_eq!(f.widths.io, 0.0);
     }
 }
