@@ -167,6 +167,9 @@ impl SongPage {
             cx.emit(SongEvent::OneSided(sided));
         }
         self.project_edited(cx);
+        // Ausgewichene Aufnahmen liegen auf einer Unterspur, sie soll zu sehen sein.
+        let moved: Vec<TrackId> = dodged.iter().map(|&(_, to)| to).collect();
+        self.show_layers(&moved, cx);
     }
 
     /// Macht aus den Dateien Takes (Loop Aufnahme, ADR 0038) oder Clips. `Ok` mit dem noch nicht

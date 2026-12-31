@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::pages::song::Landing as LayerLanding;
+use crate::song::layer_view::recording_status;
 use crate::song::record_layers::{LayerTake, Spot};
 
 /// Eine Aufnahme, deren Datei noch aussteht.
@@ -48,9 +49,23 @@ impl Shell {
     pub(super) fn keep_layers(&mut self, take: Option<LayerTake>, cx: &mut Context<Self>) {
         let epoch = self.song_page.read(cx).epoch();
         if let Some(take) = take {
+            self.show_layers(&take, cx);
             let step = (!take.is_empty()).then(|| self.state.record_open(take.step()));
             self.layer_takes.push_back(Pending { epoch, take, step });
         }
+    }
+
+    /// Nimmt die Aufnahme auf Unterspuren auf, liegen ihre Zeilen gleich sichtbar da und die
+    /// Statuszeile nennt sie.
+    fn show_layers(&mut self, take: &LayerTake, cx: &mut Context<Self>) {
+        let project = self.song_page.read(cx).project();
+        let targets = take.targets(project);
+        let Some(text) = recording_status(project, &targets) else {
+            return;
+        };
+        self.song_page
+            .update(cx, |page, cx| page.show_layers(&targets, cx));
+        self.status = Some((text.into(), Instant::now()));
     }
 
     /// Die älteste Aufnahme, deren Datei noch ausstand. `None` auch nach einem anderen Projekt.

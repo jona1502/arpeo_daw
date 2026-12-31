@@ -35,6 +35,21 @@ impl SongPage {
         take
     }
 
+    /// Zeigt die Unterspuren unter `tracks`: ihre Familien klappen auf, die erste rückt ins
+    /// Bild.
+    pub(crate) fn show_layers(&mut self, tracks: &[TrackId], cx: &mut Context<Self>) {
+        let layers: Vec<(TrackId, TrackId)> = tracks
+            .iter()
+            .filter_map(|&id| Some((id, self.project.track(id)?.parent?)))
+            .collect();
+        for &(_, main) in &layers {
+            self.unfold_layers(main, cx);
+        }
+        if let Some(&(first, _)) = layers.first() {
+            self.reveal_track(first, cx);
+        }
+    }
+
     /// Es wurde nichts aufgenommen: nimmt zurück, was [`SongPage::prepare_layer_take`] tat. `step`
     /// ist der offene Schritt dazu.
     pub(crate) fn abort_layer_take(&mut self, take: &LayerTake, step: u64, cx: &mut Context<Self>) {

@@ -96,7 +96,12 @@ fn a_layer_sits_indented_and_lower_under_its_main_track(cx: &mut TestAppContext)
     assert!(!has(cx, "insert-plus-1-0"));
     assert!(!has(cx, "send-add-1-0"));
     assert!(!has(cx, "io-output-1"));
-    for id in ["io-input-1", "io-vol-1", "io-pan-1", "track-volume-1"] {
+    for id in [
+        "io-input-1",
+        "io-vol-1",
+        "io-pan-1",
+        "SongPage:TrackVolume(TrackId(1))",
+    ] {
         assert!(has(cx, id), "{id}");
     }
 }
@@ -153,7 +158,7 @@ fn nothing_overlaps_in_a_layer_row_at_1280(cx: &mut TestAppContext) {
         "track-monitor-1",
         "track-solo-1",
         "track-mute-1",
-        "track-volume-1",
+        "SongPage:TrackVolume(TrackId(1))",
         "track-meter-1",
     ]
     .map(str::to_owned);

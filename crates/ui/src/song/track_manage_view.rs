@@ -146,6 +146,7 @@ pub fn swatch(track: &Track, cx: &mut Context<SongPage>) -> Stateful<Div> {
     let id = track.id;
     div()
         .id(format!("track-swatch-{}", id.0))
+        .debug_selector(move || format!("track-swatch-{}", id.0))
         .flex_none()
         .size(px(TRACK_SWATCH))
         .rounded(px(CHIP_RADIUS))
