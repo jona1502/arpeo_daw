@@ -117,6 +117,7 @@ mod freeze;
 mod lanes;
 mod master;
 mod midi;
+mod normalize;
 mod pads;
 mod project;
 mod sample;

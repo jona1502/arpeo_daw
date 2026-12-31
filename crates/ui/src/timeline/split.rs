@@ -373,6 +373,7 @@ mod tests {
                 SplitAtPlayhead,
                 SplitAtMouse,
                 ResetGain,
+                Normalize,
                 DetectTempo,
                 AlignToBeat,
                 StretchToTempo,
@@ -387,6 +388,7 @@ mod tests {
                 Copy,
                 Duplicate,
                 ResetGain,
+                Normalize,
                 DetectTempo,
                 AlignToBeat,
                 StretchToTempo,
@@ -423,6 +425,15 @@ mod tests {
         };
         assert!(!at(&p, 11).contains(&ClipMenuItem::ResetGain), "0 dB");
         assert_eq!(ClipMenuItem::ResetGain.label(), "Clip Gain zurücksetzen");
+    }
+
+    #[test]
+    fn normalize_is_offered_for_audio_clips_only() {
+        let p = project();
+        let at = |id: u32| menu_items(&p, ClipId(id), Tick(0), Tick(0));
+        assert!(at(10).contains(&ClipMenuItem::Normalize));
+        assert!(!at(20).contains(&ClipMenuItem::Normalize), "MIDI");
+        assert_eq!(ClipMenuItem::Normalize.label(), "Normalisieren");
     }
 
     #[test]

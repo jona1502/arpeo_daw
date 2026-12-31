@@ -267,3 +267,41 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod peak_tests {
+    use super::*;
+    use hound::{SampleFormat, WavSpec, WavWriter};
+
+    /// WAV mit 1 kHz Abtastrate, 3 s: Pegel 0,1, in der zweiten Sekunde eine Spitze von -0,8.
+    fn wav() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("arpeo-peak-{}.wav", std::process::id()));
+        let spec = WavSpec {
+            channels: 2,
+            sample_rate: 1000,
+            bits_per_sample: 32,
+            sample_format: SampleFormat::Float,
+        };
+        let mut w = WavWriter::create(&path, spec).unwrap();
+        for i in 0..3000 {
+            w.write_sample(0.1f32).unwrap();
+            w.write_sample(if i == 1500 { -0.8f32 } else { 0.1 })
+                .unwrap();
+        }
+        w.finalize().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_peak_comes_from_the_samples_of_the_span_only() {
+        let path = wav();
+        let peak = |from, to| AnyProbe.peak(&path, from, to).unwrap();
+        assert!((peak(0.0, 3.0) - 0.8).abs() < 1e-6);
+        assert!((peak(0.0, 1.5) - 0.1).abs() < 1e-6);
+        assert!((peak(1.5, 1.6) - 0.8).abs() < 1e-6);
+        // Hinter dem Ende der Datei: nichts.
+        assert_eq!(peak(5.0, 6.0), 0.0);
+        let _ = std::fs::remove_file(&path);
+        assert!(AnyProbe.peak(&path, 0.0, 1.0).is_err());
+    }
+}
