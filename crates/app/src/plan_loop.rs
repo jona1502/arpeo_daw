@@ -3,7 +3,7 @@
 //! Schleifen nichts.
 //!
 //! An den Nähten zwischen zwei Durchläufen bekommt Audio eine kurze Entklickung
-//! ([`in_pass`]), an den Rändern des Clips nicht, dort gelten nur seine Blenden.
+//! (`in_pass`), an den Rändern des Clips nicht, dort gelten nur seine Blenden.
 
 use rustdaw_engine::RegionFade;
 use rustdaw_model::{Clip, Note, Tick};
