@@ -9,7 +9,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use rustdaw_model::{Clip, ClipContent, Note, Rgb, Track, TrackId, TrackKind};
 
 use super::*;
-use crate::link::{Landing, Recorded, RecordingLink};
+use crate::link::{Landing, LiveMsg, Recorded, RecordingLink};
 use crate::mock::demo_rows;
 use crate::song::import::{AudioInfo, AudioProbe, ProbeError};
 
@@ -168,6 +168,7 @@ fn notes_of_the_typing_keyboard_are_recorded_too(cx: &mut TestAppContext) {
     let key = |velocity| PianoRollEvent::LiveNote {
         pitch: 64,
         velocity,
+        at: Instant::now(),
     };
     shell.update(cx, |shell, cx| {
         shell.toggle_recording(cx);
@@ -377,5 +378,110 @@ fn resampling_the_master_takes_the_midi_along(cx: &mut TestAppContext) {
         midi(shell, &probe, 60, 90, cx);
         shell.stop(cx);
         assert_eq!(clips(shell, KEYS, cx).len(), 1);
+    });
+}
+
+#[gpui::test]
+fn live_notes_sound_on_every_armed_midi_track(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true, false);
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| {
+                let mut track = Track::new(TrackId(3), "Pad", Rgb(7, 8, 9), TrackKind::Midi);
+                track.rec_arm = true;
+                p.tracks.push(track);
+            });
+        });
+        shell.tick(cx);
+        assert_eq!(probe.targets().last(), Some(&vec![0, 2]), "MIDI Eingang");
+        shell.apply_piano(
+            &PianoRollEvent::LiveNote {
+                pitch: 60,
+                velocity: 90,
+                at: Instant::now(),
+            },
+            cx,
+        );
+        let played: Vec<usize> = probe
+            .live()
+            .iter()
+            .filter_map(|m| match m {
+                LiveMsg::On { track, .. } => Some(*track),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(played, [0, 2]);
+    });
+}
+
+/// Start der ersten Note im einzigen Clip der Keys Spur, absolut.
+fn first_start(shell: &Shell, cx: &App) -> u64 {
+    let recorded = clips(shell, KEYS, cx);
+    assert_eq!(recorded.len(), 1);
+    recorded[0].start.0 + notes(&recorded[0])[0].start.0
+}
+
+/// So weit darf eine Note von der Position beim Anschlag abweichen (rund 45 ms). Weit unter den
+/// 100 ms (192 Ticks) bis zum Abholen und genug Luft für einen ausgelasteten Rechner.
+fn near(tick: u64, wanted: u64) -> bool {
+    tick.abs_diff(wanted) <= 90
+}
+
+#[gpui::test]
+fn a_note_lands_where_it_was_struck_not_where_it_was_fetched(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true, false);
+    shell.update(cx, |shell, cx| {
+        shell.toggle_recording(cx);
+        position(shell, &probe, 1920, cx);
+        probe.push_played_at(60, 90, Instant::now());
+        // Die Oberfläche holt die Note erst 100 ms später ab (192 Ticks).
+        std::thread::sleep(Duration::from_millis(100));
+        shell.tick(cx);
+        position(shell, &probe, 2880, cx);
+        midi(shell, &probe, 60, 0, cx);
+        shell.stop(cx);
+        let start = first_start(shell, cx);
+        assert!(near(start, 1920), "{start}");
+    });
+}
+
+#[gpui::test]
+fn the_typing_keyboard_brings_its_own_time(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true, false);
+    shell.update(cx, |shell, cx| {
+        shell.toggle_recording(cx);
+        position(shell, &probe, 1920, cx);
+        let struck = Instant::now();
+        std::thread::sleep(Duration::from_millis(100));
+        let key = |velocity, at| PianoRollEvent::LiveNote {
+            pitch: 64,
+            velocity,
+            at,
+        };
+        shell.apply_piano(&key(100, struck), cx);
+        position(shell, &probe, 2880, cx);
+        shell.apply_piano(&key(0, Instant::now()), cx);
+        shell.stop(cx);
+        let start = first_start(shell, cx);
+        assert!(near(start, 1920), "{start}");
+    });
+}
+
+#[gpui::test]
+fn capture_midi_uses_the_time_of_the_stroke(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, false, false);
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.select_track(Some(KEYS), cx);
+        });
+        shell.tick(cx);
+        position(shell, &probe, 1920, cx);
+        probe.push_played_at(60, 90, Instant::now());
+        std::thread::sleep(Duration::from_millis(100));
+        shell.tick(cx);
+        midi(shell, &probe, 60, 0, cx);
+        shell.capture_midi(cx);
+        let start = first_start(shell, cx);
+        assert!(near(start, 1920), "{start}");
     });
 }

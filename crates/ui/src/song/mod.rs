@@ -42,6 +42,7 @@ pub mod page_logic;
 pub mod peak_levels;
 pub mod playhead;
 pub mod plugin_choice;
+pub mod position_trail;
 pub mod publish;
 pub mod record_place;
 pub mod record_status;
