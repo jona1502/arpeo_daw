@@ -855,6 +855,8 @@ mod count_in;
 #[cfg(test)]
 mod count_in_tests;
 #[cfg(test)]
+mod dialog_tests;
+#[cfg(test)]
 mod echo_tests;
 mod export;
 #[cfg(test)]
@@ -869,6 +871,9 @@ mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
+mod menu_escape;
+#[cfg(test)]
+mod menu_escape_tests;
 mod midi;
 pub(crate) mod midi_learn;
 mod midi_take;
@@ -1039,6 +1044,8 @@ pub struct Shell {
     /// Wo die Oberfläche Einstellungen merkt (die Antwort auf "BPM automatisch erkennen?").
     prefs: Rc<dyn Preferences>,
     /// Das offene Fenster "BPM automatisch erkennen?" samt Abo, `None` wenn geschlossen.
+    /// Escape für die Aufklappmenüs (siehe `menu_escape`).
+    menu_escape: Option<Subscription>,
     bpm_dialog: Option<(Entity<BpmDialog>, Subscription)>,
     /// Das Tempo wird gerade in der Transportleiste eingetippt.
     bpm_entry: Option<bpm_entry::BpmEntry>,
@@ -1415,6 +1422,7 @@ impl Shell {
             shortcuts_requested: false,
             prefs: Rc::new(MemoryPreferences::default()),
             bpm_dialog: None,
+            menu_escape: None,
             bpm_entry: None,
             own_tempo: None,
             bpm_request: None,
@@ -4300,6 +4308,8 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
+        crate::dialog::use_theme(t, cx);
+        self.watch_menu_escape(window, cx);
         self.finish_hidden_mixer_rename(cx);
         self.rescue_orphaned_focus(window, cx);
         if self.audio_settings.take_open_request() && self.audio_settings.view().is_none() {
@@ -4315,7 +4325,10 @@ impl Render for Shell {
         if let Some(request) = self.stretch_request.take() {
             self.open_stretch_dialog(request, window, cx);
         }
-        if let Some(paths) = self.bpm_request.take() {
+        // Unter einer Rückfrage ginge das Fenster auf und bekäme ihren Fokus nicht zurück.
+        if !window.has_active_prompt()
+            && let Some(paths) = self.bpm_request.take()
+        {
             self.open_bpm_dialog(paths, window, cx);
         }
         self.run_file_requests(window, cx);
