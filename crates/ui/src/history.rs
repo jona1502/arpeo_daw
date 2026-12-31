@@ -1965,6 +1965,7 @@ mod tests {
         h.push(crate::song::track_ops::DeleteTrackEdit {
             index: 0,
             track: with_clips.clone(),
+            layers: Vec::new(),
             rerouted: Vec::new(),
         });
         assert_eq!(asset_ids(&h.referenced_assets()), vec![3, 4]);

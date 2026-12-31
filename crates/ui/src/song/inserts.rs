@@ -477,7 +477,8 @@ pub fn insert_edit(
     effect: impl Into<Slot>,
 ) -> Option<SetSlotEdit> {
     let t = project.track(track)?;
-    if !matches!(t.inserts.get(slot)?, Slot::Empty) {
+    // Eine Unterspur läuft durch die Kette ihrer Hauptspur (ADR 0096).
+    if t.parent.is_some() || !matches!(t.inserts.get(slot)?, Slot::Empty) {
         return None;
     }
     let new = effect.into();

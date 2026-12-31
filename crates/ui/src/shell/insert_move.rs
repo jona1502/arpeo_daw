@@ -133,12 +133,8 @@ impl Shell {
 
     /// Die eingebauten Effekte einer duplizierten Spur bekommen die Werte des Originals.
     pub(super) fn fill_duplicate(&mut self, copy: &DuplicateTrackEdit, cx: &mut Context<Self>) {
-        // Die Kopie steht direkt hinter dem Original.
-        let tracks = &self.song_page.read(cx).project().tracks;
-        let Some(original) = copy.index.checked_sub(1).and_then(|i| tracks.get(i)) else {
-            return;
-        };
-        let original = InsertOwner::Track(original.id);
+        // Unterspuren haben keine Effekte, es zählt nur die Spur selbst.
+        let original = InsertOwner::Track(copy.source);
         for slot in 0..INSERT_SLOTS {
             if let Some((_, kind)) = self.effect_at((original, slot), cx) {
                 let state = InsertState {

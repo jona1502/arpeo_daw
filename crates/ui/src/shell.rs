@@ -113,6 +113,7 @@ use crate::shortcuts_view::{ShortcutsEvent, ShortcutsOverlay};
 use crate::song::align::{TempoAlignEdit, align_status, differing_tempi};
 use crate::song::chord_import::ImportGrid;
 use crate::song::clip_load::{ClipLoadFeed, ClipLoadPort, PlayWait, play_ready};
+use crate::song::families;
 use crate::song::import::{Anchor, AudioProbe, DropTarget, armed_audio_tracks};
 use crate::song::inserts::{self, InsertEdit, SetSlotEdit};
 use crate::song::midi_files::ImportMidiEdit;
@@ -3293,6 +3294,10 @@ impl Shell {
         }
         if let MixerEvent::ToggleMonitor { track } = *event {
             self.toggle_monitor(track, cx);
+            return;
+        }
+        if let Some(why) = families::refusal(self.song_page.read(cx).project(), event) {
+            self.say(why, cx);
             return;
         }
         if let MixerEvent::InputMenu { track, at } = *event {

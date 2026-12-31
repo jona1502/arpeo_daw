@@ -52,7 +52,10 @@ pub struct MoveEffectEdit {
 /// Ob der Effekt `slot` bei `owner` spielen darf: ein Instrument nur auf einer MIDI Spur.
 pub fn accepts(project: &Project, owner: InsertOwner, slot: &Slot) -> bool {
     match owner {
-        InsertOwner::Track(id) => project.track(id).is_some_and(|t| fits(t, slot)),
+        // Eine Unterspur hat keine eigenen Effekte (ADR 0096).
+        InsertOwner::Track(id) => project
+            .track(id)
+            .is_some_and(|t| t.parent.is_none() && fits(t, slot)),
         InsertOwner::Master => !slot.external().is_some_and(|p| p.instrument),
     }
 }

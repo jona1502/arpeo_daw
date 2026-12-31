@@ -3,7 +3,36 @@
 
 use rustdaw_model::{Project, Rgb, Track, TrackId};
 
+use crate::fxdrop::FxOwner;
 use crate::history::insert_track_in_order;
+use crate::mixer::view::MixerEvent;
+
+/// Warum ein Effekt nicht auf eine Unterspur geht.
+pub const LAYER_NO_EFFECT: &str = "Unterspur: Effekte liegen auf der Hauptspur";
+
+/// Warum eine Unterspur keinen Send bekommt.
+pub const LAYER_NO_SEND: &str = "Unterspur: Sends liegen auf der Hauptspur";
+
+/// Ob die Spur eine Unterspur ist.
+#[must_use]
+pub fn is_layer(project: &Project, track: TrackId) -> bool {
+    project.track(track).is_some_and(|t| t.parent.is_some())
+}
+
+/// Warum `event` an einer Unterspur nichts ändert, `None`, wenn es geht.
+#[must_use]
+pub fn refusal(project: &Project, event: &MixerEvent) -> Option<&'static str> {
+    let layer = |id| is_layer(project, id);
+    let owner = |owner| matches!(owner, FxOwner::Track(id) if layer(id));
+    match *event {
+        MixerEvent::Insert { track, .. } if layer(track) => Some(LAYER_NO_EFFECT),
+        MixerEvent::MoveEffect { to, .. } | MixerEvent::CopyOver { to, .. } if owner(to.0) => {
+            Some(LAYER_NO_EFFECT)
+        }
+        MixerEvent::AddSend { track, .. } if layer(track) => Some(LAYER_NO_SEND),
+        _ => None,
+    }
+}
 
 /// Der Platz in `Project::tracks` hinter der ganzen Familie von `track`, `None` ohne die Spur.
 #[must_use]
@@ -61,3 +90,7 @@ pub fn lighter(Rgb(r, g, b): Rgb) -> Rgb {
     let up = |c: u8| c + (u8::MAX - c) / 4;
     Rgb(up(r), up(g), up(b))
 }
+
+#[cfg(test)]
+#[path = "families_tests.rs"]
+mod tests;
