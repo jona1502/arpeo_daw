@@ -275,6 +275,7 @@ pub fn run_with_detector(
             chains: Arc::new(fx_presets::MemoryStore::default()),
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
+            updater: Arc::new(update::NoUpdater),
         },
     );
 }
@@ -329,6 +330,8 @@ pub struct Ports {
     pub file_search: Arc<dyn relink::FileSearch>,
     /// Projekte, die von außen geöffnet werden sollen (ADR 0099).
     pub open_requests: persist::OpenRequests,
+    /// Suche, Download und Neustart für Updates (siehe [`update::Updater`]).
+    pub updater: Arc<dyn update::Updater>,
 }
 
 impl Default for Ports {
@@ -358,6 +361,7 @@ impl Default for Ports {
             chains: Arc::new(fx_presets::MemoryStore::default()),
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
+            updater: Arc::new(update::NoUpdater),
         }
     }
 }
@@ -393,6 +397,7 @@ pub fn run_with_ports(
         store,
         file_search,
         open_requests,
+        updater,
     } = ports;
     application()
         .with_assets(assets::Assets)
@@ -441,6 +446,7 @@ pub fn run_with_ports(
                         shell.set_chain_store(chains);
                         shell.set_project_store(store);
                         shell.set_file_search(file_search);
+                        shell.set_updater(updater, cx);
                         shell
                     });
                     shell.update(cx, |shell, cx| {

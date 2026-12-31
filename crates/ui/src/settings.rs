@@ -43,6 +43,8 @@ pub struct Settings {
     pub insert_slots_all: bool,
     /// Die Spurliste zeigt alle Send Plätze A bis J.
     pub send_slots_all: bool,
+    /// Beim Start nach Updates suchen.
+    pub update_check: bool,
 }
 
 /// Eine Änderung im Fenster.
@@ -78,6 +80,8 @@ pub enum Change {
     InsertSlotsAll(bool),
     /// Send Plätze der Spurliste: A-J (`true`) oder A-E.
     SendSlotsAll(bool),
+    /// Beim Start nach Updates suchen, ein oder aus.
+    UpdateCheck(bool),
 }
 
 /// Name einer Akzentfarbe in der Auswahl.
@@ -119,6 +123,7 @@ impl Settings {
             plugin_dirs: prefs.plugin_dirs(),
             insert_slots_all: prefs.track_view().inserts_all,
             send_slots_all: prefs.track_view().sends_all,
+            update_check: prefs.update_check() == Some(true),
         }
     }
 
@@ -194,6 +199,10 @@ impl Settings {
                     ..prefs.track_view()
                 });
             }
+            Change::UpdateCheck(on) if *on != self.update_check => {
+                self.update_check = *on;
+                prefs.set_update_check(*on);
+            }
             _ => return false,
         }
         true
@@ -252,6 +261,18 @@ mod tests {
         assert_eq!(s.bpm_answer, None);
         assert!(s.favorites.is_empty());
         assert_eq!(s.accent, Accent::Orange);
+    }
+
+    #[test]
+    fn the_update_search_is_off_until_it_is_switched_on() {
+        let prefs = MemoryPreferences::default();
+        let mut s = Settings::load(&prefs);
+        assert!(!s.update_check);
+        assert!(!s.apply(&Change::UpdateCheck(false), &prefs));
+        assert_eq!(prefs.update_check(), None, "noch nicht gefragt");
+        assert!(s.apply(&Change::UpdateCheck(true), &prefs));
+        assert_eq!(prefs.update_check(), Some(true));
+        assert_eq!(Settings::load(&prefs), s);
     }
 
     #[test]

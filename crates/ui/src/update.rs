@@ -362,6 +362,11 @@ impl UpdateFlow {
         &self.phase
     }
 
+    /// Ob die laufende Suche vom Nutzer verlangt ist.
+    pub fn check_is_manual(&self) -> bool {
+        self.check == Some(true)
+    }
+
     /// Ob eine Suche läuft.
     pub fn checking(&self) -> bool {
         self.check.is_some()

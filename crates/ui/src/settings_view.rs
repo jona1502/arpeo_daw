@@ -25,6 +25,7 @@ use crate::settings::{
     slot_choice_label, theme_label,
 };
 use crate::theme::{Accent, Color, Theme, ThemeMode};
+use crate::update::Mode;
 
 /// Breite des Fensters in Pixeln.
 const WINDOW_W: f32 = 540.0;
@@ -48,6 +49,17 @@ pub enum SettingsEvent {
     Changed(Change),
     /// Der Knopf "Audio Einstellungen öffnen" wurde gedrückt.
     OpenAudio,
+    /// Der Knopf "Nach Updates suchen" wurde gedrückt.
+    CheckUpdates,
+}
+
+/// Was der Bereich "Updates" zeigt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateInfo {
+    /// Aktiv oder über den Paketmanager.
+    pub mode: Mode,
+    /// Die laufende Version.
+    pub version: String,
 }
 
 /// Das Fenster: die Werte, der Speicher und das Theme.
@@ -55,6 +67,8 @@ pub struct SettingsWindow {
     settings: Settings,
     prefs: Rc<dyn Preferences>,
     plugins: PluginSettings,
+    /// Ohne aktiven Updater `None`, dann fehlt der Bereich.
+    updates: Option<UpdateInfo>,
     /// Ob schon ein Timer auf das Ergebnis des Scans wartet.
     polling: bool,
     theme: Theme,
@@ -73,10 +87,22 @@ impl SettingsWindow {
             settings: Settings::load(&*prefs),
             prefs,
             plugins: PluginSettings::new(plugins),
+            updates: None,
             polling: false,
             theme,
             focus: cx.focus_handle(),
         }
+    }
+
+    /// Zeigt den Bereich "Updates".
+    pub fn with_updates(mut self, updates: Option<UpdateInfo>) -> Self {
+        self.updates = updates;
+        self
+    }
+
+    /// Was der Bereich "Updates" zeigt.
+    pub fn update_info(&self) -> Option<&UpdateInfo> {
+        self.updates.as_ref()
     }
 
     /// Scannt neu und wartet auf das Ergebnis, ohne zu blockieren.
@@ -681,6 +707,42 @@ impl Render for SettingsWindow {
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::OpenAudio))),
                 ),
             );
+
+        let rows = rows.children(self.updates.as_ref().map(|info| {
+            let mut body = div().flex().flex_col().child(section("Updates", &t));
+            if info.mode == Mode::Active {
+                body = body
+                    .child(
+                        check_line(
+                            "settings-update-check",
+                            "Beim Start nach Updates suchen",
+                            s.update_check,
+                            &t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let on = !this.settings.update_check;
+                            this.change(Change::UpdateCheck(on), cx)
+                        })),
+                    )
+                    .child(
+                        list_row(&t)
+                            .py(px(6.0))
+                            .child(
+                                chip("settings-update-now", "Nach Updates suchen", false, &t)
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(SettingsEvent::CheckUpdates)
+                                    })),
+                            )
+                            .child(format!("Version {}", info.version)),
+                    );
+            } else {
+                body = body.child(list_row(&t).py(px(6.0)).child(format!(
+                    "Version {} · Updates kommen über den Paketmanager (pacman).",
+                    info.version
+                )));
+            }
+            body
+        }));
 
         // Die Zeilen liegen in einer eigenen Spalte: direkt in der begrenzten Fläche würde Flex
         // sie stauchen, statt dass die Fläche scrollt.

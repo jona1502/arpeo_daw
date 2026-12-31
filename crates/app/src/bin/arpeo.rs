@@ -369,6 +369,8 @@ fn main() {
             chains,
             file_search: Arc::new(FsFileSearch::default()),
             open_requests,
+            // Noch nicht angebunden, bis dahin sind Updates aus.
+            updater: Arc::new(rustdaw_ui::update::NoUpdater),
         },
     );
 }

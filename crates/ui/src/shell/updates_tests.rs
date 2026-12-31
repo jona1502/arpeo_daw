@@ -7,7 +7,9 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext, px, size};
 
 use super::beat_timeline_tests::open_demo;
 use super::*;
-use crate::commands::{TRACK_ADD_AUDIO, TRANSPORT_PLAY, TRANSPORT_STOP, UPDATE_CHECK};
+use crate::commands::{
+    SETTINGS_OPEN, TRACK_ADD_AUDIO, TRANSPORT_PLAY, TRANSPORT_STOP, UPDATE_CHECK,
+};
 use crate::layout_tests::{SMALLEST, assert_inside, bounds, window};
 use crate::update::mock::MockUpdater;
 use crate::update::{Mode, Phase, UpdateError};
@@ -32,7 +34,6 @@ fn with(
     consent: Option<bool>,
     cx: &mut TestAppContext,
 ) -> (Entity<Shell>, Arc<MockUpdater>, &mut VisualTestContext) {
-    cx.update(crate::dialog::install);
     let port = Arc::new(port);
     let (shell, cx) = open_demo(cx);
     cx.simulate_resize(size(px(1280.0), px(720.0)));
@@ -128,7 +129,6 @@ fn no_stops_every_automatic_request(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_question_waits_for_playback_and_recording(cx: &mut TestAppContext) {
-    cx.update(crate::dialog::install);
     let port = Arc::new(MockUpdater::default());
     let (shell, cx) = open_demo(cx);
     shell.update(cx, |shell, cx| shell.run_command(TRANSPORT_PLAY, cx));
@@ -149,7 +149,6 @@ fn the_question_waits_for_playback_and_recording(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_automatic_check_runs_at_most_once_a_day(cx: &mut TestAppContext) {
-    cx.update(crate::dialog::install);
     let recent = Arc::new(MockUpdater::default());
     let (shell, cx) = open_demo(cx);
     shell.update(cx, |shell, cx| {
@@ -183,12 +182,16 @@ fn a_manual_check_reports_up_to_date_and_errors(cx: &mut TestAppContext) {
     cx.simulate_prompt_answer("OK");
     *port.check.lock().unwrap() = Err(UpdateError::Offline);
     manual(&shell, cx);
-    assert!(prompt(cx).expect("Meldung").1.contains("Internetverbindung"));
+    assert!(
+        prompt(cx)
+            .expect("Meldung")
+            .1
+            .contains("Internetverbindung")
+    );
 }
 
 #[gpui::test]
 fn a_bad_signature_warns_even_on_the_automatic_check_after_playback(cx: &mut TestAppContext) {
-    cx.update(crate::dialog::install);
     let port = Arc::new(MockUpdater::default());
     *port.check.lock().unwrap() = Err(UpdateError::Signature);
     let (shell, cx) = open_demo(cx);
@@ -258,7 +261,8 @@ fn escape_closes_the_dialog_and_space_does_not_play_behind_it(cx: &mut TestAppCo
     manual(&shell, cx);
     assert!(cx.debug_bounds("update-dialog").is_some());
     cx.simulate_keystrokes("space");
-    assert!(!shell.read_with(cx, |s, _| s.state.transport.playing || s.state.play_waiting()));
+    assert!(!shell.read_with(cx, |s, _| s.state.transport.playing
+        || s.state.play_waiting()));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(cx.debug_bounds("update-dialog").is_none());
@@ -297,7 +301,8 @@ fn downloading_shows_progress_and_ends_with_restart(cx: &mut TestAppContext) {
     assert!(matches!(phase(&shell, cx), Phase::Ready { .. }));
     assert_eq!(port.calls(), ["check", "download"]);
     click(cx, "update-mark");
-    assert_inside(cx, "update-restart", window(cx));
+    let all = window(cx);
+    assert_inside(cx, "update-restart", all);
 }
 
 #[gpui::test]
@@ -364,10 +369,7 @@ fn restart_installs_and_restarts_an_untouched_project(cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| shell.reset_saved_state(cx));
     ready(&shell, cx);
     click(cx, "update-restart");
-    assert_eq!(
-        port.calls(),
-        ["check", "download", "install", "restart "]
-    );
+    assert_eq!(port.calls(), ["check", "download", "install", "restart "]);
 }
 
 #[gpui::test]
@@ -387,10 +389,7 @@ fn cancelling_the_save_question_keeps_the_download_for_later(cx: &mut TestAppCon
     click(cx, "update-restart");
     cx.simulate_prompt_answer("Verwerfen");
     cx.run_until_parked();
-    assert_eq!(
-        port.calls(),
-        ["check", "download", "install", "restart "]
-    );
+    assert_eq!(port.calls(), ["check", "download", "install", "restart "]);
 }
 
 #[gpui::test]
@@ -409,7 +408,7 @@ fn a_failed_install_does_not_restart(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_show_version_and_switch_and_pacman_only_a_hint(cx: &mut TestAppContext) {
     let (shell, port, cx) = with(MockUpdater::default(), Some(false), cx);
-    cx.simulate_keystrokes("ctrl-,");
+    shell.update(cx, |shell, cx| shell.run_command(SETTINGS_OPEN, cx));
     cx.run_until_parked();
     let view = shell.read_with(cx, |s, _| s.settings.as_ref().unwrap().0.clone());
     assert!(view.read_with(cx, |v, _| v.update_info().is_some()));
