@@ -178,6 +178,8 @@ pub struct MonitorKey {
     pub need: u16,
     /// Rate der Engine.
     pub rate: u32,
+    /// Block des Ausgabestreams in Frames, 0 unbekannt. Der Eingang bekommt denselben.
+    pub buffer: u32,
     /// Welche Engine gerade am Eingang hängt (zählt bei jedem Wechsel hoch).
     pub generation: u32,
 }
@@ -438,6 +440,7 @@ impl RecordPort {
                     channels,
                     need,
                     rate,
+                    buffer,
                     ..
                 } = key.clone();
                 self.monitor_open = Some(key);
@@ -466,7 +469,7 @@ impl RecordPort {
                         global.needed().max(need.min(max))
                     };
                     if let Ok((stream, ())) =
-                        open_input(input.as_deref(), Some(rate), need, make, |_| {})
+                        open_input(input.as_deref(), Some(rate), buffer, need, make, |_| {})
                     {
                         slot.set_input(stream);
                     }
@@ -544,6 +547,7 @@ impl RecordPort {
                 let global = InputChannels::resolve(channels, max);
                 multi_take::needed_channels(global, choices.iter().copied(), count)
             };
+            let buffer = clock.buffer_frames;
             let make = |actual_rate: u32, device_channels: u16, max: u16| {
                 // Was das Gerät hat und was der Stream davon liefert.
                 let count = known.as_ref().map_or(max, |k| k.count);
@@ -580,7 +584,7 @@ impl RecordPort {
             // Der Fehler Callback setzt nur ein Flag (kein Text, keine Sperre). Die Oberfläche
             // meldet es mit der fertigen Aufnahme, die Datei enthält, was ankam.
             let on_error = move |_err: cpal::Error| failed.store(true, Ordering::Relaxed);
-            match open_input(input.as_deref(), Some(rate), need, make, on_error) {
+            match open_input(input.as_deref(), Some(rate), buffer, need, make, on_error) {
                 Ok((stream, Ok(recording))) => {
                     slot.set_input(stream);
                     if let Ok(mut guard) = shared.lock() {

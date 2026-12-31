@@ -2245,6 +2245,7 @@ impl EngineBridge {
                 channels,
                 need,
                 rate: core.sample_rate(),
+                buffer: core.output_clock().buffer_frames,
                 generation: core.engine_generation(),
             },
             routed || core.any_monitored(),

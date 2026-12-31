@@ -655,6 +655,18 @@ pub fn input_channel_counts(input: Option<&str>) -> Result<(Option<u16>, u16), S
     Ok((node, max.ok_or_else(|| "keine Eingänge".to_owned())?))
 }
 
+/// Der feste Puffer des Eingabestreams zu `output` Frames am Ausgang (0: Standard des Treibers):
+/// derselbe, mindestens [`SAFE_BUFFER`]. `None` heißt Standard, auch wenn kein Bereich aus
+/// `ranges` die Größe nimmt: lieber später hören als gar nicht aufnehmen.
+pub fn input_buffer(output: u32, ranges: &[ConfigRange]) -> Option<u32> {
+    let frames = (output > 0).then(|| output.max(SAFE_BUFFER))?;
+    let fits = |r: &ConfigRange| {
+        r.buffer
+            .is_none_or(|(min, max)| (min..=max).contains(&frames))
+    };
+    ranges.iter().any(fits).then_some(frames)
+}
+
 /// Öffnet und startet einen Eingabestream für die Auswahl `input` (`None` ist das
 /// Standardgerät), bevorzugt mit `rate`. `need` bekommt die höchste Kanalzahl des Geräts und
 /// liefert, wie viele Kanäle gebraucht werden: so weit wird es mindestens geöffnet, wenn es kann.
@@ -664,9 +676,14 @@ pub fn input_channel_counts(input: Option<&str>) -> Result<(Option<u16>, u16), S
 ///
 /// Der Callback läuft im Audio Thread von cpal: er darf nur in den Ring der Aufnahme schreiben
 /// (siehe [`crate::record::InputSink`]). Nur im Thread des Hosts aufrufen.
+///
+/// `output_buffer` sind die Frames je Block des Ausgabestreams (0: unbekannt). Der Eingang
+/// bekommt denselben ([`input_buffer`]), sonst wählt das Gerät selbst, und beim Mithören kommt die
+/// eigene Stimme in Blöcken von 512 Frames und mehr an.
 pub fn open_input<T>(
     input: Option<&str>,
     rate: Option<u32>,
+    output_buffer: u32,
     need: impl FnOnce(u16) -> u16,
     make: impl FnOnce(u32, u16, u16) -> (InputCallback, T),
     on_error: impl FnMut(cpal::Error) + Send + 'static,
@@ -698,16 +715,25 @@ pub fn open_input<T>(
         .or_else(|_| pick_format(&ranges, default, &plan(None)))?;
     let device_max = max_channels(&ranges, format.sample_rate).max(format.channels);
     let format = widen_format(&ranges, format, need(device_max));
+    let buffer = input_buffer(output_buffer, &ranges);
+    set_latency(&match (kind_of(input), buffer) {
+        (OutputKind::PipeWire, Some(n)) => latency_value(n, format.sample_rate),
+        _ => String::new(),
+    });
     let config = cpal::StreamConfig {
         channels: format.channels,
         sample_rate: format.sample_rate,
-        buffer_size: cpal::BufferSize::Default,
+        buffer_size: cpal_buffer(buffer),
     };
     let (mut callback, extra) = make(format.sample_rate, format.channels, device_max);
+    let mut realtime = crate::rt_priority::guard(format.sample_rate);
+    let channels = usize::from(format.channels).max(1);
     let stream = device
         .build_input_stream(
             config,
             move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                // Bei kleinen Blöcken braucht auch dieser Thread Echtzeit, wie der des Ausgangs.
+                realtime.tick((data.len() / channels) as u32);
                 let stamp = info.timestamp();
                 callback(data, stamp.callback.checked_duration_since(stamp.capture));
             },
