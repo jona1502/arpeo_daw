@@ -181,6 +181,44 @@ pub fn parse_pw_dump(text: &str) -> Result<SystemNodes, String> {
     Ok(nodes)
 }
 
+/// Zahl der Eingänge des Knotens `node` (`None` ist der Standard) laut `pw-dump`, `None`, wenn
+/// die Ausgabe keine nennt. ALSA nennt für PipeWire Geräte viel mehr Kanäle, als sie haben.
+pub fn source_channels(text: &str, node: Option<&str>) -> Result<Option<u16>, String> {
+    let default = match node {
+        Some(_) => None,
+        None => parse_pw_dump(text)?.default_source,
+    };
+    let Some(wanted) = node.or(default.as_deref()) else {
+        return Ok(None);
+    };
+    let root = json::parse(text)?;
+    let number = |value: &Json| match value {
+        Json::Number(n) => Some(*n as u16),
+        Json::String(s) => s.parse().ok(),
+        _ => None,
+    };
+    let found = root
+        .as_array()
+        .unwrap_or_default()
+        .iter()
+        .find_map(|object| {
+            let info = object.get("info")?;
+            let props = info.get("props")?;
+            if props.get("node.name").and_then(Json::as_str) != Some(wanted) {
+                return None;
+            }
+            let param = |key: &str| {
+                let formats = info.get("params")?.get(key)?.as_array()?;
+                formats.iter().find_map(|f| number(f.get("channels")?))
+            };
+            let own = props.get("audio.channels").and_then(number);
+            own.or_else(|| param("Format"))
+                .or_else(|| param("EnumFormat"))
+                .filter(|&n| n > 0)
+        });
+    Ok(found)
+}
+
 /// Warum ein Hilfsprogramm nichts geliefert hat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolError {
@@ -262,6 +300,12 @@ pub fn run_tool(program: &str, args: &[&str], timeout: Duration) -> Result<Strin
 pub fn query() -> Result<SystemNodes, ToolError> {
     let text = run_tool("pw-dump", &[], QUERY_TIMEOUT)?;
     parse_pw_dump(&text).map_err(ToolError::Failed)
+}
+
+/// Fragt PipeWire nach der Zahl der Eingänge, siehe [`source_channels`].
+pub fn query_source_channels(node: Option<&str>) -> Option<u16> {
+    let text = run_tool("pw-dump", &[], QUERY_TIMEOUT).ok()?;
+    source_channels(&text, node).ok().flatten()
 }
 
 #[cfg(test)]

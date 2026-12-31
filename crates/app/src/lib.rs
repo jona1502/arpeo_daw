@@ -31,6 +31,7 @@ pub mod effect_presets;
 pub mod export;
 pub mod freeze;
 pub mod input_channels;
+pub mod input_tap;
 #[cfg(feature = "gui")]
 pub mod insert_model;
 pub mod insert_params;
