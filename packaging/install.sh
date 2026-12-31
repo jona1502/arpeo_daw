@@ -33,7 +33,13 @@ if [ "${1:-}" = --remove ]; then
   for version in "$lib"/versions/*; do
     [ -d "$version/share" ] || continue
     (cd "$version" && find share -type f) | while IFS= read -r f; do
-      if [ -L "$prefix/$f" ]; then rm -f "$prefix/$f"; fi
+      [ -L "$prefix/$f" ] || continue
+      rm -f "$prefix/$f"
+      # Dadurch leer gewordene Ordner, höchstens bis unter share.
+      folder=${f%/*}
+      while [ "$folder" != share ] && rmdir "$prefix/$folder" 2>/dev/null; do
+        folder=${folder%/*}
+      done
     done
   done
   for f in $files; do rm -f "$prefix/$f"; done

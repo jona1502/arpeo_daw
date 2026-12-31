@@ -160,8 +160,15 @@ fn install_and_remove_with_spaces_in_the_prefix() {
     let project = prefix.join("share/arpeo/projects/a.arpeo");
     write(&project, "meins", 0o600);
     let bundle = real_bundle(&tmp);
+    // Ein späteres Release darf neue Dateien bringen, ohne dass install.sh sie kennt.
+    write(&bundle.join("bin/neuer-helfer"), "#!/bin/sh\n", 0o755);
+    write(&bundle.join("share/arpeo/neu/preset.json"), "{}", 0o644);
 
     tmp.install_sh(&bundle, &[]);
+    let version = prefix.join("lib/arpeo/current");
+    assert!(version.join("bin/neuer-helfer").is_file());
+    let preset = prefix.join("share/arpeo/neu/preset.json");
+    assert_eq!(std::fs::read_to_string(&preset).unwrap(), "{}");
 
     assert_eq!(tmp.version(), format!("Arpeo {VERSION}"));
     assert_eq!(
@@ -182,6 +189,7 @@ fn install_and_remove_with_spaces_in_the_prefix() {
         "share/mime/packages/arpeo.xml",
         "share/licenses/arpeo/LICENSE",
         "share/icons/hicolor/scalable/apps/arpeo.svg",
+        "share/arpeo/neu",
     ] {
         assert!(prefix.join(gone).symlink_metadata().is_err(), "{gone}");
     }
