@@ -99,15 +99,7 @@ fn the_clip_menu_opens_the_same_choice(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    let items = view.read_with(cx, |view, _| {
-        menu_items(view.project(), clip, Tick::ZERO, Tick::ZERO)
-    });
-    let ix = items
-        .iter()
-        .position(|i| *i == ClipMenuItem::FadeOutCurve)
-        .expect("Eintrag");
-    // Einfügen fehlt ohne Zwischenablage, "In neue Spur rendern" steht erst dahinter.
-    click(cx, &format!("clip-menu-{ix}"));
+    click(cx, "clip-menu-fade-out");
     click(cx, "fade-curve-1");
     let fades = view.read_with(cx, |view, _| view.fade_rect(clip).expect("Clip").1);
     assert_eq!(fades.curve_out, FadeCurve::EqualPower);

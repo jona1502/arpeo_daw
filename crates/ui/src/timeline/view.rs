@@ -2755,9 +2755,15 @@ impl TimelineView {
             menu = menu.child(
                 div()
                     .id(("clip-menu", ix))
-                    .when(item == ClipMenuItem::Automation, |d| {
-                        d.debug_selector(|| "clip-menu-automation".into())
-                    })
+                    // Diese Einträge sucht man beim Namen, ihr Platz hängt vom Clip ab.
+                    .when_some(
+                        match item {
+                            ClipMenuItem::Automation => Some("clip-menu-automation"),
+                            ClipMenuItem::FadeOutCurve => Some("clip-menu-fade-out"),
+                            _ => None,
+                        },
+                        |d, name| d.debug_selector(move || name.into()),
+                    )
                     .flex()
                     .items_center()
                     .h(px(MENU_ROW_H))
