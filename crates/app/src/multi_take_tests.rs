@@ -156,8 +156,13 @@ fn a_channel_the_device_does_not_have_is_named_and_the_global_choice_records() {
 fn the_stream_opens_wide_enough_for_every_choice_the_device_has() {
     let mono = |c| Some(InputChannels::Mono(c));
     let choices = [mono(5), None, mono(40)];
-    assert_eq!(needed_channels(GLOBAL, choices, 8), 6);
+    // Mit eigener Wahl alle Kanäle des Geräts, damit PipeWire keine zusammenmischt.
+    assert_eq!(needed_channels(GLOBAL, choices, 8), 8);
+    assert_eq!(needed_channels(GLOBAL, [mono(0)], 32), 32);
     assert_eq!(needed_channels(InputChannels::Mono(1), [None], 8), 2);
+    // Unbekannt oder unglaubwürdig viele: nur so weit wie die Wahlen.
+    assert_eq!(needed_channels(GLOBAL, choices, u16::MAX), 41);
+    assert_eq!(needed_channels(GLOBAL, [mono(5)], 64), 6);
 }
 
 #[test]
