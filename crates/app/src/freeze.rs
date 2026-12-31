@@ -771,6 +771,42 @@ mod tests {
         assert!(peak(&rendered.expect("Render")) > 0.0);
     }
 
+    #[test]
+    fn a_frozen_multi_6_sounds_like_the_live_one() {
+        let p = song();
+        let kind = rustdaw_dsp::rack::RackKind::Multi6;
+        let mut values: Vec<f32> = kind.params().iter().map(|p| p.default).collect();
+        // Band 5 auf 220 Hz mit +9 dB, eine Schwelle tiefer und der letzte Regler.
+        (values[43], values[47], values[3], values[70]) = (220.0, 9.0, -40.0, 1.0);
+        let ins = vec![InsertSetting {
+            slot: 0,
+            kind: InsertKind::Rack(kind),
+            bypass: false,
+            values,
+            plugin: None,
+        }];
+        let frames = 2 * SR as usize;
+        let live = play_live(build_plan(1, SR, &p, &timing(), source), &ins, frames);
+        let render = |ins: &[InsertSetting]| {
+            render_track(&p, TrackId(0), SR, &timing(), (ins, None), source, &|_| {})
+                .expect("Render")
+        };
+        let frozen = render(&ins);
+        assert!(peak(&frozen) > 0.02, "der Test braucht Signal");
+        let file = Arc::new(ClipAudio::new(frozen.left.clone(), frozen.right.clone()));
+        let q = substituted(&p, frozen.left.len());
+        let q_timing = [AssetTiming {
+            id: AssetId(99),
+            duration_seconds: frozen.left.len() as f64 / f64::from(SR),
+            nominal_ticks: rustdaw_model::Tick(20_000),
+        }];
+        let plan = build_plan(2, SR, &q, &q_timing, |a| {
+            (a == AssetId(99)).then(|| Source::Memory(file.clone()))
+        });
+        let diff = max_diff(&live, &play_live(plan, &[], frames));
+        assert!(diff < 1e-6, "eingefroren weicht um {diff} ab");
+    }
+
     fn lane(id: u32, target: AutoTarget, points: &[(u64, f32)]) -> AutoLane {
         let mut lane = AutoLane::new(LaneId(id), target);
         for &(tick, value) in points {

@@ -12,7 +12,8 @@
 //! festen Schritten von etwa 0,3 ms, dazwischen gleitet die Verstaerkung linear.
 //!
 //! Die Regler stehen an festen Stellen ([`THRESHOLD`] und folgende), ein Effekt mit mehr Reglern
-//! haengt seine hinter [`CORE_PARAMS`].
+//! haengt seine hinter [`CORE_PARAMS`]. Weitere Baender davor bringt er selbst mit und reicht
+//! dem Kern ihr Solo ([`FourBands::step`]) und ihren Anteil am Ausgang ([`FourBands::tick`]).
 
 use super::BandReading;
 use super::util::{Knobs, Steps, aim, compress_db, db_gain, follow, level_db, linked_peak};
@@ -71,6 +72,26 @@ pub(super) struct Settings {
     pub release_s: f32,
 }
 
+impl Settings {
+    /// Verrechnet mit Ratio und Tempo aller Baender: bei der Vorgabe 2 des Bandes gilt die
+    /// gemeinsame Ratio, die Zeiten teilt das Tempo.
+    pub(super) fn with_common(self, ratio: f32, speed: f32) -> Self {
+        Self {
+            ratio: (self.ratio * 0.5 * ratio).clamp(1.0, 20.0),
+            attack_s: self.attack_s / speed,
+            release_s: self.release_s / speed,
+            ..self
+        }
+    }
+}
+
+/// Verstaerkung eines Bandes als Faktor aus seiner Aenderung und seinem festen Gain. Im Bypass
+/// zaehlt keines von beiden, `mix` mischt mit dem Unbearbeiteten.
+pub(super) fn band_gain(change_db: f32, gain_db: f32, bypass: f32, mix: f32) -> f32 {
+    let wet = db_gain((change_db + gain_db) * (1.0 - bypass));
+    1.0 + mix * (wet - 1.0)
+}
+
 /// Aenderung in dB fuer `over` dB ueber der Schwelle. Der Betrag folgt der Kennlinie des
 /// Kompressors, der Bereich gibt Richtung und Grenze vor.
 pub(super) fn curve_db(over: f32, ratio: f32, knee: f32, range: f32) -> f32 {
@@ -118,6 +139,11 @@ impl Detector {
             short_s: release_s * SHORT_PART,
             held: 0,
         }
+    }
+
+    /// Neue Zeiten, wenn das Band auf eine andere Tonlage rueckt.
+    pub(super) fn retune(&mut self, decay_s: f32, half_period_s: f32) {
+        (self.decay_s, self.hold_s) = (decay_s, half_period_s);
     }
 
     /// Ein Sample des Schluessels als Betrag.
@@ -287,11 +313,13 @@ impl FourBands {
     }
 
     /// Ein Rechenschritt nach dem der Regler, `moved` und `jump` aus [`Knobs::advance`].
+    /// `outside_solo` ist das staerkste Solo der Baender ausserhalb des Kerns.
     pub(super) fn step<const N: usize>(
         &mut self,
         knobs: &Knobs<N>,
         rate: f32,
         (moved, jump): (bool, bool),
+        outside_solo: f32,
     ) {
         if moved {
             let freqs = crossovers(knobs);
@@ -302,29 +330,31 @@ impl FourBands {
         let (ratio, mix) = (knobs.get(RATIO), knobs.get(MIX));
         let speed = knobs.get(SPEED).max(0.1);
         let of = |band: usize, knob: usize| knobs.get(BAND + PER_BAND * band + knob);
-        let solo = (0..BANDS).fold(0.0f32, |most, i| most.max(of(i, SOLO)));
+        let solo = (0..BANDS).fold(outside_solo, |most, i| most.max(of(i, SOLO)));
         for (i, band) in self.bands.iter_mut().enumerate() {
             let settings = Settings {
                 threshold_db: knobs.get(THRESHOLD + i),
                 range_db: of(i, RANGE),
-                // Bei der Vorgabe 2 des Bandes gilt die gemeinsame Ratio.
-                ratio: (of(i, BAND_RATIO) * 0.5 * ratio).clamp(1.0, 20.0),
+                ratio: of(i, BAND_RATIO),
                 knee_db: of(i, KNEE),
-                attack_s: of(i, ATTACK) / 1_000.0 / speed,
-                release_s: of(i, RELEASE) / 1_000.0 / speed,
+                attack_s: of(i, ATTACK) / 1_000.0,
+                release_s: of(i, RELEASE) / 1_000.0,
             };
-            let change = band.detector.step(rate, &settings);
+            let change = band
+                .detector
+                .step(rate, &settings.with_common(ratio, speed));
             band.bypass = of(i, BYPASS);
-            let wet = db_gain((change + knobs.get(GAIN + i)) * (1.0 - band.bypass));
+            let gain = band_gain(change, knobs.get(GAIN + i), band.bypass, mix);
             // Ohne Solo sind alle zu hoeren, sonst nur die gewaehlten.
             let heard = 1.0 - solo + of(i, SOLO);
-            aim(&mut band.gain, (1.0 + mix * (wet - 1.0)) * heard, jump);
+            aim(&mut band.gain, gain * heard, jump);
         }
         aim(&mut self.output, db_gain(knobs.get(OUTPUT)), jump);
     }
 
-    /// Ein Sample auf beiden Kanaelen.
-    pub(super) fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
+    /// Ein Sample auf beiden Kanaelen. `aside` kommt vor dem Output dazu, etwa das Solo eines
+    /// Bandes ausserhalb des Kerns.
+    pub(super) fn tick(&mut self, l: f32, r: f32, aside: [f32; 2]) -> (f32, f32) {
         let [tree_l, tree_r] = &mut self.trees;
         let (bands_l, bands_r) = (tree_l.run(l), tree_r.run(r));
         let (mut out_l, mut out_r) = (0.0, 0.0);
@@ -335,7 +365,10 @@ impl FourBands {
             out_r += br * gain;
         }
         let output = self.output.tick();
-        (sanitize(out_l * output), sanitize(out_r * output))
+        (
+            sanitize((out_l + aside[0]) * output),
+            sanitize((out_r + aside[1]) * output),
+        )
     }
 
     /// Pegel und Aenderung der vier Baender, im Bypass ist die Aenderung 0.

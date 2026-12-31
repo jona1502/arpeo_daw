@@ -59,6 +59,8 @@ pub mod linear_eq;
 pub mod loudness;
 /// Lautheit mit fester Obergrenze.
 pub mod maximizer;
+/// Kompressor mit sechs Baendern, zwei davon frei.
+pub mod multi6;
 /// Kompressor mit vier Baendern.
 pub mod multiband;
 /// Rauschen einer Stimme mit einem Regler senken, ohne Verzoegerung.
@@ -394,6 +396,7 @@ kinds! {
     VocalComp = "V Comp" in vocal_comp,
     Rider = "Rider" in rider,
     Multiband = "Multi 4" in multiband,
+    Multi6 = "Multi 6" in multi6,
     LevelLift = "MV Lift" in level_lift,
     Maximizer = "Maxi" in maximizer,
     TransientShaper = "Trans" in transient_shaper,
@@ -567,6 +570,7 @@ mod tests {
             | RackKind::VocalComp
             | RackKind::Rider
             | RackKind::Multiband
+            | RackKind::Multi6
             | RackKind::LevelLift
             | RackKind::Maximizer
             | RackKind::SoftClip => Some(0.9),

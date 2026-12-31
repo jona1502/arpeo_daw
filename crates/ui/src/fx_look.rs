@@ -556,6 +556,28 @@ const LOOKS: &[(&str, Look)] = &[
         },
     ),
     (
+        "Multi 6",
+        Look {
+            width: Some(Width::Large),
+            // Ersatz, bis das Bandfenster auch Multi 6 zeigt: nur in einer Karte passen die 71
+            // Regler auf kleine Bildschirme.
+            groups: &[(
+                "Regler",
+                &[
+                    "Trenn 1", "Trenn 2", "Trenn 3", "1", "2", "3", "4", "5", "6", "Ratio",
+                    "Tempo", "Mix", "Output",
+                ],
+            )],
+            simple: simple(&[
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
         "Lin EQ",
         Look {
             width: Some(Width::Medium),
@@ -1491,6 +1513,32 @@ mod tests {
             [band(0), band(1), band(2), band(3)].map(|(t, _)| (t, 1))
         );
         assert_eq!(titles("Kanal E")[0].len(), 4);
+    }
+
+    #[test]
+    fn multi_6_shows_the_split_bands_in_the_simple_view() {
+        let kind = FxKind::from_name("Multi 6").unwrap();
+        let simple = Plan::of(kind).simple.unwrap();
+        let shown: Vec<_> = simple
+            .knobs
+            .iter()
+            .map(|&(i, label)| (kind.param(i).unwrap().name, label))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]
+        );
+        // Ein gestelltes freies Band traegt die Marke am Umschalter.
+        let mut values: Vec<f32> = (0..kind.param_count())
+            .map(|i| kind.param(i).unwrap().default_value())
+            .collect();
+        values[46] = -6.0;
+        assert_eq!(simple.noted(&values), ["5 Bereich"]);
     }
 
     #[test]
