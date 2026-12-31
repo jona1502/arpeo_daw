@@ -869,6 +869,8 @@ mod folder_tests;
 mod font_tests;
 #[cfg(test)]
 mod full_mixer_tests;
+#[cfg(test)]
+mod insert_drag_tests;
 mod insert_move;
 mod insert_open;
 mod instrument;
@@ -1194,11 +1196,11 @@ impl Shell {
                         shell.state.record(e.clone());
                     }
                 },
-                SongEvent::FxDrop { target, drag, ctrl } => shell.apply_mixer(
+                SongEvent::FxDrop { target, drag, copy } => shell.apply_mixer(
                     &MixerEvent::FxDrop {
                         target: *target,
                         drag: drag.clone(),
-                        ctrl: *ctrl,
+                        copy: *copy,
                     },
                     cx,
                 ),
@@ -3230,14 +3232,8 @@ impl Shell {
         }
         // Pegel, Pan, Send und Mute sind Regler für die Aufnahme von Automation, vor dem Wert.
         self.rec_mixer_event(event, cx);
-        if let MixerEvent::FxDrop { target, drag, ctrl } = event {
-            let plan =
-                crate::fxdrop::plan_drop(self.song_page.read(cx).project(), drag, *target, *ctrl);
-            let copied = self.dragged_values(drag, cx);
-            for step in &plan {
-                self.apply_mixer(step, cx);
-                self.fill_copy(step, copied.as_ref(), cx);
-            }
+        if let MixerEvent::FxDrop { target, drag, copy } = event {
+            self.drop_effect(drag, *target, *copy, cx);
             return;
         }
         if let MixerEvent::ToggleMonitor { track } = *event {
@@ -3279,9 +3275,12 @@ impl Shell {
                 .update(cx, |page, cx| page.delete_track(track, cx));
             return;
         }
-        let Some(edit) = MixerEdit::from_event(self.song_page.read(cx).project(), event) else {
+        let Some(mut edit) = MixerEdit::from_event(self.song_page.read(cx).project(), event) else {
             return;
         };
+        if let MixerEdit::MoveEffect(e) = &mut edit {
+            self.keep_replaced(e, cx);
+        }
         self.song_page.update(cx, |page, cx| {
             page.edit_project(cx, |p| edit.apply_project(p))
         });
@@ -3297,7 +3296,10 @@ impl Shell {
                 self.move_effects(e.slot_order(true), cx);
                 self.state.record(e);
             }
-            MixerEdit::MoveEffect(e) => self.state.record(e),
+            MixerEdit::MoveEffect(e) => {
+                self.after_effect_move(&e, cx);
+                self.state.record(*e);
+            }
             MixerEdit::Master(e) => self.state.record(e),
             MixerEdit::Output(e) => self.state.record(e),
             MixerEdit::Input(e) => self.state.record(e),
@@ -4564,6 +4566,12 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|shell, _: &ToggleBottomDock, _window, cx| {
                 shell.toggle_dock(DockSide::Bottom, cx)
+            }))
+            // Die Vorschau eines Zugs folgt der Umschalttaste, auch ohne Mausbewegung.
+            .on_modifiers_changed(cx.listener(|_, _, window, cx| {
+                if cx.has_active_drag() {
+                    window.refresh();
+                }
             }))
             .on_key_down(cx.listener(|shell, event: &KeyDownEvent, _window, cx| {
                 if event.keystroke.key != "escape" {

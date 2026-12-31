@@ -1345,6 +1345,10 @@ impl FullMixerView {
                         label: name.to_string(),
                     };
                     let item = base(format!("fm-ins-{key}-{slot}"))
+                        .debug_selector({
+                            let id = format!("fm-ins-{key}-{slot}");
+                            move || id.clone()
+                        })
                         .bg(Hsla::from(t.control))
                         .hover(|s| s.bg(Hsla::from(t.border)))
                         .child(
@@ -1385,10 +1389,15 @@ impl FullMixerView {
                             }),
                         );
                     let item = fxdrop::drag_source(item, drag, t);
-                    self.fx_zone(item, drop_target(slot), cx).into_any_element()
+                    self.fx_zone(item, drop_target(slot), true, cx)
+                        .into_any_element()
                 }
                 InsertRow::Add { slot } => {
                     let item = base(format!("fm-ins-{key}-{slot}"))
+                        .debug_selector({
+                            let id = format!("fm-ins-{key}-{slot}");
+                            move || id.clone()
+                        })
                         .justify_center()
                         .text_color(Hsla::from(t.text_muted))
                         .hover(|s| s.bg(Hsla::from(t.control)))
@@ -1396,7 +1405,8 @@ impl FullMixerView {
                         .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                             this.open_menu(owner.menu(slot), e.position(), cx);
                         }));
-                    self.fx_zone(item, drop_target(slot), cx).into_any_element()
+                    self.fx_zone(item, drop_target(slot), false, cx)
+                        .into_any_element()
                 }
                 InsertRow::More(n) => base(format!("fm-ins-more-{key}"))
                     .justify_center()
@@ -1667,15 +1677,25 @@ impl FullMixerView {
     }
 
     /// Macht ein Element zum Ziel für gezogene Effekte.
-    fn fx_zone<E: InteractiveElement>(&self, el: E, target: FxTarget, cx: &mut Context<Self>) -> E {
+    fn fx_zone<E: InteractiveElement>(
+        &self,
+        el: E,
+        target: FxTarget,
+        occupied: bool,
+        cx: &mut Context<Self>,
+    ) -> E {
         let this = cx.entity().downgrade();
-        fxdrop::drop_zone(el, &self.theme, move |drag, ctrl, _, cx| {
-            let drag = drag.clone();
-            this.update(cx, |this, cx| {
-                this.emit_mixer(MixerEvent::FxDrop { target, drag, ctrl }, cx)
-            })
-            .ok();
-        })
+        fxdrop::drop_zone(
+            el,
+            &self.theme,
+            target,
+            occupied,
+            move |drag, copy, _, cx| {
+                let drag = drag.clone();
+                this.update(cx, |this, cx| this.drop_to(target, drag, copy, cx))
+                    .ok();
+            },
+        )
     }
 
     fn strip(&self, track: &Track, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1688,7 +1708,7 @@ impl FullMixerView {
             .strip_frame(selected)
             .opacity(opacity)
             .id(("full-mixer-strip", id.0 as usize));
-        self.fx_zone(frame, FxTarget::Track(id), cx)
+        self.fx_zone(frame, FxTarget::Track(id), false, cx)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.select(id, cx)),
@@ -1846,7 +1866,7 @@ impl FullMixerView {
                 .child(label)
         };
         let mut strip = self
-            .fx_zone(self.strip_frame(false), FxTarget::Master, cx)
+            .fx_zone(self.strip_frame(false), FxTarget::Master, false, cx)
             .child(
                 self.header(
                     None,

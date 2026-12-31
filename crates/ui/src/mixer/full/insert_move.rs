@@ -1,10 +1,8 @@
-//! Verschieben eines Inserts im Insert Stack des Inspektors per Ziehen.
+//! Umlegen der Insert Plätze, per Ziehen oder aus dem Menü (ADR 0091).
 //!
-//! Anders als [`crate::song::inserts::MoveSlotEdit`] (Tausch mit dem Nachbarn) nimmt dieser
-//! Edit das Plugin aus seinem Platz und setzt es an der Zielstelle ein, die Plätze dazwischen
-//! rücken um eins nach. So bleibt die Reihenfolge der übrigen Effekte im Stack erhalten, wie
-//! man es vom Ziehen in einer Liste erwartet. Ein Oberflächen Edit über die vorhandenen
-//! Modelltypen, `model` bleibt unverändert.
+//! Zwei Plätze derselben Spur oder des Masters tauschen, ein freier Platz ist dabei ein Platz
+//! wie jeder andere: der Effekt zieht um, die übrigen bleiben stehen. Ein Oberflächen Edit über
+//! die vorhandenen Modelltypen, `model` bleibt unverändert.
 
 use rustdaw_model::{AutoTarget, INSERT_SLOTS, Project, Slot};
 
@@ -13,14 +11,17 @@ use crate::mixer::master::MASTER_NAME;
 use crate::popup::effect_logic::{InsertOwner, Key};
 use crate::song::clip_lanes::retarget_slots;
 
-/// Eine neue Reihenfolge der Insert Plätze einer Spur oder des Masters. Reglerwerte, Fenster und Automation hängen
-/// am Platz und müssen mit ihrem Effekt umziehen, alle lesen den Umzug hier ab.
+/// Eine neue Reihenfolge der Insert Plätze einer Spur oder des Masters, oder der Tausch zweier
+/// Plätze verschiedener Besitzer. Reglerwerte, Fenster und Automation hängen am Platz und müssen
+/// mit ihrem Effekt umziehen, alle lesen den Umzug hier ab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlotOrder {
     /// Wem die Plätze gehören.
     pub owner: InsertOwner,
     /// Je neuem Platz der alte.
     old: [usize; INSERT_SLOTS],
+    /// Zwei Plätze verschiedener Besitzer, die ihren Inhalt tauschen.
+    across: Option<(Key, Key)>,
 }
 
 impl SlotOrder {
@@ -28,7 +29,22 @@ impl SlotOrder {
     pub fn new(owner: InsertOwner, change: impl FnOnce(&mut [usize])) -> Self {
         let mut old = std::array::from_fn(|slot| slot);
         change(&mut old);
-        Self { owner, old }
+        Self {
+            owner,
+            old,
+            across: None,
+        }
+    }
+
+    /// Die Plätze `a` und `b` tauschen ihren Inhalt, auch über Besitzer hinweg.
+    pub fn exchange(a: Key, b: Key) -> Self {
+        let mut order = Self::new(a.0, |slots| {
+            if a.0 == b.0 && a.1 < slots.len() && b.1 < slots.len() {
+                slots.swap(a.1, b.1);
+            }
+        });
+        order.across = (a.0 != b.0).then_some((a, b));
+        order
     }
 
     /// Der neue Platz zum alten, außerhalb unverändert.
@@ -38,7 +54,13 @@ impl SlotOrder {
 
     /// Wohin `key` zieht. Plätze anderer Besitzer bleiben.
     pub fn moved(&self, (owner, slot): Key) -> Key {
-        if owner == self.owner {
+        if let Some((a, b)) = self.across {
+            match (owner, slot) {
+                key if key == a => b,
+                key if key == b => a,
+                key => key,
+            }
+        } else if owner == self.owner {
             (owner, self.new_slot(slot))
         } else {
             (owner, slot)
@@ -48,11 +70,16 @@ impl SlotOrder {
     /// Die Plätze, deren Inhalt sich ändert.
     pub fn changed(&self) -> impl Iterator<Item = Key> + '_ {
         let changed = self.old.iter().enumerate().filter(|(new, old)| new != *old);
-        changed.map(|(slot, _)| (self.owner, slot))
+        let across = self.across.into_iter().flat_map(|(a, b)| [a, b]);
+        changed.map(|(slot, _)| (self.owner, slot)).chain(across)
     }
 
-    /// Ordnet die Plätze um, ihre Automation zieht mit.
+    /// Ordnet die Plätze eines Besitzers um, ihre Automation zieht mit. Über Besitzer hinweg
+    /// tut das der Edit selbst ([`crate::mixer::move_effect`]).
     pub fn apply(&self, project: &mut Project) {
+        if self.across.is_some() {
+            return;
+        }
         let (inserts, lanes) = match self.owner {
             InsertOwner::Track(id) => {
                 let Some(track) = project.track_mut(id) else {
@@ -93,8 +120,8 @@ impl SlotOrder {
     }
 }
 
-/// Verschiebt das Plugin einer Spur oder des Masters von Platz `from` nach Platz `to`, die Plätze dazwischen
-/// rücken nach. Zurücknehmen verschiebt von `to` zurück nach `from`.
+/// Legt den Effekt im Platz `from` einer Spur oder des Masters auf den Platz `to`. Liegt dort
+/// einer, tauschen beide. Zurücknehmen tauscht noch einmal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReorderSlotEdit {
     /// Wem die Plätze gehören.
@@ -103,33 +130,17 @@ pub struct ReorderSlotEdit {
     pub name: String,
     /// Name des verschobenen Plugins, nur für das Label.
     pub plugin: String,
+    /// Name des Effekts, der mit ihm tauscht, `None` bei freiem Zielplatz.
+    pub other: Option<String>,
     /// Platz vor dem Verschieben, 0 bis 9.
     pub from: usize,
     /// Platz danach, 0 bis 9.
     pub to: usize,
 }
 
-/// Nimmt den Platz `from` heraus und setzt ihn bei `to` ein. Plätze außerhalb lassen alles
-/// unberührt.
-pub fn move_slot<T>(inserts: &mut [T], from: usize, to: usize) {
-    if from >= inserts.len() || to >= inserts.len() {
-        return;
-    }
-    if from < to {
-        inserts[from..=to].rotate_left(1);
-    } else {
-        inserts[to..=from].rotate_right(1);
-    }
-}
-
 impl ReorderSlotEdit {
-    fn order(&self, redo: bool) -> SlotOrder {
-        let (from, to) = if redo {
-            (self.from, self.to)
-        } else {
-            (self.to, self.from)
-        };
-        SlotOrder::new(self.owner, |slots| move_slot(slots, from, to))
+    fn order(&self) -> SlotOrder {
+        SlotOrder::exchange((self.owner, self.from), (self.owner, self.to))
     }
 }
 
@@ -139,19 +150,22 @@ impl Edit for ReorderSlotEdit {
     fn revert(&self, _out: &mut Commands) {}
 
     fn apply_project(&self, project: &mut Project) {
-        self.order(true).apply(project);
+        self.order().apply(project);
     }
 
     fn revert_project(&self, project: &mut Project) {
-        self.order(false).apply(project);
+        self.order().apply(project);
     }
 
-    fn slot_order(&self, redo: bool) -> Option<SlotOrder> {
-        Some(self.order(redo))
+    fn slot_order(&self, _redo: bool) -> Option<SlotOrder> {
+        Some(self.order())
     }
 
     fn label(&self) -> String {
-        format!("{} in {} verschieben", self.plugin, self.name)
+        match &self.other {
+            Some(other) => format!("{} und {other} in {} tauschen", self.plugin, self.name),
+            None => format!("{} in {} verschieben", self.plugin, self.name),
+        }
     }
 }
 
@@ -176,10 +190,15 @@ pub fn reorder_edit(
     let Slot::Plugin { name, .. } = slots.get(from)? else {
         return None;
     };
+    let other = match slots.get(to)? {
+        Slot::Plugin { name, .. } => Some(name.clone()),
+        Slot::Empty => None,
+    };
     Some(ReorderSlotEdit {
         owner,
         name: title.to_owned(),
         plugin: name.clone(),
+        other,
         from,
         to,
     })
@@ -226,22 +245,12 @@ mod tests {
     }
 
     #[test]
-    fn moving_down_shifts_the_slots_between_up_and_undoes() {
+    fn an_occupied_target_swaps_and_the_others_stay() {
         let mut p = lead();
         let edit = reorder_edit(&p, T, 0, 2).expect("edit");
-        assert_eq!(edit.label(), "EQ in Lead verschieben");
+        assert_eq!(edit.label(), "EQ und DeEss in Lead tauschen");
         edit.apply_project(&mut p);
-        assert_eq!(names(&p), ["Comp", "DeEss", "EQ", "Reverb", "-", "-"]);
-        edit.revert_project(&mut p);
-        assert_eq!(names(&p), ["EQ", "Comp", "DeEss", "Reverb", "-", "-"]);
-    }
-
-    #[test]
-    fn moving_up_shifts_the_slots_between_down_and_undoes() {
-        let mut p = lead();
-        let edit = reorder_edit(&p, T, 3, 0).expect("edit");
-        edit.apply_project(&mut p);
-        assert_eq!(names(&p), ["Reverb", "EQ", "Comp", "DeEss", "-", "-"]);
+        assert_eq!(names(&p), ["DeEss", "Comp", "EQ", "Reverb", "-", "-"]);
         edit.revert_project(&mut p);
         assert_eq!(names(&p), ["EQ", "Comp", "DeEss", "Reverb", "-", "-"]);
     }
@@ -258,7 +267,7 @@ mod tests {
         reorder_edit(&p, T, 1, 5)
             .expect("edit")
             .apply_project(&mut p);
-        assert_eq!(names(&p), ["EQ", "DeEss", "Reverb", "-", "-", "Comp"]);
+        assert_eq!(names(&p), ["EQ", "-", "DeEss", "Reverb", "-", "Comp"]);
         assert_eq!(
             p.tracks[0].inserts[5],
             Slot::Plugin {
@@ -289,12 +298,13 @@ mod tests {
         let edit = reorder_edit(&p, InsertOwner::Master, 0, 2).expect("edit");
         assert_eq!(edit.label(), "EQ in Master verschieben");
         edit.apply_project(&mut p);
-        assert_eq!(p.master_inserts[0], plugin("Limiter"));
+        assert_eq!(p.master_inserts[0], Slot::Empty);
+        assert_eq!(p.master_inserts[1], plugin("Limiter"));
         assert_eq!(p.master_inserts[2], plugin("EQ"));
         let now: Vec<_> = p.master_lanes.iter().map(|l| l.target).collect();
         let want = [
             AutoTarget::MasterInsert { slot: 2, param },
-            AutoTarget::MasterInsert { slot: 0, param },
+            AutoTarget::MasterInsert { slot: 1, param },
             AutoTarget::MasterVolume,
         ];
         assert_eq!(now, want);
@@ -315,12 +325,14 @@ mod tests {
     }
 
     #[test]
-    fn move_slot_ignores_out_of_range() {
-        let mut slots = [plugin("A"), plugin("B"), Slot::Empty];
-        move_slot(&mut slots, 0, 3);
-        move_slot(&mut slots, 9, 0);
-        assert_eq!(slots, [plugin("A"), plugin("B"), Slot::Empty]);
-        move_slot(&mut slots, 0, 2);
-        assert_eq!(slots, [plugin("B"), Slot::Empty, plugin("A")]);
+    fn an_exchange_across_owners_moves_both_keys() {
+        let (a, b) = ((T, 1), (InsertOwner::Master, 4));
+        let order = SlotOrder::exchange(a, b);
+        assert_eq!((order.moved(a), order.moved(b)), (b, a));
+        assert_eq!(order.moved((T, 4)), (T, 4));
+        assert_eq!(order.changed().collect::<Vec<_>>(), [a, b]);
+        let inside = SlotOrder::exchange((T, 1), (T, 3));
+        assert_eq!(inside.moved((T, 3)), (T, 1));
+        assert_eq!(inside.changed().collect::<Vec<_>>(), [(T, 1), (T, 3)]);
     }
 }

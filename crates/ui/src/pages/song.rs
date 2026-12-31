@@ -249,8 +249,8 @@ pub enum SongEvent {
         target: crate::fxdrop::FxTarget,
         /// Was gezogen wurde.
         drag: crate::fxdrop::FxDrag,
-        /// Strg beim Loslassen: Platz verschieben statt kopieren.
-        ctrl: bool,
+        /// Umschalt beim Loslassen: ein gezogener Platz wird kopiert statt verschoben.
+        copy: bool,
     },
     /// Die Seite hat einen Send geändert (anlegen, ändern, entfernen). Schon angewendet.
     SetSend(SetSendEdit),

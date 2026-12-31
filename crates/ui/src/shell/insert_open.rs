@@ -76,7 +76,7 @@ impl Shell {
         let event = MixerEvent::FxDrop {
             target: FxTarget::Track(track),
             drag,
-            ctrl: false,
+            copy: false,
         };
         self.apply_mixer(&event, cx);
         if self.song_page.read(cx).revision() == before {

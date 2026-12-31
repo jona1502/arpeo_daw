@@ -12,10 +12,10 @@ use crate::history::{Edit, SetTrackColorEdit, TrackFlagEdit};
 use crate::mixer::full::insert_move::{ReorderSlotEdit, reorder_edit};
 use crate::mixer::full::rows::first_free_send;
 use crate::mixer::master::{self, SetMasterSlotEdit};
-use crate::mixer::move_effect::{MoveEffectEdit, move_effect_edit};
+use crate::mixer::move_effect::{MoveEffectEdit, copy_over_edit, move_effect_edit};
 use crate::mixer::output::{self, SetOutputEdit};
 use crate::mixer::{InsertChoice, clamp_db, clamp_pan};
-use crate::popup::effect_logic::InsertOwner;
+use crate::popup::effect_logic::{InsertOwner, Key};
 use crate::song::colors::set_color_edit;
 use crate::song::inserts::{self, SetSlotEdit};
 use crate::song::plugin_choice::{self, copy_slot};
@@ -42,8 +42,8 @@ pub enum MixerEdit {
     Send(SetSendEdit),
     /// Ein Insert im Stack des Inspektors verschieben.
     Reorder(ReorderSlotEdit),
-    /// Ein Insert zu einem anderen Besitzer verschieben.
-    MoveEffect(MoveEffectEdit),
+    /// Ein Insert zu einem anderen Besitzer verschieben oder über einen kopieren.
+    MoveEffect(Box<MoveEffectEdit>),
     /// Einsetzen, Entfernen oder Bypass eines Master Inserts.
     Master(SetMasterSlotEdit),
     /// Ausgang einer Spur.
@@ -119,8 +119,10 @@ impl MixerEdit {
                 MixerEdit::Reorder(reorder_edit(project, owner.into(), from, to)?)
             }
             MixerEvent::MoveEffect { from, to } => {
-                let key = |(owner, slot): (FxOwner, usize)| (InsertOwner::from(owner), slot);
-                MixerEdit::MoveEffect(move_effect_edit(project, key(from), key(to))?)
+                MixerEdit::MoveEffect(Box::new(move_effect_edit(project, key(from), key(to))?))
+            }
+            MixerEvent::CopyOver { from, to } => {
+                MixerEdit::MoveEffect(Box::new(copy_over_edit(project, key(from), key(to))?))
             }
             MixerEvent::SendPrePost { track, slot, pre } => {
                 change_send(project, track, slot, |s| s.pre_fader = pre)?
@@ -165,12 +167,16 @@ impl MixerEdit {
             MixerEdit::Color(e) => e,
             MixerEdit::Send(e) => e,
             MixerEdit::Reorder(e) => e,
-            MixerEdit::MoveEffect(e) => e,
+            MixerEdit::MoveEffect(e) => e.as_ref(),
             MixerEdit::Master(e) => e,
             MixerEdit::Output(e) => e,
             MixerEdit::Input(e) => e,
         }
     }
+}
+
+fn key((owner, slot): (FxOwner, usize)) -> Key {
+    (InsertOwner::from(owner), slot)
 }
 
 /// Was `choice` in den Platz bringt: `None` leert ihn, `Some(None)` gibt es nicht (mehr).
@@ -630,7 +636,7 @@ mod tests {
         let MixerEdit::Reorder(inner) = &edit else {
             panic!("kein Reorder Edit");
         };
-        assert_eq!(inner.label(), "EQ in Drums verschieben");
+        assert_eq!(inner.label(), "EQ und Comp in Drums tauschen");
         edit.apply_project(&mut p);
         let name = |p: &Project, i: usize| match &p.tracks[0].inserts[i] {
             Slot::Plugin { name, .. } => name.clone(),

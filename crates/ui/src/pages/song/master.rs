@@ -181,13 +181,13 @@ impl SongPage {
         &mut self,
         slot: usize,
         drag: &crate::fxdrop::FxDrag,
-        ctrl: bool,
+        copy: bool,
         cx: &mut Context<Self>,
     ) {
         cx.emit(SongEvent::FxDrop {
             target: crate::fxdrop::FxTarget::MasterSlot(slot),
             drag: drag.clone(),
-            ctrl,
+            copy,
         });
     }
 }

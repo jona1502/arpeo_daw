@@ -197,7 +197,7 @@ fn reordering_inserts_takes_the_clip_automation_along() {
     let p = with_inserts();
     let owner = InsertOwner::Track(TrackId(1));
     let edit = reorder_edit(&p, owner, 0, 3).expect("Edit");
-    check(&edit, &[3, 0]);
+    check(&edit, &[3, 1]);
 }
 
 #[test]

@@ -37,11 +37,11 @@ const MODE_MAX_W: f32 = 180.0;
 const SIDEBAR_PAD: f32 = 10.0;
 
 impl SlotHost for SongPage {
-    fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, ctrl: bool, cx: &mut Context<Self>) {
+    fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, copy: bool, cx: &mut Context<Self>) {
         cx.emit(SongEvent::FxDrop {
             target,
             drag: drag.clone(),
-            ctrl,
+            copy,
         });
     }
 

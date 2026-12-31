@@ -177,14 +177,22 @@ pub enum MixerEvent {
         target: crate::fxdrop::FxTarget,
         /// Was gezogen wurde.
         drag: crate::fxdrop::FxDrag,
-        /// Strg beim Loslassen: Platz verschieben statt kopieren.
-        ctrl: bool,
+        /// Umschalt beim Loslassen: ein gezogener Platz wird kopiert statt verschoben.
+        copy: bool,
     },
-    /// Ein Effekt wandert zu einem anderen Besitzer, samt Automation.
+    /// Ein Effekt wandert zu einem anderen Besitzer, samt Automation. Liegt dort einer, kommt er
+    /// zurück.
     MoveEffect {
         /// Besitzer und Platz vorher.
         from: (crate::fxdrop::FxOwner, usize),
-        /// Besitzer und freier Platz danach.
+        /// Besitzer und Platz danach.
+        to: (crate::fxdrop::FxOwner, usize),
+    },
+    /// Eine Kopie des Effekts in `from` ersetzt den in `to` (ADR 0091).
+    CopyOver {
+        /// Besitzer und Platz des Originals.
+        from: (crate::fxdrop::FxOwner, usize),
+        /// Besitzer und Platz, dessen Effekt weicht.
         to: (crate::fxdrop::FxOwner, usize),
     },
     /// Linksklick auf einen belegten Insert Platz: die Shell zeigt das Effektfenster. Kein Edit.
@@ -1379,15 +1387,27 @@ impl MixerView {
 
     /// Macht ein Element zum Ziel für gezogene Effekte, sie gehen als `MixerEvent::FxDrop` an die
     /// Shell.
-    fn fx_zone<E: InteractiveElement>(&self, el: E, target: FxTarget, cx: &mut Context<Self>) -> E {
+    fn fx_zone<E: InteractiveElement>(
+        &self,
+        el: E,
+        target: FxTarget,
+        occupied: bool,
+        cx: &mut Context<Self>,
+    ) -> E {
         let this = cx.entity().downgrade();
-        fxdrop::drop_zone(el, &self.theme, move |drag, ctrl, _, cx| {
-            let drag = drag.clone();
-            this.update(cx, |_, cx| {
-                cx.emit(MixerEvent::FxDrop { target, drag, ctrl })
-            })
-            .ok();
-        })
+        fxdrop::drop_zone(
+            el,
+            &self.theme,
+            target,
+            occupied,
+            move |drag, copy, _, cx| {
+                let drag = drag.clone();
+                this.update(cx, |_, cx| {
+                    cx.emit(MixerEvent::FxDrop { target, drag, copy })
+                })
+                .ok();
+            },
+        )
     }
 
     fn strip(&self, track: &Track, project: &Project, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1401,7 +1421,7 @@ impl MixerView {
         let frame = self
             .strip_frame(opacity)
             .id(format!("mixer-strip-{}", id.0));
-        self.fx_zone(frame, FxTarget::Track(id), cx)
+        self.fx_zone(frame, FxTarget::Track(id), false, cx)
             .pt_0()
             .on_mouse_down(
                 MouseButton::Left,
@@ -1492,8 +1512,10 @@ impl MixerView {
                     source: FxSource::Slot { owner, slot },
                     label: name.clone(),
                 });
+                let selector = format!("mixer-insert-{key}-{slot}");
                 let item = div()
-                    .id(format!("mixer-insert-{key}-{slot}"))
+                    .id(selector.clone())
+                    .debug_selector(move || selector.clone())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1546,7 +1568,7 @@ impl MixerView {
                     Some(drag) => fxdrop::drag_source(item, drag, t),
                     None => item,
                 };
-                self.fx_zone(item, drop_target, cx)
+                self.fx_zone(item, drop_target, filled, cx)
             })
             .collect::<Vec<_>>();
         let window_toggle = div()
@@ -1572,7 +1594,7 @@ impl MixerView {
         let t = self.theme;
         let (window_toggle, slots) = self.slot_list(None, &self.project.master_inserts, cx);
         let frame = self.strip_frame(1.0).id("mixer-strip-master");
-        self.fx_zone(frame, FxTarget::Master, cx)
+        self.fx_zone(frame, FxTarget::Master, false, cx)
             .border_l_1()
             .child(
                 div()
