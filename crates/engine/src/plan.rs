@@ -410,6 +410,11 @@ pub struct PlanTrack {
     /// (eines Busses), in deren Bus das Signal geht. [`Plan::normalize`] verwirft Ziele, die es
     /// nicht gibt, die Spur selbst, Kreise und alles ab `PLAN_MIX_TRACKS`. Siehe `plan_mix`.
     pub output: Option<usize>,
+    /// Unterspur: `output` ist die Hauptspur, das Signal kommt vor deren Inserts zu ihrem
+    /// eigenen Inhalt, der Pan ist eine Balance, Solo laesst den Inhalt der Hauptspur
+    /// schweigen (siehe `plan_layers`). [`Plan::normalize`] loescht das Flag, wenn es kein
+    /// gueltiges Ziel gibt oder das Ziel selbst eine Unterspur ist (eine Ebene).
+    pub layer: bool,
     /// Sends der Spur, Platz wie im Modell (A bis J), `None` fuer einen freien Platz. Sie
     /// mischen zusaetzlich zum Ausgang in andere Busse, siehe [`PlanSend`] und `plan_mix`.
     pub sends: [Option<PlanSend>; MAX_SENDS],
@@ -426,6 +431,7 @@ impl Default for PlanTrack {
             solo: false,
             inserts: None,
             output: None,
+            layer: false,
             sends: [None; MAX_SENDS],
             instrument: None,
         }
@@ -998,6 +1004,15 @@ impl Plan {
                 }
                 next = self.tracks.get(b).and_then(|t| t.output);
             }
+        }
+        // Unterspuren brauchen eine Hauptspur, die selbst keine ist. Aus den Flags von vorher,
+        // sonst hinge das Ergebnis an der Reihenfolge.
+        let mut layers = [false; PLAN_MIX_TRACKS];
+        for (was, t) in layers.iter_mut().zip(&self.tracks) {
+            *was = t.layer;
+        }
+        for t in &mut self.tracks {
+            t.layer &= t.output.is_some_and(|p| layers.get(p) == Some(&false));
         }
         // Reihenfolge aus dem Graphen (ADR 0021, Nachtrag "Graph im Plan"): ein Knoten je Spur in
         // Indexreihenfolge, eine Kante von jeder Spur in ihren Bus. Kahn mit kleinster Kennung
