@@ -465,4 +465,63 @@ mod tests {
         assert_eq!(l[0], dropped as f32);
         assert_eq!(ctl.stats().dropped, dropped as u64);
     }
+
+    /// Ein Block hinein, einer heraus, `blocks` Mal. `at` ist das naechste Sample des Eingangs.
+    fn stream(
+        input: &mut MonitorInput,
+        reader: &mut MonitorReader,
+        at: &mut usize,
+        blocks: usize,
+        out: &mut Vec<f32>,
+    ) {
+        for _ in 0..blocks {
+            let tone = |i: usize| (std::f32::consts::TAU * i as f32 / 200.0).sin();
+            let data: Vec<f32> = (*at..*at + 64).flat_map(|i| [tone(i); 2]).collect();
+            input.push(&data, 2);
+            *at += 64;
+            out.extend(pull(reader, 64).1);
+        }
+    }
+
+    #[test]
+    fn a_backlog_is_blended_away_without_a_click() {
+        let (mut input, ctl, mut reader) = monitor_pair(256);
+        ctl.set_track(0, true);
+        let (mut at, mut out) = (0, Vec::new());
+        stream(&mut input, &mut reader, &mut at, 100, &mut out);
+        // Zehn Bloecke, die niemand abholt.
+        for _ in 0..10 {
+            let tone = |i: usize| (std::f32::consts::TAU * i as f32 / 200.0).sin();
+            let data: Vec<f32> = (at..at + 64).flat_map(|i| [tone(i); 2]).collect();
+            input.push(&data, 2);
+            at += 64;
+        }
+        stream(&mut input, &mut reader, &mut at, 1_500, &mut out);
+        let stats = ctl.stats();
+        assert_eq!(stats.underrun, 0);
+        assert_eq!(stats.dropped, 640, "der ganze Stau");
+        // Ein Schritt des Tons ist rund 0,031, die Blende mischt zwei Stellen dazu.
+        let steepest = out[200..]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(steepest < 0.08, "Knack: {steepest}");
+    }
+
+    #[test]
+    fn a_new_input_stream_does_not_add_latency() {
+        let (mut input, ctl, mut reader) = monitor_pair(256);
+        ctl.set_track(0, true);
+        let (mut at, mut out) = (0, Vec::new());
+        // Aufnahme an und aus: der Eingang setzt immer wieder lange aus.
+        for _ in 0..20 {
+            stream(&mut input, &mut reader, &mut at, 50, &mut out);
+            for _ in 0..200 {
+                pull(&mut reader, 64);
+            }
+        }
+        stream(&mut input, &mut reader, &mut at, 1_500, &mut out);
+        let left = reader.consumer.slots() / MONITOR_CHANNELS;
+        assert!(left <= 2 * 64, "{left} Frames Vorrat");
+    }
 }
