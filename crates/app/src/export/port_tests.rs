@@ -901,3 +901,30 @@ fn the_song_is_measured_at_rates_no_file_offers() {
         assert!(ticks < 40, "{rate} {got:?}");
     }
 }
+
+/// Eine Familie ist ein Stem auf den Namen der Hauptspur, auch wenn nur die Unterspur gewählt ist
+/// (ADR 0096).
+#[test]
+fn a_family_is_one_stem_under_the_name_of_the_main_track() {
+    let dir = tmp("layers");
+    let mut r = request(&dir, tone);
+    let mut p = (*r.project).clone();
+    let main = p.tracks[0].id;
+    p.tracks[1].parent = Some(main);
+    r.project = Arc::new(p.clone());
+    let choices = FileExporter::new(None).stem_choices(&r);
+    assert_eq!(choices.iter().map(|c| c.track).collect::<Vec<_>>(), [main]);
+    with_stems(&mut r);
+    for chosen in [r.settings.stem_tracks.clone(), vec![p.tracks[1].id]] {
+        r.settings.stem_tracks = chosen;
+        let files = run(&r).unwrap();
+        let folder = files[1].parent().unwrap();
+        assert_eq!(names(folder), ["01 a.wav"]);
+        let [mix, stem] = [&files[0], &files[1]].map(|p| read(p));
+        for i in 0..mix.left.len() {
+            assert!((stem.left[i] - mix.left[i]).abs() < 1e-5, "{i}");
+            assert!((stem.right[i] - mix.right[i]).abs() < 1e-5, "{i}");
+        }
+        std::fs::remove_dir_all(dir.join("out")).unwrap();
+    }
+}
