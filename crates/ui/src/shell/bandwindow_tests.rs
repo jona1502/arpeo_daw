@@ -569,7 +569,10 @@ fn multi_6_shows_all_six_bands_on_a_small_screen(cx: &mut TestAppContext) {
             assert!(b.bottom() <= column.bottom(), "{what}");
         }
         // "Extern" bleibt verborgen, bis der Sidechain je Band etwas tut.
-        assert!(s.cx.debug_bounds(name(format!("band-extern-{band}"))).is_none());
+        assert!(
+            s.cx.debug_bounds(name(format!("band-extern-{band}")))
+                .is_none()
+        );
         for switch in ["band-solo", "band-bypass"] {
             let b = s.bounds(name(format!("{switch}-{band}")));
             assert!(
@@ -606,7 +609,10 @@ fn the_rows_of_a_column_have_air_between_them(cx: &mut TestAppContext) {
     for (above, below) in [(2, 3), (1, 4), (3, 5), (4, 6)] {
         let upper = s.bounds(name(format!("knob-{}", param(0, above))));
         let lower = s.bounds(name(format!("knob-{}", param(0, below))));
-        assert!(lower.top() - upper.bottom() >= px(6.0), "{upper:?} {lower:?}");
+        assert!(
+            lower.top() - upper.bottom() >= px(6.0),
+            "{upper:?} {lower:?}"
+        );
     }
     let (_, h) = crate::popup::effect_logic::window_size(Some(s.kind));
     assert!(h <= 600.0, "{h}");
