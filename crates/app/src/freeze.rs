@@ -153,6 +153,10 @@ pub(crate) fn render_track_with(
     left.mute = false;
     left.solo = false;
     left.lanes = insert_lanes(&source.lanes, left.id);
+    for clip in &mut left.clips {
+        clip.lanes
+            .retain(|l| matches!(l.target, AutoTarget::Insert { .. }));
+    }
     let mut right = left.clone();
     right.id = TrackId(left.id.0.wrapping_add(1));
     right.lanes = insert_lanes(&source.lanes, right.id);

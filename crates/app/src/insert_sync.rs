@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use rustdaw_engine::{
     Command, CommandSender, INSERT_SLOTS, InsertKind, InsertTarget, PLAN_MIX_TRACKS, Plan,
+    PlanTarget,
 };
 use rustdaw_model::TrackId;
 
@@ -215,11 +216,40 @@ impl InsertMirror {
         self.dirty = true;
     }
 
+    /// Trägt in die Fenster der Insert Lanes aus Clips den Stand der Regler ein (ADR 0089): den
+    /// Wert, den der Effekt außerhalb der Clips bekommt.
+    fn rest_values(&self, plan: &mut Plan, tracks: &[TrackId]) {
+        for window in &mut plan.lane_windows {
+            let Some(PlanTarget::Insert {
+                track,
+                slot,
+                param,
+                kind,
+            }) = plan
+                .lanes
+                .iter()
+                .find(|l| l.id == window.lane)
+                .map(|l| l.target)
+            else {
+                continue;
+            };
+            let knob = tracks
+                .get(track)
+                .and_then(|&id| self.params.get(&(id, usize::from(slot))))
+                .filter(|(of, _)| *of == kind)
+                .and_then(|(_, values)| values.get(usize::from(param)).copied().flatten());
+            if knob.is_some() {
+                window.rest = knob;
+            }
+        }
+    }
+
     /// Trägt die Kette jeder Spur in den Plan ein, `tracks` ist die `TrackId` je Plan Spur. Eine
     /// Spur, die schon eine Kette hat, behält sie, eine neue bekommt eine freie (bevorzugt eine,
     /// die im laufenden Plan der Engine niemandem gehört). Spuren, die im Plan fehlen, geben ihre
     /// Kette frei. Spuren ab Index `PLAN_MIX_TRACKS` haben keinen Bus und keine Kette.
     pub fn assign(&mut self, plan: &mut Plan, tracks: &[TrackId]) {
+        self.rest_values(plan, tracks);
         let live: HashSet<TrackId> = tracks.iter().take(PLAN_MIX_TRACKS).copied().collect();
         self.chains.retain(|track, _| live.contains(track));
         for (index, &track) in tracks.iter().enumerate().take(PLAN_MIX_TRACKS) {

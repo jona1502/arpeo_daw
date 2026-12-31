@@ -66,6 +66,7 @@ mod old_tune_tests;
 pub mod pad_plan;
 #[cfg(feature = "gui")]
 pub mod peak_detail;
+pub mod clip_lanes;
 pub mod plan_build;
 pub mod plan_lanes;
 pub mod plan_link;

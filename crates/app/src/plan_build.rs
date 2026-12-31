@@ -142,6 +142,7 @@ pub fn build_live_plan(
         );
     }
     plan.lanes = lanes.lanes;
+    plan.lane_windows = lanes.windows;
     plan.loop_range = project.loop_range.map(|(a, b)| {
         (
             plan.tempo.tick_to_sample(a.0),
