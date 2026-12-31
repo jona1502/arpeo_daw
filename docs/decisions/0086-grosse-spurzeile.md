@@ -22,4 +22,4 @@ Die Spurliste zeigte je Spur eine 54 px hohe Zeile mit Inserts und Sends nebenei
 * Ein Automationsmodus je Spur, auch ohne Lane, bräuchte ein Feld an `Track` in `model`.
 * Eingeklappt und "Ansicht" gelten für die Sitzung und stehen nicht im Projekt.
 * Die Kurve des Masters steht nicht in seiner Zeile, sie liegt im Kopf der Zeitleiste. "Automation" öffnet dort wie bisher die Automation Zeilen des Masters.
-* Der Eingang wird in I/O nur angezeigt. Die Auswahl hängt sich mit dem Eingang je Spur an dieses Feld.
+* Der Eingang in I/O öffnet bei Audio Spuren dieselbe Liste wie der Rechtsklick auf "I" (ADR 0082).
