@@ -136,7 +136,11 @@ pub fn info(
             .find(|o| o.current)
             .map_or_else(|| "?".to_string(), |o| o.label.clone()),
     };
-    let outputs: Vec<OutputOption> = all.into_iter().filter(|o| o.blocked.is_none()).collect();
+    // Eine Unterspur hat keinen eigenen Ausgang.
+    let outputs: Vec<OutputOption> = all
+        .into_iter()
+        .filter(|o| o.blocked.is_none() && layer_of.is_none())
+        .collect();
     let output_selected = outputs.iter().position(|o| o.current);
     let slots = if layer_of.is_some() {
         0
