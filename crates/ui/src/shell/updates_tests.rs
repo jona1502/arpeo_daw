@@ -443,3 +443,19 @@ fn an_install_by_hand_is_told_once(cx: &mut TestAppContext) {
         Some("0.5.0".to_owned())
     );
 }
+
+#[gpui::test]
+fn a_failed_switch_keeps_arpeo_running_and_says_why(cx: &mut TestAppContext) {
+    let port = MockUpdater::offering("0.2.0");
+    *port.restart_error.lock().unwrap() = Some(UpdateError::ReadOnly);
+    let (shell, port, cx) = with(port, Some(false), cx);
+    shell.update(cx, |shell, cx| shell.reset_saved_state(cx));
+    ready(&shell, cx);
+    click(cx, "update-restart");
+    tick(&shell, cx);
+    assert_eq!(port.calls(), ["check", "download", "install", "restart "]);
+    let (title, detail) = prompt(cx).expect("Meldung");
+    assert_eq!(title, "Update nicht möglich");
+    assert!(detail.contains("Programmordner"), "{detail}");
+    assert!(cx.debug_bounds("update-mark").is_some(), "Fenster bleibt");
+}

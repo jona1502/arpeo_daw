@@ -22,6 +22,7 @@ pub struct MockUpdater {
     pub remembered: Mutex<Result<Option<Offer>, UpdateError>>,
     pub download_error: Mutex<Option<UpdateError>>,
     pub install_error: Mutex<Option<UpdateError>>,
+    pub restart_error: Mutex<Option<UpdateError>>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -33,6 +34,7 @@ impl Default for MockUpdater {
             remembered: Mutex::new(Ok(None)),
             download_error: Mutex::default(),
             install_error: Mutex::default(),
+            restart_error: Mutex::default(),
             calls: Mutex::default(),
         }
     }
@@ -98,6 +100,10 @@ impl Updater for MockUpdater {
             "restart {}",
             project.map_or_else(String::new, |p| p.display().to_string())
         ));
-        Ok(())
+        self.restart_error
+            .lock()
+            .unwrap()
+            .clone()
+            .map_or(Ok(()), Err)
     }
 }
