@@ -124,6 +124,9 @@ pub fn materialize(
 type Key = (PathBuf, Variant, u32);
 type Finished = (Key, Result<PathBuf, String>);
 
+/// Aufträge an den rechnenden Thread und was er fertig hat.
+type Worker = (Sender<(Key, PathBuf)>, Receiver<Finished>);
+
 /// Die Fassungen der laufenden Wiedergabe, besessen vom Thread des Songs.
 #[derive(Debug, Default)]
 pub struct LiveVariants {
@@ -133,7 +136,7 @@ pub struct LiveVariants {
     ready: HashMap<Key, PathBuf>,
     pending: HashSet<Key>,
     failed: HashSet<Key>,
-    worker: Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)>,
+    worker: Option<Worker>,
     /// Was jeder Clip zuletzt gespielt hat: Datei und Fassung. Die Datei, weil sich Kennungen
     /// nach einem Wechsel des Projekts wiederholen.
     last: HashMap<ClipId, (PathBuf, Variant)>,
@@ -308,7 +311,7 @@ impl LiveVariants {
 }
 
 /// Ein Thread, der nacheinander rechnet. Er endet mit seinem Auftraggeber.
-fn spawn() -> Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)> {
+fn spawn() -> Option<Worker> {
     let (jobs, inbox) = mpsc::channel::<(Key, PathBuf)>();
     let (outbox, done) = mpsc::channel();
     std::thread::Builder::new()
