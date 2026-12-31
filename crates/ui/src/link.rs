@@ -180,6 +180,35 @@ pub struct ToneFrame {
     pub cents: f32,
 }
 
+/// Was ein Band eines Effekts gerade tut, Teil von [`BandLevels`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandLevel {
+    /// Bewegliche Änderung des Pegels in dB, negativ senkt. Feste Regler zählen nicht.
+    pub change_db: f32,
+    /// Pegel, den der Detektor des Bandes hört, in dB zu Vollaussteuerung.
+    pub level_db: f32,
+}
+
+/// Die Bänder eines Effekts mit mehreren Bändern (ADR 0067), die ersten `len` gelten. Nur
+/// Anzeige: nichts davon gelangt ins Projekt.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandLevels {
+    /// Zahl der gültigen Bänder.
+    pub len: u8,
+    /// Die Bänder in der Reihenfolge des Effekts, ab `len` ohne Bedeutung.
+    pub bands: [BandLevel; 6],
+}
+
+impl BandLevels {
+    /// Die gültigen Bänder.
+    #[must_use]
+    pub fn bands(&self) -> &[BandLevel] {
+        self.bands
+            .get(..usize::from(self.len))
+            .unwrap_or(&self.bands)
+    }
+}
+
 /// Ein Bild der Spektrum Anzeige eines Insert Platzes (ADR 0050). Nur Anzeige: nichts davon
 /// gelangt ins Projekt.
 #[derive(Clone, Debug, PartialEq)]
@@ -288,6 +317,14 @@ pub trait EngineLink: 'static {
     fn insert_reduction(&self, target: (InsertOwner, usize)) -> f32 {
         let _ = target;
         0.0
+    }
+
+    /// Pegel und Änderung je Band des Effekts im Insert Platz im letzten Block (ADR 0067).
+    /// `None` ohne Wiedergabe, im Bypass und bei Effekten ohne Bänder. Wer nichts misst,
+    /// ignoriert es (Voreinstellung).
+    fn insert_bands(&self, target: (InsertOwner, usize)) -> Option<BandLevels> {
+        let _ = target;
+        None
     }
 
     /// Was die Tonhöhen Korrektur im Insert Platz gerade hört (ADR 0070), `None` im Bypass
@@ -503,6 +540,8 @@ mod recording {
         analyzers: Vec<Option<(InsertOwner, usize)>>,
         spectra: VecDeque<SpectrumFrame>,
         reductions: Vec<((InsertOwner, usize), f32)>,
+        bands: Vec<((InsertOwner, usize), BandLevels)>,
+        bands_asked: Vec<(InsertOwner, usize)>,
         held: bool,
         beat: Option<u32>,
         counts_in: bool,
@@ -560,6 +599,16 @@ mod recording {
         /// Stellt ein, was `insert_reduction` für den Platz `target` liefert.
         pub(crate) fn set_reduction(&self, target: (InsertOwner, usize), db: f32) {
             self.0.borrow_mut().reductions.push((target, db));
+        }
+
+        /// Stellt ein, was `insert_bands` für den Platz `target` liefert.
+        pub(crate) fn set_bands(&self, target: (InsertOwner, usize), levels: BandLevels) {
+            self.0.borrow_mut().bands.push((target, levels));
+        }
+
+        /// Die Plätze, nach deren Bändern seit dem letzten Aufruf gefragt wurde.
+        pub(crate) fn take_bands_asked(&self) -> Vec<(InsertOwner, usize)> {
+            std::mem::take(&mut self.0.borrow_mut().bands_asked)
         }
 
         /// Die Aufrufe von `set_live_targets` in Reihenfolge.
@@ -833,6 +882,13 @@ mod recording {
             let inner = self.0.borrow();
             let mut set = inner.reductions.iter().rev();
             set.find(|(t, _)| *t == target).map_or(0.0, |(_, db)| *db)
+        }
+
+        fn insert_bands(&self, target: (InsertOwner, usize)) -> Option<BandLevels> {
+            let mut inner = self.0.borrow_mut();
+            inner.bands_asked.push(target);
+            let mut set = inner.bands.iter().rev();
+            set.find(|(t, _)| *t == target).map(|(_, levels)| *levels)
         }
 
         fn position_held(&self) -> bool {

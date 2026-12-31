@@ -794,6 +794,11 @@ impl ShellState {
         self.link.insert_reduction(key)
     }
 
+    /// Die Bänder des Effekts im Platz, siehe [`EngineLink::insert_bands`].
+    pub fn insert_bands(&self, key: Key) -> Option<crate::link::BandLevels> {
+        self.link.insert_bands(key)
+    }
+
     /// Was die Tonhöhen Korrektur im Platz hört, siehe [`EngineLink::insert_pitch`].
     pub fn insert_pitch(&self, key: Key) -> Option<crate::link::PitchFrame> {
         self.link.insert_pitch(key)
@@ -1558,6 +1563,7 @@ impl Shell {
         let state = &self.state;
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
+        self.effects.tick_bands(|key| state.insert_bands(key));
         self.sync_tune(now, dt, cx);
         self.sync_latency(cx);
         self.sync_loudness(now, dt, cx);

@@ -15,16 +15,20 @@
 //! zaehlt der letzte Wert, und er gilt auch ohne Wiedergabe, damit das Mithoeren des Eingangs
 //! etwas zeigt. In einer Pause fehlt nur der Ton, die Tonart bleibt.
 //!
+//! Fuer Effekte mit mehreren Baendern kommen Pegel und Aenderung je Band dazu, siehe `bands`.
+//!
 //! Dazu kommt je Platz die Verzoegerung, die sein Effekt gerade meldet, gebaut wie die Absenkung.
 //! Auch sie gilt ohne Wiedergabe.
 //!
 //! Daneben steht je Platz die Latenz in Frames, wie der Ausgleich sie rechnet (ADR 0086). Sie
 //! wird nur mit ihm neu geschrieben und gilt bis dahin, auch bei schlafender Kette und im Bypass.
 
+mod bands;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use rustdaw_dsp::rack::{PitchKey, PitchReading, PitchTone};
+use rustdaw_dsp::rack::{MAX_BANDS, PitchKey, PitchReading, PitchTone};
 
 use crate::insert::{INSERT_SLOTS, InsertTarget};
 use crate::plan_mix::PLAN_MIX_TRACKS;
@@ -35,6 +39,8 @@ struct Bank {
     slots: Box<[AtomicU64]>,
     /// Messwerte der Tonhoehen Korrektur je Platz, siehe [`pack_tone`] und [`pack_key`].
     pitch: Box<[[AtomicU64; 2]]>,
+    /// Pegel und Aenderung je Band und Platz, siehe [`bands`].
+    bands: Box<[[AtomicU64; MAX_BANDS]]>,
     /// Verzoegerung je Platz in Millisekunden, Eintraege wie in `slots`.
     delay: Box<[AtomicU64]>,
     /// Latenz je Platz in Frames, ohne Nummer: sie gilt bis zur naechsten.
@@ -293,6 +299,7 @@ pub(crate) fn reduction_bank(tracks: usize) -> ReductionReader {
         bank: Arc::new(Bank {
             slots: (0..len).map(|_| AtomicU64::new(0)).collect(),
             pitch: (0..len).map(|_| Default::default()).collect(),
+            bands: (0..len).map(|_| Default::default()).collect(),
             delay: (0..len).map(|_| AtomicU64::new(0)).collect(),
             latency: (0..len).map(|_| AtomicU32::new(0)).collect(),
             tracks,
