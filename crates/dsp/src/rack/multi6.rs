@@ -900,4 +900,66 @@ mod tests {
         m.process_keyed(&mut l, &mut r, (&vec![0.0; 4_000], &vec![0.0; 4_000]));
         assert!(l.iter().chain(&r).all(|v| *v == 0.0));
     }
+
+    /// Multi 6 ohne Dynamik und Gain, mit den Schaltern aus `solo`, gemessen bei `freq`.
+    fn soloed(solo: &[usize], edits: &[(usize, f32)], freq: f32) -> f32 {
+        let mut m = Multi6::new(SR);
+        m.set_param(MASTER_RATIO, 1.0);
+        for band in 0..4 {
+            m.set_param(7 + band, 0.0);
+        }
+        for &(knob, value) in edits {
+            m.set_param(knob, value);
+        }
+        for &knob in solo {
+            m.set_param(knob, 1.0);
+        }
+        gain_db_at(&mut m, freq)
+    }
+
+    #[test]
+    fn a_solo_of_free_and_split_bands_sounds_like_the_signal_where_it_is_heard() {
+        let (five, six) = (at(0, SOLO), at(1, SOLO));
+        let cross = |band| crossover(band, CROSS_SOLO);
+        // Freie Baender, Baender der Weichen, Frequenzen mitten im Gehoerten.
+        let cases: [(&[usize], [f32; 3]); 4] = [
+            (&[five, cross(1)], [250.0, 320.0, 500.0]),
+            (&[five, cross(2)], [250.0, 2_200.0, 3_000.0]),
+            (&[five, cross(0)], [50.0, 70.0, 250.0]),
+            (&[five, six, cross(0)], [60.0, 250.0, 4_000.0]),
+        ];
+        for gain in [0.0, 9.0] {
+            let edits = [(at(0, GAIN), gain)];
+            for (solo, freqs) in cases {
+                for freq in freqs {
+                    let (got, want) = (soloed(solo, &edits, freq), soloed(&[], &edits, freq));
+                    assert!(
+                        (got - want).abs() < 1.0,
+                        "{solo:?} {freq} Hz Gain {gain}: {got} statt {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Nirgends loescht der Anteil des freien Bandes etwas aus oder zaehlt doppelt: es klingt
+    /// mindestens wie das Solo der Weichen allein und hoechstens wie ohne Solo.
+    #[test]
+    fn a_shared_solo_neither_cancels_nor_adds_twice() {
+        let five = at(0, SOLO);
+        for band in 0..4 {
+            let cross = crossover(band, CROSS_SOLO);
+            for freq in [
+                40.0, 90.0, 120.0, 250.0, 500.0, 800.0, 1_000.0, 1_500.0, 2_500.0, 5_000.0, 9_000.0,
+            ] {
+                let both = soloed(&[five, cross], &[], freq);
+                let alone = soloed(&[cross], &[], freq);
+                assert!(
+                    both > alone - 0.5,
+                    "Band {band} {freq} Hz: {both} unter {alone}"
+                );
+                assert!(both < 1.2, "Band {band} {freq} Hz: {both}");
+            }
+        }
+    }
 }
