@@ -321,10 +321,14 @@ impl StreamCell {
                 done = n;
             }
             let end = h.end();
-            if may_seek
-                && st.pending != Some(end)
-                && !(st.source.ready() && st.source.position() == end)
-            {
+            // `pending` gilt nur bis zur Quittung: danach zaehlt, wo der Strom steht. Sonst
+            // suchte er bei der zweiten Rueckkehr zum selben Kopf nicht mehr (Clip Schleife).
+            let there = if st.source.ready() {
+                st.source.position() == end
+            } else {
+                st.pending == Some(end)
+            };
+            if may_seek && !there {
                 st.source.seek(end);
                 st.pending = Some(end);
             }
