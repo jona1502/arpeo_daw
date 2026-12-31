@@ -909,6 +909,20 @@ impl TrackDrag {
         content_y: f32,
         row_h: impl RowHeights,
     ) {
+        let order = display_order(project);
+        self.update_in(project, &order, window_y, content_y, row_h);
+    }
+
+    /// Wie [`TrackDrag::update`], wenn die Liste nur die Spuren `order` zeigt (eingeklappte
+    /// Unterspuren fehlen). Die Lücke zählt trotzdem im ganzen Projekt.
+    pub fn update_in(
+        &mut self,
+        project: &Project,
+        order: &[TrackId],
+        window_y: f32,
+        content_y: f32,
+        row_h: impl RowHeights,
+    ) {
         if !self.active && (window_y - self.start_y).abs() >= DRAG_THRESHOLD {
             self.active = true;
         }
@@ -916,16 +930,31 @@ impl TrackDrag {
             return;
         }
         // Die Liste hat zwei Zeilen mehr als Spuren: "+ Spur" und "+ Send Spur".
-        let line = nearest_gap(content_y, row_h, project.tracks.len() + 2);
-        let normal = project
-            .tracks
-            .iter()
-            .filter(|t| t.kind != TrackKind::Bus)
-            .count();
-        let gap = gap_for_line(normal, line);
+        let line = nearest_gap(content_y, row_h, order.len() + 2);
+        let is_bus = |id: &&TrackId| {
+            project
+                .track(**id)
+                .is_some_and(|t| t.kind == TrackKind::Bus)
+        };
+        let normal = order.iter().filter(|id| !is_bus(id)).count();
+        let shown = gap_for_line(normal, line);
+        // Die Lücke vor der nächsten gezeigten Spur liegt hinter allem Verdeckten davor.
+        let full = display_order(project);
+        let gap = order
+            .get(shown)
+            .and_then(|&next| full.iter().position(|&id| id == next))
+            .unwrap_or(full.len());
         if let Some(gap) = clamp_gap(project, self.track, gap) {
             self.gap = gap;
         }
+    }
+
+    /// Die Linie der Einfügemarke in einer Liste, die nur die Spuren `order` zeigt.
+    pub fn marker_line(&self, project: &Project, order: &[TrackId]) -> usize {
+        let full = display_order(project);
+        let before = full.iter().take(self.gap);
+        let shown = before.filter(|&id| order.contains(id)).count();
+        line_for_gap(project, self.track, shown)
     }
 
     /// Der Edit beim Loslassen, `None` bei einem bloßen Klick oder wenn nichts wandert.

@@ -36,6 +36,8 @@ use crate::song::insert_fit;
 use crate::song::inserts::{self, is_bypassed};
 use crate::song::lane_rows::{LanesShown, has_add_row, visible_lanes, visible_master_lanes};
 use crate::song::lane_rows_view;
+use crate::song::layer_row;
+use crate::song::layer_view::LAYER_INDENT;
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::{can_have_sends, nth_free_slot};
 use crate::song::slot_widgets;
@@ -185,6 +187,10 @@ pub fn list_rows(project: &Project) -> Vec<ListRow<'_>> {
 /// seine Zeilen ganz oben, vor der ersten Spur (unter der festen Master Zeile).
 pub fn list_rows_with<'a>(project: &'a Project, shown: &LanesShown) -> Vec<ListRow<'a>> {
     let push_track = |rows: &mut Vec<ListRow<'a>>, t: &'a Track| {
+        // Eingeklappte Unterspuren haben keine Zeile, auch keine darunter.
+        if shown.hides(t) {
+            return;
+        }
         rows.push(ListRow::Track(t));
         if shown.takes_shown(t.id) {
             rows.extend(take_rows(t).map(|row| match row.take {
@@ -572,7 +578,9 @@ pub fn rows_with_ui(
                     || ui.rename.is_some_and(|(t, ..)| t == id)
                     || ui.picker.is_some_and(|(t, _)| t == id)
                     || ui.volume_drag == Some(id);
-                if needed {
+                if needed && track.parent.is_some() {
+                    layer_row::row(project, track, theme, ui, &big, cx)
+                } else if needed {
                     big_row::row(project, track, theme, inserts, sends, ui, &big, send_ui, cx)
                 } else {
                     spacer_row(id, ui.cols.total(), height)
@@ -800,6 +808,7 @@ fn row(
     let (inserts, sends) = (inserts.five(), sends.five());
     let id = track.id;
     let cols = ui.cols;
+    let layer = track.parent.is_some();
     let collapsed = ui.is_collapsed(id);
     let frozen = ui.is_frozen(id);
     let name = track_manage_view::name(track, ui, &t, cx);
@@ -861,15 +870,32 @@ fn row(
         .h_full()
         .pl(px(CHEVRON_PAD_L))
         .pr(px(TRACK_BUTTON_PAD_R))
+        .when(layer, |d| {
+            let height = if collapsed {
+                COLLAPSED_ROW_H
+            } else {
+                TRACK_ROW_H
+            };
+            d.child(layer_row::connector(
+                project,
+                track,
+                height,
+                LAYER_INDENT,
+                CHEVRON_W / 2.0 - 1.0,
+                &t,
+            ))
+        })
         .child(chevron(id, collapsed, &t, cx))
         .child(swatch(project, track, &t, ui, cx))
         .child(name)
         .when(frozen, |d| d.child(freeze_mark(&t)))
+        .children(layer_row::fold_chip(project, track, ui, &t, cx))
         .child(
             div()
                 .flex()
                 .flex_none()
-                .gap(px(TRACK_BUTTON_GAP))
+                // Die Einrückung nimmt Platz, die Knöpfe einer Unterspur rücken zusammen.
+                .gap(px(if layer { 2.0 } else { TRACK_BUTTON_GAP }))
                 .child(flag_button(track, TrackFlag::Mute, &t, cx))
                 .child(flag_button(track, TrackFlag::Solo, &t, cx))
                 .child(if has_rec_button(track) {
@@ -901,6 +927,8 @@ fn row(
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
+    } else if layer {
+        insert_cell = insert_cell.child(layer_row::hint(project, id, &t));
     } else if collapsed || cols.inserts < MIN_INSERTS_W {
         // Eingeklappt oder kompakt zählt die Spalte nur noch, statt die Chips zu zeigen.
         let used = track
@@ -950,8 +978,8 @@ fn row(
         .h_full()
         .pl(px(SENDS_PAD_L))
         .overflow_hidden();
-    if cols.sends <= 0.0 {
-        // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
+    if cols.sends <= 0.0 || layer {
+        // Ausgeblendete Spalte oder Unterspur: nichts bauen, was niemand sieht.
     } else if collapsed || cols.sends < MIN_SENDS_W {
         // Send Spuren haben keine Sends, dort bleibt die Spalte leer.
         if can_have_sends(track) {

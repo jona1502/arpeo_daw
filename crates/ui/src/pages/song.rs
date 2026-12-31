@@ -58,6 +58,7 @@ use crate::song::import::{
 };
 use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
+use crate::song::layer_view::{layer_count, visible_order};
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
@@ -90,7 +91,7 @@ use crate::song::track_list::{self, SlotWindow, has_rec_button, toggle_edit};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_ops::{
     NameInput, OpenMenu, TrackDrag, TrackManageEdit, TrackMenuItem, content_y, delete_edit,
-    detach_edit, display_order, duplicate_edit, line_for_gap, rename_edit, selection_after_delete,
+    detach_edit, duplicate_edit, rename_edit, selection_after_delete,
 };
 use crate::song::track_sidebar;
 use crate::song::track_view::{Sidebar, TrackView, TrackViewMode, list_avail};
@@ -1691,7 +1692,7 @@ impl SongPage {
     /// Wählt per Taste eine andere Spur und scrollt sie ins Bild. Der Mixer liest die Wahl
     /// über die Song Seite, ein eigener Abgleich ist nicht nötig.
     pub fn step_selection(&mut self, step: Step, cx: &mut Context<Self>) {
-        let order = display_order(&self.project);
+        let order = visible_order(&self.project, &self.lanes_shown);
         let next = track_keys::step_selection(&order, self.selected_track(), step);
         self.select_track(next, cx);
         self.reveal_selected(cx);
@@ -1699,10 +1700,14 @@ impl SongPage {
 
     /// Scrollt die gewählte Spur ganz ins Bild, mit der kleinsten Bewegung.
     fn reveal_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self
-            .selected_track()
-            .and_then(|id| row_index(&self.project, &self.lanes_shown, id))
-        else {
+        if let Some(id) = self.selected_track() {
+            self.reveal_track(id, cx);
+        }
+    }
+
+    /// Scrollt die Zeile der Spur ganz ins Bild, mit der kleinsten Bewegung.
+    pub(crate) fn reveal_track(&mut self, track: TrackId, cx: &mut Context<Self>) {
+        let Some(index) = row_index(&self.project, &self.lanes_shown, track) else {
             return;
         };
         let rows = row_layout(&self.project, &self.collapsed, &self.lanes_shown);
@@ -1970,7 +1975,9 @@ impl SongPage {
             self.scroll.y(),
         ) - master_lanes_h(&self.project, &self.lanes_shown);
         let rows = track_blocks(&self.project, &self.collapsed, &self.lanes_shown);
-        drag.update(&self.project, f32::from(event.position.y), content_y, &rows);
+        let order = visible_order(&self.project, &self.lanes_shown);
+        let y = f32::from(event.position.y);
+        drag.update_in(&self.project, &order, y, content_y, &rows);
         self.drag = Some(drag);
         cx.notify();
     }
@@ -2025,8 +2032,58 @@ impl SongPage {
         cx.notify();
     }
 
+    /// Die Hauptspuren mit eingeklappten Unterspuren, auch der Mixer folgt ihnen.
+    pub fn folded_layers(&self) -> &HashSet<TrackId> {
+        self.lanes_shown.folded_layers()
+    }
+
+    /// Klappt die Unterspuren der Hauptspur ein oder aus (ADR 0096). Nur die Ansicht ändert
+    /// sich, das Projekt nicht.
+    pub fn toggle_layers(&mut self, root: TrackId, cx: &mut Context<Self>) {
+        if layer_count(&self.project, root) == 0 {
+            return;
+        }
+        if self.lanes_shown.toggle_layers(root) {
+            self.leave_hidden(root, cx);
+        }
+        self.refresh_lane_rows(cx);
+        cx.notify();
+    }
+
+    /// Klappt die Unterspuren der Hauptspur aus, etwa weil eine davon aufnimmt.
+    pub(crate) fn unfold_layers(&mut self, root: TrackId, cx: &mut Context<Self>) {
+        if self.lanes_shown.unfold_layers(root) {
+            self.refresh_lane_rows(cx);
+            cx.notify();
+        }
+    }
+
+    /// Was auf einer gerade eingeklappten Unterspur liegt, geht auf die Hauptspur oder zu.
+    fn leave_hidden(&mut self, root: TrackId, cx: &mut Context<Self>) {
+        let hidden = |id: TrackId| {
+            self.project
+                .track(id)
+                .is_some_and(|t| t.parent == Some(root))
+        };
+        if self.track_sel.is_some_and(hidden) {
+            self.track_sel = Some(root);
+            self.sidebar.follow_selection(Some(root));
+        }
+        if self.rename.as_ref().is_some_and(|r| hidden(r.track)) {
+            self.rename = None;
+            self.release_focus = true;
+        }
+        self.drag = None;
+        if self.selected.is_some_and(|(track, _)| hidden(track)) {
+            self.selected = None;
+            self.timeline
+                .update(cx, |timeline, cx| timeline.set_selected(None, cx));
+        }
+    }
+
     /// Klappt alle Spuren ein (`true`) oder aus (`false`).
     pub fn set_all_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.collapsed.follow_layers(&self.project);
         self.collapsed.set_all(&self.project, collapsed);
         self.master.collapsed = collapsed;
         self.refresh_lane_rows(cx);
@@ -2574,7 +2631,8 @@ impl Render for SongPage {
             .is_some()
             .then(|| crate::song::row_grip::drag_listener(cx.entity()));
         let marker = self.drag.filter(TrackDrag::is_active).map(|d| {
-            let line = line_for_gap(&self.project, d.track, d.gap());
+            let order = visible_order(&self.project, &self.lanes_shown);
+            let line = d.marker_line(&self.project, &order);
             let rows = track_blocks(&self.project, &self.collapsed, &self.lanes_shown);
             let master_h = master_lanes_h(&self.project, &self.lanes_shown);
             track_manage_view::drop_marker(line, &rows, master_h, cols.total(), &t)

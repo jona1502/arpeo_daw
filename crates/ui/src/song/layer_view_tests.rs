@@ -7,9 +7,11 @@ use super::*;
 use crate::mixer::full::filter::{OutputFilter, visible_strips};
 use crate::mixer::strip::{shown_strips, strip_order};
 use crate::song::lane_rows::LanesShown;
-use crate::song::track_layout::{COLLAPSED_ROW_H, Collapsed, LAYER_ROW_H, row_layout};
+use crate::song::track_layout::{
+    COLLAPSED_ROW_H, Collapsed, LAYER_ROW_H, row_layout, track_blocks,
+};
 use crate::song::track_list::{ListRow, list_rows_with};
-use crate::song::track_ops::{TrackMenuItem, display_order};
+use crate::song::track_ops::{TrackDrag, TrackMenuItem};
 use crate::song::wiring::ordered_project;
 use crate::timeline::rows::RowHeights;
 
@@ -135,12 +137,17 @@ fn keys_and_dragging_skip_folded_layers() {
     let mut shown = LanesShown::default();
     shown.toggle_layers(VOCAL);
     assert_eq!(visible_order(&p, &shown), [VOCAL, DRUMS, TrackId(4)]);
-    let visible = visible_project(&p, &shown);
-    assert_eq!(display_order(&visible), [VOCAL, DRUMS, TrackId(4)]);
-    // Die Lücke vor Drums liegt im Ganzen hinter der Familie.
-    assert_eq!(full_gap(&p, &visible, 1), 3);
-    assert_eq!(full_gap(&p, &visible, 0), 0);
-    assert_eq!(full_gap(&p, &visible, 3), p.tracks.len());
+    // Ein Zug zählt trotzdem im ganzen Projekt: die Lücke vor Drums liegt hinter der Familie.
+    let collapsed = Collapsed::default();
+    let rows = track_blocks(&p, &collapsed, &shown);
+    let order = visible_order(&p, &shown);
+    let mut drag = TrackDrag::new(DRUMS, 0.0);
+    drag.update_in(&p, &order, 500.0, 1.0, &rows);
+    assert_eq!(drag.gap(), 0);
+    let big = collapsed.big_row_h();
+    drag.update_in(&p, &order, 500.0, big + 1.0, &rows);
+    assert_eq!(drag.gap(), 3, "vor Drums, hinter den Lagen");
+    assert_eq!(drag.marker_line(&p, &order), 1);
 }
 
 #[test]

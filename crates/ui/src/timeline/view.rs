@@ -451,6 +451,8 @@ pub struct TimelineView {
     /// Das volle Projekt, `project` hat in Zeilen mit Kurve keine Clips (siehe
     /// [`crate::timeline::inline_lanes`]).
     full: Arc<Project>,
+    /// Mindestlänge des Lieds, siehe [`TimelineView::set_song_floor`].
+    song_floor: Tick,
     /// Die Kurven in Spurzeilen (ADR 0086).
     inline: std::collections::HashMap<TrackId, AutoLane>,
     viewport: Viewport,
@@ -666,6 +668,7 @@ impl TimelineView {
         clock.set_song_len(song_length(&project));
         Self {
             full: project.clone(),
+            song_floor: Tick::ZERO,
             inline: Default::default(),
             project,
             viewport: Viewport::new(0.0, DEFAULT_PX_PER_TICK),
@@ -827,6 +830,12 @@ impl TimelineView {
         self.header_h()
     }
 
+    /// So weit reicht das Lied mindestens, auch wenn Spuren mit späteren Clips nicht gezeigt
+    /// werden (eingeklappte Unterspuren). Gilt ab dem nächsten [`TimelineView::set_project`].
+    pub fn set_song_floor(&mut self, floor: Tick) {
+        self.song_floor = floor;
+    }
+
     /// Tauscht das Projekt, etwa nach einem Edit. Cache Einträge entfernter Clips verfallen,
     /// die Scroll Position wird neu geklemmt, ein laufender Zug bricht ab. Meldet kein
     /// Ereignis.
@@ -859,7 +868,8 @@ impl TimelineView {
         }
         self.retain_chord_selection(&project);
         // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
-        self.clock.set_song_len(song_length(&full));
+        self.clock
+            .set_song_len(song_length(&full).max(self.song_floor));
         self.project = project;
         self.full = full;
         self.retain_lane_selection();
