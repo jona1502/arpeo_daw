@@ -15,8 +15,10 @@ use serde_json::Value;
 
 /// Kennzeichen im Feld `format`.
 pub const FORMAT: &str = "arpeo-project";
-/// Version, die dieses Programm schreibt.
-pub const VERSION: u32 = 3;
+/// Neueste Version, die dieses Programm liest und schreibt.
+pub const VERSION: u32 = 4;
+/// Version ohne Unterspuren (ADR 0096), die ältere Programme noch lesen.
+const FLAT_VERSION: u32 = 3;
 /// Endung der Projektdatei.
 pub const EXTENSION: &str = "rustdaw";
 /// Größte Projektdatei, die gelesen wird.
@@ -29,7 +31,7 @@ const _: () = assert!(MAX_BYTES > 4 * (rustdaw_plugins::control::MAX_STATE as u6
 /// meldet, was dabei nicht mitkommen konnte.
 pub type Migration = fn(&mut Value) -> Result<Vec<Repair>, String>;
 
-/// Die Schritte bis [`VERSION`].
+/// Die Schritte, die vorhandene Angaben umschreiben. Von 3 auf 4 kommt nur ein Feld dazu.
 const MIGRATIONS: &[Migration] = &[chords_v1::migrate, clips_v2::migrate];
 
 /// Warum eine Projektdatei nicht gelesen oder geschrieben werden konnte.
@@ -121,7 +123,7 @@ pub fn encode(document: &ProjectDocument, root: &Path) -> Result<String, Project
     }
     let file = FileRef {
         format: FORMAT,
-        version: VERSION,
+        version: written_version(&document),
         document: &document,
     };
     let mut text = serde_json::to_string_pretty(&file)
@@ -131,6 +133,13 @@ pub fn encode(document: &ProjectDocument, root: &Path) -> Result<String, Project
         return Err(ProjectFileError::TooLarge);
     }
     Ok(text)
+}
+
+/// Die Version, in der `document` geschrieben wird: die neue nur, wenn es eine Unterspur gibt.
+/// Ein älteres Programm überläse [`rustdaw_model::Track::parent`] und verlöre es beim Speichern.
+fn written_version(document: &ProjectDocument) -> u32 {
+    let layered = document.project.tracks.iter().any(|t| t.parent.is_some());
+    if layered { VERSION } else { FLAT_VERSION }
 }
 
 /// Alle Dateipfade des Dokuments: Datei Tabelle und eingefrorene Spuren.
@@ -281,5 +290,7 @@ fn migrate(
 mod chords_v1;
 mod clips_v2;
 
+#[cfg(test)]
+mod layer_tests;
 #[cfg(test)]
 mod tests;

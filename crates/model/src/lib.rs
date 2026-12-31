@@ -11,6 +11,7 @@
 //! * [`Project`] sammelt Tempo Karte, [`Track`]s mit [`Clip`]s, Abschnitte und Akkorde, so wie
 //!   die Song Seite sie zeigt. Reine Daten, nur zur Anzeige und Bearbeitung in der Oberfläche.
 //! * [`ProjectDocument`] ist der Inhalt einer Projektdatei (ADR 0056).
+//! * Unterspuren ([`Track::parent`]) laufen durch die Kette ihrer Hauptspur (ADR 0096).
 
 #![deny(missing_docs)]
 
@@ -27,6 +28,7 @@ mod frozen;
 mod id;
 mod input;
 mod instrument;
+mod layer;
 mod marker;
 mod pad;
 mod param;
@@ -51,6 +53,7 @@ pub use id::{
 };
 pub use input::InputChannels;
 pub use instrument::{Instrument, InstrumentKind};
+pub use layer::ParentError;
 pub use marker::{Marker, Markers, next_marker_name};
 pub use pad::{PadItem, ScratchPad};
 pub use param::{Curve, ParamDescriptor, ParamError, Unit};
