@@ -74,6 +74,10 @@ const CHECK_EVERY: Duration = Duration::from_secs(2);
 /// Ereignisse, die der Oberfläche gemeldet werden können, bevor sie sie holt.
 const PLAYED_CAPACITY: usize = 4096;
 
+/// Eine gespielte Note für die Oberfläche: Tonhöhe, Anschlag (0 beim Loslassen) und die
+/// Ankunftszeit im MIDI Thread.
+pub type Played = (u8, u8, Instant);
+
 /// Was von einer MIDI Nachricht ankommt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MidiMsg {
@@ -191,7 +195,7 @@ impl MidiBackend for NoMidi {
 pub struct MidiRouter {
     slot: LiveSlot,
     targets: Arc<LiveTargets>,
-    played: SyncSender<(u8, u8)>,
+    played: SyncSender<Played>,
     /// Die Spuren, die zuletzt Noten bekamen.
     last: TargetSet,
     /// Welche Regler aus [`REST`] dort nicht in Ruhe sind.
@@ -202,8 +206,8 @@ pub struct MidiRouter {
 
 impl MidiRouter {
     /// Router, der in `slot` schreibt, die Ziele aus `targets` liest und gespielte Noten
-    /// (Tonhöhe, Anschlag, 0 beim Loslassen) in `played` meldet.
-    pub fn new(slot: LiveSlot, targets: Arc<LiveTargets>, played: SyncSender<(u8, u8)>) -> Self {
+    /// in `played` meldet.
+    pub fn new(slot: LiveSlot, targets: Arc<LiveTargets>, played: SyncSender<Played>) -> Self {
         Self {
             slot,
             targets,
@@ -273,6 +277,7 @@ impl MidiRouter {
 
     /// Eine Nachricht aus dem Callback des Ports.
     fn handle(&mut self, bytes: &[u8]) {
+        let at = Instant::now();
         let Some(msg) = parse(bytes) else {
             return;
         };
@@ -288,10 +293,10 @@ impl MidiRouter {
         // Voll heißt: die Oberfläche holt nicht ab. Dann geht nur die Erfassung verloren.
         match msg {
             MidiMsg::On { pitch, velocity } => {
-                let _ = self.played.try_send((pitch, velocity));
+                let _ = self.played.try_send((pitch, velocity, at));
             }
             MidiMsg::Off { pitch } => {
-                let _ = self.played.try_send((pitch, 0));
+                let _ = self.played.try_send((pitch, 0, at));
             }
             MidiMsg::AllOff | MidiMsg::Control { .. } => {}
         }
@@ -333,8 +338,8 @@ pub struct MidiHub {
     wanted: Option<String>,
     state: State,
     active: Option<Active>,
-    played_tx: SyncSender<(u8, u8)>,
-    played_rx: Receiver<(u8, u8)>,
+    played_tx: SyncSender<Played>,
+    played_rx: Receiver<Played>,
     surface: Arc<ControlSurface>,
     status: Vec<String>,
     last_check: Instant,
@@ -435,9 +440,8 @@ impl MidiHub {
         }
     }
 
-    /// Die seit dem letzten Aufruf gespielten Noten (Tonhöhe, Anschlag, 0 beim Loslassen),
-    /// für den Erfassen Ring der Oberfläche.
-    pub fn take_played(&mut self) -> Vec<(u8, u8)> {
+    /// Die seit dem letzten Aufruf gespielten Noten, für den Erfassen Ring der Oberfläche.
+    pub fn take_played(&mut self) -> Vec<Played> {
         let mut out = Vec::new();
         while let Ok(note) = self.played_rx.try_recv() {
             out.push(note);
@@ -944,8 +948,7 @@ mod tests {
         *slot.lock().unwrap() = engine.take_live_notes();
         let (tx, _rx) = std::sync::mpsc::sync_channel(16);
         let surface = Arc::new(ControlSurface::default());
-        let mut r = MidiRouter::new(slot, targets(&[0]), tx)
-            .with_surface(Arc::clone(&surface));
+        let mut r = MidiRouter::new(slot, targets(&[0]), tx).with_surface(Arc::clone(&surface));
         r.handle(&[0xB0, 64, 127]);
         surface.claim(&[(0, 64)], false);
         r.handle(&[0xB0, 64, 90]);

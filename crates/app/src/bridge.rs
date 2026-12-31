@@ -1202,7 +1202,7 @@ impl BridgeCore {
     }
 
     /// Noten, die der MIDI Eingang gespielt hat (Tonhöhe, Anschlag, 0 beim Loslassen).
-    pub fn take_midi_played(&mut self) -> Vec<(u8, u8)> {
+    pub fn take_midi_played(&mut self) -> Vec<crate::midi_input::Played> {
         self.midi.take_played()
     }
 
@@ -2296,7 +2296,7 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow().set_live_targets(tracks);
     }
 
-    fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+    fn take_played_notes(&mut self) -> Vec<crate::midi_input::Played> {
         self.core.borrow_mut().take_midi_played()
     }
 

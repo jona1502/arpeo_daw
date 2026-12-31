@@ -5,6 +5,7 @@
 //! hinter [`EngineLink`] und wird von außen eingespeist, siehe [`crate::run`].
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use rustdaw_model::{KeyMode, ParamId, Tick, TrackId};
 use rustdaw_protocol::{Command, Event};
@@ -290,8 +291,9 @@ pub trait EngineLink: 'static {
     }
 
     /// Die Noten, die ein MIDI Eingang seit dem letzten Aufruf gespielt hat (Tonhöhe, Anschlag,
-    /// 0 beim Loslassen), für den Erfassen Ring (ADR 0044). Die Engine hat sie schon bekommen.
-    fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+    /// 0 beim Loslassen, Ankunftszeit), für den Erfassen Ring (ADR 0044) und die Aufnahme
+    /// (ADR 0081). Die Engine hat sie schon bekommen.
+    fn take_played_notes(&mut self) -> Vec<(u8, u8, Instant)> {
         Vec::new()
     }
 
@@ -361,7 +363,7 @@ mod recording {
         monitors: Vec<(usize, bool)>,
         live: Vec<LiveMsg>,
         targets: Vec<Vec<usize>>,
-        played: Vec<(u8, u8)>,
+        played: Vec<(u8, u8, Instant)>,
         controls: Vec<ControlMove>,
         claimed: Vec<MidiControl>,
         learning: bool,
@@ -442,7 +444,12 @@ mod recording {
 
         /// Stellt eine gespielte Note für `take_played_notes` bereit.
         pub(crate) fn push_played(&self, pitch: u8, velocity: u8) {
-            self.0.borrow_mut().played.push((pitch, velocity));
+            self.push_played_at(pitch, velocity, Instant::now());
+        }
+
+        /// Wie [`Self::push_played`] mit eigener Ankunftszeit.
+        pub(crate) fn push_played_at(&self, pitch: u8, velocity: u8, at: Instant) {
+            self.0.borrow_mut().played.push((pitch, velocity, at));
         }
 
         /// Bewegt einen Controller. Wie in der app kommt er nur an, wenn die Oberfläche ihn
@@ -570,7 +577,7 @@ mod recording {
             self.0.borrow_mut().targets.push(tracks.to_vec());
         }
 
-        fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+        fn take_played_notes(&mut self) -> Vec<(u8, u8, Instant)> {
             std::mem::take(&mut self.0.borrow_mut().played)
         }
 
