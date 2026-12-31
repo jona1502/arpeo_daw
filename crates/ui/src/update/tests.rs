@@ -204,10 +204,13 @@ fn a_manual_check_with_a_staged_update_just_shows_it() {
     assert!(matches!(flow.phase(), Phase::Ready { .. }));
 }
 
+/// Setzt eine Sperre.
+type Block = fn(&mut Blockers);
+
 #[test]
 fn every_blocker_has_its_reason() {
     assert_eq!(block_reason(&Blockers::default()), None);
-    let all: [(fn(&mut Blockers), &str); 6] = [
+    let all: [(Block, &str); 6] = [
         (|b| b.playing = true, "Erst die Wiedergabe stoppen"),
         (|b| b.recording = true, "Erst die Aufnahme stoppen"),
         (
