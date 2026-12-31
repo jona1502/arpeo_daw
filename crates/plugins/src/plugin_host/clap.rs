@@ -425,7 +425,7 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
 
 fn host_info() -> Result<HostInfo, String> {
     let url = "https://github.com/jona1502/rustdaw";
-    HostInfo::new("Arpeo", "Arpeo", url, "0.1.0").map_err(|e| e.to_string())
+    HostInfo::new("Arpeo", "Arpeo", url, env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())
 }
 
 /// Liest die Audio Anschlüsse. Ohne einen Ausgang ist das Plugin hier nicht zu gebrauchen.
