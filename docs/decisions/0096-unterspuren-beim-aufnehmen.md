@@ -40,6 +40,8 @@ Version 4 wird nur geschrieben, wenn es eine Unterspur gibt, sonst weiter Versio
 * Stumm und Solo der Hauptspur gelten für alle Lagen. Löschen der Hauptspur löscht die Lagen mit.
 * Familien lassen sich vorerst nicht einfrieren.
 
+In der Oberfläche ist das Anlegen schon beim Start der Aufnahme ein Schritt der Historie, der beim Landen um die Clips ergänzt und bei einem Abbruch wieder entfernt wird. Was während der Aufnahme geschieht, liegt so darüber und rechnet mit der Unterspur, und Undo während der Aufnahme verliert nichts: die fertige Datei legt das Zurückgenommene wieder an. Ein Schritt, der Plätze in der Spurliste zählt, kann durch die spätere Ergänzung oder den Abbruch verrutschen; Undo und Redo stellen deshalb jede Unterspur wieder hinter ihre Hauptspur. Verschieben nimmt eine Familie als Block mit, eine Unterspur bleibt darin, und "Zur eigenen Spur machen" (`SongPage::detach_layer`) stellt sie dahinter.
+
 ## Folgen
 
 * Effekte gelten für alle Lagen, kein Plugin läuft doppelt.
