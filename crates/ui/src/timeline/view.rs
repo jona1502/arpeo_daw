@@ -43,8 +43,8 @@ use gpui::{
     ParentElement, Pixels, Point, Render, ScrollEvent, Styled, Window, anchored, deferred, div, px,
 };
 use rustdaw_model::{
-    AutoLane, ChordId, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup, TakeGroupId, TakeId,
-    Tick, TrackId,
+    AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup, TakeGroupId,
+    TakeId, Tick, TrackId,
 };
 use rustdaw_protocol::Event;
 
@@ -440,6 +440,8 @@ pub struct TimelineView {
     /// Der wachsende Clip einer laufenden Aufnahme, nur Anzeige (ADR 0027, Nachtrag Live Clip).
     /// Geteilt mit dem Zeichner, damit ein langes Take nicht pro Bild kopiert wird.
     live: LiveFeed,
+    /// Die wachsenden Clips der MIDI Aufnahme (ADR 0081), nur Anzeige.
+    live_midi: Rc<Vec<(TrackId, Clip)>>,
     /// Laufender Zug im Streifen des Lineals.
     loop_drag: Option<looping::LoopDragState>,
     /// Mitlaufen mit dem Abspielkopf, siehe [`Follow`].
@@ -511,6 +513,20 @@ impl TimelineView {
     ) {
         self.live.apply(batch, punch);
         cx.notify();
+    }
+
+    /// Die wachsenden Clips der MIDI Aufnahme (ADR 0081). Nur Anzeige, das Projekt bleibt
+    /// unberührt.
+    pub fn set_live_midi(&mut self, clips: Vec<(TrackId, Clip)>, cx: &mut Context<Self>) {
+        if *self.live_midi != clips {
+            self.live_midi = Rc::new(clips);
+            cx.notify();
+        }
+    }
+
+    /// Die gezeigten wachsenden MIDI Clips.
+    pub fn live_midi(&self) -> &[(TrackId, Clip)] {
+        &self.live_midi
     }
 
     /// Nimmt den wachsenden Clip weg (der echte Clip ist da oder die Aufnahme ist gescheitert).
@@ -586,6 +602,7 @@ impl TimelineView {
             looping: false,
             punch: false,
             live: LiveFeed::default(),
+            live_midi: Rc::default(),
             loop_drag: None,
             follow: Follow::new(),
             marker_drag: None,
@@ -2146,6 +2163,7 @@ impl Render for TimelineView {
             looping: self.looping,
             punch: self.punch,
             live: self.live.clone(),
+            live_midi: self.live_midi.clone(),
             markers: self.markers().to_vec(),
             loads: self.clip_loads.clone(),
             load_phase: load_phase(self.load_epoch.elapsed()),

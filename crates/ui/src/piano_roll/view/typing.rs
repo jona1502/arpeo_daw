@@ -80,14 +80,21 @@ impl PianoRollView {
         self.position_held = held;
     }
 
+    /// Ob scharfe MIDI Spuren gerade selbst aufnehmen (ADR 0081): dann schreibt das
+    /// Tastaturklavier nichts in den offenen Clip, sonst stünden die Noten doppelt.
+    pub fn set_take(&mut self, take: bool) {
+        self.take = take;
+    }
+
     /// Ob jetzt aufgenommen wird (Tastaturklavier an, Wiedergabe, scharf, Clip offen).
     fn recording_active(&self) -> bool {
-        is_recording(
-            self.typing_mode,
-            self.transport.playing,
-            self.transport.armed,
-            self.open.is_some(),
-        )
+        !self.take
+            && is_recording(
+                self.typing_mode,
+                self.transport.playing,
+                self.transport.armed,
+                self.open.is_some(),
+            )
     }
 
     /// Beginnt den Durchlauf oder führt ihn mit dem Abspielkopf nach, solange aufgenommen wird.
@@ -229,7 +236,7 @@ impl PianoRollView {
         let text = hint_text(
             self.transport.playing,
             self.transport.armed,
-            self.record.is_some(),
+            self.record.is_some() || self.take,
             self.record.as_ref().is_some_and(RecordSession::ignored),
         );
         (!text.is_empty()).then_some(text)
