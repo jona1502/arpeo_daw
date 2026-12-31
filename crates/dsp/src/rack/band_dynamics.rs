@@ -157,6 +157,11 @@ impl Detector {
         let grows = target.abs() > self.change_db.abs();
         let k = coef(if grows { s.attack_s } else { s.release_s }, rate);
         follow(&mut self.change_db, target, k, k);
+        // Ein kleiner gestellter Bereich gilt sofort, nicht erst nach dem Release.
+        if s.range_db > OPEN_RANGE_DB {
+            let (low, high) = (s.range_db.min(0.0), s.range_db.max(0.0));
+            self.change_db = self.change_db.max(low).min(high);
+        }
         self.change_db
     }
 
