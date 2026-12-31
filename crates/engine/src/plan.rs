@@ -1362,10 +1362,7 @@ mod tests {
             out_from: 2000,
             ..RegionFade::NONE
         };
-        let part = RegionFade {
-            skip: 600,
-            ..whole
-        };
+        let part = RegionFade { skip: 600, ..whole };
         for p in [0, 1, 399, 400, 1399, 1400, 1600, 1799, 1800, 5000] {
             assert_eq!(part.gain(p), whole.gain(p + 600), "{p}");
         }

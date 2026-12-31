@@ -42,8 +42,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::clip_loader::Source;
-use crate::play_heads::{HeadPlan, PlayHeads};
 use crate::plan_loop;
+use crate::play_heads::{HeadPlan, PlayHeads};
 use crate::sampler_source::sample_of;
 use rustdaw_dsp::player_table::player_params;
 use rustdaw_dsp::sample_player::Sample;
@@ -187,9 +187,12 @@ pub fn build_live_plan(
                 let start = plan
                     .tempo
                     .tick_to_sample(clip.start.saturating_add(pass.at).0);
-                let end = plan
-                    .tempo
-                    .tick_to_sample(clip.start.saturating_add(pass.at).saturating_add(pass.length).0);
+                let end = plan.tempo.tick_to_sample(
+                    clip.start
+                        .saturating_add(pass.at)
+                        .saturating_add(pass.length)
+                        .0,
+                );
                 let offset = offset_of(pass.from);
                 let material = source.len().saturating_sub(offset);
                 let len = end.saturating_sub(start).min(material);

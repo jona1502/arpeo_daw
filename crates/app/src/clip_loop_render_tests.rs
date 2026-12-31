@@ -36,7 +36,9 @@ fn material() -> Arc<ClipAudio> {
 
 fn plan(song: &Project) -> Plan {
     let audio = material();
-    build_plan(1, SR, song, &[], |_| Some(Source::Memory(Arc::clone(&audio))))
+    build_plan(1, SR, song, &[], |_| {
+        Some(Source::Memory(Arc::clone(&audio)))
+    })
 }
 
 fn render_plan(plan: Plan, frames: usize) -> Vec<f32> {
@@ -201,7 +203,10 @@ fn clip_fades_span_the_passes_of_a_loop() {
         let fade_in = ((i - start) as f32 / (2 * BEAT) as f32).min(1.0);
         let fade_out = ((end - i) as f32 / (3 * BEAT / 2) as f32).min(1.0);
         let want = fade_in * fade_out;
-        assert!((ratio - want).abs() < 2e-3, "Sample {i}: {ratio} statt {want}");
+        assert!(
+            (ratio - want).abs() < 2e-3,
+            "Sample {i}: {ratio} statt {want}"
+        );
     }
 }
 
