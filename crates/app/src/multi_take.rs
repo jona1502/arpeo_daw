@@ -204,7 +204,7 @@ pub struct MultiSink {
 }
 
 impl MultiSink {
-    /// Füllt `frames` verlorene Frames in jeder Datei mit Stille, siehe [`InputSink::lose`].
+    /// Füllt `frames` verlorene Frames in jeder Datei mit Stille, siehe `InputSink::lose`.
     pub fn lose(&mut self, frames: usize) {
         for (extract, sink) in &mut self.lanes {
             sink.lose(frames.saturating_mul(extract.width()));

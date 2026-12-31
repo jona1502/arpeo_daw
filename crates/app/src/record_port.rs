@@ -180,7 +180,7 @@ pub struct MonitorKey {
     /// Rate der Engine.
     pub rate: u32,
     /// Verlangte Frames je Block, 0 für den Standard
-    /// ([`monitor_buffer`](crate::input_buffer::monitor_buffer)).
+    /// ([`monitor_buffer`]).
     pub buffer: u32,
     /// Welche Engine gerade am Eingang hängt (zählt bei jedem Wechsel hoch).
     pub generation: u32,
