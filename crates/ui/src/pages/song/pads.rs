@@ -42,6 +42,8 @@ fn edits_tracks(event: &TimelineEvent) -> bool {
             | TimelineEvent::PasteRequest
             | TimelineEvent::DetectTempo { .. }
             | TimelineEvent::StretchClip { .. }
+            | TimelineEvent::ReverseClips { .. }
+            | TimelineEvent::TransposeRequest { .. }
             | TimelineEvent::AlignClips { .. }
             | TimelineEvent::NormalizeClips { .. }
             | TimelineEvent::JoinClips { .. }

@@ -76,6 +76,7 @@ pub mod timeline;
 pub mod tone_curve;
 pub mod transients;
 pub mod transport;
+pub mod transpose_dialog;
 pub mod tune;
 pub mod tune_melody;
 pub mod voice_pad;

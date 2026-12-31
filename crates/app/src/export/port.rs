@@ -23,6 +23,7 @@ use super::files::{Parts, sanitize_name};
 use super::mp3::Encoder;
 use super::render::{ExportJob, Length, Stem, StemInfo, render, span, stem_infos};
 use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS, LoadState};
+use crate::clip_variant::resolve::materialize;
 use crate::freeze::InsertSetting;
 use crate::insert_model::insert_kind;
 use crate::plan_build::AssetTiming;
@@ -64,6 +65,8 @@ pub struct FileExporter {
     rack: Option<Arc<PluginRack>>,
     /// Ordner der Programme, `None` für die des Systems (`PATH`).
     programs: Option<OsString>,
+    /// Ordner der gerechneten Fassungen, `None` folgt dem laufenden Projekt.
+    variant_dir: Option<PathBuf>,
 }
 
 impl FileExporter {
@@ -76,6 +79,13 @@ impl FileExporter {
     /// Sucht das Programm für MP3 in den Ordnern `path` statt in `PATH`.
     pub fn with_programs(mut self, path: OsString) -> Self {
         self.programs = Some(path);
+        self
+    }
+
+    /// Legt die gerechneten Fassungen nach `dir`, für Tests.
+    #[cfg(test)]
+    pub(crate) fn with_variant_dir(mut self, dir: PathBuf) -> Self {
+        self.variant_dir = Some(dir);
         self
     }
 
@@ -96,6 +106,7 @@ impl FileExporter {
             fallback,
             rack: None,
             programs: None,
+            variant_dir: None,
         }
     }
 
@@ -188,6 +199,8 @@ impl Exporter for FileExporter {
         if let Some(rack) = &self.rack {
             rack.take_refusals();
         }
+        let request = &self.rendered_variants(request, rate, progress)?;
+        let settings = &request.settings;
         let ready = self.prepare(request, rate, progress)?;
         let job = ready.job(request, self.rack.as_deref());
         let mut audio = |a| ready.loader.source(a);
@@ -321,7 +334,9 @@ impl Exporter for FileExporter {
         if let Some(rack) = &self.rack {
             rack.take_refusals();
         }
-        let ready = self.prepare(request, request.settings.sample_rate, progress)?;
+        let rate = request.settings.sample_rate;
+        let request = &self.rendered_variants(request, rate, progress)?;
+        let ready = self.prepare(request, rate, progress)?;
         let job = ready.job(request, self.rack.as_deref());
         let mut audio = |a| ready.loader.source(a);
         let range = span(&job, false).map_err(|e| e.to_string())?;
@@ -382,6 +397,28 @@ impl Prepared {
 }
 
 impl FileExporter {
+    /// Der Auftrag mit den gerechneten Fassungen für Rückwärts und Tonhöhe.
+    fn rendered_variants(
+        &self,
+        request: &ExportRequest,
+        rate: u32,
+        progress: &ExportProgress,
+    ) -> Result<ExportRequest, String> {
+        let (project, assets) = materialize(
+            &request.project,
+            &request.assets,
+            self.variant_dir.as_deref(),
+            rate,
+            |_| true,
+            &|| progress.is_cancelled(),
+        )?;
+        Ok(ExportRequest {
+            project,
+            assets,
+            ..request.clone()
+        })
+    }
+
     /// Prüft den Auftrag, lädt alle Dateien und sammelt die Reglerwerte.
     fn prepare(
         &self,

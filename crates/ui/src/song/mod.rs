@@ -41,6 +41,7 @@ pub mod new_track;
 pub mod pads;
 pub mod page_logic;
 pub mod peak_levels;
+pub mod pitch;
 pub mod playhead;
 pub mod plugin_choice;
 pub mod position_trail;

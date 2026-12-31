@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use rustdaw_model::{ClipContent, ClipId, Project, Tick};
 
 use crate::song::import::{AssetInfo, AssetTable, AudioInfo, length_in_ticks};
+use crate::song::pitch::Variant;
 use crate::timeline::edit::ReplaceClipEdit;
 use crate::timeline::stretch::stretch_edit;
 
@@ -141,6 +142,12 @@ pub trait ClipStretcher: Send + Sync {
         algo: StretchAlgo,
         file_name: &str,
     ) -> Result<PathBuf, String>;
+
+    /// Die Fassung `variant` der Datei `source` für Rückwärts und Tonhöhe (ADR 0088): eine neue
+    /// Datei, beim zweiten Mal dieselbe. Darf wie [`ClipStretcher::stretch`] lange blockieren.
+    fn variant(&self, _source: &Path, _variant: Variant) -> Result<PathBuf, String> {
+        Err("keine Tonhöhen Rechnung angeschlossen".to_owned())
+    }
 
     /// Vergisst alle geschriebenen Dateien, ohne eine zu löschen: beim Wechsel des Projekts
     /// gehören sie zum alten, sie darf kein Aufräumen mehr anfassen.

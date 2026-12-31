@@ -26,6 +26,8 @@ mod clip_place_tests;
 pub mod clip_status;
 pub mod clip_sync;
 #[cfg(feature = "gui")]
+pub mod clip_variant;
+#[cfg(feature = "gui")]
 pub mod controller_file;
 #[cfg(feature = "gui")]
 pub mod decode_probe;

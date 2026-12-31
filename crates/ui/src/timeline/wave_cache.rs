@@ -48,6 +48,8 @@ pub struct WaveKey {
     view_w: u32,
     /// Linearer Clip Gain.
     gain: u32,
+    /// Rückwärts gezeichnet.
+    reversed: bool,
 }
 
 impl WaveKey {
@@ -73,6 +75,7 @@ impl WaveKey {
             origin: [origin.0, origin.1].map(f32::to_bits),
             view_w: view_w.to_bits(),
             gain: linear_gain.to_bits(),
+            reversed: matches!(clip.content, ClipContent::Audio { reversed: true, .. }),
         }
     }
 

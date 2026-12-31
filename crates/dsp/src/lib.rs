@@ -40,6 +40,8 @@ pub mod limiter;
 pub mod osc;
 /// Phaser aus 4 bis 12 Allpass Stufen mit Rueckkopplung und LFO.
 pub mod phaser;
+/// Tonhöhe ändern bei gleicher Länge, offline.
+pub mod pitchshift;
 /// Reglertabelle des Samplers, so wie das Projekt seine Werte speichert.
 pub mod player_table;
 /// Studio Effekte mit gemeinsamer Reglertabelle.
