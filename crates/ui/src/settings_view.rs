@@ -597,6 +597,18 @@ impl Render for SettingsWindow {
                     this.change(Change::AutoCrossfade(on), cx)
                 })),
             )
+            .child(
+                check_line(
+                    "settings-record-layers",
+                    "Aufnahme über Material legt eine Unterspur an",
+                    s.record_layers,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let on = !this.settings.record_layers;
+                    this.change(Change::RecordLayers(on), cx)
+                })),
+            )
             .child(section("Browser", &t))
             .child(favorites)
             .child(section("Plugins", &t))

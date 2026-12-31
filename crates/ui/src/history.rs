@@ -19,6 +19,7 @@ use crate::history_size as size;
 use crate::mixer::full::insert_move::SlotOrder;
 use crate::param_undo::Outside;
 use crate::popup::effect_logic::Key;
+use crate::song::families::reseat;
 use crate::transport::bpm_label;
 
 /// Die Befehle, die ein Undo oder Redo erzeugt, in der Reihenfolge, in der sie gelten.
@@ -558,6 +559,8 @@ struct Step {
     /// Reglerwerte, die beim letzten Überqueren des Schritts mit ihrem Effekt verschwanden. In
     /// der Gegenrichtung kommen sie zurück.
     lost: Vec<InsertState>,
+    /// Kennung eines offenen Schritts (siehe [`History::push_open`]), sonst 0.
+    open: u64,
 }
 
 impl Step {
@@ -567,6 +570,7 @@ impl Step {
             edit,
             bytes,
             lost: Vec::new(),
+            open: 0,
         }
     }
 }
@@ -596,6 +600,10 @@ pub struct History {
     dropped: usize,
     /// Steigt bei jeder Änderung der Schritte, siehe [`History::revision`].
     revision: u64,
+    /// Letzte vergebene Kennung eines offenen Schritts.
+    opened: u64,
+    /// Der Redo Stapel von vor dem jüngsten offenen Schritt, falls er wieder wegfällt.
+    held: Option<(u64, Vec<Step>)>,
 }
 
 impl Default for History {
@@ -622,6 +630,8 @@ impl History {
             last_push: None,
             dropped: 0,
             revision: 0,
+            opened: 0,
+            held: None,
         }
     }
 
@@ -638,8 +648,8 @@ impl History {
     /// fasst nichts mehr zusammen: der nächste Edit ist immer ein eigener Schritt.
     pub fn push_at(&mut self, edit: impl Edit + 'static, now: Instant) {
         self.revision += 1;
-        self.bytes -= self.redo.iter().map(|s| s.bytes).sum::<usize>();
-        self.redo.clear();
+        self.held = None;
+        self.clear_redo();
         let close = self
             .last_push
             .is_some_and(|last| now.saturating_duration_since(last) <= self.merge_window);
@@ -659,6 +669,83 @@ impl History {
         self.bytes += step.bytes;
         self.undo.push_back(step);
         self.trim();
+    }
+
+    fn clear_redo(&mut self) {
+        self.bytes -= self.redo.iter().map(|s| s.bytes).sum::<usize>();
+        self.redo.clear();
+    }
+
+    /// Zeichnet einen Schritt auf, der noch nicht fertig ist (eine laufende Aufnahme): nichts
+    /// verschmilzt mit ihm, und unter der gelieferten Kennung lässt er sich später mit
+    /// [`History::amend`] ergänzen oder mit [`History::cancel`] wieder entfernen. Was danach
+    /// aufgezeichnet wird, liegt darüber und rechnet mit ihm.
+    pub fn push_open(&mut self, edit: impl Edit + 'static) -> u64 {
+        let held = std::mem::take(&mut self.redo);
+        self.bytes -= held.iter().map(|s| s.bytes).sum::<usize>();
+        self.push(edit);
+        self.last_push = None;
+        self.opened += 1;
+        if let Some(step) = self.undo.back_mut() {
+            step.open = self.opened;
+        }
+        self.held = Some((self.opened, held));
+        self.opened
+    }
+
+    /// Ersetzt den offenen Schritt `open` durch `edit`, an seinem Platz. `false`, wenn er nicht
+    /// (mehr) zum Zurücknehmen bereit liegt.
+    pub fn amend(&mut self, open: u64, edit: impl Edit + 'static) -> bool {
+        let Some(at) = self.undo.iter().position(|s| s.open == open) else {
+            return false;
+        };
+        self.clear_redo();
+        self.held = None;
+        if let Some(step) = self.undo.get_mut(at) {
+            self.bytes -= step.bytes;
+            step.bytes = edit.approx_bytes();
+            step.edit = Box::new(edit);
+            self.bytes += step.bytes;
+        }
+        self.revision += 1;
+        self.last_push = None;
+        self.trim();
+        true
+    }
+
+    /// Ob der offene Schritt `open` noch zum Zurücknehmen bereit liegt, sich also ergänzen lässt.
+    pub fn can_amend(&self, open: u64) -> bool {
+        self.undo.iter().any(|s| s.open == open)
+    }
+
+    /// Entfernt den offenen Schritt `open`, als hätte es ihn nie gegeben: war seither nichts, gilt
+    /// auch wieder, was vorher zu wiederholen war.
+    pub fn cancel(&mut self, open: u64) {
+        let top = self.undo.back().is_some_and(|s| s.open == open) && self.redo.is_empty();
+        if let Some(at) = self.undo.iter().position(|s| s.open == open) {
+            if let Some(step) = self.undo.remove(at) {
+                self.bytes -= step.bytes;
+            }
+        } else if let Some(at) = self.redo.iter().position(|s| s.open == open) {
+            self.bytes -= self.redo.remove(at).bytes;
+        } else {
+            return;
+        }
+        if let Some((_, held)) = self.held.take_if(|(of, _)| *of == open && top) {
+            self.bytes += held.iter().map(|s| s.bytes).sum::<usize>();
+            self.redo = held;
+        }
+        self.revision += 1;
+        self.last_push = None;
+    }
+
+    /// Ob der offene Schritt `open` direkt unter dem neuesten liegt, siehe
+    /// [`History::join_last`].
+    pub fn open_is_below_top(&self, open: u64) -> bool {
+        let below = self.undo.len().checked_sub(2);
+        below
+            .and_then(|i| self.undo.get(i))
+            .is_some_and(|s| s.open == open)
     }
 
     /// Fasst die zwei neuesten Schritte zu einem mit dem Namen `label` zusammen, etwa die MIDI
@@ -724,6 +811,7 @@ impl History {
         let mut out = Commands::new();
         step.edit.revert(&mut out);
         step.edit.revert_project(project);
+        reseat(project);
         self.redo.push(step);
         self.revision += 1;
         self.last_push = None;
@@ -736,6 +824,7 @@ impl History {
         let mut out = Commands::new();
         step.edit.apply(&mut out);
         step.edit.apply_project(project);
+        reseat(project);
         self.undo.push_back(step);
         self.revision += 1;
         self.last_push = None;
@@ -823,7 +912,8 @@ impl History {
     /// Alle Audio Dateien, die ein Undo oder Redo noch braucht (siehe [`Edit::assets`]).
     pub fn referenced_assets(&self) -> BTreeSet<AssetId> {
         let mut out = BTreeSet::new();
-        for step in self.undo.iter().chain(&self.redo) {
+        let held = self.held.iter().flat_map(|(_, steps)| steps);
+        for step in self.undo.iter().chain(&self.redo).chain(held) {
             step.edit.assets(&mut out);
         }
         out
@@ -862,6 +952,7 @@ impl History {
         }
         self.undo.clear();
         self.redo.clear();
+        self.held = None;
         self.bytes = 0;
         self.last_push = None;
         self.dropped = 0;

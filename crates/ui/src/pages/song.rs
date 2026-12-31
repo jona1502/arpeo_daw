@@ -120,6 +120,7 @@ mod clipboard;
 mod dropdowns;
 mod freeze;
 mod lanes;
+mod layers;
 mod master;
 mod midi;
 mod normalize;
@@ -139,6 +140,7 @@ mod warp;
 mod warp_tests;
 
 pub use align::ClipPlace;
+pub use layers::Landing;
 pub use record::{TakeFiles, TakeJob};
 pub use sample::SampleRead;
 
@@ -194,6 +196,13 @@ pub enum SongEvent {
     /// Die Seite hat Audio Dateien als Clips (und neue Spuren) angelegt. Der Edit ist schon
     /// angewendet, es ist ein einziger Schritt für die ganze Ablage.
     ImportAudio(Box<ImportAudioEdit>),
+    /// Eine Aufnahme samt Unterspur und gewanderter Scharfschaltung (ADR 0096). Schon
+    /// angewendet, ein Schritt.
+    LayerTake(Box<crate::song::record_layers::LayerTakeEdit>, u64),
+    /// Zu einer Aufnahme kam nichts: ihr offener Schritt fällt weg.
+    LayerTakeCancelled(u64),
+    /// Diese Wechsel auf eine andere Lage sind zurückgenommen, "I" geht zurück.
+    LayersDropped(Vec<(TrackId, TrackId)>),
     /// Die Seite hat MIDI Dateien als Clips (und neue Spuren) angelegt und in einem leeren Projekt
     /// ihr Tempo übernommen (ADR 0069). Schon angewendet, ein einziger Schritt.
     ImportMidi(Box<ImportMidiEdit>),

@@ -472,6 +472,7 @@ mod recording {
         ports: Option<InputPorts>,
         port_requests: usize,
         record_tracks: Vec<Vec<RecordTrack>>,
+        sent_at_record_start: Vec<Command>,
         live: Vec<LiveMsg>,
         targets: Vec<Vec<usize>>,
         played: Vec<(u8, u8, Instant)>,
@@ -620,6 +621,11 @@ mod recording {
             self.0.borrow().record_tracks.clone()
         }
 
+        /// Die Befehle, die beim letzten `start_recording` schon gesendet waren.
+        pub(crate) fn sent_at_record_start(&self) -> Vec<Command> {
+            self.0.borrow().sent_at_record_start.clone()
+        }
+
         /// Die Aufrufe von `start_recording` und `stop_recording` in Reihenfolge.
         pub(crate) fn record_calls(&self) -> Vec<&'static str> {
             self.0.borrow().record_calls.clone()
@@ -751,6 +757,7 @@ mod recording {
             let mut inner = self.0.borrow_mut();
             inner.record_calls.push("start");
             inner.record_tracks.push(tracks);
+            inner.sent_at_record_start = inner.sent.clone();
         }
 
         fn start_master_recording(&mut self) {

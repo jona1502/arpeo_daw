@@ -145,6 +145,7 @@ impl Shell {
         &mut self,
         files: TakeFiles,
         timing: TakeTiming,
+        layers: Option<crate::pages::song::Landing>,
         note: Option<String>,
         cx: &mut Context<Self>,
     ) {
@@ -153,6 +154,7 @@ impl Shell {
             timing,
             punch: self.punch_take.take(),
             looped: self.loop_take.take(),
+            layers,
             note,
         };
         self.song_page
