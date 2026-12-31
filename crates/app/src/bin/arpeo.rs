@@ -19,6 +19,9 @@
 //! ([`rustdaw_app::clip_status`]): ladende Clips sind gekennzeichnet, Play wartet auf sie. Die
 //! Mock Engine lädt nichts.
 //!
+//! `arpeo <Pfad>` oder eine `file://` Adresse öffnet ein Projekt (ADR 0099). Läuft Arpeo schon,
+//! geht der Pfad an diese Instanz und der Aufruf endet (nur Unix, nicht mit `--mock`).
+//!
 //! Die Mock Engine zeigt dieselben Zeilen wie die Demo der echten Engine (kick, snare, hat),
 //! siehe [`rustdaw_ui::mock::demo_rows`].
 
@@ -37,6 +40,7 @@ use rustdaw_app::effect_presets::FilePresets;
 use rustdaw_app::export::FileExporter;
 use rustdaw_app::file_search::FsFileSearch;
 use rustdaw_app::freeze::FileFreezer;
+use rustdaw_app::launch;
 use rustdaw_app::midi_files::StandardMidi;
 use rustdaw_app::plan_link::plan_channel;
 use rustdaw_app::plugin_catalog::{PluginCatalog, ScannedCatalog};
@@ -57,6 +61,7 @@ use rustdaw_ui::fx_presets::{EffectPresets, MemoryPresets, MemoryStore, PresetSt
 use rustdaw_ui::link::EngineLink;
 use rustdaw_ui::master_loudness::{MasterLoudness, NoLoudness};
 use rustdaw_ui::mock::{MockEngine, demo_rows};
+use rustdaw_ui::persist::OpenRequests;
 use rustdaw_ui::plugin_instances::{NoInstances, PluginInstances};
 use rustdaw_ui::plugin_settings::{NoPlugins, PluginPort};
 use rustdaw_ui::prefs::{MemoryPreferences, Preferences};
@@ -185,7 +190,48 @@ fn real(
     Ok((Box::new(bridge), rows, audio, devices, song, loudness))
 }
 
+/// Reicht `file` an eine laufende Instanz weiter. `true`, wenn sie ihn übernommen hat.
+#[cfg(unix)]
+fn handed_over(file: &std::path::Path) -> bool {
+    use rustdaw_app::single_instance;
+    single_instance::default_dir().is_some_and(|dir| single_instance::forward(&dir, file))
+}
+
+/// Nimmt ab jetzt die Pfade späterer Aufrufe an.
+#[cfg(unix)]
+fn accept_later(requests: &OpenRequests) {
+    use rustdaw_app::single_instance;
+    let Some(dir) = single_instance::default_dir() else {
+        return;
+    };
+    let requests = requests.clone();
+    if let Err(e) = single_instance::listen(&dir, move |path| requests.push(path)) {
+        eprintln!("arpeo: ein weiterer Doppelklick öffnet ein neues Fenster ({e})");
+    }
+}
+
+#[cfg(not(unix))]
+fn handed_over(_file: &std::path::Path) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn accept_later(_requests: &OpenRequests) {}
+
 fn main() {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let wanted = launch::file_to_open(std::env::args_os().skip(1), &cwd);
+    // Vor allem anderen: ein weitergereichter Aufruf rührt weder Daten noch Audio an.
+    let open_requests = OpenRequests::default();
+    if !mock_requested() {
+        if wanted.as_deref().is_some_and(handed_over) {
+            return;
+        }
+        accept_later(&open_requests);
+    }
+    if let Some(file) = wanted {
+        open_requests.push(file);
+    }
     // Vor allem, was Konfiguration oder Daten liest: alte rustdaw Ordner nach arpeo übernehmen.
     rustdaw_app::migrate::run_from_env();
     // Vor jedem weiteren Thread: das Ziel für PipeWire anlegen, das der Stream Thread später
@@ -321,6 +367,7 @@ fn main() {
             effect_presets,
             chains,
             file_search: Arc::new(FsFileSearch::default()),
+            open_requests,
         },
     );
 }

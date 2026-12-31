@@ -10,6 +10,8 @@
 //! Alle fünf Minuten geht ein geänderter Stand als Sicherung an den Store, nach einem Absturz
 //! bietet die Shell beim Start die neueste an (ADR 0051).
 
+mod open_requests;
+
 use std::path::{Path, PathBuf};
 
 use gpui::{AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, WeakEntity};

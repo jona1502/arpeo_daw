@@ -5,12 +5,15 @@
 //! ausdrücklich billigen, laufen in einem Hintergrund Task.
 
 pub mod document;
+mod open_requests;
 pub mod recent;
 
 use std::path::{Path, PathBuf};
 
 use crate::midi_learn::MidiMap;
 use rustdaw_model::ProjectDocument;
+
+pub use open_requests::OpenRequests;
 
 /// Wohin ein gewählter Pfad führt.
 #[derive(Clone, Debug, PartialEq, Eq)]
