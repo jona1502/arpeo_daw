@@ -99,6 +99,13 @@ impl Setup<'_> {
         }
     }
 
+    /// Ein Takt der Oberfläche für Spektrum und Stereobild.
+    fn tick(&mut self) {
+        self.shell
+            .update(self.cx, |shell, cx| shell.sync_spectrum(0.016, cx));
+        self.cx.run_until_parked();
+    }
+
     fn project(&mut self) -> Project {
         self.shell
             .read_with(self.cx, |s, cx| s.song_page.read(cx).project().clone())
@@ -229,6 +236,9 @@ fn the_master_column_is_complete_and_usable(cx: &mut TestAppContext) {
             "fm-master-plugins",
             "fm-ins-master-0",
             "fm-master-spectrum",
+            "fm-master-stereo",
+            "fm-master-mono",
+            "fm-master-dim",
             "fm-master-export",
         ] {
             let b = t.get(id);
@@ -255,34 +265,87 @@ fn the_master_column_is_complete_and_usable(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_master_spectrum_uses_the_analyzer_while_the_mixer_is_open(cx: &mut TestAppContext) {
+fn the_master_spectrum_runs_without_a_plugin_and_only_while_the_column_shows(
+    cx: &mut TestAppContext,
+) {
     let mut t = open(cx, 0);
-    let slot = |t: &mut Setup<'_>, index: usize| {
-        t.shell.update(t.cx, |shell, cx| {
-            shell.song_page.update(cx, |page, cx| {
-                page.edit_project(cx, |p| p.master_inserts[index] = Slot::built_in("EQ"));
-            });
-            cx.notify();
-        });
-        t.cx.run_until_parked();
-    };
-    let tick = |t: &mut Setup<'_>| {
-        t.shell
-            .update(t.cx, |shell, cx| shell.sync_spectrum(0.016, cx));
-    };
-    tick(&mut t);
-    assert_eq!(t.link.analyzers().last(), None, "ohne Plugin kein Abgriff");
-    slot(&mut t, 2);
-    slot(&mut t, 5);
-    tick(&mut t);
-    assert_eq!(
-        t.link.analyzers().last(),
-        Some(&Some((InsertOwner::Master, 5))),
-        "hinter dem letzten Master Effekt"
+    t.tick();
+    assert!(t.link.master_spectrum_on());
+    assert!(
+        t.find("fm-master-curve").is_some(),
+        "Kurve ohne Master Effekt"
     );
+    // Die Sonde eines Insert Platzes gehört weiter allein dem EQ Fenster.
+    t.shell.update(t.cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| p.master_inserts[2] = Slot::built_in("EQ"));
+        });
+    });
+    t.tick();
+    assert_eq!(t.link.analyzers().last(), None);
     t.shell.update(t.cx, |shell, cx| shell.close_full_mixer(cx));
-    tick(&mut t);
-    assert_eq!(t.link.analyzers().last(), Some(&None));
+    t.tick();
+    assert!(!t.link.master_spectrum_on());
+}
+
+#[gpui::test]
+fn the_stereo_image_marks_the_correlation(cx: &mut TestAppContext) {
+    let mut t = open(cx, 0);
+    let mark = |t: &mut Setup<'_>, value| {
+        t.link.set_correlation(value);
+        t.tick();
+        t.cx.run_until_parked();
+        t.find("fm-master-stereo-mark").map(|b| b.center().x)
+    };
+    assert_eq!(mark(&mut t, None), None, "Stille zeigt keine Marke");
+    let middle = mark(&mut t, Some(0.0)).expect("Marke");
+    let bar = t.get("fm-master-stereo");
+    assert!((middle - bar.center().x).abs() < px(1.0));
+    assert!(mark(&mut t, Some(1.0)).unwrap() > bar.right() - px(12.0));
+    assert!(mark(&mut t, Some(-1.0)).unwrap() < bar.left() + px(12.0));
+}
+
+#[gpui::test]
+fn mono_and_dim_switch_the_listening_without_touching_the_project(cx: &mut TestAppContext) {
+    let mut t = open(cx, 0);
+    let before = t.project();
+    let undo = |t: &mut Setup<'_>| {
+        t.shell
+            .read_with(t.cx, |s, _| s.state.history().undo_label())
+    };
+    let history = undo(&mut t);
+    assert!(!t.link.listens().iter().any(|&l| l != (false, false)));
+    assert!(t.find("listen-mono").is_none() && t.find("listen-dim").is_none());
+    t.click("fm-master-mono");
+    assert_eq!(t.link.listens().last(), Some(&(true, false)));
+    assert!(t.find("fm-master-mono-on").is_some(), "sichtbar an");
+    t.click("fm-master-dim");
+    assert_eq!(t.link.listens().last(), Some(&(true, true)));
+    assert!(t.find("fm-master-dim-on").is_some());
+    t.click("fm-master-mono");
+    assert_eq!(t.link.listens().last(), Some(&(false, true)));
+    assert!(t.find("fm-master-mono-on").is_none());
+    assert_eq!(t.project(), before);
+    assert_eq!(undo(&mut t), history, "kein Undo Schritt");
+}
+
+#[gpui::test]
+fn an_active_listen_stage_shows_with_the_mixer_closed_and_a_click_ends_it(cx: &mut TestAppContext) {
+    let mut t = open(cx, 0);
+    t.click("fm-master-mono");
+    t.click("fm-master-dim");
+    t.shell.update(t.cx, |shell, cx| shell.close_full_mixer(cx));
+    t.cx.run_until_parked();
+    t.resize(1280.0, 720.0);
+    for id in ["listen-mono", "listen-dim"] {
+        assert!(t.get(id).right() <= px(1280.0), "{id}");
+    }
+    t.click("listen-mono");
+    assert_eq!(t.link.listens().last(), Some(&(false, true)));
+    assert!(t.find("listen-mono").is_none());
+    t.click("listen-dim");
+    assert_eq!(t.link.listens().last(), Some(&(false, false)));
+    assert!(t.find("listen-dim").is_none());
 }
 
 #[gpui::test]

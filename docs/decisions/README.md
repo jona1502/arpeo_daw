@@ -111,3 +111,4 @@ Was dadurch einfacher oder schwerer wird.
 | 0092 | Alle zehn Insert und Send Plätze in der Spurliste | [0092-alle-zehn-plaetze.md](0092-alle-zehn-plaetze.md) |
 | 0097 | Großer Mixer: Plugin Reihe unten, Master fest rechts | [0097-mixer-plugin-reihe.md](0097-mixer-plugin-reihe.md) |
 | 0094 | Spurhöhe je Spur frei ziehen | [0094-spurhoehe.md](0094-spurhoehe.md) |
+| 0098 | Mono, Dim, Stereobild und Spektrum am Master Ausgang | [0098-abhoerstufe.md](0098-abhoerstufe.md) |

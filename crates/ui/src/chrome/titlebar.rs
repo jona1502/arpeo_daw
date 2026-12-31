@@ -164,6 +164,8 @@ pub fn view(
                 .px(px(20.0))
                 .children(status),
         )
+        // Mono und Dim des Abhörens, auch bei geschlossenem Mixer zu sehen.
+        .children(crate::listen::indicator(&t, cx))
         .child(audio_status(
             &props.chrome.audio,
             props.meter,
