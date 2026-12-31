@@ -1,6 +1,7 @@
 //! Rechtsklick auf einen Insert Platz öffnet das Menü des Effekts, nie das Spurmenü (ADR 0091).
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use gpui::{Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px};
 use rustdaw_model::{PluginRef, PluginState, Project, TrackKind};
@@ -206,7 +207,7 @@ impl Setup<'_> {
         for id in ENTRIES {
             assert_eq!(self.sees(id), id != "insert-context-paste", "{what}: {id}");
         }
-        let at = self.shell.read_with(self.cx, |s, _| s.insert_menu.target());
+        let at = self.shell.read_with(self.cx, |s, _| s.inserts.target());
         assert_eq!(at, Some(self.key(owner, 0)), "{what}: Platz");
         self.keys("escape");
         assert!(!self.open(), "{what}: Escape");
@@ -223,7 +224,12 @@ fn the_big_row_and_the_master_open_the_menu(cx: &mut TestAppContext) {
         &format!("insert-plus-{id}-3"),
         Some(t.track),
     );
-    t.check("Master groß", "master-insert-chip-0", "master-insert-plus-1", None);
+    t.check(
+        "Master groß",
+        "master-insert-chip-0",
+        "master-insert-plus-1",
+        None,
+    );
 }
 
 #[gpui::test]
@@ -233,7 +239,12 @@ fn the_low_master_row_opens_the_menu(cx: &mut TestAppContext) {
         s.song_page
             .update(cx, |page, cx| page.toggle_master_collapsed(cx))
     });
-    t.check("Master klein", "master-insert-chip-0", "master-insert-plus-1", None);
+    t.check(
+        "Master klein",
+        "master-insert-chip-0",
+        "master-insert-plus-1",
+        None,
+    );
 }
 
 #[gpui::test]
@@ -287,7 +298,12 @@ fn both_mixers_and_the_inspector_open_the_menu(cx: &mut TestAppContext) {
         &format!("fm-ins-{key}-2"),
         Some(id),
     );
-    t.check("Vollbild Master", "fm-ins-master-0", "fm-ins-master-1", None);
+    t.check(
+        "Vollbild Master",
+        "fm-ins-master-0",
+        "fm-ins-master-1",
+        None,
+    );
     t.check(
         "Inspektor",
         &format!("insert-row-{key}-0"),
@@ -335,7 +351,10 @@ fn open_bypass_and_remove_work(cx: &mut TestAppContext) {
     t.click("insert-context-open");
     assert!(!t.open());
     let comp: Key = (InsertOwner::Track(t.track), 1);
-    assert!(t.shell.read_with(t.cx, |s, _| s.effects.keys().contains(&comp)));
+    assert!(
+        t.shell
+            .read_with(t.cx, |s, _| s.effects.keys().contains(&comp))
+    );
     let before = t.slot(Some(t.track), 1);
     let bypassed = |slot: &Slot| matches!(slot, Slot::Plugin { bypass: true, .. });
     t.right_click(&chip);
@@ -420,7 +439,7 @@ fn paste_replaces_a_taken_slot_in_one_step(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_plugin_copy_gets_its_own_instance_and_state(cx: &mut TestAppContext) {
     let mut t = setup(cx);
-    plugin_choice::set_entries(&[entry("Space", EntryKind::Effect)]);
+    plugin_choice::set_plugins(&[entry("Space", EntryKind::AudioEffect)]);
     let choice = plugin_choice::choices(false).pop().expect("Plugin");
     let space = plugin_choice::choice(choice).expect("Plugin").slot();
     let track = t.track;
@@ -439,7 +458,10 @@ fn a_plugin_copy_gets_its_own_instance_and_state(cx: &mut TestAppContext) {
     let other = t.other.0;
     t.right_click(&format!("insert-plus-{other}-0"));
     t.click("insert-context-paste");
-    t.act(|_, _| {});
+    t.act(|s, cx| {
+        s.tick(cx);
+        s.project_tick(Instant::now() + Duration::from_secs(1), cx);
+    });
     let pasted = t.slot(Some(t.other), 0);
     let pasted = pasted.external().expect("Plugin").instance;
     assert!(pasted != original && pasted != held);
@@ -449,7 +471,7 @@ fn a_plugin_copy_gets_its_own_instance_and_state(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_instrument_pastes_only_onto_midi_tracks(cx: &mut TestAppContext) {
     let mut t = setup(cx);
-    plugin_choice::set_entries(&[entry("Synth", EntryKind::Instrument)]);
+    plugin_choice::set_plugins(&[entry("Synth", EntryKind::Instrument)]);
     let choice = plugin_choice::choices(true).pop().expect("Plugin");
     let synth = plugin_choice::choice(choice).expect("Plugin").slot();
     let track = t.track;
