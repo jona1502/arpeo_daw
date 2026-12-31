@@ -204,6 +204,13 @@ pub struct MultiSink {
 }
 
 impl MultiSink {
+    /// Füllt `frames` verlorene Frames in jeder Datei mit Stille, siehe [`InputSink::lose`].
+    pub fn lose(&mut self, frames: usize) {
+        for (extract, sink) in &mut self.lanes {
+            sink.lose(frames.saturating_mul(extract.width()));
+        }
+    }
+
     /// Legt einen Block des Geräts (alle Kanäle, interleaved) in jeden Ring.
     pub fn push(&mut self, data: &[f32]) {
         for (extract, sink) in &mut self.lanes {

@@ -10,6 +10,7 @@
 //! **Rückfall.** Nimmt das Gerät die Größe nicht, öffnet der Strom mit dem Standard
 //! ([`open_with_fallback`]).
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 /// Kleinster Puffer eines Stroms, der mitgehört wird.
@@ -21,41 +22,99 @@ pub const MAX_INPUT_BUFFER: u32 = 2_048;
 /// Die Frames, die ein Eingabestream verlangen soll, 0 für den Standard. `output` ist der Block
 /// des Ausgabestreams (0 unbekannt).
 pub fn monitor_buffer(output: u32, monitored: bool) -> u32 {
-    let _ = (output, monitored);
-    0
+    if monitored && output > 0 {
+        output.max(MIN_MONITOR_BUFFER)
+    } else {
+        0
+    }
 }
 
 /// Die Größe über die Ströme hinweg: nach einem Aussetzer nimmt der nächste die doppelte.
 #[derive(Debug, Default)]
-pub struct InputSize;
+pub struct InputSize {
+    xrun: AtomicBool,
+    /// Größe des zuletzt geöffneten Stroms.
+    opened: AtomicU32,
+    /// Kleiner wird kein fester Puffer mehr.
+    floor: AtomicU32,
+}
 
 impl InputSize {
     /// Die Größe des nächsten Stroms zu `base` Frames (0 Standard).
     pub fn next(&self, base: u32) -> u32 {
-        base
+        let opened = self.opened.load(Ordering::Relaxed);
+        if self.xrun.swap(false, Ordering::Relaxed) && opened > 0 {
+            let twice = opened.saturating_mul(2).min(MAX_INPUT_BUFFER);
+            self.floor.fetch_max(twice, Ordering::Relaxed);
+        }
+        if base == 0 {
+            0
+        } else {
+            base.max(self.floor.load(Ordering::Relaxed))
+        }
     }
 
     /// Merkt, mit welcher Größe der Strom wirklich lief (0 Standard).
-    pub fn opened(&self, _frames: u32) {}
+    pub fn opened(&self, frames: u32) {
+        self.opened.store(frames, Ordering::Relaxed);
+    }
 
     /// Ein Aussetzer. Nur ein Atomic, darf im Fehler Callback laufen.
-    pub fn xrun(&self) {}
+    pub fn xrun(&self) {
+        self.xrun.store(true, Ordering::Relaxed);
+    }
 }
 
+/// Länger ist keine Lücke, die gefüllt wird, in Sekunden.
+const MAX_GAP_SECS: usize = 5;
+
 /// Zählt verlorene Frames aus den Zeitstempeln eines Stroms.
+///
+/// Verglichen wird die Erfassungszeit eines Blocks mit den bis dahin gelieferten Frames. Der
+/// Abstand beider folgt langsam der Uhr des Geräts und dem Wackeln der Stempel. Gefüllt wird nur
+/// nach einem gemeldeten Aussetzer: aus den Stempeln allein zu raten, schriebe Stille in eine
+/// heile Aufnahme.
 #[derive(Debug)]
-pub struct Gaps;
+pub struct Gaps {
+    rate: f64,
+    delivered: u64,
+    /// Erfassungszeit minus Dauer der gelieferten Frames in Sekunden.
+    offset: Option<f64>,
+}
 
 impl Gaps {
-    pub fn new(_rate: u32) -> Self {
-        Self
+    pub fn new(rate: u32) -> Self {
+        Self {
+            rate: f64::from(rate.max(1)),
+            delivered: 0,
+            offset: None,
+        }
     }
 
     /// `at` ist die Zeit, zu der das erste Frame des Blocks erfasst wurde, seit einem beliebigen
     /// festen Ursprung, `xrun`, ob seit dem letzten Block ein Aussetzer gemeldet wurde. Liefert,
     /// wie viele Frames vor dem Block fehlen.
-    pub fn block(&mut self, _at: Option<Duration>, _frames: usize, _xrun: bool) -> usize {
-        0
+    pub fn block(&mut self, at: Option<Duration>, frames: usize, xrun: bool) -> usize {
+        let mut lost = 0;
+        if let Some(at) = at {
+            let measured = at.as_secs_f64() - self.delivered as f64 / self.rate;
+            match &mut self.offset {
+                None => self.offset = Some(measured),
+                Some(offset) if xrun => {
+                    let missing = ((measured - *offset) * self.rate).round().max(0.0) as usize;
+                    // Ein Aussetzer kostet mindestens einen Block, weniger ist Wackeln.
+                    if missing >= frames / 2 {
+                        lost = missing.min(MAX_GAP_SECS * self.rate as usize);
+                        self.delivered += lost as u64;
+                        // Was über die Grenze hinausgeht, gilt ab jetzt als neuer Stand.
+                        *offset += (missing - lost) as f64 / self.rate;
+                    }
+                }
+                Some(offset) => *offset += (measured - *offset) / 16.0,
+            }
+        }
+        self.delivered += frames as u64;
+        lost
     }
 }
 
@@ -68,8 +127,19 @@ pub fn open_with_fallback<T, S, E>(
     wished: u32,
     mut build: impl FnMut(u32, Relay<T>) -> Result<S, E>,
 ) -> Result<(S, u32), E> {
-    let (relay, _) = Relay::new(callback);
-    build(wished, relay).map(|s| (s, wished))
+    let (relay, returned) = Relay::new(callback);
+    let refused = match build(wished, relay) {
+        Ok(stream) => return Ok((stream, wished)),
+        Err(why) => why,
+    };
+    match returned.try_recv() {
+        Ok(callback) if wished > 0 => {
+            // Der Empfänger fällt am Ende: der Callback fällt dann mit dem Strom.
+            let (relay, _) = Relay::new(callback);
+            build(0, relay).map(|s| (s, 0))
+        }
+        _ => Err(refused),
+    }
 }
 
 /// Der Callback auf dem Weg in einen Strom.

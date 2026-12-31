@@ -2252,7 +2252,10 @@ impl EngineBridge {
                 channels,
                 need,
                 rate: core.sample_rate(),
-                buffer: core.output_clock().buffer_frames,
+                buffer: crate::input_buffer::monitor_buffer(
+                    core.output_clock().buffer_frames,
+                    core.any_monitored(),
+                ),
                 generation: core.engine_generation(),
             },
             routed || core.any_monitored(),
@@ -2347,6 +2350,7 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
                     number: t.number,
                 })
                 .collect(),
+            core.any_monitored(),
         );
         drop(core);
         self.core.borrow_mut().set_input_take(true);
