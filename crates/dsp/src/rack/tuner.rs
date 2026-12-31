@@ -11,7 +11,7 @@
 //!
 //! Die Marken folgen der Phase des Grundtons. Passt eine nicht zur Wellenform der vorigen, etwa
 //! beim Knarren, richtet sie sich an dieser aus (Modul `align`), damit die Stuecke sich nicht
-//! gegenseitig ausloeschen.
+//! gegenseitig ausloeschen. Springt die Erkennung um eine Oktave, bleibt die Note dieselbe.
 //!
 //! Mit "Live" meldet der Effekt 0 Samples Latenz und liest nur Vergangenes. Stimmloses und richtig
 //! begonnene Toene laufen ohne Verzoegerung durch. Solange korrigiert wird, liegt die Stimme aber
@@ -588,6 +588,12 @@ impl Tuner {
             (self.guide).follow((cue, at, self.sr), pitch, (new, late), exact, hop)
         });
         let guided = guided.map(|note| self.within_reach(note, pitch, new));
+        if guided.is_none() && !new {
+            // Springt die Erkennung um eine Oktave, ist es derselbe Ton. Die Note geht sofort mit,
+            // sonst waere die Korrektur zwischenzeitlich zwoelf Halbtoene gross.
+            let jump = self.melody.follow_octave(pitch - lean);
+            self.centre = (self.centre.0 + jump, self.centre.1 + jump);
+        }
         // Ein neuer Ton beginnt gleich auf der Note, ein laufender gleitet hin.
         let started = self.path.is_none();
         self.path = guided.map(|note| match self.path {
