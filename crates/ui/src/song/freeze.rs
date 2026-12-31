@@ -95,11 +95,13 @@ impl FrozenTracks {
     }
 
     /// Ob die Spur eingefroren ist und die Datei noch zu ihrem Inhalt und dem Tempo `bpm` passt. Mit
-    /// einem Kabel daran, das erst danach wirkt, passt sie nicht.
+    /// einem Kabel daran, das erst danach wirkt, passt sie nicht, in einer Familie aus Haupt- und
+    /// Unterspuren auch nicht.
     pub fn is_frozen(&self, project: &Project, track: TrackId, bpm: f32) -> bool {
         self.map.get(&track).is_some_and(|f| {
             f.bpm.to_bits() == bpm.to_bits()
                 && self.hash_of(project, track) == Some(f.hash)
+                && family_blocker(project, track).is_none()
                 && project
                     .track(track)
                     .is_some_and(|t| cable_blocker(project, t).is_none())
@@ -235,6 +237,31 @@ fn cable_blocker(project: &Project, track: &Track) -> Option<&'static str> {
     fed.then_some("Der Ausgang eines Plugins spielt auf dieser Spur")
 }
 
+/// Warum eine Familie (ADR 0096) sich nicht einfrieren lässt: die Datei einer Spur allein klänge
+/// nicht wie sie, und ohne ihre Inserts verlören die Unterspuren ihre Effekte.
+fn family_blocker(project: &Project, track: TrackId) -> Option<&'static str> {
+    if project.family_root(track) != track {
+        return Some("Unterspuren lassen sich noch nicht einfrieren");
+    }
+    let layered = project.layers(track).next().is_some();
+    layered.then_some("Spuren mit Unterspuren lassen sich noch nicht einfrieren")
+}
+
+/// Meldung für Spuren, die eben noch eingefroren waren und jetzt wieder live laufen.
+pub fn lost_text(project: &Project, lost: &[TrackId]) -> String {
+    let names: Vec<&str> = lost
+        .iter()
+        .filter_map(|&id| project.track(id))
+        .map(|t| t.name.as_str())
+        .collect();
+    let names = names.join(", ");
+    if !lost.is_empty() && lost.iter().all(|&id| family_blocker(project, id).is_some()) {
+        format!("Spur {names} hat Unterspuren: läuft wieder live")
+    } else {
+        format!("Spur {names} bearbeitet: läuft wieder live (zum Einfrieren erneut einfrieren)")
+    }
+}
+
 /// Grund, warum eine Spur sich nicht einfrieren lässt, `None` wenn es geht. `has_file` sagt, ob
 /// zu einer Datei Kennung ein Pfad bekannt ist.
 pub fn freeze_blocker(
@@ -242,6 +269,12 @@ pub fn freeze_blocker(
     track: TrackId,
     has_file: impl Fn(AssetId) -> bool,
 ) -> Option<String> {
+    let kind = project.track(track).map(|t| t.kind);
+    if kind.is_some_and(|k| k != TrackKind::Bus)
+        && let Some(why) = family_blocker(project, track)
+    {
+        return Some(why.to_owned());
+    }
     let Some(t) = project.track(track) else {
         return Some("Spur nicht gefunden".to_owned());
     };
@@ -302,6 +335,8 @@ pub fn apply(
         .iter()
         .map(|t| t.id)
         .filter(|id| valid.contains(id) && frozen.get(*id).is_some())
+        // `valid` kann älter sein als die erste Unterspur: eine Familie verliert nie ihre Inserts.
+        .filter(|id| family_blocker(project, *id).is_none())
         .collect();
     if ids.is_empty() {
         return ids;
