@@ -312,6 +312,26 @@ mod tests {
     ]"#;
 
     #[test]
+    fn the_inputs_of_a_source_are_counted_from_its_node() {
+        let dump = r#"[
+          { "type": "PipeWire:Interface:Metadata", "props": { "metadata.name": "default" },
+            "metadata": [ { "key": "default.audio.source", "value": { "name": "zwei" } } ] },
+          { "type": "PipeWire:Interface:Node", "info": { "props": {
+              "media.class": "Audio/Source", "node.name": "zwei", "audio.channels": 2 } } },
+          { "type": "PipeWire:Interface:Node", "info": {
+              "props": { "media.class": "Audio/Source", "node.name": "acht" },
+              "params": { "EnumFormat": [ { "channels": 8 } ] } } },
+          { "type": "PipeWire:Interface:Node", "info": { "props": {
+              "media.class": "Audio/Source", "node.name": "stumm" } } }
+        ]"#;
+        let count = |node| source_channels(dump, node).unwrap();
+        assert_eq!(count(None), Some(2), "der Standard");
+        assert_eq!(count(Some("acht")), Some(8));
+        assert_eq!(count(Some("stumm")), None);
+        assert_eq!(count(Some("weg")), None);
+    }
+
+    #[test]
     fn sinks_and_sources_get_friendly_unique_labels_sorted() {
         let nodes = parse_pw_dump(DUMP).unwrap();
         let sinks: Vec<(&str, &str)> = nodes
