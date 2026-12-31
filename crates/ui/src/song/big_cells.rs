@@ -1,6 +1,8 @@
 //! Texte und Rechnungen der großen Spurzeile ohne gpui (ADR 0086): Eingang, Werte Vol und Pan
 //! (anzeigen, ziehen, eintippen), der kleine Pegel eines Sends und welche Zeilen sichtbar sind.
 
+use crate::link::InputPorts;
+use crate::song::track_input::input_label;
 use rustdaw_model::{Send, Track, TrackKind};
 
 use crate::mixer::{clamp_db, clamp_pan, db_to_position, format_db, format_pan, position_to_db};
@@ -22,14 +24,12 @@ const PAN_DRAG_PX: f32 = 100.0;
 const FINE: f32 = 0.2;
 
 /// Was im Feld Eingang steht: bei Send Spuren ihr Name, bei MIDI Spuren "MIDI" (sie nehmen
-/// keinen Audio Eingang), sonst die Wahl der Spur.
-pub fn input_text(track: &Track) -> String {
+/// keinen Audio Eingang), sonst die Wahl der Spur mit den Namen des Geräts (ADR 0082).
+pub fn input_text(track: &Track, ports: Option<&InputPorts>) -> String {
     match track.kind {
         TrackKind::Bus => track.name.clone(),
         TrackKind::Midi => "MIDI".to_owned(),
-        TrackKind::Audio => track
-            .input
-            .map_or_else(|| "Wie global".to_owned(), |input| input.label()),
+        TrackKind::Audio => input_label(track.input, ports),
     }
 }
 

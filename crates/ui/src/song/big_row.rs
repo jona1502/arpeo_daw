@@ -68,6 +68,8 @@ const CELL_PAD_X: f32 = 5.0;
 const CELL_PAD_Y: f32 = 6.0;
 /// Breite des Buchstabens eines Platzes.
 const LETTER_W: f32 = 8.0;
+/// Abstand des Eingangspegels vom unteren Rand der Zeile.
+const INPUT_METER_GAP: f32 = 1.0;
 /// Höhe einer Zeile Vol oder Pan.
 const VALUE_H: f32 = 18.0;
 /// Deckkraft des Grunds eines freien Platzes.
@@ -142,7 +144,7 @@ pub fn row(
             ))
         })
         .when(cols.io > 0.0, |d| {
-            d.child(io_column(project, track, &t, cols, big, cx))
+            d.child(io_column(project, track, &t, ui, big, cx))
         });
     track_manage_view::row_handlers(row, id, &t, cx)
 }
@@ -375,7 +377,18 @@ fn head(
 
     let width = (ui.cols.track - BAR_W - METER_W - 2.0 * HEAD_PAD).max(0.0);
     let bounds = ui.volume_bounds.cloned().unwrap_or_default();
+    // Scharfe und mitgehörte Spuren zeigen unten ihren Eingangspegel.
+    let input_meter = ui.inputs.and_then(|i| i.meter(id)).map(|meter| {
+        div()
+            .absolute()
+            .bottom(px(INPUT_METER_GAP))
+            .left(px(HEAD_PAD))
+            .right(px(HEAD_PAD))
+            .child(meter)
+    });
     head_column()
+        .relative()
+        .children(input_meter)
         .child(name_row)
         .child(buttons)
         .child(view_field(Some(id), label, t, cx))
@@ -562,7 +575,7 @@ fn io_column(
     project: &Project,
     track: &Track,
     t: &Theme,
-    cols: ColumnWidths,
+    ui: &RowUi,
     big: &BigUi,
     cx: &mut Context<SongPage>,
 ) -> Div {
@@ -589,20 +602,40 @@ fn io_column(
             cx,
         ))
         .child(value_row(Some(id), ValueField::Pan, track.pan, t, big, cx));
-    io_cell(format!("io-cell-{}", id.0), cols.io, t, cx)
-        .child(input_field(track, t))
+    io_cell(format!("io-cell-{}", id.0), ui.cols.io, t, cx)
+        .child(input_field(track, ui, t, cx))
         .child(output)
         .child(values)
         .children(value_drag_listener(Some(id), big, cx))
 }
 
-/// Das Feld Eingang. Es zeigt die jetzige Wahl ([`Track::input`]), die Auswahl hängt hier ein.
-pub fn input_field(track: &Track, t: &Theme) -> Stateful<Div> {
+/// Das Feld Eingang. Bei Audio Spuren öffnet ein Klick die Wahl der Shell (ADR 0082), MIDI
+/// und Send Spuren haben keinen Audio Eingang.
+fn input_field(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
     let id = track.id;
-    field(t)
+    let tc = *t;
+    let inputs = ui.inputs.cloned().unwrap_or_default();
+    let text = input_text(track, inputs.ports.as_deref());
+    let field = field(t)
         .id(format!("io-input-{}", id.0))
         .debug_selector(move || format!("io-input-{}", id.0))
-        .child(div().min_w_0().truncate().child(input_text(track)))
+        .child(div().min_w_0().truncate().child(text.clone()));
+    if !has_monitor_button(track) {
+        return field;
+    }
+    let tip = gpui::SharedString::from(format!("Eingang: {text}"));
+    field
+        .cursor_pointer()
+        // Der gewählte Eingang fehlt am Gerät, es gilt der globale.
+        .when(inputs.missing(track), |f| {
+            f.border_color(Hsla::from(tc.meter_warn))
+        })
+        .hover(|s| s.border_color(Hsla::from(tc.border_strong)))
+        .hint(move || NameTip(tip.clone(), tc))
+        .child(field_arrow(t))
+        .on_click(cx.listener(move |page, event: &gpui::ClickEvent, _, cx| {
+            page.choose_input(id, event.position(), cx);
+        }))
 }
 
 /// Der Rahmen der Zelle I/O.
