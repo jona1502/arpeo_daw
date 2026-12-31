@@ -29,6 +29,8 @@ pub mod decode_probe;
 #[cfg(feature = "gui")]
 pub mod effect_presets;
 pub mod export;
+#[cfg(feature = "gui")]
+pub mod file_search;
 pub mod freeze;
 pub mod input_channels;
 #[cfg(feature = "gui")]
