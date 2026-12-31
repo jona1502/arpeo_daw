@@ -52,12 +52,12 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0048 | Takt Ausrichtung (Vorschlag) | [0048-takt-ausrichtung.md](0048-takt-ausrichtung.md) |
 | 0049 | Rauschunterdrückung als eingebauter Insert | [0049-rauschunterdrueckung.md](0049-rauschunterdrueckung.md) |
 | 0050 | EQ Analyse: Live Spektrum und greifbare Kurve (Vorschlag, braucht Spur A) | [0050-eq-analyse.md](0050-eq-analyse.md) |
-| 0051 | Projekt Ordner mit Audio Files, Backup und Bounced Files (Vorschlag, braucht beide) | [0051-projekt-ordner.md](0051-projekt-ordner.md) |
+| 0051 | Projekt Ordner mit Audio Files, Backup und Bounced Files | [0051-projekt-ordner.md](0051-projekt-ordner.md) |
 | 0052 | Unterspuren und Ordner Spuren (ersetzt durch 0096) | [0052-unterspuren.md](0052-unterspuren.md) |
 | 0053 | Spurlimit 128 und paralleles Rendern (Teil 1 umgesetzt, Teil 2 Vorschlag, braucht Spur A) | [0053-spurlimit-und-paralleles-rendern.md](0053-spurlimit-und-paralleles-rendern.md) |
 | 0054 | Song offline als WAV oder FLAC exportieren, Stems, nie überschreiben | [0054-export.md](0054-export.md) |
 | 0055 | Latenzausgleich der Inserts (braucht Spur A) | [0055-latenzausgleich.md](0055-latenzausgleich.md) |
-| 0056 | Projektdatei Format (Vorschlag, braucht beide) | [0056-projektdatei.md](0056-projektdatei.md) |
+| 0056 | Projektdatei Format | [0056-projektdatei.md](0056-projektdatei.md) |
 | 0057 | Plugins im Song (CLAP, `model` braucht beide) | [0057-plugins-im-song.md](0057-plugins-im-song.md) |
 | 0058 | LV2 Plugins | [0058-lv2.md](0058-lv2.md) |
 | 0059 | VST3 Plugins | [0059-vst3.md](0059-vst3.md) |
@@ -113,3 +113,4 @@ Was dadurch einfacher oder schwerer wird.
 | 0096 | Unterspuren beim Aufnehmen (Vorschlag, braucht beide) | [0096-unterspuren-beim-aufnehmen.md](0096-unterspuren-beim-aufnehmen.md) |
 | 0097 | Großer Mixer: Plugin Reihe unten, Master fest rechts | [0097-mixer-plugin-reihe.md](0097-mixer-plugin-reihe.md) |
 | 0098 | Mono, Dim, Stereobild und Spektrum am Master Ausgang | [0098-abhoerstufe.md](0098-abhoerstufe.md) |
+| 0096 | Unterspuren beim Aufnehmen | [0096-unterspuren-beim-aufnehmen.md](0096-unterspuren-beim-aufnehmen.md) |
