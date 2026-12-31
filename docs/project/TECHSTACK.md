@@ -181,6 +181,8 @@ MIT, Apache 2.0, BSD, ISC und Zlib. Das gilt für gpui, cpal, rtrb, arc swap, ru
 * aubio, GPL 3
 
 ### Entscheidung die vorher fallen muss
+Für Vorabversionen gilt seit dem 31.12.2026 ein eigener Text (`LICENSE`): Nutzung kostenlos, Weitergabe und veränderte Fassungen nur mit Erlaubnis. Er legt die Wahl unten nicht fest, GPL Bausteine bleiben ausgeschlossen.
+
 Unter welcher Lizenz soll rustdaw selbst stehen. Davon hängen Zeit Dehnung, Tempo Erkennung und die Frage ab, ob später ein kommerzielles Angebot möglich ist.
 * Variante A, GPL 3 für alles, dann sind die GPL Bibliotheken erlaubt und die Wahl ist einfach
 * Variante B, MPL 2.0 oder Apache 2.0, dann bleiben wir bei MIT Bausteinen wie signalsmith stretch und eigener Tempo Erkennung

@@ -1,8 +1,39 @@
-Lizenz noch nicht festgelegt.
+Arpeo Lizenz für Vorabversionen, Stand 31.12.2026
+English version below.
 
-Die Lizenz von rustdaw ist offen, siehe docs/project/TECHSTACK.md, Abschnitt
-"Lizenzübersicht und Entscheidung". Bis zur Entscheidung gilt:
+Copyright (c) 2026 die Autoren von Arpeo (rustdaw). Alle Rechte vorbehalten, soweit hier nichts
+anderes steht.
 
-Copyright (c) 2026 die Autoren von rustdaw. Alle Rechte vorbehalten.
+1. Du darfst Arpeo kostenlos installieren und benutzen, privat und beruflich.
+2. Was du mit Arpeo machst, gehört dir. Du darfst deine Musik ohne Einschränkung veröffentlichen
+   und verkaufen.
+3. Ohne schriftliche Erlaubnis der Autoren darfst du Arpeo nicht weitergeben, verkaufen, vermieten
+   oder verändert veröffentlichen. Links auf die offizielle Seite sind erlaubt. Zwingende gesetzliche
+   Rechte bleiben unberührt.
+4. Arpeo ist eine Vorabversion und wird ohne Gewähr bereitgestellt, so wie es ist. Sichere deine
+   Projekte. Die Autoren haften nur bei Vorsatz und grober Fahrlässigkeit, bei Verletzung von Leben,
+   Körper oder Gesundheit und wo das Gesetz es zwingend vorsieht.
+5. Arpeo enthält Software anderer Autoren. Für sie gelten deren eigene Lizenzen, sie gehen diesem
+   Text vor. Sie liegen dem Programm als THIRD-PARTY.txt bei.
 
-Diese Datei wird ersetzt, sobald die Lizenz gewählt ist.
+Diese Lizenz gilt für die Version, der sie beiliegt. Spätere Versionen können andere Bedingungen
+haben.
+
+--------------------------------------------------------------------------------
+
+Arpeo pre-release license, 2026-12-31. The German text above is authoritative.
+
+Copyright (c) 2026 the authors of Arpeo (rustdaw). All rights reserved except as stated here.
+
+1. You may install and use Arpeo free of charge, for private and professional work.
+2. What you make with Arpeo is yours. You may publish and sell your music without restriction.
+3. Without written permission from the authors you may not redistribute, sell or rent Arpeo, or
+   publish modified versions of it. Links to the official page are allowed. Mandatory statutory
+   rights remain unaffected.
+4. Arpeo is a pre-release and is provided as is, without warranty. Back up your projects. The
+   authors are liable only for intent and gross negligence, for injury to life, body or health, and
+   where the law makes liability mandatory.
+5. Arpeo contains software by other authors. Their own licenses apply to it and take precedence over
+   this text. They are included as THIRD-PARTY.txt.
+
+This license applies to the version it comes with. Later versions may have different terms.
