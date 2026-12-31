@@ -54,7 +54,7 @@ impl SongPage {
 
     /// Startet die Erkennung für jede Datei der Clips, die der Cache noch nicht kennt.
     pub(super) fn start_transient_jobs(&mut self, cx: &mut Context<Self>) {
-        if !self.transient_on {
+        if !self.transient_on && !self.warp_shown {
             return;
         }
         let keys = wanted_keys(
@@ -92,7 +92,7 @@ impl SongPage {
 
     /// Baut die Einsätze auf der Zeitleiste aus Projekt, Dateitabelle und Cache neu.
     pub(super) fn refresh_transient_map(&mut self, cx: &mut Context<Self>) {
-        let map = if self.transient_on {
+        let map = if self.transient_on || self.warp_shown {
             build_map(
                 &self.project,
                 &self.assets.borrow(),

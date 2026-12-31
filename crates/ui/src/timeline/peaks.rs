@@ -11,11 +11,14 @@
 //! Zeichnen wird der Puffer auf die tatsächliche Breite gestreckt. Der Speicher ist in Bytes
 //! begrenzt, bei Überschuss fliegen die am längsten unbenutzten Puffer raus (siehe [`ByteLru`]).
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use rustdaw_model::{AssetId, Clip, ClipContent, ClipId, PPQ, Tick};
 
 use super::lru::ByteLru;
 use super::viewport::{MAX_PX_PER_TICK, MIN_PX_PER_TICK};
 use super::wave_cache::WaveCache;
+use crate::song::warp_curve::markers_of;
 
 /// Gewünschter Abstand der Spalten in Pixel, bei der gerundeten Zoomstufe.
 pub const COLUMN_PX: f32 = 2.0;
@@ -174,6 +177,19 @@ pub fn column_count(length: Tick, level: i32) -> usize {
     (columns.ceil() as usize).clamp(1, MAX_COLUMNS)
 }
 
+/// Was die Warp Marker am Bild ändern, als eine Zahl, 0 ohne.
+pub(super) fn warp_key(clip: &Clip) -> u64 {
+    let Some(markers) = markers_of(clip) else {
+        return 0;
+    };
+    let mut hash = DefaultHasher::new();
+    clip.loop_phase.0.hash(&mut hash);
+    for m in markers {
+        (m.tick.0, m.source_seconds.to_bits()).hash(&mut hash);
+    }
+    hash.finish()
+}
+
 /// Schlüssel eines Puffers: alles, was die Spitzenwerte bestimmt. Die Zoomstufe steckt in der
 /// Spaltenzahl, Verschiebung im Clip (`offset`) und Datei (`asset`) ändern den Ausschnitt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -186,6 +202,8 @@ struct PeakKey {
     asset: Option<AssetId>,
     /// Rückwärts gezeichnet.
     reversed: bool,
+    /// Warp Marker samt Lage darin, 0 ohne.
+    warp: u64,
 }
 
 /// Cache der Spitzenwerte je Clip und Zoomstufe, mit Byte Budget und LRU Verdrängung.
@@ -231,6 +249,7 @@ impl PeakCache {
                 ClipContent::Midi { .. } => None,
             },
             reversed: matches!(clip.content, ClipContent::Audio { reversed: true, .. }),
+            warp: warp_key(clip),
         };
         if !self.entries.touch(&key) {
             let mut buffer = Vec::new();

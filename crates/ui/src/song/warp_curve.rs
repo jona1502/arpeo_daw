@@ -38,7 +38,7 @@ pub(crate) fn seconds_at(map: &TempoMap, tick: f64) -> f64 {
 }
 
 /// Umkehrung von [`seconds_at`].
-fn tick_at(map: &TempoMap, seconds: f64) -> f64 {
+pub(crate) fn tick_at(map: &TempoMap, seconds: f64) -> f64 {
     if seconds <= 0.0 {
         return seconds / tick_seconds(map, Tick::ZERO);
     }
@@ -88,7 +88,7 @@ pub fn content_len(clip: &Clip) -> Tick {
 }
 
 /// Der Tick der Zeitleiste, an dem die Inhaltszeit 0 liegt (kann vor Tick 0 sein).
-fn content_origin(clip: &Clip) -> f64 {
+pub(crate) fn content_origin(clip: &Clip) -> f64 {
     let phase = if clip.loop_len.is_some_and(|l| l.0 > 0) {
         clip.loop_phase.0
     } else {

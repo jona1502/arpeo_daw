@@ -64,6 +64,8 @@ pub enum ClipMenuItem {
     Reverse,
     /// Fenster für die Tonhöhe der gewählten Audio Clips (nur Audio).
     Transpose,
+    /// Warp Marker des Clips zeigen, Untermenü (nur Audio).
+    Warp,
     /// Löschen.
     Delete,
     /// Die Gruppe des Comps auflösen, der der Clip gehört (ADR 0038).
@@ -104,6 +106,7 @@ impl ClipMenuItem {
             Self::StretchToTempo => "Clip an Projekt Tempo anpassen",
             Self::Reverse => "Rückwärts",
             Self::Transpose => "Tonhöhe…",
+            Self::Warp => "Warp Marker…",
             Self::Delete => "Löschen",
             Self::DissolveComp => "Comp auflösen",
             Self::Cut => "Ausschneiden",

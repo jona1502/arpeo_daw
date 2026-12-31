@@ -33,6 +33,7 @@ mod lanes;
 mod loops;
 mod pitch;
 mod takes;
+mod warpmarkers;
 
 pub use lanes::{LaneInput, LaneTip};
 
@@ -183,6 +184,10 @@ pub struct TimelineInput {
     pub lanes: LaneInput,
     /// Die Clips, deren Kurve zum Bearbeiten offen liegt, mit dem Ziel (ADR 0089).
     pub clip_lanes: HashMap<rustdaw_model::ClipId, rustdaw_model::AutoTarget>,
+    /// Clips, deren Warp Marker gezeigt werden.
+    pub warp_shown: HashSet<rustdaw_model::ClipId>,
+    /// Einsätze für diese Clips, auch bei ausgeschalteter Anzeige.
+    pub warp_transients: Arc<crate::timeline::transients::TransientMap>,
     /// Die Spuren, die in ihrer Zeile eine Kurve statt Clips zeigen.
     pub inline: std::collections::HashSet<TrackId>,
     /// Das Comp während eines Zugs in einer Take Zeile, es gilt statt dem der Gruppe.
@@ -485,7 +490,11 @@ fn paint_rows(
             }
             if let Some(map) = &input.transients {
                 paint_transients(map.clip(clip.id), rect, viewport, t, frame, window);
+            } else if input.warp_shown.contains(&clip.id) {
+                let ticks = input.warp_transients.clip(clip.id);
+                paint_transients(ticks, rect, viewport, t, frame, window);
             }
+            warpmarkers::paint_warp(input, clip, rect, viewport, frame, window);
             tooltip = paint_load_state(input, clip, rect, frame, window, cx).or(tooltip);
             if input.frozen.contains(&track.id) {
                 paint_frozen(rect, t, frame, window, cx);

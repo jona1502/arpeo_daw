@@ -16,6 +16,7 @@ use rustdaw_model::{AssetId, Clip, ClipContent, ClipId};
 
 use super::geometry::Rect;
 use super::lru::ByteLru;
+use super::peaks::warp_key;
 
 /// Byte Budget für alle Formen. Sichtbar sind je Zeile höchstens so viele Spalten wie die Ansicht
 /// breit ist, 16 MiB reichen damit für mehrere Dutzend volle Zeilen. Wäre das Budget kleiner als
@@ -50,6 +51,8 @@ pub struct WaveKey {
     gain: u32,
     /// Rückwärts gezeichnet.
     reversed: bool,
+    /// Warp Marker, 0 ohne.
+    warp: u64,
 }
 
 impl WaveKey {
@@ -76,6 +79,7 @@ impl WaveKey {
             view_w: view_w.to_bits(),
             gain: linear_gain.to_bits(),
             reversed: matches!(clip.content, ClipContent::Audio { reversed: true, .. }),
+            warp: warp_key(clip),
         }
     }
 

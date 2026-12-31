@@ -500,8 +500,10 @@ pub enum ClipEditKind {
     Gain,
     /// Rückt im Edit Modus Shuffle nach, weil ein früherer Clip der Spur sich geändert hat.
     Shift,
-    /// Inhalt verschoben (Strg+Alt und Ziehen), nur `offset` ändert sich.
+    /// Inhalt verschoben (Strg+Alt und Ziehen), `offset` oder die Warp Marker ändern sich.
     Slip,
+    /// Warp Marker gesetzt, gezogen oder entfernt (ADR 0090).
+    Warp,
     /// Ein oder Ausblendung oder Kurvenform geändert.
     Fade,
     /// Automation im Clip (ADR 0089).
@@ -674,6 +676,7 @@ impl Edit for ReplaceClipEdit {
             ClipEditKind::Gain => "Gain ändern",
             ClipEditKind::Shift => "nachrücken",
             ClipEditKind::Slip => "Inhalt verschieben",
+            ClipEditKind::Warp => "Warp Marker ändern",
             ClipEditKind::Fade => "Blende ändern",
             ClipEditKind::Automation => "Automation ändern",
             ClipEditKind::Crossfade => "überblenden",
