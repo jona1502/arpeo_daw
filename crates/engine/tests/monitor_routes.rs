@@ -501,3 +501,46 @@ fn after_monitoring_the_song_is_bit_identical_again() {
         .fold(0.0, f32::max);
     assert!(worst <= 1e-6, "{worst}");
 }
+
+/// Frei wird die Spur in einer Pause. Setzt gleich danach der naechste Clip ein, sitzt auch er.
+#[test]
+fn a_clip_right_after_the_release_is_on_its_frame() {
+    const FIRST: usize = 9_600;
+    let mut wrong = Vec::new();
+    for gap in (0..=6_400).step_by(BLOCK) {
+        let song = Song {
+            tracks: vec![to(None, 0)],
+            far: true,
+            ..Song::default()
+        };
+        let run = |voice: bool| {
+            let mut plan = song.plan(2);
+            let mut next = tone(0, 0.15, 220.0);
+            next.start_sample = (FIRST + gap) as u64;
+            next.len_samples = 9_600;
+            let mut first = tone(0, 0.15, 220.0);
+            first.len_samples = FIRST as u64;
+            plan.regions = vec![first, next, region(1, vec![0.0; 8])];
+            let mut rig = song.start(false);
+            rig.tx.set_plan(plan).unwrap();
+            rig.tx.send(Command::Play).unwrap();
+            let mut out = Vec::new();
+            rig.control.set_track(0, voice);
+            rig.run(60, &mut out);
+            rig.control.set_track(0, false);
+            rig.run(400, &mut out);
+            out
+        };
+        let (out, reference) = (run(true), run(false));
+        let from = FIRST + gap;
+        let worst = out[from..]
+            .iter()
+            .zip(&reference[from..])
+            .map(|(a, b)| (a[0] - b[0]).abs())
+            .fold(0.0, f32::max);
+        if worst > TOL {
+            wrong.push((gap, worst));
+        }
+    }
+    assert!(wrong.is_empty(), "Pause, Abweichung: {wrong:?}");
+}
