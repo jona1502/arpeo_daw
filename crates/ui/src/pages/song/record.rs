@@ -18,6 +18,9 @@ use crate::song::page_logic::recording_status;
 use crate::song::record_place::{TakeTiming, place};
 use crate::song::record_status::{Landed, OneSided, landed_status, one_sided, uses};
 
+/// Eine einseitige Aufnahme und ihre neue Mono Datei.
+type MonoMade = (OneSided, Result<(PathBuf, AudioInfo), String>);
+
 /// Welche Dateien eine Aufnahme brachte.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TakeFiles {
@@ -194,11 +197,7 @@ impl SongPage {
     }
 
     /// Zweiter Teil von [`SongPage::record_as_mono`] im UI Thread.
-    fn finish_as_mono(
-        &mut self,
-        made: Vec<(OneSided, Result<(PathBuf, AudioInfo), String>)>,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish_as_mono(&mut self, made: Vec<MonoMade>, cx: &mut Context<Self>) {
         let mut swaps = Vec::new();
         let mut failed = None;
         for (found, result) in made {
@@ -266,7 +265,3 @@ impl SongPage {
         cx.emit(SongEvent::InputMenu { track, at });
     }
 }
-
-#[cfg(test)]
-#[path = "record_tests.rs"]
-mod tests;

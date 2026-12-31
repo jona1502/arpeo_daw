@@ -229,6 +229,7 @@ pub fn drop_marker(line: usize, rows: &RowLayout, offset: f32, width: f32, t: &T
 ///
 /// `frozen` wählt zwischen "Spur einfrieren" und "Auftauen", `blocked` dämpft "Spur einfrieren"
 /// (ein Klick nennt den Grund in der Statuszeile).
+#[expect(clippy::too_many_arguments, reason = "die Schalter des Menüs, einzeln")]
 pub fn context_menu(
     at: Point<gpui::Pixels>,
     frozen: bool,
