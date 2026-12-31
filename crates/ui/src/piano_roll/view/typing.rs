@@ -109,12 +109,20 @@ impl PianoRollView {
         let Some(open) = self.open.as_mut() else {
             return false;
         };
-        let at = clip_clamped(self.transport.playhead, open.start, open.length);
+        let at = clip_clamped(
+            open.folded(self.transport.playhead),
+            open.start,
+            open.length,
+        );
         let session = self
             .record
             .get_or_insert_with(|| RecordSession::new(open.notes.clone()));
         // Eine aus dem Vorzähler in den Start hinein gehaltene Taste beginnt dort.
-        let start = clip_local(self.transport.playhead, open.start, open.length);
+        let start = clip_local(
+            open.folded(self.transport.playhead),
+            open.start,
+            open.length,
+        );
         if let Some(start) = start.filter(|_| starting) {
             for pitch in self.typing.held_pitches() {
                 session.note_on(
@@ -175,7 +183,11 @@ impl PianoRollView {
         });
         self.sync_recording();
         if let (Some(open), Some(session)) = (self.open.as_mut(), self.record.as_mut()) {
-            let at = clip_local(self.transport.playhead, open.start, open.length);
+            let at = clip_local(
+                open.folded(self.transport.playhead),
+                open.start,
+                open.length,
+            );
             session.note_on(
                 on.pitch,
                 on.velocity,
@@ -227,7 +239,11 @@ impl PianoRollView {
         let (Some(open), Some(session)) = (self.open.as_mut(), self.record.as_mut()) else {
             return;
         };
-        let at = clip_clamped(self.transport.playhead, open.start, open.length);
+        let at = clip_clamped(
+            open.folded(self.transport.playhead),
+            open.start,
+            open.length,
+        );
         session.note_off(pitch, at, open.length, self.grid);
         self.record_at = at;
         open.notes = session.preview(at);

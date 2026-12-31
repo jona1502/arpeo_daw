@@ -122,6 +122,7 @@ pub fn spot_preview(project: &Project, clip: ClipId, start: Tick) -> Option<Prev
         length: place.clip.length,
         offset: place.clip.offset,
         copy: false,
+        looping: false,
     })
 }
 

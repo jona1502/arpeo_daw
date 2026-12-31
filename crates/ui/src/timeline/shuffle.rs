@@ -25,6 +25,7 @@ use std::collections::HashMap;
 
 use rustdaw_model::{Clip, ClipId, Project, Tick, TrackId};
 
+use super::cliploop::dragged;
 use super::edit::{ClipEditKind, ClipPlacement, GrabZone, Preview, ReplaceClipEdit, placement_of};
 use super::group::GroupClipEdit;
 use crate::history::Edit;
@@ -38,6 +39,7 @@ fn shifted_preview(clip: &Clip, track: TrackId, start: u64) -> Preview {
         length: clip.length,
         offset: clip.offset,
         copy: false,
+        looping: false,
     }
 }
 
@@ -134,7 +136,7 @@ pub fn shuffle_resize_previews(
             start: o.start,
             ..primary
         },
-        GrabZone::RightEdge => primary,
+        GrabZone::RightEdge | GrabZone::LoopEdge => primary,
     };
     let mut out = vec![main];
     out.extend(tail(
@@ -171,7 +173,7 @@ fn main_edit(
     let c = &before.clip;
     let clip = |id: ClipId| Clip {
         id,
-        ..c.with_span(pv.start, pv.length, pv.offset)
+        ..dragged(c, pv)
     };
     let len = scratch.track(pv.track)?.clips.len();
     if copy {
@@ -419,6 +421,7 @@ mod tests {
             length: c.length,
             offset: c.offset,
             copy: false,
+            looping: false,
         }
     }
 

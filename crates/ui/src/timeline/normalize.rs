@@ -19,6 +19,7 @@ use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick};
 use super::edit::placement_of;
 use super::gain::{GAIN_MAX_DB, GAIN_MIN_DB, GainEdit, gain_edits};
 use crate::song::import::{AssetInfo, AssetTable, ProbeError};
+use crate::song::pitch::Variant;
 
 /// Ziel der Spitze in dBFS.
 pub const TARGET_DBFS: f32 = -1.0;
@@ -54,6 +55,8 @@ pub struct Job {
     pub clip: ClipId,
     /// Seine Datei.
     pub path: PathBuf,
+    /// Die Fassung, deren Spitze zählt, `None` für die Datei selbst. Der Ausschnitt gilt in ihr.
+    pub variant: Option<Variant>,
     /// Beginn des Ausschnitts in Sekunden der Datei.
     pub from: f64,
     /// Ende des Ausschnitts in Sekunden der Datei, darf hinter ihrem Ende liegen.
@@ -71,7 +74,13 @@ fn span(project: &Project, info: &AssetInfo, clip: &Clip) -> (f64, f64) {
     } else {
         map.tick_to_seconds(clip.offset)
     };
-    let length = map.tick_to_seconds(clip.end()) - map.tick_to_seconds(clip.start);
+    // Eine Schleife spielt nie mehr als einen Durchlauf ab `offset`, mit Phase auch den ganzen.
+    let played = match clip.loop_len {
+        Some(pass) if pass < clip.length || clip.loop_phase > Tick::ZERO => pass,
+        _ => clip.length,
+    };
+    let end = clip.start.saturating_add(played);
+    let length = map.tick_to_seconds(end) - map.tick_to_seconds(clip.start);
     (from, from + length)
 }
 
@@ -85,6 +94,7 @@ fn job(project: &Project, assets: &AssetTable, id: ClipId) -> Option<Job> {
     Some(Job {
         clip: id,
         path: info.path.clone(),
+        variant: Variant::of(&clip.content),
         from,
         to,
         gain_db,

@@ -124,6 +124,7 @@ mod master;
 mod midi;
 mod normalize;
 mod pads;
+mod pitch;
 mod project;
 mod record;
 mod rows;
@@ -308,6 +309,14 @@ pub enum SongEvent {
         /// Seine Datei.
         path: Option<PathBuf>,
     },
+    /// Clip Menü "Tonhöhe…": die Clips und die Vorgabe in Cent. Die Shell fragt den Wert und
+    /// ruft danach [`SongPage::set_transpose`].
+    TransposeRequest {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+        /// Die Tonhöhe des angeklickten Clips.
+        cents: i32,
+    },
     /// Die Spur Einstellungen wurden verlangt (Kontextmenü des Spurkopfs oder Befehl): die Shell
     /// zeigt das Fenster der Spur oder holt es nach vorn.
     OpenTrackSettings(TrackId),
@@ -418,6 +427,8 @@ pub struct SongPage {
     stretcher: Arc<dyn ClipStretcher>,
     /// Zähler für eindeutige Namen gedehnter Dateien.
     stretch_serial: u64,
+    /// Bestellte Fassungen für Rückwärts und Tonhöhe.
+    variant_jobs: pitch::VariantJobs,
     /// Rendert eingefrorene Spuren, die app speist es ein. Vorgabe: friert nichts ein.
     freezer: Arc<dyn TrackFreezer>,
     /// Die eingefrorenen Spuren samt Datei (ADR 0043), auch veraltete.
@@ -578,6 +589,7 @@ impl SongPage {
             midi: Arc::new(NoMidiFiles),
             stretcher: Arc::new(NoStretcher),
             stretch_serial: 0,
+            variant_jobs: Default::default(),
             freezer: Arc::new(NoFreezer),
             frozen: FrozenTracks::new(),
             frozen_ids: HashSet::new(),
@@ -1073,6 +1085,7 @@ impl SongPage {
         self.start_transient_jobs(cx);
         self.refresh_transient_map(cx);
         self.start_chord_jobs(cx);
+        self.start_variant_jobs(cx);
         self.refresh_chord_lane(cx);
         self.collapsed.retain_existing(&self.project);
         self.lanes_shown.retain_existing(&self.project);
@@ -2279,6 +2292,16 @@ impl SongPage {
             }
             TimelineEvent::Comp { track, group, kind } => self.on_comp(*track, group, *kind, cx),
             TimelineEvent::DissolveComp { track, group } => self.dissolve_comp(*track, *group, cx),
+            TimelineEvent::ReverseClips { clips } => {
+                if !self.refuse_comp_clips(clips, cx) {
+                    self.reverse_clips(clips, cx);
+                }
+            }
+            TimelineEvent::TransposeRequest { clips, cents } => {
+                if !self.refuse_comp_clips(clips, cx) {
+                    self.request_transpose(clips, *cents, cx);
+                }
+            }
             TimelineEvent::StretchClip { clip } => {
                 if self.refuse_comp_clips(&[*clip], cx) {
                     return;

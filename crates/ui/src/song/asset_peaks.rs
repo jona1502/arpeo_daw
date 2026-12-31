@@ -103,9 +103,22 @@ impl<'a> Shares<'a> {
     }
 }
 
+/// Der Ausschnitt `from..to` in Anteilen der Datei. Rückwärts zählen die Anteile eines Clips vom
+/// Ende her.
+fn in_file(from: f64, to: f64, reversed: bool) -> (f64, f64) {
+    if reversed {
+        (1.0 - to, 1.0 - from)
+    } else {
+        (from, to)
+    }
+}
+
 impl PeakSource for AssetPeaks {
     fn peaks(&self, clip: &Clip, columns: usize, out: &mut Vec<f32>) {
-        if let ClipContent::Audio { asset, .. } = clip.content {
+        if let ClipContent::Audio {
+            asset, reversed, ..
+        } = clip.content
+        {
             let assets = self.assets.borrow();
             if let Some(info) = assets.get(asset)
                 && info.nominal_ticks.0 > 0
@@ -113,12 +126,17 @@ impl PeakSource for AssetPeaks {
             {
                 let shares = Shares::of(clip, info, assets.tempo());
                 if shares.linear() {
-                    resample(&info.peaks, shares.at(0.0), shares.at(1.0), columns, out);
+                    let (from, to) = in_file(shares.at(0.0), shares.at(1.0), reversed);
+                    resample(&info.peaks, from, to, columns, out);
+                    if reversed {
+                        out.reverse();
+                    }
                 } else {
                     let mut one = Vec::new();
                     out.clear();
                     for c in 0..columns {
                         let (from, to) = shares.column(0.0, 1.0, c, columns);
+                        let (from, to) = in_file(from, to, reversed);
                         resample(&info.peaks, from, to, 1, &mut one);
                         out.extend(&one);
                     }
@@ -137,7 +155,10 @@ impl PeakSource for AssetPeaks {
         columns: usize,
         out: &mut Vec<(f32, f32)>,
     ) -> bool {
-        let ClipContent::Audio { asset, .. } = clip.content else {
+        let ClipContent::Audio {
+            asset, reversed, ..
+        } = clip.content
+        else {
             return false;
         };
         let assets = self.assets.borrow();
@@ -149,12 +170,17 @@ impl PeakSource for AssetPeaks {
         };
         let shares = Shares::of(clip, info, assets.tempo());
         if shares.linear() {
-            levels.columns(shares.at(from), shares.at(to), columns, out);
+            let (a, b) = in_file(shares.at(from), shares.at(to), reversed);
+            levels.columns(a, b, columns, out);
+            if reversed {
+                out.reverse();
+            }
         } else {
             let mut one = Vec::new();
             out.clear();
             for c in 0..columns {
                 let (a, b) = shares.column(from, to, c, columns);
+                let (a, b) = in_file(a, b, reversed);
                 levels.columns(a, b, 1, &mut one);
                 out.extend(&one);
             }
@@ -452,3 +478,6 @@ mod tests {
         assert_eq!(run(&source, &moved, 3), [0.2, 0.3, 0.4]);
     }
 }
+
+#[cfg(test)]
+mod reversed_tests;

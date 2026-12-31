@@ -38,13 +38,14 @@ use std::time::Instant;
 use gpui::StatefulInteractiveElement as _;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Bounds, Context, Div, EventEmitter, ExternalPaths, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, ScrollEvent, Styled, Window, anchored, deferred, div, px,
+    Bounds, Context, CursorStyle, Div, EventEmitter, ExternalPaths, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollEvent, Styled, Window, anchored,
+    deferred, div, px,
 };
 use rustdaw_model::{
-    AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup, TakeGroupId,
-    TakeId, Tick, TrackId,
+    AssetId, AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup,
+    TakeGroupId, TakeId, Tick, TrackId,
 };
 use rustdaw_protocol::Event;
 
@@ -52,8 +53,8 @@ use self::gain::GainDragState;
 use super::actions::{
     AddMarker, CancelClipDrag, DeleteClip, DuplicateClip, EditModeGrid, EditModeShuffle,
     EditModeSlip, EditModeSpot, EraserTool, FitAll, FitSelection, KEY_CONTEXT, LoopFromRange,
-    NextMarker, PrevMarker, SelectAllClips, SplitClip, SpotClip, TimeRangeTool, ToggleFollow,
-    ToggleLoop,
+    MuteClip, NextMarker, PrevMarker, SelectAllClips, SplitClip, SpotClip, TimeRangeTool,
+    ToggleFollow, ToggleLoop,
 };
 use super::arrange::{
     ArrangePreview, ArrangeRequest, EditTarget, HeaderHit, SectionDrag, SectionZone, TextField,
@@ -112,6 +113,7 @@ use crate::song::clip_load::ClipLoads;
 use crate::song::comp_edit::CompKind;
 use crate::song::import::{DropTarget, drop_target_in};
 use crate::song::pads::shown_tick;
+use crate::song::pitch::Variant;
 use crate::song::playhead::{PlayheadClock, song_length};
 use crate::theme::Theme;
 use crate::transients::{DEFAULT_STEP, SENSITIVITY_STEPS};
@@ -124,6 +126,7 @@ mod clipboard;
 mod cliplane;
 #[cfg(test)]
 mod cliplane_tests;
+mod cliploop;
 mod fade;
 mod fadecurve;
 #[cfg(test)]
@@ -196,6 +199,18 @@ pub enum TimelineEvent {
     StretchClip {
         /// Der Clip.
         clip: ClipId,
+    },
+    /// Eintrag "Rückwärts" im Clip Menü: die Audio Clips, die umgeschaltet werden sollen.
+    ReverseClips {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+    },
+    /// Eintrag "Tonhöhe…" im Clip Menü. Der Besitzer fragt den Wert.
+    TransposeRequest {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+        /// Die Tonhöhe des angeklickten Clips in Cent, die Vorgabe.
+        cents: i32,
     },
     /// Ausschnitt oder Zoom haben sich geändert.
     ViewportChanged(Viewport),
@@ -449,6 +464,8 @@ pub struct TimelineView {
     focus_pending: bool,
     /// Der Zeiger steht auf einem Clip Rand (Mauszeiger Größe ändern).
     hover_edge: bool,
+    /// Der Zeiger steht auf einem Schleifengriff.
+    hover_loop: bool,
     /// Clip unter dem Zeiger, zeigt seinen Gain Griff.
     hover_clip: Option<ClipId>,
     /// Der Zeiger steht auf einem Gain Griff (Mauszeiger Höhe ändern).
@@ -506,6 +523,8 @@ pub struct TimelineView {
     marker_drag: Option<markers::MarkerDragState>,
     /// Ladezustand der Audio Quellen aus der app, für die Ladeanzeige der Clips.
     clip_loads: Arc<ClipLoads>,
+    /// Fassungen für Rückwärts und Tonhöhe, die noch gerechnet werden.
+    rendering: Arc<std::collections::HashSet<(AssetId, Variant)>>,
     /// Eingefrorene Spuren, für die Tönung ihrer Clips.
     frozen: Arc<std::collections::HashSet<TrackId>>,
     /// Beginn der Ladeanimation, ihre Phase rechnet ab hier.
@@ -645,6 +664,7 @@ impl TimelineView {
             spot_on_up: None,
             focus_pending: false,
             hover_edge: false,
+            hover_loop: false,
             hover_clip: None,
             hover_handle: false,
             gain_drag: None,
@@ -670,6 +690,7 @@ impl TimelineView {
             follow: Follow::new(),
             marker_drag: None,
             clip_loads: Arc::new(ClipLoads::default()),
+            rendering: Arc::default(),
             frozen: Arc::default(),
             load_epoch: Instant::now(),
             transient_on: false,
@@ -1418,7 +1439,14 @@ impl TimelineView {
         let fade_hover = self.update_fade_hover(x, y);
         let chord_hover = self.update_chord_hover(x, y);
         let lane_hover = self.update_lane_hover(x, y);
-        if edge != self.hover_edge || gain_hover || fade_hover || chord_hover || lane_hover {
+        let loop_hover = self.update_loop_hover(x, y);
+        if edge != self.hover_edge
+            || gain_hover
+            || fade_hover
+            || chord_hover
+            || lane_hover
+            || loop_hover
+        {
             self.hover_edge = edge;
             cx.notify();
         }
@@ -2207,6 +2235,14 @@ impl TimelineView {
             ClipMenuItem::Rename => self.begin_edit(EditSubject::Clip(clip), window, cx),
             ClipMenuItem::Duplicate if multi => self.duplicate_selected(cx),
             ClipMenuItem::Duplicate => self.duplicate_clip(clip, cx),
+            ClipMenuItem::Mute | ClipMenuItem::Unmute => {
+                let clips = self.targets_of(clip);
+                self.set_muted(&clips, item == ClipMenuItem::Mute, cx);
+            }
+            ClipMenuItem::Unloop => {
+                let clips = self.targets_of(clip);
+                self.unloop(&clips, cx);
+            }
             ClipMenuItem::SplitAtPlayhead => self.split_clip(clip, playhead, cx),
             ClipMenuItem::SplitAtMouse => self.split_clip(clip, split, cx),
             ClipMenuItem::Join => {
@@ -2233,6 +2269,17 @@ impl TimelineView {
             ClipMenuItem::AlignToBeat => {
                 let clips = self.targets_of(clip);
                 cx.emit(TimelineEvent::AlignClips { clips });
+            }
+            ClipMenuItem::Reverse => {
+                let clips = self.targets_of(clip);
+                cx.emit(TimelineEvent::ReverseClips { clips });
+            }
+            ClipMenuItem::Transpose => {
+                let clips = self.targets_of(clip);
+                let cents = placement_of(&self.project, clip)
+                    .and_then(|p| Variant::of(&p.clip.content))
+                    .map_or(0, |v| v.cents);
+                cx.emit(TimelineEvent::TransposeRequest { clips, cents });
             }
             ClipMenuItem::ResetGain => self.reset_gain_of(clip, cx),
             ClipMenuItem::Normalize => {
@@ -2369,6 +2416,7 @@ impl Render for TimelineView {
             live_midi: self.live_midi.clone(),
             markers: self.markers().to_vec(),
             loads: self.clip_loads.clone(),
+            rendering: self.rendering.clone(),
             load_phase: load_phase(self.load_epoch.elapsed()),
             transients: self.transient_on.then(|| self.transient_map.clone()),
             chords: self.chord_input(),
@@ -2387,6 +2435,7 @@ impl Render for TimelineView {
             self.drag.zone(),
             Some(GrabZone::LeftEdge | GrabZone::RightEdge)
         ) || self.loop_resizing();
+        let loop_cursor = self.loop_cursor();
         let mut root = div()
             .id("timeline")
             .relative()
@@ -2400,6 +2449,7 @@ impl Render for TimelineView {
                 self.hover_edge || resizing || self.hover_fade || self.fade_drag.is_some(),
                 |d| d.cursor_ew_resize(),
             )
+            .when(loop_cursor, |d| d.cursor(CursorStyle::DragCopy))
             .when(self.hover_handle || self.gain_drag.is_some(), |d| {
                 d.cursor_ns_resize()
             })
@@ -2411,6 +2461,7 @@ impl Render for TimelineView {
             .on_action(cx.listener(|this, _: &DeleteClip, _, cx| this.delete_selected(cx)))
             .on_action(cx.listener(|this, _: &DuplicateClip, _, cx| this.duplicate_selected(cx)))
             .on_action(cx.listener(|this, _: &SplitClip, _, cx| this.split_selected(cx)))
+            .on_action(cx.listener(|this, _: &MuteClip, _, cx| this.toggle_mute_selected(cx)))
             .on_action(cx.listener(|this, _: &SelectAllClips, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &CancelClipDrag, _, cx| this.cancel_or_deselect(cx)))
             .on_action(cx.listener(|_, _: &ToggleLoop, _, cx| cx.emit(TimelineEvent::ToggleLoop)))
@@ -2455,6 +2506,7 @@ impl Render for TimelineView {
                         || this.lane_hover.is_some()
                         || this.hover_handle
                         || this.hover_fade
+                        || this.hover_loop
                         || this.chord_hover.is_some())
                 {
                     this.chord_hover = None;
@@ -2462,6 +2514,7 @@ impl Render for TimelineView {
                     this.hover_clip = None;
                     this.hover_handle = false;
                     this.hover_fade = false;
+                    this.hover_loop = false;
                     cx.notify();
                 }
             }))
@@ -2618,6 +2671,29 @@ impl TimelineView {
         items
     }
 
+    /// Die Beschriftung eines Eintrags, "Rückwärts" mit Haken, wenn der Clip so läuft.
+    fn menu_label(&self, item: ClipMenuItem, clip: ClipId) -> String {
+        let on = item == ClipMenuItem::Reverse
+            && placement_of(&self.project, clip)
+                .and_then(|p| Variant::of(&p.clip.content))
+                .is_some_and(|v| v.reversed);
+        if on {
+            format!("\u{2713} {}", item.label())
+        } else {
+            item.label().to_owned()
+        }
+    }
+
+    /// Setzt, was gerade gerechnet wird: diese Clips zeigen es (ADR 0088).
+    pub fn set_rendering(
+        &mut self,
+        rendering: Arc<std::collections::HashSet<(AssetId, Variant)>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.rendering = rendering;
+        cx.notify();
+    }
+
     /// Das Kontextmenü eines Clips: die Einträge aus [`menu_items`] und eine Zeile Farbfelder.
     fn render_clip_menu(
         &self,
@@ -2640,6 +2716,7 @@ impl TimelineView {
             // Ein Klick im Menü soll die Zeitleiste nicht erreichen (er würde das Menü schließen).
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let mut items = menu_items(&self.project, clip, playhead, split);
+        self.add_loop_items(clip, &mut items);
         // Einfügen steht nur im Menü, wenn etwas kopiert ist.
         if !self.clipboard.is_empty()
             && let Some(at) = items.iter().position(|i| *i == ClipMenuItem::Copy)
@@ -2699,7 +2776,7 @@ impl TimelineView {
                         div()
                             .debug_selector(|| format!("clip-menu-{ix}"))
                             .flex_none()
-                            .child(item.label()),
+                            .child(self.menu_label(item, clip)),
                     ),
             );
         }

@@ -248,11 +248,13 @@ fn is_instrument(slot: Option<&Slot>) -> bool {
 fn sounding(project: &Project, tempo: &TempoTable, (from, to): (u64, u64)) -> Vec<bool> {
     let meets = |start: u64, end: u64| start < to && end > from;
     let plays = |track: &Track, clip: &Clip| match &clip.content {
+        _ if clip.muted => false,
         ClipContent::Audio { .. } => meets(
             tempo.tick_to_sample(clip.start.0),
             tempo.tick_to_sample(clip.end().0),
         ),
         ClipContent::Midi { notes } => {
+            let notes = crate::plan_loop::notes(clip, notes);
             let mut spans = notes.iter().filter_map(|n| note_span(tempo, clip, n));
             !is_frozen_midi(track) && spans.any(|(on, off, _)| meets(on, off))
         }
@@ -268,7 +270,10 @@ pub fn stem_infos(job: &ExportJob) -> Vec<StemInfo> {
     let plan = plan_of(job, &mut |_| None);
     let tracks = &job.project.tracks;
     let heard = audible(&plan);
-    let clips: Vec<bool> = tracks.iter().map(|t| !t.clips.is_empty()).collect();
+    let clips: Vec<bool> = tracks
+        .iter()
+        .map(|t| t.clips.iter().any(|c| !c.muted))
+        .collect();
     let taps = |j: usize| plan.taps.iter().filter(move |t| t.track == j);
     // Ein Solo woanders leert keinen Bus, es macht ihn nur stumm. Ein weiterer Ausgang geht vor
     // Fader und Mute ab.

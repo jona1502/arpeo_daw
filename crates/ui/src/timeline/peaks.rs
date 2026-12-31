@@ -184,6 +184,8 @@ struct PeakKey {
     start: u64,
     offset: u64,
     asset: Option<AssetId>,
+    /// Rückwärts gezeichnet.
+    reversed: bool,
 }
 
 /// Cache der Spitzenwerte je Clip und Zoomstufe, mit Byte Budget und LRU Verdrängung.
@@ -228,6 +230,7 @@ impl PeakCache {
                 ClipContent::Audio { asset, .. } => Some(asset),
                 ClipContent::Midi { .. } => None,
             },
+            reversed: matches!(clip.content, ClipContent::Audio { reversed: true, .. }),
         };
         if !self.entries.touch(&key) {
             let mut buffer = Vec::new();

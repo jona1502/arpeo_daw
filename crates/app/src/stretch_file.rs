@@ -30,7 +30,7 @@ pub fn engine_rate() -> Option<u32> {
 }
 
 /// Rate und Kanalzahl im Kopf einer WAV Datei. Andere Formate geben `None` (dann Stereo).
-fn wav_format(path: &Path) -> Option<(u32, u16)> {
+pub(crate) fn wav_format(path: &Path) -> Option<(u32, u16)> {
     let is_wav = path
         .extension()
         .and_then(|e| e.to_str())
@@ -129,7 +129,7 @@ pub fn stretch_to_file(
 }
 
 /// Schreibt `samples` als Mono WAV mit 32 Bit Fließkomma.
-fn write_mono(path: &Path, samples: &[f32], rate: u32) -> Result<(), String> {
+pub(crate) fn write_mono(path: &Path, samples: &[f32], rate: u32) -> Result<(), String> {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: rate,
@@ -382,12 +382,27 @@ impl rustdaw_ui::song::stretch::ClipStretcher for FileStretcher {
         Ok(path)
     }
 
+    fn variant(
+        &self,
+        source: &Path,
+        variant: rustdaw_ui::song::pitch::Variant,
+    ) -> Result<PathBuf, String> {
+        let dir = self
+            .dir
+            .clone()
+            .or_else(default_dir)
+            .ok_or("kein Ordner für gerechnete Dateien")?;
+        let rate = crate::clip_variant::rate_for(source);
+        crate::clip_variant::ensure(&dir, source, variant, rate)
+    }
+
     fn release_unused(&self, referenced: &std::collections::HashSet<PathBuf>) -> usize {
         self.cache.release_unused(referenced)
     }
 
     fn forget_all(&self) {
         self.cache.forget_all();
+        crate::clip_variant::forget_all();
     }
 }
 

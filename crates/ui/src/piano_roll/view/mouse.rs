@@ -92,7 +92,7 @@ impl PianoRollView {
         if x < KEYS_W || y < 0.0 || self.open.is_none() {
             return;
         }
-        if let Some(open) = self.open.as_ref()
+        if let Some(open) = self.open.as_ref().filter(|o| o.looped.is_none())
             && handle_hit(&self.viewport, open.length, x - KEYS_W, y)
         {
             self.clip_drag = Some(open.length);
@@ -373,7 +373,9 @@ impl PianoRollView {
         }
         let (x, y) = self.local(event.position);
         let on_handle = self.open.as_ref().is_some_and(|open| {
-            x >= KEYS_W && handle_hit(&self.viewport, open.length, x - KEYS_W, y)
+            open.looped.is_none()
+                && x >= KEYS_W
+                && handle_hit(&self.viewport, open.length, x - KEYS_W, y)
         });
         let hit = self.open.as_ref().and_then(|open| {
             let tick = Tick(self.viewport.x_to_tick_f64(f64::from(x - KEYS_W)).max(0.0) as u64);

@@ -123,6 +123,7 @@ fn fade() -> RegionFade {
         out_from: 2_500,
         in_shape: FadeShape::EqualPower,
         out_shape: FadeShape::EqualPower,
+        ..RegionFade::NONE
     }
 }
 

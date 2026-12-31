@@ -63,6 +63,8 @@ pub(super) struct PaintInput {
     pub(super) playhead: Option<Tick>,
     /// Ob der Griff am Clipende hervorgehoben ist (Hover oder Zug).
     pub(super) handle_active: bool,
+    /// Ob sich die Länge am Ende ziehen lässt, bei einer Schleife nicht.
+    pub(super) resizable: bool,
     /// Schrittcursor der Schritteingabe, `None` bei ausgeschalteter Eingabe.
     pub(super) step_cursor: Option<Tick>,
     /// Ob Notennamen in die Noten gezeichnet werden.
@@ -333,7 +335,9 @@ fn paint_grid(
         let x = end.max(0.0);
         window.paint_quad(fill(frame.rect(KEYS_W + x, 0.0, grid_w - x, grid_h), shade));
     }
-    paint_clip_handle(input, end, frame, (grid_w, grid_h), window);
+    if input.resizable {
+        paint_clip_handle(input, end, frame, (grid_w, grid_h), window);
+    }
     for note in &input.ghosts {
         let r = note_rect(note, viewport, input.row_h, input.scroll_y);
         if r.right() < 0.0 || r.x > grid_w || r.bottom() < 0.0 || r.y > grid_h {

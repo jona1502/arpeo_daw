@@ -387,3 +387,16 @@ fn muted_midi_clips_stay_silent_and_loops_are_rolled_out() {
     let starts: Vec<_> = notes.iter().map(|n| (n.start.0, n.pitch)).collect();
     assert_eq!(starts, [(0, 60), (500, 60)]);
 }
+
+#[test]
+fn a_rendered_join_is_audible_even_if_the_first_clip_was_muted() {
+    let mut first = audio(1, 0, 1_000, 0);
+    first.muted = true;
+    let p = project(TrackKind::Audio, vec![first, audio(2, 2_000, 1_000, 0)]);
+    let Ok(JoinPlan::Render(join)) = plan_join(&p, &assets(), &[ClipId(1), ClipId(2)]) else {
+        panic!("Render");
+    };
+    let mut after = p.clone();
+    join.rendered(AssetId(9)).apply_project(&mut after);
+    assert!(!after.tracks[0].clips[0].muted);
+}

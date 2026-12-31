@@ -23,6 +23,7 @@ pub mod chordtrack;
 mod clip_fields_tests;
 pub mod clip_lane;
 pub mod clipboard;
+pub mod cliploop;
 pub mod edit;
 pub mod editmode;
 pub mod eraser;

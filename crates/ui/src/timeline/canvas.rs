@@ -30,6 +30,8 @@
 
 mod cliplane;
 mod lanes;
+mod loops;
+mod pitch;
 mod takes;
 
 pub use lanes::{LaneInput, LaneTip};
@@ -46,15 +48,18 @@ use gpui::{
     Window, canvas, fill, font, point, px, quad, size, transparent_black,
 };
 use rustdaw_model::{
-    Clip, ClipContent, ClipId, Fades, Project, Rgb, TakeGroup, TempoCurve, TempoMap, Tick, TimeSig,
-    Track, TrackId, TrackKind,
+    AssetId, Clip, ClipContent, ClipId, Fades, Project, Rgb, TakeGroup, TempoCurve, TempoMap, Tick,
+    TimeSig, Track, TrackId, TrackKind,
 };
 
 use super::arrange::ArrangePreview;
+use super::cliploop::dragged;
 use super::edit::Preview;
 use super::fade::{
     FadeEdge, HANDLE_SIZE as FADE_HANDLE, MIN_CLIP_W as FADE_MIN_W, curve_gain, handle_center,
 };
+use crate::song::pitch::Variant;
+
 use super::gain::{
     HANDLE_W, clip_gain_db, db_to_linear, format_gain, handle_rect, handle_y, scale_peak,
     scale_range,
@@ -85,6 +90,7 @@ use crate::design::{
     TEMPO_SIG_H,
 };
 use crate::song::clip_load::{ClipLoad, ClipLoads};
+use crate::song::clip_notes::sounding_notes;
 use crate::song::import::armed_audio_tracks;
 use crate::song::take_rows::is_take_row;
 use crate::song::wiring::{GAP_TRACK_ID, is_lane_row};
@@ -161,6 +167,8 @@ pub struct TimelineInput {
     /// Ladezustand der Audio Quellen: ladende Clips liegen gedämpft mit Balken, gescheiterte
     /// rot gerahmt. Der `Arc` macht den Klon pro Frame billig.
     pub loads: Arc<ClipLoads>,
+    /// Fassungen für Rückwärts und Tonhöhe, die noch gerechnet werden.
+    pub rendering: Arc<HashSet<(AssetId, Variant)>>,
     /// Stelle der Ladeanimation zwischen 0 und 1, siehe [`load_phase`](super::loading::load_phase).
     pub load_phase: f32,
     /// Einsätze der Clips auf der Zeitleiste, wenn die Anzeige an ist.
@@ -471,6 +479,7 @@ fn paint_rows(
                 clip, track, rect, selected, gain, viewport, peaks, t, frame, window, cx,
             );
             cliplane::paint_clip_lanes(clip, track, rect, input, viewport, frame, window, cx);
+            pitch::paint_mark(input, clip, rect, frame, window, cx);
             if input.erasing.contains(&clip.id) {
                 paint_erasing(rect, t, frame, window);
             }
@@ -628,15 +637,7 @@ fn preview_clip(project: &Project, pv: Preview) -> Option<(Preview, Clip)> {
         .iter()
         .flat_map(|t| t.clips.iter())
         .find(|c| c.id == pv.clip)?;
-    Some((
-        pv,
-        Clip {
-            start: pv.start,
-            length: pv.length,
-            offset: pv.offset,
-            ..origin.clone()
-        },
-    ))
+    Some((pv, dragged(origin, &pv)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -665,47 +666,69 @@ fn paint_clip(
     ));
 
     let mask = ContentMask { bounds };
+    let looped = clip.loop_len.is_some();
+    let view_w = viewport.width_px() as f32;
+    let ppt = viewport.px_per_tick();
     window.with_content_mask(Some(mask), |window| match &clip.content {
         ClipContent::Audio { .. } => {
-            let mut cache = peaks.borrow_mut();
-            let linear = gain.map_or(1.0, |g| db_to_linear(g.db));
-            let view_w = viewport.width_px() as f32;
-            let Some(grid) = detail_window(rect.x, rect.w, view_w) else {
-                return;
-            };
-            // Fertige Form wiederverwenden: im Stillstand und bei laufender Wiedergabe ohne
-            // Scrollen ändert sich nichts, dann sparen wir Spalten holen und Pfad bauen.
-            let level = zoom_level(viewport.px_per_tick());
-            let origin = (frame.origin.x.as_f32(), frame.origin.y.as_f32());
-            let key = WaveKey::new(clip, rect, origin, view_w, level, linear);
-            let shape = if let Some(shape) = cache.waves.get(&key) {
-                shape
+            let parts = if looped {
+                loops::parts(clip, rect, ppt, view_w)
             } else {
-                // Mit Feindaten (importierte Datei) zeichnet der Clip echte Min/Max Spalten nur
-                // für den sichtbaren Ausschnitt, bei jedem Zoom. Sonst bleibt die grobe Hüllkurve.
-                let mut ranges = Vec::new();
-                let built = if cache.detail(clip, &grid, &mut ranges) {
-                    range_shape(&ranges, &grid, rect, linear, frame)
-                } else {
-                    let columns = cache.get(clip, viewport.px_per_tick());
-                    coarse_shape(columns, rect, linear, view_w, frame)
-                };
-                let built = Rc::new(built);
-                cache.waves.insert(key, built.clone());
-                built
+                vec![(rect, clip.clone())]
             };
-            drop(cache);
-            paint_shape(&shape, color, t, window);
+            for (rect, clip) in &parts {
+                let (rect, clip) = (*rect, clip);
+                let mut cache = peaks.borrow_mut();
+                let linear = gain.map_or(1.0, |g| db_to_linear(g.db));
+                let Some(grid) = detail_window(rect.x, rect.w, view_w) else {
+                    continue;
+                };
+                // Fertige Form wiederverwenden: im Stillstand und bei laufender Wiedergabe ohne
+                // Scrollen ändert sich nichts, dann sparen wir Spalten holen und Pfad bauen.
+                let level = zoom_level(viewport.px_per_tick());
+                let origin = (frame.origin.x.as_f32(), frame.origin.y.as_f32());
+                let key = WaveKey::new(clip, rect, origin, view_w, level, linear);
+                let shape = if let Some(shape) = cache.waves.get(&key) {
+                    shape
+                } else {
+                    // Mit Feindaten (importierte Datei) zeichnet der Clip echte Min/Max Spalten nur
+                    // für den sichtbaren Ausschnitt, bei jedem Zoom. Sonst bleibt die grobe Hüllkurve.
+                    let mut ranges = Vec::new();
+                    let built = if cache.detail(clip, &grid, &mut ranges) {
+                        range_shape(&ranges, &grid, rect, linear, frame)
+                    } else {
+                        let columns = cache.get(clip, viewport.px_per_tick());
+                        coarse_shape(columns, rect, linear, view_w, frame)
+                    };
+                    let built = Rc::new(built);
+                    cache.waves.insert(key, built.clone());
+                    built
+                };
+                drop(cache);
+                paint_shape(&shape, color, t, window);
+            }
         }
-        ClipContent::Midi { notes } => {
+        ClipContent::Midi { notes } if !looped => {
             paint_notes(notes, rect, color, viewport, frame, window);
         }
+        ClipContent::Midi { .. } => {
+            paint_notes(&sounding_notes(clip), rect, color, viewport, frame, window);
+        }
     });
+    if looped {
+        window.with_content_mask(Some(mask), |window| {
+            let xs = loops::seams(clip, rect, ppt, view_w);
+            loops::paint_seams(&xs, rect, t, frame, window);
+        });
+    }
 
     if let Some(g) = gain {
         window.with_content_mask(Some(mask), |window| {
             paint_fades(rect, g, viewport.px_per_tick(), t, frame, window);
         });
+    }
+    if clip.muted {
+        loops::paint_muted(rect, t, frame, window);
     }
     if selected {
         window.paint_quad(quad(

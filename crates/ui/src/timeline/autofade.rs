@@ -38,6 +38,8 @@ pub fn triggers(kind: ClipEditKind) -> bool {
             | K::Copy
             | K::Paste
             | K::Shift
+            | K::Mute(_)
+            | K::Unloop
             | K::Quantize
             | K::Range(
                 RangeOp::Delete
@@ -80,8 +82,9 @@ struct Pair {
     overlap: Tick,
 }
 
+/// Ob `clip` in eine Überblendung gehört: Audio, und er klingt.
 fn audio(clip: &Clip) -> bool {
-    matches!(clip.content, ClipContent::Audio { .. })
+    !clip.muted && matches!(clip.content, ClipContent::Audio { .. })
 }
 
 fn pairs(project: &Project) -> Vec<Pair> {
@@ -515,6 +518,7 @@ mod tests {
                 length: Tick(length),
                 offset: Tick::ZERO,
                 copy: false,
+                looping: false,
             }
         });
         let edit = group_move_edit(&p, &previews, false, || ClipId(9)).expect("Zug");

@@ -150,23 +150,20 @@ fn time_sigs(map: &TempoMap) -> Vec<MidiTimeSig> {
 }
 
 /// Alle Noten der Spur auf der Zeitleiste, wie die Engine sie spielt: am Ende ihres Clips
-/// abgeschnitten.
+/// abgeschnitten, Schleifen ausgerollt, ohne stumme Clips.
 fn track_from(track: &Track) -> MidiTrack {
     let mut notes = Vec::new();
-    for clip in &track.clips {
+    for clip in track.clips.iter().filter(|c| !c.muted) {
         let ClipContent::Midi { notes: content } = &clip.content else {
             continue;
         };
-        for note in content {
-            let end = note.start.saturating_add(note.length).min(clip.length);
-            if end > note.start {
-                notes.push(MidiNote {
-                    start: clip.start.saturating_add(note.start).0,
-                    pitch: note.pitch,
-                    length: end.saturating_sub(note.start).0,
-                    velocity: note.velocity,
-                });
-            }
+        for note in crate::plan_loop::notes(clip, content) {
+            notes.push(MidiNote {
+                start: clip.start.saturating_add(note.start).0,
+                pitch: note.pitch,
+                length: note.length.0,
+                velocity: note.velocity,
+            });
         }
     }
     notes.sort_unstable();
@@ -363,5 +360,40 @@ mod tests {
         let bad = TempFile::new("kaputt");
         std::fs::write(&bad.0, b"RIFF").unwrap();
         assert_eq!(StandardMidi.read(&bad.0), Err("keine MIDI Datei".into()));
+    }
+
+    #[test]
+    fn export_rolls_out_loops_and_leaves_muted_clips_out() {
+        let mut track = Track::new(
+            rustdaw_model::TrackId(1),
+            "K",
+            Rgb(1, 2, 3),
+            TrackKind::Midi,
+        );
+        let clip = Clip {
+            id: rustdaw_model::ClipId(1),
+            start: Tick(BAR),
+            length: Tick(2 * BAR),
+            offset: Tick::ZERO,
+            name: String::new(),
+            color: None,
+            content: ClipContent::Midi {
+                notes: vec![note(0, 100, 60)],
+            },
+            comp_of: None,
+            muted: false,
+            loop_len: Some(Tick(BAR)),
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
+        };
+        let muted = Clip {
+            id: rustdaw_model::ClipId(2),
+            start: Tick(4 * BAR),
+            muted: true,
+            ..clip.clone()
+        };
+        track.clips = vec![clip, muted];
+        let starts: Vec<u64> = track_from(&track).notes.iter().map(|n| n.start).collect();
+        assert_eq!(starts, [BAR, 2 * BAR]);
     }
 }

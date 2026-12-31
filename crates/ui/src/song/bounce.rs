@@ -70,6 +70,8 @@ impl RenderJoin {
                 transpose_cents: 0,
                 markers: Vec::new(),
             },
+            // Was stumm war, fehlt schon in der Datei.
+            muted: false,
             loop_len: None,
             loop_phase: Tick::ZERO,
             ..first.clip.clone()
