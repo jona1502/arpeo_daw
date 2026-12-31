@@ -14,6 +14,7 @@
 //! Die Regler stehen an festen Stellen ([`THRESHOLD`] und folgende), ein Effekt mit mehr Reglern
 //! haengt seine hinter [`CORE_PARAMS`].
 
+use super::BandReading;
 use super::util::{Knobs, Steps, aim, compress_db, db_gain, follow, level_db, linked_peak};
 use crate::biquad::{Biquad, FilterKind};
 use crate::sanitize::{flush_denormal, sanitize};
@@ -118,7 +119,6 @@ impl Detector {
     }
 
     /// Gemessener Pegel in dB, Stand des letzten Schritts.
-    #[allow(dead_code)] // Fuer die Anzeige je Band.
     pub(super) fn level_db(&self) -> f32 {
         self.level_db
     }
@@ -211,6 +211,13 @@ struct Band {
     bypass: f32,
 }
 
+impl Band {
+    /// Bewegliche Aenderung, soweit sie im Signal ankommt.
+    fn change_db(&self) -> f32 {
+        self.detector.change_db() * (1.0 - self.bypass)
+    }
+}
+
 /// Weichenbaum und vier Baender samt Mix und Ausgang.
 pub(super) struct FourBands {
     trees: [Tree; 2],
@@ -284,11 +291,17 @@ impl FourBands {
         (sanitize(out_l * output), sanitize(out_r * output))
     }
 
+    /// Pegel und Aenderung der vier Baender, im Bypass ist die Aenderung 0.
+    pub(super) fn readings(&self) -> [BandReading; BANDS] {
+        self.bands.map(|b| BandReading {
+            change_db: b.change_db(),
+            level_db: b.detector.level_db(),
+        })
+    }
+
     /// Staerkste Absenkung der Baender als positive Zahl in dB, Baender im Bypass zaehlen nicht.
     pub(super) fn reduction_db(&self) -> f32 {
-        let deepest = self.bands.iter().fold(0.0f32, |most, b| {
-            most.min(b.detector.change_db() * (1.0 - b.bypass))
-        });
+        let deepest = self.bands.iter().fold(0.0f32, |m, b| m.min(b.change_db()));
         -deepest
     }
 }

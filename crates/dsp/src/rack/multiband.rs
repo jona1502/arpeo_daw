@@ -9,7 +9,7 @@
 
 use super::band_dynamics::{CORE_PARAMS, FourBands, OPEN_RANGE_DB};
 use super::util::{Knobs, Steps, valid_rate};
-use super::{Param, RackEffect, Unit};
+use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
 use crate::effect::Effect;
 
 const fn threshold(name: &'static str, default: f32) -> Param {
@@ -151,6 +151,18 @@ impl RackEffect for Multiband {
 
     fn reduction_db(&self) -> Option<f32> {
         Some(self.core.reduction_db())
+    }
+
+    fn band_readings(&self) -> Option<BandReadings> {
+        let readings = self.core.readings();
+        let mut out = BandReadings {
+            len: readings.len() as u8,
+            bands: [BandReading::default(); MAX_BANDS],
+        };
+        for (to, from) in out.bands.iter_mut().zip(readings) {
+            *to = from;
+        }
+        Some(out)
     }
 }
 
