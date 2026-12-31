@@ -162,14 +162,23 @@ fn the_window_fits_a_small_screen(cx: &mut TestAppContext) {
     let root = s.bounds("band-window");
     for part in ["band-graph", "band-common", "band-col-0", "band-col-3"] {
         let b = s.bounds(part);
-        assert!(b.left() >= root.left() && b.right() <= root.right(), "{part}");
-        assert!(b.top() >= root.top() && b.bottom() <= root.bottom(), "{part}");
+        assert!(
+            b.left() >= root.left() && b.right() <= root.right(),
+            "{part}"
+        );
+        assert!(
+            b.top() >= root.top() && b.bottom() <= root.bottom(),
+            "{part}"
+        );
     }
     let title = s.bounds("effect-name");
     let remove = s.bounds("effect-remove");
     assert!(title.top() >= px(0.0));
     assert!(remove.bottom() <= px(SCREEN.1), "{remove:?}");
-    assert!(root.left() >= px(0.0) && root.right() <= px(SCREEN.0), "{root:?}");
+    assert!(
+        root.left() >= px(0.0) && root.right() <= px(SCREEN.0),
+        "{root:?}"
+    );
     let (w, h) = crate::popup::effect_logic::window_size(Some(s.kind));
     assert!(w <= 900.0 && h <= 602.0, "{w} x {h}");
 }
@@ -189,21 +198,40 @@ fn every_knob_of_every_band_is_there_at_once(cx: &mut TestAppContext) {
             assert!(b.bottom() <= column.bottom(), "{what}");
             // Die Schwelle steht als Zahl unter ihrem Pegel, die anderen sind Regler.
             if knob > 0 {
-                assert!(b.size.width >= px(30.0) && b.size.height >= px(30.0), "{what}");
+                assert!(
+                    b.size.width >= px(30.0) && b.size.height >= px(30.0),
+                    "{what}"
+                );
             }
         }
         for switch in ["band-solo", "band-bypass"] {
             let b = s.bounds(name(format!("{switch}-{band}")));
-            assert!(b.size.width >= px(22.0) && b.size.height >= px(22.0), "{switch}");
+            assert!(
+                b.size.width >= px(22.0) && b.size.height >= px(22.0),
+                "{switch}"
+            );
             assert!(b.right() <= column.right(), "{switch}");
         }
-        assert!(s.cx.debug_bounds(name(format!("band-meter-{band}"))).is_some());
+        assert!(
+            s.cx.debug_bounds(name(format!("band-meter-{band}")))
+                .is_some()
+        );
     }
     // Die gemeinsamen Regler: Schwelle und Gain für alle, dann die von Multi 4.
     let common = s.bounds("band-common");
-    for what in ["knob-all-threshold", "knob-all-gain", "knob-11", "knob-12", "knob-13", "knob-42"] {
+    for what in [
+        "knob-all-threshold",
+        "knob-all-gain",
+        "knob-11",
+        "knob-12",
+        "knob-13",
+        "knob-42",
+    ] {
         let b = s.bounds(what);
-        assert!(b.left() >= common.left() && b.right() <= common.right(), "{what}");
+        assert!(
+            b.left() >= common.left() && b.right() <= common.right(),
+            "{what}"
+        );
         assert!(b.bottom() <= common.bottom(), "{what}");
     }
 }
@@ -410,8 +438,10 @@ fn click_and_tab_choose_the_band(cx: &mut TestAppContext) {
     assert_eq!(s.selected(), 0);
     // Ein Klick in den Kopf der Spalte wählt das Band.
     let column = s.bounds("band-col-2");
-    s.cx
-        .simulate_click(column.origin + point(px(30.0), px(10.0)), Modifiers::default());
+    s.cx.simulate_click(
+        column.origin + point(px(30.0), px(10.0)),
+        Modifiers::default(),
+    );
     s.cx.run_until_parked();
     assert_eq!(s.selected(), 2);
     s.keys("tab");
@@ -509,12 +539,16 @@ fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
     let values: Vec<f32> = params.iter().map(|p| p.default_value()).collect();
     let (view, cx) = cx.add_window_view(|_, cx| {
         let theme = crate::theme::Theme::dark();
+        // Wie im Effektfenster tragen die Regler ihre Kennung.
         let knobs = params
             .iter()
-            .map(|p| match p.control {
-                crate::fx_params::Control::Knob(spec) => {
-                    Some(cx.new(|_| Knob::new(spec, p.name, theme)))
-                }
+            .enumerate()
+            .map(|(i, p)| match p.control {
+                crate::fx_params::Control::Knob(spec) => Some(cx.new(|_| {
+                    let mut knob = Knob::new(spec, p.name, theme);
+                    knob.set_typable(i);
+                    knob
+                })),
                 _ => None,
             })
             .collect();
@@ -530,18 +564,28 @@ fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let root = cx.debug_bounds("band-window").expect("Fenster");
     let (window_w, window_h) = crate::popup::band_window::window_size(6);
-    assert!(window_w <= 1240.0 && window_h <= 602.0, "{window_w} x {window_h}");
+    assert!(
+        window_w <= 1240.0 && window_h <= 602.0,
+        "{window_w} x {window_h}"
+    );
     assert!(root.size.width <= px(1210.0));
-    assert!(root.size.height <= px(602.0 - 92.0), "{root:?}");
     for column in ["band-col-0", "band-col-4", "band-col-5"] {
         let b = cx.debug_bounds(column).expect(column);
-        assert!(b.right() <= root.right() && b.bottom() <= root.bottom(), "{column}");
+        assert!(b.right() <= root.right(), "{column}");
+        // Als Wurzel füllt die Ansicht das Fenster, die Spalten enden weit darüber.
+        assert!(
+            b.bottom() - root.top() <= px(602.0 - 92.0),
+            "{column}: {b:?}"
+        );
     }
     // Die freien Bänder zeigen Frequenz und Güte als Zahlen zum Stellen.
     let column = cx.debug_bounds("band-col-5").unwrap();
     for what in ["knob-54", "knob-55", "knob-58", "knob-59"] {
         let b = cx.debug_bounds(what).expect(what);
-        assert!(b.left() >= column.left() && b.right() <= column.right(), "{what}");
+        assert!(
+            b.left() >= column.left() && b.right() <= column.right(),
+            "{what}"
+        );
     }
     let at = column.origin + point(px(30.0), px(10.0));
     cx.simulate_click(at, Modifiers::default());
