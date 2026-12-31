@@ -308,6 +308,7 @@ mod tests {
     use crate::timeline::group::{GroupClipEdit, group_move_edit};
     use crate::timeline::shuffle::{shuffle_delete_edit, shuffle_duplicate_edit};
     use crate::timeline::spot::spot_edit;
+    use crate::timeline::timerange::RangeOp;
     use rustdaw_model::{AssetId, Rgb, TakeGroupId, Track, TrackId, TrackKind};
 
     /// Clip: Kennung, Beginn, Länge, Offset, Datei.
@@ -574,7 +575,31 @@ mod tests {
         ] {
             assert!(!triggers(kind), "{kind:?}");
         }
+        assert!(!triggers(ClipEditKind::Range(RangeOp::Split)));
         let edit = crate::timeline::edit::rename_edit(&p, ClipId(2), "x").expect("Name");
         assert_eq!(with_autofade(&p, edit).edits.len(), 1);
+    }
+
+    #[test]
+    fn time_range_steps_follow_the_overlap() {
+        for op in [
+            RangeOp::Delete,
+            RangeOp::Cut,
+            RangeOp::Move,
+            RangeOp::Copy,
+            RangeOp::Duplicate,
+            RangeOp::Paste,
+        ] {
+            assert!(triggers(ClipEditKind::Range(op)), "{op:?}");
+        }
+        let mut p = project(vec![clip(1, 0, 1000, 0, 1), clip(2, 2000, 1000, 0, 2)]);
+        let edit = spot_edit(&p, ClipId(2), Tick(800)).expect("Zug");
+        let group = GroupClipEdit {
+            kind: ClipEditKind::Range(RangeOp::Move),
+            edits: vec![edit],
+        };
+        with_autofade_group(&p, group).apply_project(&mut p);
+        assert_eq!(pair(&p, 1), (0, 200));
+        assert_eq!(pair(&p, 2), (200, 0));
     }
 }
