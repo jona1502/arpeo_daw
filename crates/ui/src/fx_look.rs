@@ -542,8 +542,32 @@ const LOOKS: &[(&str, Look)] = &[
                 ("Band 4", &["4"]),
                 ("Trennung", &["Trenn 1", "Trenn 2", "Trenn 3"]),
                 ("Kompressor", &["Ratio", "Tempo"]),
-                (OUTPUT, &["Mix"]),
+                (OUTPUT, &["Mix", "Output"]),
             ],
+            // Je Band neun Regler, die Baender stehen als Spalten nebeneinander.
+            narrow: true,
+            simple: simple(&[
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
+        "Multi 6",
+        Look {
+            width: Some(Width::Large),
+            // Die erweiterte Ansicht ist das Bandfenster (ADR 0095). Diese eine Karte hält nur den
+            // allgemeinen Aufbau klein.
+            groups: &[(
+                "Regler",
+                &[
+                    "Trenn 1", "Trenn 2", "Trenn 3", "1", "2", "3", "4", "5", "6", "Ratio",
+                    "Tempo", "Mix", "Output",
+                ],
+            )],
             simple: simple(&[
                 ("1 Schwelle", "Band 1"),
                 ("2 Schwelle", "Band 2"),
@@ -1089,6 +1113,24 @@ impl Plan {
         }
     }
 
+    /// Die Beschriftung des Reglers für eine Ansicht ohne Karten: heißt auch ein anderer Regler so
+    /// ("Gain" je Band), dann `name`, sein voller Name.
+    pub fn lone_label(&self, index: usize, name: &'static str) -> &'static str {
+        let Some(item) = self.item(index) else {
+            return name;
+        };
+        let mut all = self
+            .rows
+            .iter()
+            .flat_map(|(_, cards)| cards)
+            .flat_map(|card| card.lines.iter().flatten());
+        if all.any(|i| i.index != index && i.label == item.label) {
+            name
+        } else {
+            item.label
+        }
+    }
+
     /// Das Bedienelement des Reglers `index`, wenn es in einer Karte steht.
     pub fn item(&self, index: usize) -> Option<&Item> {
         let cards = self.rows.iter().flat_map(|(_, cards)| cards);
@@ -1356,6 +1398,21 @@ mod tests {
     }
 
     #[test]
+    fn a_label_used_twice_becomes_the_full_name_outside_the_cards() {
+        let kind = FxKind::from_name("Pre 73").unwrap();
+        let plan = Plan::of(kind);
+        let label = |name: &str| {
+            let index = (0..kind.param_count())
+                .find(|&i| kind.param(i).is_some_and(|p| p.name == name))
+                .unwrap();
+            plan.lone_label(index, kind.param(index).unwrap().name)
+        };
+        for name in ["Tiefen", "Mitten", "Höhen", "Drive"] {
+            assert_eq!(label(name), name);
+        }
+    }
+
+    #[test]
     fn every_knob_of_every_effect_has_exactly_one_place() {
         for (name, kind, plan) in plans() {
             let own = (plan.display == Display::Tune).then(|| TuneMap::of(kind));
@@ -1484,8 +1541,37 @@ mod tests {
                 vec![("Zeit", 3), (OUTPUT, 1)],
             ]
         );
-        assert_eq!(titles("Multi 4")[0].len(), 4);
+        assert_eq!(
+            titles("Multi 4")[0],
+            [band(0), band(1), band(2), band(3)].map(|(t, _)| (t, 1))
+        );
         assert_eq!(titles("Kanal E")[0].len(), 4);
+    }
+
+    #[test]
+    fn multi_6_shows_the_split_bands_in_the_simple_view() {
+        let kind = FxKind::from_name("Multi 6").unwrap();
+        let simple = Plan::of(kind).simple.unwrap();
+        let shown: Vec<_> = simple
+            .knobs
+            .iter()
+            .map(|&(i, label)| (kind.param(i).unwrap().name, label))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]
+        );
+        // Ein gestelltes freies Band traegt die Marke am Umschalter.
+        let mut values: Vec<f32> = (0..kind.param_count())
+            .map(|i| kind.param(i).unwrap().default_value())
+            .collect();
+        values[46] = -6.0;
+        assert_eq!(simple.noted(&values), ["5 Bereich"]);
     }
 
     #[test]

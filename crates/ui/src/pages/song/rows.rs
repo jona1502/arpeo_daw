@@ -10,6 +10,7 @@ use crate::midi_learn::{level_frac, pan_frac};
 use crate::mixer::meters::MixerMeters;
 use crate::mixer::output::{output_edit, output_options};
 use crate::mixer::strip::SetPanEdit;
+use crate::popup::effect_logic::Key;
 use crate::song::big_cells::{ValueField, drag_value, parse_value};
 use crate::song::big_row::BigUi;
 use crate::song::row_menu::RowMenu;
@@ -53,6 +54,7 @@ impl RowsState {
     pub(super) fn ui(&self, row_h: f32) -> BigUi<'_> {
         BigUi {
             row_h,
+            custom: false,
             views: &self.views,
             typing: self
                 .typing
@@ -98,11 +100,11 @@ impl SongPage {
     }
 
     /// Höhe der Master Zeile.
-    fn master_height(&self) -> f32 {
+    pub(super) fn master_height(&self) -> f32 {
         if self.master_is_low() {
             TRACK_ROW_H
         } else {
-            self.collapsed.big_row_h()
+            self.collapsed.master_row_h()
         }
     }
 
@@ -457,6 +459,28 @@ impl SongPage {
         if any {
             self.rows.views.refresh(&self.project, self.theme, cx);
         }
+    }
+
+    /// Gibt den Latenzzeilen die Werte der Engine, neu gezeichnet werden nur geänderte.
+    pub fn sync_latency(
+        &mut self,
+        ms: &dyn Fn(Key) -> f32,
+        project_ms: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
+        let (views, project) = (&self.rows.views.latency, &self.project);
+        views.sync(project, self.theme, &self.monitored, ms, project_ms, cx);
+    }
+
+    /// Was die Latenzzeile der Spur (`None` ist der Master) gerade zeigt.
+    #[cfg(test)]
+    pub(crate) fn latency_of(
+        &self,
+        owner: Option<TrackId>,
+        cx: &gpui::App,
+    ) -> Option<crate::song::latency::ChainLatency> {
+        let view = self.rows.views.latency.get(owner)?;
+        Some(view.read(cx).data().clone())
     }
 
     /// Lässt die Pegel um `dt` Sekunden fallen.

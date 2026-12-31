@@ -42,6 +42,7 @@ use crate::midi_learn::ControlTarget;
 use crate::mixer::FADER_RESET_DB;
 use crate::mixer::strip::{SetPanEdit, SetVolumeEdit};
 use crate::song::asset_peaks::AssetPeaks;
+use crate::song::big_row::BigUi;
 use crate::song::chord_edit::{ChordEdit, KeyEdit};
 use crate::song::clip_load::ClipLoads;
 use crate::song::colors::{next_free_color, set_color_edit};
@@ -54,7 +55,7 @@ use crate::song::import::{
     clip_audio_path, drop_log_line, drop_start, plan_import_at, plan_new_track_clip, probe_files,
     target_rejects_audio, tempo_source_path,
 };
-use crate::song::inserts::{self, ChipAction, InsertEdit};
+use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
@@ -119,6 +120,7 @@ mod chords;
 mod clipboard;
 mod dropdowns;
 mod freeze;
+mod heights;
 mod lanes;
 mod master;
 mod midi;
@@ -145,6 +147,8 @@ pub use sample::SampleRead;
 /// Ereignis der Song Seite an die Shell.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SongEvent {
+    /// Gezogene Zeilenhöhen haben sich geändert, die Shell merkt sie (ADR 0094).
+    RowHeights,
     /// Rechtsklick auf einen Lautstärkeregler: das Menü "MIDI zuweisen" (ADR 0071).
     MidiMenu {
         /// Der Regler.
@@ -286,12 +290,14 @@ pub enum SongEvent {
         /// Die Wahl im Menü.
         choice: crate::mixer::InsertChoice,
     },
-    /// Rechtsklick auf einen belegten Insert Platz: die Shell entfernt den Effekt.
-    RemoveInsert {
-        /// Wessen Platz.
+    /// Rechtsklick auf einen Insert Platz an der Stelle `at`: die Shell öffnet sein Menü.
+    InsertContext {
+        /// Spur oder Master.
         owner: crate::popup::effect_logic::InsertOwner,
-        /// Platz, 0 bis 9.
+        /// Platz von 0 bis 9.
         slot: usize,
+        /// Stelle des Klicks im Fenster.
+        at: Point<Pixels>,
     },
     /// Bypass eines Master Platzes in der Master Zeile umlegen (ein Undo Schritt).
     MasterBypass {
@@ -385,8 +391,8 @@ struct Renaming {
     input: NameInput,
 }
 
-/// Das offene Menü an einem Insert Platz: Effektauswahl bei freiem, Chip Menü bei belegtem
-/// Platz. Welches von beiden, folgt dem Inhalt des Platzes.
+/// Die offene Effektauswahl an einem freien Insert Platz. Das Menü eines Effekts gehört der
+/// Shell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InsertMenu {
     /// Spur des Platzes.
@@ -480,6 +486,8 @@ pub struct SongPage {
     pad_panel: pads::PadPanel,
     /// Laufendes Ziehen eines Spurkopfs.
     drag: Option<TrackDrag>,
+    /// Laufender Zug an der Unterkante einer Zeile (ADR 0094).
+    height_drag: Option<heights::HeightDrag>,
     /// Die großen Spurzeilen: Pegel, Eingabe und Auswahlen (Sitzungszustand).
     rows: rows::RowsState,
     /// Die Eingabe eines Werts soll beim nächsten Zeichnen den Fokus nehmen.
@@ -635,6 +643,7 @@ impl SongPage {
             pad_panel: pads::PadPanel::default(),
             menu: OpenMenu::None,
             drag: None,
+            height_drag: None,
             rows: Default::default(),
             value_focus_pending: false,
             master: Default::default(),
@@ -1580,6 +1589,7 @@ impl SongPage {
     /// her. Nur Anzeige: weder die Wahl noch die Breiten noch die Einstellung ändern sich.
     pub fn set_compact(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.compact != on {
+            self.cancel_height_drag(cx);
             self.compact = on;
             self.collapsed.set_low(on);
             self.rows.reset();
@@ -1896,6 +1906,7 @@ impl SongPage {
                 self.toggle_lanes(track, cx);
             }
             TrackMenuItem::ShowTakes | TrackMenuItem::HideTakes => self.toggle_takes(track, cx),
+            TrackMenuItem::ResetHeight => self.reset_height(Some(track), false, cx),
         }
         cx.notify();
     }
@@ -2072,16 +2083,6 @@ impl SongPage {
             inserts::insert_edit(&self.project, menu.track, menu.slot, effect.slot())
         {
             self.apply_insert(InsertEdit::Set(Box::new(edit)), cx);
-        }
-    }
-
-    /// Führt die Aktion `action` am Platz des offenen Menüs aus.
-    pub fn chip_action(&mut self, action: ChipAction, cx: &mut Context<Self>) {
-        let menu = self.menu.take_insert();
-        cx.notify();
-        let Some(menu) = menu else { return };
-        if let Some(edit) = inserts::action_edit(&self.project, menu.track, menu.slot, action) {
-            self.apply_insert(edit, cx);
         }
     }
 
@@ -2453,9 +2454,20 @@ impl Render for SongPage {
             self.pad_playing(),
             cx,
         );
-        let row_h = self.collapsed.big_row_h();
-        self.rows.views.ensure(&self.project, self.theme, row_h, cx);
-        let big = self.rows.ui(row_h);
+        let collapsed = &self.collapsed;
+        let row_h_of = |id: Option<TrackId>| {
+            id.map_or_else(|| collapsed.master_row_h(), |id| collapsed.row_h(id))
+        };
+        self.rows
+            .views
+            .ensure(&self.project, self.theme, row_h_of, cx);
+        // Die Spuren bekommen je ihre Höhe in `track_list::rows_with_ui`.
+        let big = self.rows.ui(self.collapsed.big_row_h());
+        let master_big = BigUi {
+            row_h: self.collapsed.master_row_h(),
+            custom: self.collapsed.is_master_custom(),
+            ..big
+        };
         // Die Master Zeile steht fest unter der Kopfzeile, die Zeitleiste hat dafür eine leere
         // Spur gleicher Höhe (siehe `song::master_row`).
         let master_row = if self.master_is_low() {
@@ -2478,7 +2490,7 @@ impl Render for SongPage {
                 &t,
                 self.insert_window,
                 cols,
-                &big,
+                &master_big,
                 chevron,
                 cx,
             )
@@ -2525,6 +2537,22 @@ impl Render for SongPage {
             &send_ui,
             cx,
         );
+        let view_h = window.viewport_size().height.as_f32();
+        let list_grips = self.row_grips("row-grip", 0.0, view_h, cx);
+        let master_h = self.master_height();
+        let master_grip = self.master_grip("row-grip-master", master_h, cx);
+        let master_row = div()
+            .relative()
+            .flex_none()
+            .child(master_row)
+            .children(master_grip);
+        let header_h_tl = self.timeline.read(cx).header_h();
+        let timeline_grips = self.row_grips("row-grip-timeline", self.scroll.y(), view_h, cx);
+        let timeline_master_grip = self.master_grip("row-grip-timeline-master", header_h_tl, cx);
+        let height_listener = self
+            .height_drag
+            .is_some()
+            .then(|| crate::song::row_grip::drag_listener(cx.entity()));
         let marker = self.drag.filter(TrackDrag::is_active).map(|d| {
             let line = line_for_gap(&self.project, d.track, d.gap());
             let rows = track_blocks(&self.project, &self.collapsed, &self.lanes_shown);
@@ -2545,8 +2573,9 @@ impl Render for SongPage {
                     .project
                     .track(track)
                     .is_some_and(crate::monitor::has_monitor_button);
+                let custom = self.collapsed.is_custom(track);
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, bounce, audio, &t, cx,
+                    at, frozen, blocked, lanes, takes, bounce, audio, custom, &t, cx,
                 ))
             }
             _ => None,
@@ -2662,7 +2691,8 @@ impl Render for SongPage {
                             .flex_col()
                             .flex_none()
                             .children(rows)
-                            .children(marker),
+                            .children(marker)
+                            .children(list_grips),
                     ),
             )
             .child(
@@ -2770,14 +2800,28 @@ impl Render for SongPage {
                             .child(
                                 div()
                                     .debug_selector(|| "song-timeline".into())
+                                    .relative()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(self.timeline.clone()),
+                                    .child(self.timeline.clone())
+                                    // Greifzonen über den Zeilen, unter dem Kopf abgeschnitten.
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top(px(header_h_tl))
+                                            .bottom_0()
+                                            .left_0()
+                                            .right_0()
+                                            .overflow_hidden()
+                                            .children(timeline_grips),
+                                    )
+                                    .children(timeline_master_grip),
                             )
                             .when(self.overview_on, |d| d.child(self.overview.clone())),
                     ),
             )
             .children(self.bounce_overlay(cx))
+            .children(height_listener)
             .children(track_menu)
             .children(master_auto_menu)
             .children(lane_menu)

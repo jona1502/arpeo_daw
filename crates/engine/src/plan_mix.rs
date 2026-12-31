@@ -50,6 +50,9 @@
 //! ausgibt (die Quellen eines Solo Busses). Mute eines Busses macht alle seine Eingaenge stumm.
 
 //!
+//! **Unterspuren.** Eine Spur mit `PlanTrack::layer` gibt ueber ihren Ausgang in ihre Hauptspur,
+//! mit Balance statt Pan, Solo und Mithoeren gelten fuer die Familie, siehe `plan_layers`.
+//!
 //! **Sends (ADR 0046).** Ein Send mischt einen Abgriff der Spur mit Pegel und Balance in den Bus
 //! seines Ziels. Die Balance ist kein Pan mit gleicher Leistung: die Mitte laesst beide Seiten
 //! bitgleich, ein Ausschlag daempft nur die Gegenseite. Beide Faktoren laufen als Rampe.
@@ -114,6 +117,7 @@ use crate::plan::{
     LANE_MAX_DB, LANE_SILENT_DB, MAX_SENDS, MAX_TRACK_GAIN, PLAN_MAX_CABLES, PLAN_MAX_LANES, Plan,
     PlanInstrument, PlanKey, PlanTap, PlanTarget, PlanTrack,
 };
+use crate::plan_layers::Layers;
 use crate::playback::pan_gains;
 use rustdaw_dsp::smooth::{Ramp, ramp_len};
 use std::ops::Range;
@@ -306,10 +310,14 @@ pub(crate) struct PlanMixer {
     latency_dirty: bool,
     /// Ob eine Kette auf das Umschalten einer Latenz warten kann.
     switching: bool,
-    /// Spuren, die in diesem Stueck den Eingang mithoeren.
-    monitored: MonitorMask,
-    /// Davon die, auf denen nur der Eingang klingt und kein Clip.
-    sung: MonitorMask,
+    /// Spuren, deren Clips vor statt hinter der Kette auf den Ausgleich warten, damit der Eingang
+    /// des Monitorings ohne Warten durchlaeuft (ADR 0074). Mitgehoerte stehen sofort darin,
+    /// danach bleiben sie, bis die Spur still ist: sonst spraenge ihr Clip beim Abschalten.
+    held: Box<[bool]>,
+    /// Zwischenspeicher zum Umlegen von `held` nach einem Planwechsel.
+    held_was: Box<[bool]>,
+    /// Unterspuren und die Tore ihrer Hauptspuren.
+    layers: Layers,
 }
 
 /// Linearer Verlauf der Fader Faktoren ueber ein Stueck.
@@ -374,8 +382,9 @@ impl PlanMixer {
             old_plan: false,
             latency_dirty: true,
             switching: false,
-            monitored: MonitorMask::default(),
-            sung: MonitorMask::default(),
+            held: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
+            held_was: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
+            layers: Layers::new(ramp),
             faders_was: vec![(Ramp::new(0.0, ramp), Ramp::new(0.0, ramp)); PLAN_MIX_TRACKS]
                 .into_boxed_slice(),
             send_ramps_was: vec![
@@ -759,6 +768,7 @@ impl PlanMixer {
             for (chain, _) in self.chains.iter_mut().zip(routed).filter(|(_, r)| !r) {
                 chain.forget_declick();
             }
+            self.chains.iter().for_each(InsertChain::publish_latency);
             let chains = &self.chains;
             let chain = |i: usize| {
                 let track = plan.tracks.get(i);
@@ -775,6 +785,8 @@ impl PlanMixer {
             comp.follow(&mut self.content, &mut self.content_was, 1);
             comp.follow(&mut self.sweep, &mut self.sweep_was, 1);
             comp.follow(&mut self.gates, &mut self.gates_was, 1);
+            comp.follow(&mut self.layers.gates, &mut self.layers.gates_was, 1);
+            comp.remap(&mut self.held, &mut self.held_was, 1);
         }
         (self.comp.longest(), self.comp.saturated())
     }
@@ -971,6 +983,7 @@ impl PlanMixer {
         }
         self.wire(plan);
         self.cables.begin(plan);
+        let layered = self.layers.begin(&plan.tracks, &self.output);
         for (i, ((fl, fr), &had_content)) in self
             .faders
             .iter_mut()
@@ -995,6 +1008,19 @@ impl PlanMixer {
                 self.lane_pan.get(i).copied().flatten(),
             );
             let was_sweep = self.sweep.get(i).is_some_and(Option::is_some);
+            // Vor den neuen Zielen: ob die Spur gerade nicht zu hoeren ist.
+            let silent = layered
+                && if was_sweep {
+                    self.gates
+                        .get(i)
+                        .is_some_and(|g| g.is_settled() && g.get() == 0.0)
+                } else {
+                    stands_off(fl) && stands_off(fr)
+                }
+                && self
+                    .send_ramps
+                    .get(i * MAX_SENDS..(i + 1) * MAX_SENDS)
+                    .is_none_or(|ramps| ramps.iter().all(send_off));
             let mut sweep = None;
             let (gl, gr) = match plan.tracks.get(i) {
                 // Eine Lane fuehrt die Spur: der Fader laeuft ueber das Stueck vom Stand zum
@@ -1015,9 +1041,13 @@ impl PlanMixer {
                     });
                     end
                 }
-                Some(t) if audible => pan_gains(t.pan, t.gain),
+                Some(t) if audible => fader_gains(t, t.pan, t.gain),
                 _ => (0.0, 0.0),
             };
+            if layered {
+                let fed = self.feeds_solo.get(i).copied() == Some(true);
+                self.layers.aim(i, audible, fed, silent, had_content);
+            }
             if let Some(gate) = self.gates.get_mut(i) {
                 if was_sweep && sweep.is_none() {
                     // Die Lane endet: der Fader uebernimmt das Tor, sonst spraenge er von stumm
@@ -1075,6 +1105,9 @@ impl PlanMixer {
                 }
             }
         }
+        if layered {
+            self.layers.settle(span);
+        }
         clear(&mut self.used, span);
         clear(&mut self.content, span);
     }
@@ -1099,7 +1132,7 @@ impl PlanMixer {
         let frames = at.map_or(0, |(_, frames)| usize::try_from(frames).unwrap_or(0));
         for (i, chain) in (0..).zip(plan.tracks.iter().map(|t| t.inserts)) {
             if let Some(chain) = chain.and_then(|c| self.chains.get_mut(c)) {
-                chain.set_transport(transport, self.comp.arrival(i, false), frames);
+                chain.set_transport(transport, self.comp.content_delay(i), frames);
             }
         }
         // Die Kette des Masters schlaeft nie.
@@ -1189,9 +1222,10 @@ impl PlanMixer {
         if self.cables.touch(track) {
             return false;
         }
-        let fader_off = self.faders.get(track).is_none_or(|(l, r)| {
-            l.is_settled() && r.is_settled() && l.get() == 0.0 && r.get() == 0.0
-        });
+        let fader_off = self
+            .faders
+            .get(track)
+            .is_none_or(|(l, r)| stands_off(l) && stands_off(r));
         fader_off
             && self
                 .send_ramps
@@ -1235,22 +1269,48 @@ impl PlanMixer {
         Some((l, r))
     }
 
-    /// Mischt den Eingang des Monitorings in den Bus jeder Spur, deren Bit in `mask` steht
-    /// (ADR 0027), je Spur die Kanaele ihrer Wahl. Der Bus laeuft danach wie jeder andere durch Kette, Fader, Mute und Solo.
-    pub(crate) fn add_input(&mut self, mask: MonitorMask, input: MonitorFrames<'_>) {
-        (self.monitored, self.sung) = (mask, mask);
+    /// Belegt die Busse der mitgehoerten Spuren und merkt, dass sie nicht warten. Liefert die
+    /// Spuren, auf denen nur der Eingang klingt, kein Clip: wer dort singt, hoert die
+    /// Leitmelodie aus dem Lautsprecher. `n` sind die Frames des Stuecks.
+    fn claim_inputs(&mut self, mask: MonitorMask, n: usize) -> MonitorMask {
+        // Vor dem Eingang: in welchen Familien ein Clip klingt.
+        if self.layers.any() {
+            self.layers.note_clips(&self.used);
+        }
+        let mut sung = mask;
         for track in mask_tracks(mask) {
             // Ein Clip liegt schon im Bus: er spielt im Takt des Songs, nicht um `heard` spaeter.
             if self.used.get(track).is_some_and(|used| *used) {
-                mask_clear(&mut self.sung, track);
+                mask_clear(&mut sung, track);
             }
-            if let Some((bl, br)) = self.bus(track, input.len()) {
-                for ((dl, dr), (l, r)) in bl.iter_mut().zip(br).zip(input.of_track(track)) {
-                    *dl += l;
-                    *dr += r;
-                }
+            self.bus(track, n);
+            if let Some(held) = self.held.get_mut(track) {
+                *held = true;
             }
         }
+        if self.layers.any() {
+            let mut heard = mask;
+            self.layers.hear(&mut heard, &mut sung);
+        }
+        sung
+    }
+
+    /// Nach dem Stueck: eine abgeschaltete Spur wartet erst wieder hinter der Kette, wenn nichts
+    /// mehr klingt.
+    fn release_inputs(&mut self, monitored: MonitorMask) {
+        let (route, asleep, chains, used) = (&self.route, &self.asleep, &self.chains, &self.used);
+        let busy = |i: usize| {
+            let chain = route.get(i).copied().flatten();
+            let ringing = chain.is_some_and(|c| {
+                !asleep.get(c).copied().unwrap_or(true)
+                    && chains
+                        .get(c)
+                        .is_some_and(|c| !c.is_idle() && !c.only_meters())
+            });
+            used.get(i).copied().unwrap_or(false) || ringing
+        };
+        self.comp
+            .release(&mut self.held, |i| mask_has(&monitored, i), busy);
     }
 
     /// Fuehrt jeden benutzten Bus durch seine Insert Kette und ueber seinen Fader, in der
@@ -1263,14 +1323,21 @@ impl PlanMixer {
     /// `guides` sind die Leitmelodien des Stuecks. Wer mithoert, singt zu dem, was aus dem
     /// Lautsprecher kommt, also um `heard` Frames spaeter. Das gilt, solange kein Clip auf der
     /// Spur klingt.
+    ///
+    /// `input` ist der Eingang des Monitorings fuer dieses Stueck. Er geht in den Bus jeder Spur
+    /// seiner Maske, je Spur die Kanaele ihrer Wahl (ADR 0027), und laeuft wie der Rest durch
+    /// Kette, Fader, Mute und Solo, wartet aber auf keine andere Spur.
     pub(crate) fn finish(
         &mut self,
         out_l: &mut [f32],
         out_r: &mut [f32],
         guides: Option<GuideView>,
         heard: usize,
+        input: Option<(MonitorMask, MonitorFrames<'_>)>,
     ) {
         let n = out_l.len().min(out_r.len()).min(NOTE_BLOCK);
+        let monitored = input.map_or_else(MonitorMask::default, |(mask, _)| mask);
+        let sung = self.claim_inputs(monitored, n);
         let Self {
             bus_l,
             bus_r,
@@ -1320,11 +1387,10 @@ impl PlanMixer {
             sweep_was: _,
             gates_was: _,
             switching: _,
-            monitored,
-            sung,
+            held,
+            held_was: _,
+            layers,
         } = self;
-        let monitored = std::mem::take(monitored);
-        let sung = std::mem::take(sung);
         let frames_per_ms = *frames_per_ms;
         let base = hold_frames(TAIL_BASE_MS, frames_per_ms);
         // Latenzausgleich: ohne latente Effekte bleibt `delays` falsch und alles wie vorher.
@@ -1332,12 +1398,7 @@ impl PlanMixer {
             let route = send_to.get(i * MAX_SENDS + k).copied().flatten();
             route.map(|(_, pre)| pre)
         };
-        // Wer sich mit einem umgeschalteten Effekt hoert, wartet nicht auf die anderen Spuren.
-        let live = |i: usize| {
-            let chain = route.get(i).copied().flatten().and_then(|c| chains.get(c));
-            mask_has(&monitored, i) && chain.is_some_and(InsertChain::is_live)
-        };
-        let delays = comp.begin(*span, n, pre, live);
+        let delays = comp.begin(*span, n, pre, held);
         if delays {
             if let (Some(l), Some(r)) = (out_l.get_mut(..n), out_r.get_mut(..n)) {
                 comp.delay_direct(l, r);
@@ -1358,6 +1419,21 @@ impl PlanMixer {
                 }
             }
         }
+        // Der Eingang kommt hinter dem Ausgleich dazu.
+        if let Some((mask, frames)) = input {
+            for track in mask_tracks(mask) {
+                let (Some(bl), Some(br)) = (bus_at(bus_l, track, n), bus_at(bus_r, track, n))
+                else {
+                    continue; // kann nicht vorkommen, die Maske haelt nur Spuren mit Bus
+                };
+                for ((dl, dr), (l, r)) in bl.iter_mut().zip(br).zip(frames.of_track(track)) {
+                    *dl += l;
+                    *dr += r;
+                }
+            }
+        }
+        // Solo auf einer Unterspur: der eigene Inhalt der Hauptspur schweigt.
+        layers.apply(bus_l, bus_r, used, *span, n);
         // Geloeschte Spuren spielen aus, was in ihren Leitungen steckt, vor ihren Zielen.
         if delays {
             for i in comp.removed_range() {
@@ -1518,12 +1594,16 @@ impl PlanMixer {
                 if cables.touch(i) {
                     cables.clear_taps(i, n);
                 }
-                let sung = if mask_has(&sung, i) { heard } else { 0 };
-                let live = mask_has(&monitored, i) && chain.is_live();
+                // Der Eingang wartet nicht, ein Clip auf derselben Spur schon.
+                let late = if mask_has(&sung, i) {
+                    heard
+                } else {
+                    comp.content_delay(i)
+                };
                 let mut wired = TrackCables {
                     cables,
                     track: i,
-                    guides: guides.map(|g| g.late(comp.arrival(i, live) + sung)),
+                    guides: guides.map(|g| g.late(late)),
                 };
                 chain.process_wired(bl, br, &mut wired);
                 if !is_used {
@@ -1652,6 +1732,7 @@ impl PlanMixer {
             }
             *stale_pending = cut;
         }
+        self.release_inputs(monitored);
     }
 
     /// Schreibt die seit dem letzten Aufruf gesammelten Werte in die Meter der Plan Spuren, als
@@ -2043,7 +2124,22 @@ fn lane_factors(
     };
     let (g0, g1) = gain.map_or((track.gain, track.gain), |(a, b)| (gain_of(a), gain_of(b)));
     let (p0, p1) = pan.map_or((track.pan, track.pan), |(a, b)| (pan_of(a), pan_of(b)));
-    (pan_gains(p0, g0), pan_gains(p1, g1))
+    (fader_gains(track, p0, g0), fader_gains(track, p1, g1))
+}
+
+/// Faktor links und rechts des Faders einer Spur: Pan mit gleicher Leistung, auf einer Unterspur
+/// Balance (ihr Signal geht noch durch den Pan der Hauptspur).
+fn fader_gains(track: &PlanTrack, pan: f32, gain: f32) -> (f32, f32) {
+    if track.layer {
+        balance_gains(pan, gain)
+    } else {
+        pan_gains(pan, gain)
+    }
+}
+
+/// Ob der Fader ohne Rampe auf 0 steht.
+fn stands_off(ramp: &Ramp) -> bool {
+    ramp.is_settled() && ramp.get() == 0.0
 }
 
 /// Hoechste Verstaerkung der Master Stufe (+6 dB), wie `MASTER_GAIN_MAX` der Bruecke.
@@ -2358,7 +2454,7 @@ fn balance_gains(pan: f32, level: f32) -> (f32, f32) {
 
 /// Ob ein Send ohne Rampe auf beiden Seiten auf 0 steht.
 fn send_off((left, right): &(Ramp, Ramp)) -> bool {
-    left.is_settled() && right.is_settled() && left.get() == 0.0 && right.get() == 0.0
+    stands_off(left) && stands_off(right)
 }
 
 /// Mischt die Sends der Quelle, deren Abgriff `pre` entspricht, mit Pegel und Balance in die Busse

@@ -15,13 +15,20 @@
 //! zaehlt der letzte Wert, und er gilt auch ohne Wiedergabe, damit das Mithoeren des Eingangs
 //! etwas zeigt. In einer Pause fehlt nur der Ton, die Tonart bleibt.
 //!
+//! Fuer Effekte mit mehreren Baendern kommen Pegel und Aenderung je Band dazu, siehe `bands`.
+//!
 //! Dazu kommt je Platz die Verzoegerung, die sein Effekt gerade meldet, gebaut wie die Absenkung.
 //! Auch sie gilt ohne Wiedergabe.
+//!
+//! Daneben steht je Platz die Latenz in Frames, wie der Ausgleich sie rechnet (ADR 0086). Sie
+//! wird nur mit ihm neu geschrieben und gilt bis dahin, auch bei schlafender Kette und im Bypass.
+
+mod bands;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use rustdaw_dsp::rack::{PitchKey, PitchReading, PitchTone};
+use rustdaw_dsp::rack::{MAX_BANDS, PitchKey, PitchReading, PitchTone};
 
 use crate::insert::{INSERT_SLOTS, InsertTarget};
 use crate::plan_mix::PLAN_MIX_TRACKS;
@@ -32,8 +39,12 @@ struct Bank {
     slots: Box<[AtomicU64]>,
     /// Messwerte der Tonhoehen Korrektur je Platz, siehe [`pack_tone`] und [`pack_key`].
     pitch: Box<[[AtomicU64; 2]]>,
+    /// Pegel und Aenderung je Band und Platz, siehe [`bands`].
+    bands: Box<[[AtomicU64; MAX_BANDS]]>,
     /// Verzoegerung je Platz in Millisekunden, Eintraege wie in `slots`.
     delay: Box<[AtomicU64]>,
+    /// Latenz je Platz in Frames, ohne Nummer: sie gilt bis zur naechsten.
+    latency: Box<[AtomicU32]>,
     /// Anzahl der Spuren des Testmusters.
     tracks: usize,
     /// Nummer des zuletzt fertigen `render`, 0 vor dem ersten.
@@ -89,6 +100,17 @@ impl ReductionReader {
         let block = bank.block.load(Ordering::Acquire);
         let (stamp, ms) = unpack(entry.load(Ordering::Relaxed));
         fresh(stamp, block).then_some(ms)
+    }
+
+    /// Latenz des Platzes in Frames, wie der Ausgleich sie zuletzt gerechnet hat, auch im
+    /// Bypass. 0 bei leerem Platz und unbekanntem Ziel.
+    pub fn read_latency(&self, target: InsertTarget, slot: usize) -> u32 {
+        let bank = &self.bank;
+        if slot >= INSERT_SLOTS {
+            return 0;
+        }
+        let entry = bank.base(target).and_then(|b| bank.latency.get(b + slot));
+        entry.map_or(0, |e| e.load(Ordering::Relaxed))
     }
 
     /// Was die Tonhoehen Korrektur im Platz im letzten `render` gehoert hat, Ton und Tonart aus
@@ -164,6 +186,15 @@ impl ReductionWriter {
         };
         let stamp = self.bank.block.load(Ordering::Relaxed).wrapping_add(1);
         entry.store(pack(stamp, ms), Ordering::Relaxed);
+    }
+
+    /// Merkt die Latenz des Platzes in Frames. Ein Store.
+    pub(crate) fn report_latency(&self, slot: usize, frames: usize) {
+        let Some(entry) = self.bank.latency.get(self.base + slot) else {
+            return; // wie in `report`
+        };
+        let frames = u32::try_from(frames).unwrap_or(u32::MAX);
+        entry.store(frames, Ordering::Relaxed);
     }
 
     /// Meldet nach einem Stueck, was die Tonhoehen Korrektur hoert. Zwei Stores.
@@ -268,7 +299,9 @@ pub(crate) fn reduction_bank(tracks: usize) -> ReductionReader {
         bank: Arc::new(Bank {
             slots: (0..len).map(|_| AtomicU64::new(0)).collect(),
             pitch: (0..len).map(|_| Default::default()).collect(),
+            bands: (0..len).map(|_| Default::default()).collect(),
             delay: (0..len).map(|_| AtomicU64::new(0)).collect(),
+            latency: (0..len).map(|_| AtomicU32::new(0)).collect(),
             tracks,
             block: AtomicU32::new(0),
             playing: AtomicBool::new(false),

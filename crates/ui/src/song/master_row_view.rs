@@ -19,10 +19,9 @@ use rustdaw_model::{Project, Slot};
 use crate::assets::{Icon, icon};
 use crate::design::{
     CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_SMALL, FONT_TRACK, ICON_S,
-    INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, MENU_MAX_H, SLIDER_THUMB,
+    INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, SLIDER_THUMB,
     SLIDER_THUMB_RING, SLIDER_TRACK_H, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_SWATCH,
 };
-use crate::fx_chains::CHAINS_ENTRY;
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::midi_learn::ControlTarget;
 use crate::mixer::format_db;
@@ -32,7 +31,7 @@ use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
 use crate::song::effect_menu::EffectMenu;
 use crate::song::insert_fit::{self, Fit};
-use crate::song::master_row::{MASTER_LABEL, MASTER_ROW_H, MenuItem, cells, menu_label};
+use crate::song::master_row::{MASTER_LABEL, MASTER_ROW_H, MenuItem, cells};
 use crate::song::slot_widgets;
 use crate::song::track_layout::{ColumnWidths, MIN_INSERTS_W};
 use crate::song::track_list::{CHEVRON_GAP, CHEVRON_PAD_L, CHEVRON_W, SlotWindow, count_label};
@@ -326,7 +325,7 @@ pub(crate) fn slider(
     )
 }
 
-/// Ein belegter Master Platz: Linksklick öffnet das Effektfenster, Rechtsklick entfernt ihn.
+/// Ein belegter Master Platz: Linksklick öffnet das Effektfenster, Rechtsklick öffnet sein Menü.
 fn insert_chip(
     slot: usize,
     name: &str,
@@ -368,10 +367,10 @@ pub(crate) fn wire_insert_chip(
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                let owner = InsertOwner::Master;
-                cx.emit(SongEvent::RemoveInsert { owner, slot });
+                let (owner, at) = (InsertOwner::Master, e.position);
+                cx.emit(SongEvent::InsertContext { owner, slot, at });
             }),
         )
 }
@@ -395,11 +394,18 @@ pub(crate) fn wire_insert_plus(
     let zone = zone
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(tc.control)));
-    drop_zone(zone, slot, false, &tc, cx).on_click(cx.listener(
-        move |page, e: &ClickEvent, _, cx| {
+    drop_zone(zone, slot, false, &tc, cx)
+        .on_click(cx.listener(move |page, e: &ClickEvent, _, cx| {
             page.open_master_menu(slot, e.position(), cx);
-        },
-    ))
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let (owner, at) = (InsertOwner::Master, e.position);
+                cx.emit(SongEvent::InsertContext { owner, slot, at });
+            }),
+        )
 }
 
 /// Der Pfeil der Master Zeile: klappt sie auf die niedrige Form und zurück.
@@ -466,77 +472,24 @@ pub fn menu(
         .with_priority(4)
         .into_any_element()
     };
-    if let SlotMenu::Free { instruments } = slot_menu_of(&project.master_inserts, slot)? {
-        let owner = InsertOwner::Master;
-        let panel = EffectMenu::new(
-            format!("master-menu-{slot}"),
-            instruments,
-            &t,
-            cx.listener(|page, index: &usize, _, cx| {
-                page.pick_master_item(MenuItem::Effect(*index), cx);
-            }),
-            cx.listener(|page, _: &(), _, cx| page.close_master_menu(cx)),
-        )
-        .with_chains(cx.listener(move |page, _: &(), _, cx| {
-            page.close_master_menu(cx);
-            cx.emit(SongEvent::OpenChains { owner, at });
-        }));
-        return Some(place(panel.into_any_element()));
-    }
-    let mut panel = div()
-        .id("master-menu")
-        .flex()
-        .flex_col()
-        .w(px(INSERT_MENU_W))
-        .max_h(px(MENU_MAX_H))
-        .overflow_y_scroll()
-        .py_1()
-        .occlude()
-        .rounded(px(FIELD_RADIUS))
-        .border_1()
-        .border_color(Hsla::from(t.border_strong))
-        .bg(Hsla::from(t.panel))
-        .on_mouse_down_out(cx.listener(|page, _: &MouseDownEvent, _, cx| {
-            page.close_master_menu(cx);
-        }));
-    panel = panel.child(
-        div()
-            .id("master-menu-chains")
-            .debug_selector(|| "master-menu-chains".into())
-            .flex()
-            .items_center()
-            .h(px(INSERT_MENU_ITEM_H))
-            .px(px(INSERT_MENU_PAD_X))
-            .text_size(px(FONT_CHIP))
-            .cursor_pointer()
-            .text_color(Hsla::from(t.text))
-            .hover(move |s| s.bg(Hsla::from(t.control)))
-            .child(CHAINS_ENTRY)
-            .on_click(cx.listener(move |page, _, _, cx| {
-                page.close_master_menu(cx);
-                let owner = InsertOwner::Master;
-                cx.emit(SongEvent::OpenChains { owner, at });
-            })),
-    );
-    for (id, item) in [
-        ("master-menu-bypass", MenuItem::Bypass),
-        ("master-menu-remove", MenuItem::Remove),
-    ] {
-        panel = panel.child(
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .h(px(INSERT_MENU_ITEM_H))
-                .px(px(INSERT_MENU_PAD_X))
-                .text_size(px(FONT_CHIP))
-                .cursor_pointer()
-                .text_color(Hsla::from(t.text))
-                .hover(move |s| s.bg(Hsla::from(t.control)))
-                .child(menu_label(project, slot, item))
-                .on_click(cx.listener(move |page, _, _, cx| page.pick_master_item(item, cx))),
-        );
-    }
+    // Das Menü eines belegten Platzes gehört der Shell.
+    let SlotMenu::Free { instruments } = slot_menu_of(&project.master_inserts, slot)? else {
+        return None;
+    };
+    let owner = InsertOwner::Master;
+    let panel = EffectMenu::new(
+        format!("master-menu-{slot}"),
+        instruments,
+        &t,
+        cx.listener(|page, index: &usize, _, cx| {
+            page.pick_master_item(MenuItem::Effect(*index), cx);
+        }),
+        cx.listener(|page, _: &(), _, cx| page.close_master_menu(cx)),
+    )
+    .with_chains(cx.listener(move |page, _: &(), _, cx| {
+        page.close_master_menu(cx);
+        cx.emit(SongEvent::OpenChains { owner, at });
+    }));
     Some(place(panel.into_any_element()))
 }
 

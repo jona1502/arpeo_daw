@@ -14,11 +14,17 @@ use crate::chrome::state::{LevelZone, level_zone};
 use crate::mixer::db_to_position;
 use crate::mixer::meters::{MixerMeters, StripMeter};
 use crate::song::big_cells::send_meter_db;
+use crate::song::latency::LatencyViews;
 use crate::theme::Theme;
 
-/// Höhe des Pegels im Spurkopf einer großen Zeile der Höhe `row_h`.
+/// Höhe des Pegels im Spurkopf einer großen Zeile der Höhe `row_h`. Niedrige Zeilen lassen
+/// weniger Rand.
 pub const fn head_meter_h(row_h: f32) -> f32 {
-    row_h - 16.0
+    if row_h >= 64.0 {
+        row_h - 16.0
+    } else {
+        row_h - 8.0
+    }
 }
 /// Breite eines Balkens im Spurkopf.
 const HEAD_BAR_W: f32 = 6.0;
@@ -30,13 +36,13 @@ const SEND_BAR_W: f32 = 3.0;
 /// Die Pegel aller Spurzeilen: Meter des Mixers und je gezeigtem Balken eine Ansicht.
 #[derive(Default)]
 pub struct MeterViews {
+    /// Die Zeilen mit der Latenz je Spur, sie leben wie die Pegel neben der Zeile.
+    pub latency: LatencyViews,
     /// Ballistik und Haltezeit, wie im Mixer.
     pub levels: MixerMeters,
     tracks: HashMap<TrackId, Entity<LevelBars>>,
     sends: HashMap<(TrackId, usize), Entity<LevelBars>>,
     master: Option<Entity<LevelBars>>,
-    /// Höhe der Balken im Spurkopf, folgt der Zeilenhöhe.
-    head_h: f32,
 }
 
 /// Die Spitzenpegel links und rechts in dB, stumm ohne Meter.
@@ -63,18 +69,22 @@ impl MeterViews {
     }
 
     /// Legt fehlende Balken an (je Spur, je belegtem Send, Master), entfernt die verschwundener
-    /// Spuren und führt alle nach. `row_h` ist die Höhe einer großen Zeile.
+    /// Spuren und führt alle nach. `row_h` gibt die Höhe der Zeile der Spur, `None` des Masters.
     pub fn ensure<V: 'static>(
         &mut self,
         project: &Project,
         theme: Theme,
-        row_h: f32,
+        row_h: impl Fn(Option<TrackId>) -> f32,
         cx: &mut Context<V>,
     ) {
-        let head_h = head_meter_h(row_h);
-        if self.head_h != head_h {
-            self.head_h = head_h;
-            for view in self.tracks.values().chain(&self.master) {
+        let sized = self
+            .tracks
+            .iter()
+            .map(|(id, view)| (Some(*id), view))
+            .chain(self.master.iter().map(|view| (None, view)));
+        for (id, view) in sized {
+            let head_h = head_meter_h(row_h(id));
+            if view.read(cx).height != head_h {
                 view.update(cx, |bars, cx| {
                     bars.set_height(head_h);
                     cx.notify();
@@ -89,6 +99,7 @@ impl MeterViews {
                 .is_some_and(|s| s.target.is_some())
         });
         for track in &project.tracks {
+            let head_h = head_meter_h(row_h(Some(track.id)));
             self.tracks
                 .entry(track.id)
                 .or_insert_with(|| cx.new(|_| LevelBars::new(theme, head_h, HEAD_BAR_W, true)));
@@ -100,8 +111,10 @@ impl MeterViews {
                 }
             }
         }
+        let head_h = head_meter_h(row_h(None));
         self.master
             .get_or_insert_with(|| cx.new(|_| LevelBars::new(theme, head_h, HEAD_BAR_W, true)));
+        self.latency.ensure(project, theme, cx);
         self.refresh(project, theme, cx);
     }
 

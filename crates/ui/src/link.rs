@@ -180,6 +180,35 @@ pub struct ToneFrame {
     pub cents: f32,
 }
 
+/// Was ein Band eines Effekts gerade tut, Teil von [`BandLevels`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandLevel {
+    /// Bewegliche Änderung des Pegels in dB, negativ senkt. Feste Regler zählen nicht.
+    pub change_db: f32,
+    /// Pegel, den der Detektor des Bandes hört, in dB zu Vollaussteuerung.
+    pub level_db: f32,
+}
+
+/// Die Bänder eines Effekts mit mehreren Bändern (ADR 0067), die ersten `len` gelten. Nur
+/// Anzeige: nichts davon gelangt ins Projekt.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandLevels {
+    /// Zahl der gültigen Bänder.
+    pub len: u8,
+    /// Die Bänder in der Reihenfolge des Effekts, ab `len` ohne Bedeutung.
+    pub bands: [BandLevel; 6],
+}
+
+impl BandLevels {
+    /// Die gültigen Bänder.
+    #[must_use]
+    pub fn bands(&self) -> &[BandLevel] {
+        self.bands
+            .get(..usize::from(self.len))
+            .unwrap_or(&self.bands)
+    }
+}
+
 /// Ein Bild der Spektrum Anzeige eines Insert Platzes (ADR 0050). Nur Anzeige: nichts davon
 /// gelangt ins Projekt.
 #[derive(Clone, Debug, PartialEq)]
@@ -282,12 +311,43 @@ pub trait EngineLink: 'static {
         None
     }
 
+    /// Schaltet Mono und Dim des Abhörens (ADR 0098). Wirkt nur auf den Live Ausgang. Wer
+    /// keinen hat, ignoriert es (Voreinstellung).
+    fn set_listen(&mut self, mono: bool, dim: bool) {
+        let _ = (mono, dim);
+    }
+
+    /// Schaltet das Spektrum des Master Ausgangs, `true` nur, solange die Master Spalte zu sehen
+    /// ist. Unabhängig von [`Self::set_analyzer`].
+    fn set_master_spectrum(&mut self, on: bool) {
+        let _ = on;
+    }
+
+    /// Das neue Spektrum des Master Ausgangs (hinter Fader und Begrenzer), `None` ohne neues
+    /// Bild. Eingang und Ausgang sind darin gleich.
+    fn poll_master_spectrum(&mut self) -> Option<SpectrumFrame> {
+        None
+    }
+
+    /// Korrelation des Master Ausgangs von -1 bis +1, `None` bei Stille oder ohne Messung.
+    fn master_correlation(&self) -> Option<f32> {
+        None
+    }
+
     /// Die Absenkung des Insert Platzes im letzten Block in dB als positive Zahl (ADR 0067). 0
     /// ohne Wiedergabe, im Bypass und bei Effekten ohne Absenkung. Wer nichts misst, ignoriert es
     /// (Voreinstellung).
     fn insert_reduction(&self, target: (InsertOwner, usize)) -> f32 {
         let _ = target;
         0.0
+    }
+
+    /// Pegel und Änderung je Band des Effekts im Insert Platz im letzten Block (ADR 0067).
+    /// `None` ohne Wiedergabe, im Bypass und bei Effekten ohne Bänder. Wer nichts misst,
+    /// ignoriert es (Voreinstellung).
+    fn insert_bands(&self, target: (InsertOwner, usize)) -> Option<BandLevels> {
+        let _ = target;
+        None
     }
 
     /// Was die Tonhöhen Korrektur im Insert Platz gerade hört (ADR 0070), `None` im Bypass
@@ -301,6 +361,19 @@ pub trait EngineLink: 'static {
     /// nicht rechnet. Wer nichts misst, ignoriert es (Voreinstellung).
     fn insert_delay(&self, target: (InsertOwner, usize)) -> Option<f32> {
         let _ = target;
+        None
+    }
+
+    /// Latenz des Insert Platzes in Millisekunden, wie die Engine sie ausgleicht (ADR 0086),
+    /// auch im Bypass. 0 ohne Effekt. Wer nichts misst, ignoriert es (Voreinstellung).
+    fn insert_latency_ms(&self, target: (InsertOwner, usize)) -> f32 {
+        let _ = target;
+        0.0
+    }
+
+    /// Um so viel verzögert der Latenzausgleich das ganze Projekt in Millisekunden, `None`
+    /// ohne Engine (Voreinstellung).
+    fn project_latency_ms(&self) -> Option<f32> {
         None
     }
 
@@ -489,13 +562,19 @@ mod recording {
         live_takes: VecDeque<LiveTake>,
         analyzers: Vec<Option<(InsertOwner, usize)>>,
         spectra: VecDeque<SpectrumFrame>,
+        listen: Vec<(bool, bool)>,
+        master_spectrum: Vec<bool>,
+        correlation: Option<f32>,
         reductions: Vec<((InsertOwner, usize), f32)>,
+        bands: Vec<((InsertOwner, usize), BandLevels)>,
+        bands_asked: Vec<(InsertOwner, usize)>,
         held: bool,
         beat: Option<u32>,
         counts_in: bool,
         counted_plays: Vec<bool>,
         pitch: Option<PitchFrame>,
         delay: Option<f32>,
+        latencies: Vec<((InsertOwner, usize), f32)>,
         loudness: Option<crate::loudness::LoudnessFrame>,
     }
 
@@ -538,6 +617,26 @@ mod recording {
             self.0.borrow().analyzers.clone()
         }
 
+        /// Die Aufrufe von `set_listen` in Reihenfolge, als (Mono, Dim).
+        pub(crate) fn listens(&self) -> Vec<(bool, bool)> {
+            self.0.borrow().listen.clone()
+        }
+
+        /// Ob das Spektrum des Master Ausgangs zuletzt angefordert war.
+        pub(crate) fn master_spectrum_on(&self) -> bool {
+            self.0
+                .borrow()
+                .master_spectrum
+                .last()
+                .copied()
+                .unwrap_or(false)
+        }
+
+        /// Stellt ein, was `master_correlation` liefert.
+        pub(crate) fn set_correlation(&self, value: Option<f32>) {
+            self.0.borrow_mut().correlation = value;
+        }
+
         /// Stellt ein Spektrum für `poll_spectrum` bereit.
         pub(crate) fn push_spectrum(&self, frame: SpectrumFrame) {
             self.0.borrow_mut().spectra.push_back(frame);
@@ -546,6 +645,16 @@ mod recording {
         /// Stellt ein, was `insert_reduction` für den Platz `target` liefert.
         pub(crate) fn set_reduction(&self, target: (InsertOwner, usize), db: f32) {
             self.0.borrow_mut().reductions.push((target, db));
+        }
+
+        /// Stellt ein, was `insert_bands` für den Platz `target` liefert.
+        pub(crate) fn set_bands(&self, target: (InsertOwner, usize), levels: BandLevels) {
+            self.0.borrow_mut().bands.push((target, levels));
+        }
+
+        /// Die Plätze, nach deren Bändern seit dem letzten Aufruf gefragt wurde.
+        pub(crate) fn take_bands_asked(&self) -> Vec<(InsertOwner, usize)> {
+            std::mem::take(&mut self.0.borrow_mut().bands_asked)
         }
 
         /// Die Aufrufe von `set_live_targets` in Reihenfolge.
@@ -675,6 +784,13 @@ mod recording {
             self.0.borrow_mut().delay = ms;
         }
 
+        /// Was `insert_latency_ms` für den Platz liefert.
+        pub(crate) fn set_latency(&self, target: (InsertOwner, usize), ms: f32) {
+            let mut inner = self.0.borrow_mut();
+            inner.latencies.retain(|(t, _)| *t != target);
+            inner.latencies.push((target, ms));
+        }
+
         /// Was `insert_loudness` für jeden Platz liefert.
         pub(crate) fn set_loudness(&self, frame: crate::loudness::LoudnessFrame) {
             self.0.borrow_mut().loudness = Some(frame);
@@ -775,12 +891,30 @@ mod recording {
             self.0.borrow_mut().spectra.pop_front()
         }
 
+        fn set_listen(&mut self, mono: bool, dim: bool) {
+            self.0.borrow_mut().listen.push((mono, dim));
+        }
+
+        fn set_master_spectrum(&mut self, on: bool) {
+            self.0.borrow_mut().master_spectrum.push(on);
+        }
+
+        fn master_correlation(&self) -> Option<f32> {
+            self.0.borrow().correlation
+        }
+
         fn insert_pitch(&self, _: (InsertOwner, usize)) -> Option<PitchFrame> {
             self.0.borrow().pitch
         }
 
         fn insert_delay(&self, _: (InsertOwner, usize)) -> Option<f32> {
             self.0.borrow().delay
+        }
+
+        fn insert_latency_ms(&self, target: (InsertOwner, usize)) -> f32 {
+            let inner = self.0.borrow();
+            let mut set = inner.latencies.iter();
+            set.find(|(t, _)| *t == target).map_or(0.0, |(_, ms)| *ms)
         }
 
         fn insert_loudness(
@@ -806,6 +940,13 @@ mod recording {
             let inner = self.0.borrow();
             let mut set = inner.reductions.iter().rev();
             set.find(|(t, _)| *t == target).map_or(0.0, |(_, db)| *db)
+        }
+
+        fn insert_bands(&self, target: (InsertOwner, usize)) -> Option<BandLevels> {
+            let mut inner = self.0.borrow_mut();
+            inner.bands_asked.push(target);
+            let mut set = inner.bands.iter().rev();
+            set.find(|(t, _)| *t == target).map(|(_, levels)| *levels)
         }
 
         fn position_held(&self) -> bool {

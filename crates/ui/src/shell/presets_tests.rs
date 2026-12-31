@@ -5,7 +5,7 @@ use rustdaw_model::Slot;
 
 use super::*;
 use crate::fx_presets::PresetList;
-use crate::link::RecordingLink;
+use crate::link::{BandLevels, RecordingLink};
 use crate::mock::demo_rows;
 
 /// Wie [`MemoryPresets`], meldet dazu eingestellte übersprungene Dateien und Fehler.
@@ -418,6 +418,35 @@ fn the_reduction_of_the_engine_arrives_in_every_open_window(cx: &mut TestAppCont
             .read_with(t.cx, |s, cx| s.effects.shown_reduction(key, cx));
         assert_eq!(shown, Some(db), "{key:?}");
     }
+}
+
+#[gpui::test]
+fn the_band_levels_are_read_for_open_windows_only(cx: &mut TestAppContext) {
+    let mut t = setup(cx);
+    let first = t.key;
+    let second = open_second(&mut t);
+    let mut levels = BandLevels {
+        len: 4,
+        ..BandLevels::default()
+    };
+    levels.bands[2].change_db = -3.0;
+    t.probe.set_bands(first, levels);
+    let tick = |t: &mut Setup| {
+        t.probe.take_bands_asked();
+        t.shell.update(t.cx, |s, cx| s.tick(cx));
+        let mut asked = t.probe.take_bands_asked();
+        asked.sort_by_key(|&(_, slot)| slot);
+        asked
+    };
+    let shown = |t: &mut Setup, key| t.shell.read_with(t.cx, |s, _| s.effects.band_levels(key));
+    assert_eq!(tick(&mut t), [first, second]);
+    assert_eq!(shown(&mut t, first), Some(levels));
+    assert_eq!(shown(&mut t, second), None);
+    // Ohne Fenster wird nicht gefragt und nichts bleibt stehen.
+    t.keys("escape");
+    t.keys("escape");
+    assert_eq!(tick(&mut t), []);
+    assert_eq!(shown(&mut t, first), None);
 }
 
 #[gpui::test(iterations = 30)]

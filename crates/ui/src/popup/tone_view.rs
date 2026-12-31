@@ -18,16 +18,22 @@ use crate::tone_curve;
 const GRID: [(f32, &str); 3] = [(100.0, "100"), (1000.0, "1k"), (10_000.0, "10k")];
 /// Stützpunkte der Kurve.
 const POINTS: usize = 241;
-/// Höhe innerhalb der Anzeigefläche.
-const VIEW_H: f32 = CURVE_H - 2.0 * CARD_PAD - 2.0;
+/// Höhe innerhalb der Anzeigefläche des Effektfensters.
+pub(crate) const VIEW_H: f32 = CURVE_H - 2.0 * CARD_PAD - 2.0;
 
 /// Die Kurve über die ganze Breite der Anzeigefläche der Breite `width`: Raster bei 100 Hz,
 /// 1 kHz und 10 kHz, 0 dB Linie, gefüllte Fläche und Linie. Wo `Boxig` nur zähmt, ist die
 /// Linie gestrichelt und blasser.
-pub fn tone_curve_view(kind: FxKind, values: &[f32], width: f32, theme: &Theme) -> AnyElement {
+pub fn tone_curve_view(
+    kind: FxKind,
+    values: &[f32],
+    width: f32,
+    height: f32,
+    theme: &Theme,
+) -> AnyElement {
     let view_w = width - 2.0 * CARD_PAD - 2.0;
     let (bottom, top) = tone_curve::view_range(kind);
-    let y_at = move |db: f32| VIEW_H * (top - db.clamp(bottom, top)) / (top - bottom);
+    let y_at = move |db: f32| height * (top - db.clamp(bottom, top)) / (top - bottom);
     let tames = tone_curve::only_tames(kind, values);
     let points = tone_curve::curve(kind, values, POINTS);
     let grid = Hsla::from(theme.border);
@@ -39,7 +45,7 @@ pub fn tone_curve_view(kind: FxKind, values: &[f32], width: f32, theme: &Theme) 
             let w = f32::from(bounds.size.width);
             let at = |x: f32, y: f32| point(px(x0 + x), px(y0 + y));
             for (hz, _) in GRID {
-                let line = size(px(1.0), px(VIEW_H));
+                let line = size(px(1.0), px(height));
                 window.paint_quad(fill(Bounds::new(at(x_of_freq(hz, w), 0.0), line), grid));
             }
             let zero = size(px(w), px(1.0));
@@ -49,11 +55,11 @@ pub fn tone_curve_view(kind: FxKind, values: &[f32], width: f32, theme: &Theme) 
                 .map(|&(hz, db)| at(x_of_freq(hz, w), y_at(db)))
                 .collect();
             let mut area = PathBuilder::fill();
-            area.move_to(at(0.0, VIEW_H));
+            area.move_to(at(0.0, height));
             for &p in &line {
                 area.line_to(p);
             }
-            area.line_to(at(w, VIEW_H));
+            area.line_to(at(w, height));
             area.close();
             if let Ok(area) = area.build() {
                 window.paint_path(area, accent.opacity(if tames { 0.06 } else { 0.12 }));
@@ -95,7 +101,7 @@ pub fn tone_curve_view(kind: FxKind, values: &[f32], width: f32, theme: &Theme) 
     div()
         .relative()
         .w_full()
-        .h(px(VIEW_H))
+        .h(px(height))
         .rounded(px(POPUP_RADIUS / 3.0))
         .child(plot)
         .children(labels)

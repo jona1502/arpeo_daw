@@ -4,6 +4,7 @@
 //! Spur und Platz ([`Key`]), und zieht mit, wenn sein Effekt den Platz wechselt. Die Ansicht in [`crate::popup::effect`] zeichnet nur, was hier
 //! entschieden wird.
 
+use crate::band_view::BandLayout;
 use crate::fx_look::{Plan, Width};
 use crate::fx_params::FxKind;
 use crate::popup::effect_cables::Wiring;
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 use rustdaw_model::{Project, Slot, Track, TrackId};
 
 use crate::instrument::{self, is_instrument};
+use crate::popup::band_window;
 
 use crate::mixer::full::insert_move::SlotOrder;
 
@@ -52,6 +54,8 @@ pub type Key = (InsertOwner, usize);
 const CASCADE: f32 = 28.0;
 /// Obere Kante des ersten neuen Fensters in Pixeln.
 const DEFAULT_Y: f32 = 120.0;
+/// So viel Abstand halten Effektfenster zum Rand des Hauptfensters, wie die Menüs.
+pub const WINDOW_GAP: f32 = 8.0;
 /// Breite eines Effektfensters in Pixeln: Platz für den Titel neben Bypass, Presets und
 /// Zurücksetzen.
 pub const EFFECT_W: f32 = 460.0;
@@ -67,7 +71,10 @@ pub const EQ_WINDOW_H: f32 = 650.0;
 pub fn window_size(kind: Option<FxKind>) -> (f32, f32) {
     match kind {
         Some(FxKind::Eq) => (EQ_WINDOW_W, EQ_WINDOW_H),
-        Some(kind) => Plan::of(kind).size(),
+        Some(kind) => match BandLayout::of(kind) {
+            Some(layout) => band_window::window_size(layout.bands.len()),
+            None => Plan::of(kind).size(),
+        },
         None => (EFFECT_W, EFFECT_TITLE_H),
     }
 }
@@ -142,6 +149,16 @@ pub fn clamp_position_for(pos: (f32, f32), view: (f32, f32), size: (f32, f32)) -
     let max_x = fix((view.0 - size.0).max(0.0));
     let max_y = fix((view.1 - size.1).max(0.0));
     (fix(pos.0).clamp(0.0, max_x), fix(pos.1).clamp(0.0, max_y))
+}
+
+/// Wie [`clamp_position_for`] mit [`WINDOW_GAP`] Abstand zu den Rändern. Reicht der Platz dafür
+/// nicht, teilt sich der Rest auf beide Seiten.
+fn keep_inside(pos: (f32, f32), view: (f32, f32), size: (f32, f32)) -> (f32, f32) {
+    let gap = |view: f32, size: f32| ((view - size).max(0.0) / 2.0).min(WINDOW_GAP);
+    let (x, y) = (gap(view.0, size.0), gap(view.1, size.1));
+    let inner = (view.0 - 2.0 * x, view.1 - 2.0 * y);
+    let at = clamp_position_for((pos.0 - x, pos.1 - y), inner, size);
+    (at.0 + x, at.1 + y)
 }
 
 /// Die Angaben zum Effekt am Platz `key`, `None` bei fehlender Spur oder freiem Platz.
@@ -285,15 +302,14 @@ impl EffectWindows {
         }
         self.remembered
             .get(&key)
-            .map(|&p| clamp_position_for(p, view, self.size(key)))
+            .map(|&p| keep_inside(p, view, self.size(key)))
     }
 
     /// Verschiebt das Fenster, die Position wird geklemmt und gemerkt.
     pub fn move_to(&mut self, key: Key, pos: (f32, f32), view: (f32, f32)) {
         if self.is_open(key) {
             let size = self.size(key);
-            self.remembered
-                .insert(key, clamp_position_for(pos, view, size));
+            self.remembered.insert(key, keep_inside(pos, view, size));
         }
     }
 
@@ -469,7 +485,10 @@ mod tests {
         w.move_to(A, (400.0, 300.0), VIEW);
         assert_eq!(w.position(A, VIEW), Some((400.0, 300.0)));
         w.move_to(A, (-80.0, 9999.0), VIEW);
-        assert_eq!(w.position(A, VIEW), Some((0.0, VIEW.1 - EFFECT_TITLE_H)));
+        assert_eq!(
+            w.position(A, VIEW),
+            Some((WINDOW_GAP, VIEW.1 - EFFECT_TITLE_H - WINDOW_GAP))
+        );
         w.move_to(A, (400.0, 300.0), VIEW);
         w.close(A);
         assert_eq!(w.position(A, VIEW), None);
@@ -485,7 +504,10 @@ mod tests {
         let small = (800.0, 500.0);
         assert_eq!(
             w.position(A, small),
-            Some((small.0 - EFFECT_W, small.1 - EFFECT_TITLE_H))
+            Some((
+                small.0 - EFFECT_W - WINDOW_GAP,
+                small.1 - EFFECT_TITLE_H - WINDOW_GAP
+            ))
         );
     }
 
@@ -553,11 +575,37 @@ mod tests {
         let (ew, eh) = window_size(Some(FxKind::Eq));
         assert_eq!(
             w.position(A, VIEW),
-            Some((VIEW.0 - ew, 300.0f32.min(VIEW.1 - eh)))
+            Some((
+                VIEW.0 - ew - WINDOW_GAP,
+                300.0f32.min(VIEW.1 - eh - WINDOW_GAP)
+            ))
         );
         assert_eq!(w.size(A), window_size(Some(FxKind::Eq)));
         assert_eq!(w.size(B), (EFFECT_W, EFFECT_TITLE_H));
         w.move_to(A, (0.0, 9999.0), VIEW);
-        assert_eq!(w.position(A, VIEW), Some((0.0, VIEW.1 - eh)));
+        assert_eq!(
+            w.position(A, VIEW),
+            Some((WINDOW_GAP, VIEW.1 - eh - WINDOW_GAP))
+        );
+    }
+
+    #[test]
+    fn windows_keep_a_gap_to_the_edges_of_the_main_window() {
+        let view = (1680.0, 900.0);
+        let mut w = EffectWindows::default();
+        w.open(A, view);
+        w.set_size(A, (1238.0, 600.0));
+        // Beim Öffnen passt die gewünschte Stelle nicht: rechts bleiben 8 Pixel.
+        assert_eq!(
+            w.position(A, view).map(|p| p.0),
+            Some(1680.0 - 1238.0 - 8.0)
+        );
+        w.move_to(A, (9999.0, 9999.0), view);
+        assert_eq!(w.position(A, view), Some((434.0, 292.0)));
+        w.move_to(A, (-9999.0, -9999.0), view);
+        assert_eq!(w.position(A, view), Some((8.0, 8.0)));
+        // Reicht der Platz nicht für den Abstand, teilt sich der Rest auf beide Seiten.
+        w.move_to(A, (9999.0, 9999.0), view);
+        assert_eq!(w.position(A, (1240.0, 600.0)), Some((1.0, 0.0)));
     }
 }

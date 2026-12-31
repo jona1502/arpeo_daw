@@ -333,6 +333,16 @@ fn the_state_survives_removal_reload_and_the_file() {
     rack.sync(&project(vec![slot(copy)]));
     ready(&rack, 3);
     assert_eq!(value(&rack, 3, LEVEL), 0.25);
+
+    // Die Zwischenablage behält ihren Zustand über ein anderes Projekt.
+    rack.copy_state(3, &plugin(SYNTH, 4));
+    rack.hold(4);
+    rack.replace_states(&project(vec![]), &[]);
+    let pasted = plugin(SYNTH, 5);
+    rack.copy_state(4, &pasted);
+    rack.sync(&project(vec![slot(pasted)]));
+    ready(&rack, 5);
+    assert_eq!(value(&rack, 5, LEVEL), 0.25);
 }
 
 #[test]

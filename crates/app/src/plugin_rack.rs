@@ -193,6 +193,8 @@ struct Entry {
 struct Inner {
     rate: u32,
     entries: HashMap<u64, Entry>,
+    /// Die Instanz der Zwischenablage, siehe [`PluginRack::hold`].
+    held: Option<u64>,
     /// Plugins, die beim Rendern in eine Datei ohne ihre Kabel spielten.
     refusals: Vec<(ThreadId, String)>,
 }
@@ -357,6 +359,7 @@ impl PluginRack {
             inner: Mutex::new(Inner {
                 rate: 48_000,
                 entries: HashMap::new(),
+                held: None,
                 refusals: Vec::new(),
             }),
         }
@@ -610,9 +613,11 @@ impl PluginRack {
     /// werden vergessen. Vor dem ersten [`PluginRack::sync`] des neuen Projekts aufrufen.
     pub fn replace_states(&self, project: &Project, states: &[PluginState]) {
         let mut inner = lock(&self.inner);
+        let held = inner.held.and_then(|i| inner.entries.remove_entry(&i));
         for (_, entry) in inner.entries.drain() {
             entry.send(Job::Stop);
         }
+        inner.entries.extend(held);
         for reference in references(project).map(|(r, _)| r) {
             let entry = self.entry(&mut inner, reference);
             entry.shared.lock().state = states
@@ -622,6 +627,12 @@ impl PluginRack {
         }
         self.counters.engine.fetch_add(1, Ordering::Release);
         self.counters.state.fetch_add(1, Ordering::Release);
+    }
+
+    /// Die nie gestartete Instanz `instance` behält ihren Zustand auch über
+    /// [`PluginRack::replace_states`], für die Zwischenablage. Nur die zuletzt genannte.
+    pub fn hold(&self, instance: u64) {
+        lock(&self.inner).held = Some(instance);
     }
 
     /// Gibt der noch nicht gestarteten Instanz `to` den Zustand von `from`, für kopierte Plätze.

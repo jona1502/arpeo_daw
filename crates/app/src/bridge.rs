@@ -18,9 +18,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 #[cfg(feature = "audio")]
 use rustdaw_engine::enable_ftz_daz;
 use rustdaw_engine::{
-    AnalysisTap, Command as EngineCommand, CommandSender, Engine, InsertKind, InsertTarget,
-    LatencyReader, LiveNote, LiveNoteInput, MasterTap, MeterReader, MeterReading, MonitorControl,
-    MonitorInput, Motion, PitchReading, PositionReader, ReductionReader, SongPosition, demo_engine,
+    AnalysisTap, BandReadings, Command as EngineCommand, CommandSender, CorrelationReader, Engine,
+    InsertKind, InsertTarget, LatencyReader, ListenControl, LiveNote, LiveNoteInput, MasterTap,
+    MeterReader, MeterReading, MonitorControl, MonitorInput, Motion, PitchReading, PositionReader,
+    ReductionReader, SongPosition, demo_engine,
 };
 use rustdaw_model::{ParamId, TrackId};
 use rustdaw_protocol::{Command, Event, Level, MeterTarget};
@@ -691,6 +692,10 @@ pub struct EngineHandle {
     capture_tap: Option<MasterTap>,
     /// Abgriff für die Spektrum Anzeige des EQ Fensters (ADR 0050).
     analysis: Option<AnalysisTap>,
+    /// Abgriff für das Spektrum des Master Ausgangs (ADR 0098).
+    output_analysis: Option<AnalysisTap>,
+    /// Korrelation des Master Ausgangs.
+    correlation: CorrelationReader,
     /// Absenkung je Insert Platz (ADR 0067).
     reductions: ReductionReader,
     sample_rate: u32,
@@ -744,6 +749,8 @@ pub fn new_engine(sample_rate: f32) -> (Engine, EngineHandle) {
     let live = engine.take_live_notes();
     let capture_tap = engine.take_capture_tap();
     let analysis = engine.take_analysis_tap();
+    let output_analysis = engine.take_output_analysis_tap();
+    let correlation = engine.correlation();
     let reductions = engine.reductions();
     (
         engine,
@@ -758,6 +765,8 @@ pub fn new_engine(sample_rate: f32) -> (Engine, EngineHandle) {
             tap,
             capture_tap,
             analysis,
+            output_analysis,
+            correlation,
             reductions,
             // `as` sättigt, eine Rate ist nie negativ oder größer als `u32`.
             sample_rate: sample_rate.round() as u32,
@@ -852,6 +861,14 @@ pub struct BridgeCore {
     capture_tap: Option<MasterTap>,
     /// Spektrum des Platzes, den ein EQ Fenster anzeigt (ADR 0050).
     spectrum: Option<SpectrumPort>,
+    /// Spektrum des Master Ausgangs für die Master Spalte (ADR 0098).
+    master_spectrum: Option<SpectrumPort>,
+    /// Ob die Master Spalte es anzeigt.
+    master_spectrum_on: bool,
+    /// Korrelation des Master Ausgangs der aktuellen Engine.
+    correlation: CorrelationReader,
+    /// Mono und Dim, geteilt mit jeder Engine am Gerät.
+    listen: ListenControl,
     /// Absenkung je Insert Platz der aktuellen Engine (ADR 0067).
     reductions: ReductionReader,
     /// Der gewünschte Platz: Spur (`None` ist der Master) und Platz. Die Kette der Spur kann
@@ -934,6 +951,8 @@ impl BridgeCore {
             })
             .collect();
         tx.collect_meters();
+        let listen = ListenControl::default();
+        engine.set_listen(listen.clone());
         let live_slot = LiveSlot::default();
         let core = Self {
             playhead: engine.playhead(),
@@ -954,6 +973,10 @@ impl BridgeCore {
             capture_worker: None,
             capture_tap: engine.take_capture_tap(),
             spectrum: engine.take_analysis_tap().map(SpectrumPort::new),
+            master_spectrum: engine.take_output_analysis_tap().map(SpectrumPort::new),
+            master_spectrum_on: false,
+            correlation: engine.correlation(),
+            listen,
             reductions: engine.reductions(),
             analyzer: None,
             audio_log_minutes: 0,
@@ -1037,6 +1060,8 @@ impl BridgeCore {
         // Das Spektrum gehört zur Engine, der gewünschte Platz bleibt und wird beim nächsten
         // Abruf wieder angefordert.
         self.spectrum = handle.analysis.map(SpectrumPort::new);
+        self.master_spectrum = handle.output_analysis.map(SpectrumPort::new);
+        self.correlation = handle.correlation;
         self.reductions = handle.reductions;
         self.last_position = None;
         self.monotonic.reset();
@@ -1706,11 +1731,61 @@ impl BridgeCore {
         self.spectrum.as_mut()?.poll()
     }
 
+    /// Die Schalter für Mono und Dim: wer eine Engine ans Gerät bringt, gibt sie ihr mit
+    /// (`Engine::set_listen`), so gelten sie ab dem ersten Block.
+    pub fn listen_control(&self) -> ListenControl {
+        self.listen.clone()
+    }
+
+    /// Schaltet Mono und Dim des Abhörens (ADR 0098). Weder Projekt noch Export sehen davon etwas.
+    pub fn set_listen(&mut self, mono: bool, dim: bool) {
+        self.listen.set(mono, dim);
+    }
+
+    /// Schaltet das Spektrum des Master Ausgangs, `false` kostet nichts.
+    pub fn set_master_spectrum(&mut self, on: bool) {
+        self.master_spectrum_on = on;
+        self.apply_master_spectrum();
+    }
+
+    fn apply_master_spectrum(&mut self) {
+        let request = self.master_spectrum_on.then_some((InsertTarget::Master, 0));
+        if let Some(port) = &mut self.master_spectrum {
+            port.set_request(request);
+        }
+    }
+
+    /// Das neue Spektrum des Master Ausgangs, hinter dem Master Regler: den wendet die Brücke an,
+    /// nicht die Engine, deshalb kommt er hier in dB dazu.
+    pub fn poll_master_spectrum(&mut self) -> Option<Spectrum> {
+        self.apply_master_spectrum();
+        let mut spectrum = self.master_spectrum.as_mut()?.poll()?;
+        // Ein geschlossener Regler wäre -inf, die Anzeige endet weit darüber.
+        let db = (20.0 * self.master.get().log10()).max(-200.0);
+        for bin in spectrum.pre_db.iter_mut().chain(&mut spectrum.post_db) {
+            *bin += db;
+        }
+        Some(spectrum)
+    }
+
+    /// Korrelation des Master Ausgangs, `None` bei Stille.
+    pub fn master_correlation(&self) -> Option<f32> {
+        (self.master.get() > 0.0)
+            .then(|| self.correlation.read())
+            .flatten()
+    }
+
     /// Absenkung des Effekts im Platz `slot` der Spur (`None` ist der Master) in dB, 0 ohne
     /// Kette, im Bypass und bei gestoppter Wiedergabe (ADR 0067).
     pub fn insert_reduction(&self, track: Option<TrackId>, slot: usize) -> f32 {
         self.insert_target(track)
             .map_or(0.0, |target| self.reductions.read(target, slot))
+    }
+
+    /// Pegel und Änderung je Band des Effekts im Platz `slot` der Spur (`None` ist der Master),
+    /// `None` ohne Kette, im Bypass, bei gestoppter Wiedergabe und ohne Bänder (ADR 0067).
+    pub fn insert_bands(&self, track: Option<TrackId>, slot: usize) -> Option<BandReadings> {
+        self.reductions.read_bands(self.insert_target(track)?, slot)
     }
 
     /// Was die Tonhöhen Korrektur im Platz `slot` der Spur (`None` ist der Master) gerade hört
@@ -1723,6 +1798,25 @@ impl BridgeCore {
     /// `None`, solange er nicht rechnet (ADR 0070).
     pub fn insert_delay(&self, track: Option<TrackId>, slot: usize) -> Option<f32> {
         self.reductions.read_delay(self.insert_target(track)?, slot)
+    }
+
+    /// Latenz des Platzes `slot` der Spur (`None` ist der Master) in Millisekunden, wie die
+    /// Engine sie ausgleicht (ADR 0086), 0 ohne Kette.
+    pub fn insert_latency_ms(&self, track: Option<TrackId>, slot: usize) -> f32 {
+        let frames = self
+            .insert_target(track)
+            .map_or(0, |target| self.reductions.read_latency(target, slot));
+        self.frames_ms(frames).unwrap_or(0.0)
+    }
+
+    /// Verzögerung des ganzen Ausgangs durch Begrenzer, Ausgleich und Master Effekte.
+    pub fn project_latency_ms(&self) -> Option<f32> {
+        self.frames_ms(self.engine_latency.frames())
+    }
+
+    fn frames_ms(&self, frames: u32) -> Option<f32> {
+        let rate = self.sample_rate;
+        (rate > 0).then(|| frames as f32 * 1_000.0 / rate as f32)
     }
 
     /// Wie [`Self::set_insert_param`] für den Master Platz `slot`.
@@ -1949,11 +2043,13 @@ pub fn start_output(
 ) -> std::sync::mpsc::Receiver<Started> {
     let (reply, started) = std::sync::mpsc::channel();
     let gain = core.master_gain();
+    let listen = core.listen_control();
     let health = Arc::clone(health);
     host.run(move |slot| {
         let health_error = Arc::clone(&health);
         let make = move |rate: u32, channels: u16| {
             let (mut engine, handle) = new_engine(rate as f32);
+            engine.set_listen(listen);
             let mut master = MasterStage::new(gain, rate as f32);
             let mut scratch = [0.0f32; SCRATCH_LEN];
             let channels = usize::from(channels);
@@ -2226,6 +2322,10 @@ impl EngineBridge {
                 channels,
                 need,
                 rate: core.sample_rate(),
+                buffer: crate::input_buffer::monitor_buffer(
+                    core.output_clock().buffer_frames,
+                    core.any_monitored(),
+                ),
                 generation: core.engine_generation(),
             },
             routed || core.any_monitored(),
@@ -2320,6 +2420,7 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
                     number: t.number,
                 })
                 .collect(),
+            core.any_monitored(),
         );
         drop(core);
         self.core.borrow_mut().set_input_take(true);
@@ -2494,6 +2595,27 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         })
     }
 
+    fn set_listen(&mut self, mono: bool, dim: bool) {
+        self.core.borrow_mut().set_listen(mono, dim);
+    }
+
+    fn set_master_spectrum(&mut self, on: bool) {
+        self.core.borrow_mut().set_master_spectrum(on);
+    }
+
+    fn poll_master_spectrum(&mut self) -> Option<rustdaw_ui::link::SpectrumFrame> {
+        let s = self.core.borrow_mut().poll_master_spectrum()?;
+        Some(rustdaw_ui::link::SpectrumFrame {
+            sample_rate: s.sample_rate,
+            pre_db: s.pre_db,
+            post_db: s.post_db,
+        })
+    }
+
+    fn master_correlation(&self) -> Option<f32> {
+        self.core.borrow().master_correlation()
+    }
+
     fn insert_reduction(
         &self,
         (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
@@ -2506,12 +2628,37 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow().insert_reduction(track, slot)
     }
 
+    fn insert_bands(
+        &self,
+        (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
+    ) -> Option<rustdaw_ui::link::BandLevels> {
+        let readings = self.core.borrow().insert_bands(owner.track(), slot)?;
+        Some(rustdaw_ui::link::BandLevels {
+            len: readings.len,
+            bands: readings.bands.map(|b| rustdaw_ui::link::BandLevel {
+                change_db: b.change_db,
+                level_db: b.level_db,
+            }),
+        })
+    }
+
     fn insert_pitch(
         &self,
         (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
     ) -> Option<rustdaw_ui::link::PitchFrame> {
         let reading = self.core.borrow().insert_pitch(owner.track(), slot)?;
         Some(pitch_frame(&reading))
+    }
+
+    fn insert_latency_ms(
+        &self,
+        (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
+    ) -> f32 {
+        self.core.borrow().insert_latency_ms(owner.track(), slot)
+    }
+
+    fn project_latency_ms(&self) -> Option<f32> {
+        self.core.borrow().project_latency_ms()
     }
 
     fn insert_loudness(
@@ -2646,6 +2793,8 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
     }
 }
 
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod loudness_tests;
 #[cfg(all(test, feature = "gui"))]
@@ -3370,6 +3519,68 @@ mod tests {
             let (_, block) = first_block_with_gain(0.0, channels);
             assert!(block.iter().all(|&x| x == 0.0), "{channels} channels");
         }
+    }
+
+    /// Rendert `frames` Frames durch den Inhalt des Audio Callbacks.
+    fn live_block(core: &BridgeCore, engine: &mut Engine, frames: usize) -> Vec<f32> {
+        let mut master = core.master_stage(SR);
+        let mut scratch = [0.0; SCRATCH_LEN];
+        let mut out = vec![0.0f32; 2 * frames];
+        render_block(engine, &mut scratch, &mut out, 2, &mut master);
+        out
+    }
+
+    #[test]
+    fn mono_and_dim_reach_the_live_output_but_no_export_and_no_meter() {
+        let export = || {
+            let (mut engine, mut tx) = rustdaw_engine::demo_engine(SR);
+            tx.send(EngineCommand::Play).unwrap();
+            crate::offline::render_aligned(&mut engine, SR as u32, 4_096).left
+        };
+        let before = export();
+        let (mut plain, mut plain_engine) = audible_demo(SR);
+        let (mut core, mut engine) = audible_demo(SR);
+        core.set_listen(false, true);
+        plain.send(Command::Play);
+        core.send(Command::Play);
+        let reference = live_block(&plain, &mut plain_engine, 4_096);
+        let dimmed = live_block(&core, &mut engine, 4_096);
+        assert!(reference.iter().any(|&x| x.abs() > 0.05));
+        for (r, d) in reference.iter().zip(&dimmed) {
+            assert!((d - 0.1 * r).abs() < 1e-6);
+        }
+        assert_eq!(levels_of(&mut core), levels_of(&mut plain), "Anzeigen");
+        assert_eq!(export(), before);
+    }
+
+    #[test]
+    fn the_master_spectrum_is_measured_behind_the_master_volume() {
+        let (mut core, mut engine) = audible_demo(SR);
+        core.send(Command::Play);
+        assert!(core.poll_master_spectrum().is_none(), "aus");
+        core.set_master_spectrum(true);
+        live_block(&core, &mut engine, 8_192);
+        let full = core.poll_master_spectrum().expect("Bild");
+        assert!(core.master_correlation().is_some());
+        let peak = |db: &[f32]| db.iter().copied().fold(f32::MIN, f32::max);
+
+        let (mut quiet, mut engine2) = audible_demo(SR);
+        quiet.master.set(0.5);
+        quiet.send(Command::Play);
+        quiet.set_master_spectrum(true);
+        live_block(&quiet, &mut engine2, 8_192);
+        let half = quiet.poll_master_spectrum().expect("Bild");
+        assert!((peak(&full.post_db) - peak(&half.post_db) - 6.02).abs() < 0.01);
+
+        quiet.master.set(0.0);
+        assert_eq!(quiet.master_correlation(), None, "Fader zu ist Stille");
+        quiet.set_master_spectrum(false);
+        live_block(&quiet, &mut engine2, 8_192);
+        assert!(quiet.poll_master_spectrum().is_none());
+    }
+
+    fn levels_of(core: &mut BridgeCore) -> Vec<(MeterTarget, Level)> {
+        level_events(&events(core))
     }
 
     #[test]
@@ -4150,6 +4361,87 @@ mod tests {
         for other in [(track, 1), (InsertOwner::Master, 0)] {
             assert_eq!(bridge.insert_reduction(other), 0.0, "{other:?}");
         }
+    }
+
+    /// Plan mit 3 kHz und -6 dBFS auf Spur 4, dort liegt Band 3 des Dyn EQ.
+    fn tone_plan() -> Box<rustdaw_engine::Plan> {
+        let tone = (0..96_000)
+            .map(|i| 0.5 * (std::f32::consts::TAU * 3_000.0 * i as f32 / SR).sin())
+            .collect();
+        clip_plan(
+            1,
+            SR as u32,
+            &Arc::new(rustdaw_engine::ClipAudio::mono(tone)),
+        )
+    }
+
+    fn dyn_eq_on(track: u32, slot: usize) -> crate::insert_sync::TrackInserts {
+        let kind = InsertKind::Rack(rustdaw_dsp::rack::RackKind::DynamicEq);
+        let mut slots = [None; rustdaw_engine::INSERT_SLOTS];
+        slots[slot] = Some((kind, false));
+        crate::insert_sync::TrackInserts {
+            track: TrackId(track),
+            slots,
+        }
+    }
+
+    #[test]
+    fn the_bands_of_a_song_track_and_the_master_arrive() {
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        out.send_inserts(vec![dyn_eq_on(4, 0)]);
+        out.send_master(dyn_eq_on(0, 1).slots);
+        out.send_plan(tone_plan(), vec![TrackId(4)]);
+        let _ = events(&mut core);
+        assert_eq!(core.insert_bands(Some(TrackId(4)), 0), None);
+        core.send(Command::Play);
+        let _ = last_left(&mut engine, 24_000);
+        let track = core.insert_bands(Some(TrackId(4)), 0).expect("Spur");
+        assert_eq!(track.len, 4);
+        assert!((track.bands[2].change_db + 5.0).abs() < 0.4, "{track:?}");
+        assert!((track.bands[2].level_db + 6.0).abs() < 1.0, "{track:?}");
+        assert_eq!(core.insert_bands(None, 1).expect("Master").len, 4);
+        for (track, slot) in [(Some(TrackId(4)), 1), (Some(TrackId(99)), 0), (None, 0)] {
+            assert_eq!(core.insert_bands(track, slot), None, "{track:?} {slot}");
+        }
+        core.send(Command::Stop);
+        let _ = last_left(&mut engine, 256);
+        assert_eq!(core.insert_bands(Some(TrackId(4)), 0), None, "gestoppt");
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_link_reads_the_bands_of_a_track_and_of_the_master() {
+        use rustdaw_ui::link::EngineLink;
+        use rustdaw_ui::popup::effect_logic::InsertOwner;
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        out.send_inserts(vec![dyn_eq_on(4, 0)]);
+        out.send_master(dyn_eq_on(0, 1).slots);
+        out.send_plan(tone_plan(), vec![TrackId(4)]);
+        let _ = events(&mut core);
+        core.send(Command::Play);
+        let _ = last_left(&mut engine, 24_000);
+        let want = [
+            core.insert_bands(Some(TrackId(4)), 0).unwrap(),
+            core.insert_bands(None, 1).unwrap(),
+        ];
+        let bridge = EngineBridge::silent();
+        *bridge.core.borrow_mut() = core;
+        let track = InsertOwner::Track(TrackId(4));
+        for (target, want) in [((track, 0), want[0]), ((InsertOwner::Master, 1), want[1])] {
+            let got = bridge.insert_bands(target).unwrap();
+            assert_eq!(got.len, want.len);
+            for (got, want) in got.bands.iter().zip(&want.bands) {
+                assert_eq!(
+                    (got.change_db, got.level_db),
+                    (want.change_db, want.level_db)
+                );
+            }
+        }
+        assert_eq!(bridge.insert_bands((track, 1)), None);
     }
 
     #[test]

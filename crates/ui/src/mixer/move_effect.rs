@@ -130,6 +130,29 @@ pub fn copy_over_edit(project: &Project, from: Key, to: Key) -> Option<MoveEffec
     })
 }
 
+/// Setzt `placed` in den Platz `to`, ein dort liegender Effekt weicht samt seiner Automation
+/// (Einfügen und Ersetzen aus dem Menü des Platzes). `None` ohne den Platz und wenn `placed` dort
+/// nicht spielen darf.
+pub fn paste_edit(project: &Project, to: Key, placed: Slot) -> Option<MoveEffectEdit> {
+    let other = slots(project, to.0)?.get(to.1)?;
+    if placed == Slot::Empty || !accepts(project, to.0, &placed) {
+        return None;
+    }
+    Some(MoveEffectEdit {
+        from: to,
+        to,
+        copy: true,
+        name: owner_name(project, to.0)?,
+        taken: placed.clone(),
+        other: other.clone(),
+        placed,
+        lanes: Vec::new(),
+        displaced: lanes_where(project, to.0, |l| hangs_at(l.target, to)),
+        clips: clips_at(project, &[to]),
+        values: [None, None],
+    })
+}
+
 fn slots(project: &Project, owner: InsertOwner) -> Option<&[Slot]> {
     match owner {
         InsertOwner::Track(id) => project.track(id).map(|t| t.inserts.as_slice()),
@@ -304,7 +327,10 @@ impl Edit for MoveEffectEdit {
             return;
         }
         set_slot(project, self.to, &self.other);
-        set_slot(project, self.from, &self.taken);
+        // Eine Kopie hat `from` nie verändert, beim Einfügen ist es der Platz selbst.
+        if !self.copy {
+            set_slot(project, self.from, &self.taken);
+        }
         let mut back: Vec<(InsertOwner, usize, AutoLane)> = Vec::new();
         for &(from, at, id) in &self.lanes {
             if let Some(lane) = take_lane(project, id, self.destination(from), from) {
@@ -348,6 +374,8 @@ impl Edit for MoveEffectEdit {
         };
         let (taken, other, at) = (name(&self.taken), name(&self.other), &self.name);
         match (self.copy, &self.other) {
+            (true, Slot::Empty) if self.from == self.to => format!("{taken} in {at} einfügen"),
+            (true, _) if self.from == self.to => format!("{other} in {at} durch {taken} ersetzen"),
             (true, _) => format!("{other} in {at} durch Kopie von {taken} ersetzen"),
             (false, Slot::Empty) => format!("{taken} nach {at} verschieben"),
             (false, _) => format!("{taken} mit {other} in {at} tauschen"),

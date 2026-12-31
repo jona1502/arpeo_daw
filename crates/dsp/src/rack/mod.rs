@@ -17,6 +17,7 @@
 
 use crate::effect::Effect;
 
+mod band_dynamics;
 #[cfg(test)]
 pub(crate) mod checks;
 /// Leitmelodie aus einer anderen Spur.
@@ -58,6 +59,8 @@ pub mod linear_eq;
 pub mod loudness;
 /// Lautheit mit fester Obergrenze.
 pub mod maximizer;
+/// Kompressor mit sechs Baendern, zwei davon frei.
+pub mod multi6;
 /// Kompressor mit vier Baendern.
 pub mod multiband;
 /// Rauschen einer Stimme mit einem Regler senken, ohne Verzoegerung.
@@ -257,6 +260,25 @@ pub struct PitchKey {
     pub minor: bool,
 }
 
+/// So viele Baender meldet ein Effekt hoechstens ([`RackEffect::band_readings`]).
+pub const MAX_BANDS: usize = 6;
+
+/// Was ein Band gerade tut, nur fuer die Anzeige.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandReading {
+    /// Bewegliche Aenderung des Pegels in dB, negativ senkt. Feste Regler zaehlen nicht.
+    pub change_db: f32,
+    /// Pegel, den der Detektor des Bandes hoert, in dB zu Vollaussteuerung.
+    pub level_db: f32,
+}
+
+/// Die Baender eines Effekts, die ersten `len` gelten.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandReadings {
+    pub len: u8,
+    pub bands: [BandReading; MAX_BANDS],
+}
+
 /// Ein Effekt mit Reglertabelle.
 pub trait RackEffect: Effect + Send {
     /// Die Regler, der Index gilt in [`RackEffect::set_param`]. Aendert sich nie, denn Projekte
@@ -304,6 +326,12 @@ pub trait RackEffect: Effect + Send {
     /// nichts absenkt. Laeuft im Audio Thread nach jedem Stueck. Bei mehreren Baendern zaehlt
     /// das am staerksten gesenkte, Regler wie Ausgleich, Ausgang und Mix zaehlen nicht.
     fn reduction_db(&self) -> Option<f32> {
+        None
+    }
+
+    /// Pegel und Aenderung je Band, nur fuer die Anzeige. `None` bei Arten ohne Baender dafuer.
+    /// Laeuft im Audio Thread nach jedem Stueck, ohne Allokation.
+    fn band_readings(&self) -> Option<BandReadings> {
         None
     }
 
@@ -368,6 +396,7 @@ kinds! {
     VocalComp = "V Comp" in vocal_comp,
     Rider = "Rider" in rider,
     Multiband = "Multi 4" in multiband,
+    Multi6 = "Multi 6" in multi6,
     LevelLift = "MV Lift" in level_lift,
     Maximizer = "Maxi" in maximizer,
     TransientShaper = "Trans" in transient_shaper,
@@ -517,6 +546,11 @@ mod tests {
     }
 
     #[test]
+    fn an_effect_without_bands_reports_none() {
+        assert_eq!(Level(1.0).band_readings(), None);
+    }
+
+    #[test]
     fn every_kind_is_found_by_its_name_and_builds_its_table() {
         for &kind in RackKind::ALL {
             assert_eq!(RackKind::from_name(kind.name()), Some(kind));
@@ -536,6 +570,7 @@ mod tests {
             | RackKind::VocalComp
             | RackKind::Rider
             | RackKind::Multiband
+            | RackKind::Multi6
             | RackKind::LevelLift
             | RackKind::Maximizer
             | RackKind::SoftClip => Some(0.9),

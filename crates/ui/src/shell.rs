@@ -84,6 +84,7 @@ use crate::master_loudness::{LoudnessPoll, MasterLoudness};
 use crate::meter::MeterState;
 use crate::metering_view::MeteringView;
 use crate::mixer::InsertChoice;
+use crate::mixer::full::chain_panel::ChainValues;
 use crate::mixer::full::inspector_state::FxSnapshot;
 use crate::mixer::full::view::{FullMixerEvent, FullMixerView};
 use crate::mixer::view::{MixerEvent, MixerView};
@@ -130,7 +131,7 @@ use crate::tempo_detect::{
     ClipBeats, NoDetector, TempoDetector, beats_for_clips, detected_message, file_names,
     missing_message,
 };
-use crate::theme::{Theme, ThemeMode};
+use crate::theme::{Accent, Theme, ThemeMode};
 use crate::timeline::autorec::Recorder;
 use crate::timeline::edit::resize_edit;
 use crate::timeline::edit::{ClipEditKind, ReplaceClipEdit};
@@ -789,9 +790,34 @@ impl ShellState {
         self.link.poll_spectrum()
     }
 
+    /// Schaltet Mono und Dim des Abhörens, siehe [`EngineLink::set_listen`].
+    pub fn set_listen(&mut self, mono: bool, dim: bool) {
+        self.link.set_listen(mono, dim);
+    }
+
+    /// Schaltet das Spektrum des Master Ausgangs, siehe [`EngineLink::set_master_spectrum`].
+    pub fn set_master_spectrum(&mut self, on: bool) {
+        self.link.set_master_spectrum(on);
+    }
+
+    /// Das neue Spektrum des Master Ausgangs, siehe [`EngineLink::poll_master_spectrum`].
+    pub fn poll_master_spectrum(&mut self) -> Option<crate::link::SpectrumFrame> {
+        self.link.poll_master_spectrum()
+    }
+
+    /// Korrelation des Master Ausgangs, siehe [`EngineLink::master_correlation`].
+    pub fn master_correlation(&self) -> Option<f32> {
+        self.link.master_correlation()
+    }
+
     /// Die Absenkung des Effekts im Platz in dB, siehe [`EngineLink::insert_reduction`].
     pub fn insert_reduction(&self, key: Key) -> f32 {
         self.link.insert_reduction(key)
+    }
+
+    /// Die Bänder des Effekts im Platz, siehe [`EngineLink::insert_bands`].
+    pub fn insert_bands(&self, key: Key) -> Option<crate::link::BandLevels> {
+        self.link.insert_bands(key)
     }
 
     /// Was die Tonhöhen Korrektur im Platz hört, siehe [`EngineLink::insert_pitch`].
@@ -802,6 +828,16 @@ impl ShellState {
     /// Die Verzögerung des Effekts im Platz in ms, siehe [`EngineLink::insert_delay`].
     pub fn insert_delay(&self, key: Key) -> Option<f32> {
         self.link.insert_delay(key)
+    }
+
+    /// Die Latenz des Platzes in ms, siehe [`EngineLink::insert_latency_ms`].
+    pub fn insert_latency_ms(&self, key: Key) -> f32 {
+        self.link.insert_latency_ms(key)
+    }
+
+    /// Siehe [`EngineLink::project_latency_ms`].
+    pub fn project_latency_ms(&self) -> Option<f32> {
+        self.link.project_latency_ms()
     }
 
     /// Die Messwerte des Lautheitsmessers im Platz, siehe [`EngineLink::insert_loudness`].
@@ -845,10 +881,16 @@ impl ShellState {
 }
 
 #[cfg(test)]
+mod accent_tests;
+#[cfg(test)]
+mod bandwindow_tests;
+#[cfg(test)]
 mod beat_timeline_tests;
 pub(crate) mod bpm_entry;
 #[cfg(test)]
 mod bpm_entry_tests;
+#[cfg(test)]
+mod chain_panel_tests;
 mod chains;
 mod clip_pitch;
 #[cfg(test)]
@@ -871,12 +913,15 @@ mod font_tests;
 mod full_mixer_tests;
 #[cfg(test)]
 mod insert_drag_tests;
+mod insert_menu;
+#[cfg(test)]
+mod insert_menu_tests;
 mod insert_move;
 mod insert_open;
-mod insert_remove;
-#[cfg(test)]
-mod insert_remove_tests;
 mod instrument;
+mod latency;
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
@@ -886,6 +931,8 @@ mod menu_escape_tests;
 mod midi;
 pub(crate) mod midi_learn;
 mod midi_take;
+#[cfg(test)]
+mod mixer_master_tests;
 #[cfg(test)]
 mod narrow_song_tests;
 mod pads;
@@ -953,6 +1000,7 @@ pub struct Shell {
     /// Proben der gehörten Position, um live Noten an ihrer Ankunftszeit einzuordnen.
     trail: Trail,
     mode: ThemeMode,
+    accent: Accent,
     theme: Theme,
     state: ShellState,
     focus: FocusHandle,
@@ -996,9 +1044,9 @@ pub struct Shell {
     mixer: Entity<MixerView>,
     /// Stand der Song Seite, den der Mixer zuletzt bekommen hat.
     mixer_revision: Option<u64>,
-    /// Stand der Effektwerte, gewählte Spur und Revision, mit dem der Inspektor des Vollbild
-    /// Mixers zuletzt seine Kopie der Effektwerte bekam.
-    full_mixer_fx: Option<(u64, Option<TrackId>, u64)>,
+    /// Stand der Effektwerte, gewählte Spur, Revision und Kanal der Plugin Reihe, mit dem der
+    /// Vollbild Mixer zuletzt seine Kopie der Effektwerte bekam.
+    full_mixer_fx: Option<(u64, Option<TrackId>, u64, Option<InsertOwner>)>,
     /// Stand von Effektwerten und Projekt beim letzten [`Shell::sync_leads`].
     leads_key: Option<(u64, u64)>,
     /// Mixer im Vollbild, ersetzt den Hauptbereich samt unterem Dock, solange er offen ist.
@@ -1019,6 +1067,8 @@ pub struct Shell {
     monitor: crate::monitor::MonitorState,
     /// Eingänge der scharfen und mitgehörten Spuren, siehe [`track_input`].
     inputs: track_input::InputHost,
+    /// Menü und Zwischenablage der Insert Plätze.
+    inserts: insert_menu::InsertMenuHost,
     /// Hält das Abo auf die Ereignisse des Vollbild Mixers am Leben.
     _full_mixer_events: Subscription,
     /// Lautheit des Masters für den Vollbild Mixer, gelesen nur, solange er offen ist.
@@ -1140,6 +1190,7 @@ impl Shell {
         let song_page = cx.new(|cx| SongPage::new(theme, cx));
         let song_edits = cx.subscribe(&song_page, |shell, _page, event: &SongEvent, cx| {
             match event {
+                SongEvent::RowHeights => shell.store_row_heights(cx),
                 SongEvent::Edit(edit) => {
                     shell.rec_flag(edit, cx);
                     shell.state.record(edit.clone());
@@ -1247,7 +1298,9 @@ impl Shell {
                     },
                     cx,
                 ),
-                SongEvent::RemoveInsert { owner, slot } => shell.remove_insert((*owner, *slot), cx),
+                SongEvent::InsertContext { owner, slot, at } => {
+                    shell.open_insert_context((*owner, *slot), *at, cx)
+                }
                 SongEvent::MasterBypass { slot } => {
                     shell.apply_mixer(&MixerEvent::MasterBypass { slot: *slot }, cx)
                 }
@@ -1367,7 +1420,11 @@ impl Shell {
                     index,
                     value,
                 } => shell.set_inspector_param(*key, *kind, *index, *value, cx),
-                FullMixerEvent::InspectorOpen(open) => shell.prefs.set_mixer_inspector(*open),
+                FullMixerEvent::ChainOpen(open) => shell.prefs.set_mixer_chain_open(*open),
+                FullMixerEvent::ChainHeight(height) => {
+                    shell.prefs.set_mixer_chain_height(height.round() as u32);
+                }
+                FullMixerEvent::Export => shell.request_export(ExportContent::Song, cx),
                 FullMixerEvent::ToggleMonitor(track) => {
                     shell.toggle_monitor(*track, cx);
                 }
@@ -1383,6 +1440,10 @@ impl Shell {
         let browser_pick = cx.subscribe(&browser, |shell, _browser, pick: &PickEffect, cx| {
             shell.insert_picked(pick.0, cx);
         });
+        // Nach dem Start ist die Abhörstufe aus.
+        cx.set_global(crate::listen::Listen::default());
+        cx.observe_global::<crate::listen::Listen>(Self::listen_changed)
+            .detach();
         let poller = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
@@ -1398,6 +1459,7 @@ impl Shell {
             punch_take: None,
             loop_take: None,
             mode: ThemeMode::default(),
+            accent: Accent::default(),
             theme,
             state: ShellState::new(link),
             focus: cx.focus_handle(),
@@ -1435,6 +1497,7 @@ impl Shell {
             full_mixer_open: false,
             monitor: crate::monitor::MonitorState::default(),
             inputs: Default::default(),
+            inserts: Default::default(),
             _full_mixer_events: full_mixer_events,
             loudness: LoudnessPoll::default(),
             load: LoadPoll::default(),
@@ -1523,8 +1586,11 @@ impl Shell {
         self.song_page
             .update(cx, |page, cx| page.tick_meters(dt, cx));
         if self.full_mixer_open {
-            self.full_mixer
-                .update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
+            let state = &self.state;
+            self.full_mixer.update(cx, |mixer, cx| {
+                mixer.tick_meters(dt, cx);
+                mixer.tick_chain(|key| state.insert_reduction(key), dt, cx);
+            });
         }
         let metering = self.metering_visible();
         if metering {
@@ -1545,7 +1611,9 @@ impl Shell {
         let state = &self.state;
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
+        self.effects.tick_bands(|key| state.insert_bands(key), cx);
         self.sync_tune(now, dt, cx);
+        self.sync_latency(cx);
         self.sync_loudness(now, dt, cx);
         self.collect_recordings(cx);
         self.poll_audio_settings(cx);
@@ -1857,6 +1925,7 @@ impl Shell {
         let settings = Settings::load(&*self.prefs);
         self.chrome.apply_settings(&settings);
         self.chrome.click = self.prefs.click_settings();
+        self.accent = settings.accent;
         self.set_theme_mode(settings.theme, cx);
         let snap = settings.startup_snap();
         let view = self.prefs.track_view();
@@ -1875,9 +1944,12 @@ impl Shell {
         let audition = self.prefs.note_audition();
         self.piano
             .update(cx, |piano, cx| piano.set_audition(audition, cx));
-        let inspector = self.prefs.mixer_inspector();
+        let (chain, height) = (
+            self.prefs.mixer_chain_open(),
+            self.prefs.mixer_chain_height() as f32,
+        );
         self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_inspector_open(inspector, cx));
+            .update(cx, |mixer, cx| mixer.set_chain_prefs(chain, height, cx));
         cx.notify();
     }
 
@@ -2583,7 +2655,7 @@ impl Shell {
     /// Setzt das Theme und gibt es an Step Grid, Browser und die übrigen Ansichten weiter.
     fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         self.mode = mode;
-        self.theme = Theme::for_mode(self.mode);
+        self.theme = Theme::new(self.mode, self.accent);
         let theme = self.theme;
         self.grid.update(cx, |grid, cx| grid.set_theme(theme, cx));
         self.browser
@@ -2719,9 +2791,11 @@ impl Shell {
         // Der Mixer hat das Projekt schon (`sync_mixer`), Auswahl und Master folgen hier.
         let selected = self.song_page.read(cx).selected_track();
         let master = self.chrome.master_db;
+        let audio = self.chrome.audio.clone();
         self.full_mixer.update(cx, |mixer, cx| {
             mixer.set_selected(selected, cx);
             mixer.set_master_db(master, cx);
+            mixer.set_audio(audio, cx);
         });
         cx.notify();
     }
@@ -2845,6 +2919,10 @@ impl Shell {
     fn on_setting_changed(&mut self, change: &Change, cx: &mut Context<Self>) {
         match change {
             Change::Theme(mode) => self.set_theme_mode(*mode, cx),
+            Change::Accent(accent) => {
+                self.accent = *accent;
+                self.set_theme_mode(self.mode, cx);
+            }
             Change::AutoBpm(on) => self.chrome.auto_bpm = *on,
             // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher.
             Change::BpmAnswer(_) | Change::WarpImport(_) => {}
@@ -2937,6 +3015,8 @@ impl Shell {
 
     /// Setzt die Angaben zum Audio Gerät, die die Titelleiste zeigt.
     pub fn set_audio_info(&mut self, audio: AudioInfo, cx: &mut Context<Self>) {
+        self.full_mixer
+            .update(cx, |mixer, cx| mixer.set_audio(audio.clone(), cx));
         self.chrome.audio = audio;
         cx.notify();
     }
@@ -3214,23 +3294,39 @@ impl Shell {
             .update(cx, |mixer, cx| mixer.set_selected(selected, cx));
     }
 
-    /// Gibt dem Inspektor des Vollbild Mixers die Effektwerte der gewählten Spur, nur solange
-    /// der Mixer offen ist und nur, wenn sich Werte, Auswahl oder Projekt geändert haben.
+    /// Gibt dem Vollbild Mixer die Effektwerte der gewählten Spur und die des Kanals der Plugin
+    /// Reihe, nur solange der Mixer offen ist und nur, wenn sich Werte, Auswahl, Kanal oder
+    /// Projekt geändert haben.
     fn sync_full_mixer_fx(&mut self, cx: &mut Context<Self>) {
         if !self.full_mixer_open {
             return;
         }
+        let mixer = self.full_mixer.read(cx);
+        let chain = mixer.chain_owner().filter(|_| mixer.chain_open());
         let page = self.song_page.read(cx);
         let selected = page.selected_track();
-        let key = (self.effects.values().revision(), selected, page.revision());
+        let revision = self.effects.values().revision();
+        let key = (revision, selected, page.revision(), chain);
         if self.full_mixer_fx == Some(key) {
             return;
         }
         self.full_mixer_fx = Some(key);
-        let track = selected.and_then(|id| page.project().track(id));
+        let project = page.project();
+        let track = selected.and_then(|id| project.track(id));
         let snapshot = FxSnapshot::of_track(track, self.effects.values());
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_inspector_fx(snapshot, cx));
+        let values = chain.and_then(|owner| {
+            let slots = match owner {
+                InsertOwner::Track(id) => &project.track(id)?.inserts,
+                InsertOwner::Master => &project.master_inserts,
+            };
+            Some(ChainValues::of(owner, slots, self.effects.values()))
+        });
+        self.full_mixer.update(cx, |mixer, cx| {
+            mixer.set_inspector_fx(snapshot, cx);
+            if let Some(values) = values {
+                mixer.set_chain_values(values, cx);
+            }
+        });
     }
 
     /// Wendet eine Änderung aus dem Mixer über die Song Seite an und zeichnet sie auf.
@@ -3243,6 +3339,11 @@ impl Shell {
         self.rec_mixer_event(event, cx);
         if let MixerEvent::FxDrop { target, drag, copy } = event {
             self.drop_effect(drag, *target, *copy, cx);
+            return;
+        }
+        if let MixerEvent::OpenSettings { track } = *event {
+            self.track_settings.request(track);
+            cx.notify();
             return;
         }
         if let MixerEvent::ToggleMonitor { track } = *event {
@@ -3259,8 +3360,8 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let MixerEvent::RemoveInsert { owner, slot } = *event {
-            self.remove_insert((owner, slot), cx);
+        if let MixerEvent::InsertContext { owner, slot, at } = *event {
+            self.open_insert_context((owner, slot), at, cx);
             return;
         }
         if let MixerEvent::OpenChains { owner, at } = *event {
@@ -3406,8 +3507,9 @@ impl Shell {
     }
 
     /// Gleicht den Abgriff der Engine mit dem obersten offenen EQ Fenster ab und gibt dessen
-    /// Kurve das neue Spektrum. Ohne offenes EQ Fenster ist der Abgriff aus und nichts rechnet
-    /// (ADR 0050).
+    /// Kurve das neue Spektrum, ohne EQ Fenster ist er aus (ADR 0050). Davon unabhängig misst die
+    /// Engine den Master Ausgang für Spektrum und Stereobild der Master Spalte, solange der
+    /// Vollbild Mixer offen ist (ADR 0098).
     fn sync_spectrum(&mut self, dt: f32, cx: &mut Context<Self>) {
         let wanted = self.effects.spectrum_key();
         if wanted != self.analyzed {
@@ -3421,9 +3523,26 @@ impl Shell {
             let frame = self.state.poll_spectrum();
             self.effects.tick_spectrum(key, frame.as_ref(), dt, cx);
         }
+        self.state.set_master_spectrum(self.full_mixer_open);
+        if self.full_mixer_open {
+            let frame = self.state.poll_master_spectrum();
+            let correlation = self.state.master_correlation();
+            self.full_mixer.update(cx, |mixer, cx| {
+                mixer.tick_spectrum(frame.as_ref(), dt, cx);
+                mixer.set_correlation(correlation, cx);
+            });
+        }
     }
 
-    /// Ein Regler im Inspektor des Vollbild Mixers hat einen neuen Wert: wie im Effektfenster,
+    /// Reicht Mono und Dim an die Engine und zeichnet Knöpfe und Anzeige neu.
+    fn listen_changed(&mut self, cx: &mut Context<Self>) {
+        let listen = crate::listen::current(cx);
+        self.state.set_listen(listen.mono, listen.dim);
+        self.full_mixer.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
+    /// Ein Regler eines Effekts außerhalb seines Fensters hat einen neuen Wert: wie im Effektfenster,
     /// dazu folgt der Regler eines offenen Fensters.
     pub(crate) fn set_inspector_param(
         &mut self,
@@ -4533,6 +4652,7 @@ impl Render for Shell {
         let midi_menu = self.midi_menu(cx);
         let midi_banner = self.midi_banner(cx);
         let input_menu = self.input_menu(cx);
+        let insert_menu = self.insert_menu(cx);
         let mono_offer = self.mono_offer(cx);
         let frame_overlay = frame::overlay(window, &t, cx);
         let page_view = match self.page {
@@ -4771,6 +4891,7 @@ impl Render for Shell {
             .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)
             .children(input_menu)
+            .children(insert_menu)
             .children(midi_banner)
             .children(frame_overlay)
     }

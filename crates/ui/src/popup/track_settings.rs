@@ -317,6 +317,11 @@ impl TrackSettingsLayer {
         cx.notify();
     }
 
+    /// Schließt die offene Effektauswahl eines Platzes.
+    pub(crate) fn close_insert_menu(&mut self) {
+        self.insert_menu = None;
+    }
+
     /// Schließt Fenster, deren Spur weg ist, und gibt sie zurück. Danach gehört
     /// [`TrackSettingsLayer::after_close`] aufgerufen.
     pub fn close_stale(&mut self, project: &Project) -> Vec<TrackId> {
@@ -761,6 +766,7 @@ fn insert_rows(
                 .child(
                     div()
                         .id(format!("ts-insert-{}-{slot}", track.0))
+                        .debug_selector(move || format!("ts-insert-{}-{slot}", track.0))
                         .flex()
                         .flex_1()
                         .items_center()
@@ -782,8 +788,10 @@ fn insert_rows(
                         )
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
-                                shell.remove_insert((InsertOwner::Track(track), slot), cx);
+                            cx.listener(move |shell, e: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                let key = (InsertOwner::Track(track), slot);
+                                shell.open_insert_context(key, e.position, cx);
                             }),
                         )
                         .child(name),
@@ -823,6 +831,7 @@ fn insert_rows(
                 .child(
                     div()
                         .id(format!("ts-insert-{}-{slot}", track.0))
+                        .debug_selector(move || format!("ts-insert-{}-{slot}", track.0))
                         .flex()
                         .flex_1()
                         .items_center()
@@ -842,6 +851,14 @@ fn insert_rows(
                                 shell.track_settings.insert_menu =
                                     if open { None } else { Some((track, slot)) };
                                 cx.notify();
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |shell, e: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                let key = (InsertOwner::Track(track), slot);
+                                shell.open_insert_context(key, e.position, cx);
                             }),
                         )
                         .child("+ Effekt"),

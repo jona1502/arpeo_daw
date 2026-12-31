@@ -463,6 +463,7 @@ impl Shell {
         self.stop(cx);
         self.rec_tick(cx);
         self.close_project_windows(window, cx);
+        self.inserts.leave_project();
         // Vor der Historie: offene Bewegungen gehören zum alten Projekt.
         self.set_midi_map(MidiMap::default(), cx);
         self.files.midi_saved = MidiMap::default();
@@ -514,6 +515,11 @@ impl Shell {
         self.send_all_params(cx);
         self.resend_params();
         self.files.file = file;
+        if let Some(file) = &self.files.file {
+            let heights = self.prefs.row_heights(file);
+            self.song_page
+                .update(cx, |page, cx| page.set_row_heights(&heights, cx));
+        }
         self.files.restored = false;
         self.files.autosaved = None;
         self.reset_saved_state(cx);
@@ -595,9 +601,20 @@ impl Shell {
         self.files.file = Some(file.clone());
         self.files.release = saved.release.map(|r| (r, None));
         self.files.checked = None;
+        // "Speichern unter" nimmt die Höhen mit.
+        self.store_row_heights(cx);
         self.refresh_unsaved(cx);
         self.remember_recent(&file);
         self.say(format!("Projekt {name} gespeichert"), cx);
+    }
+
+    /// Merkt die gezogenen Zeilenhöhen zur Projektdatei (ADR 0094), ohne Datei erst beim
+    /// ersten Speichern.
+    pub(super) fn store_row_heights(&mut self, cx: &App) {
+        if let Some(file) = &self.files.file {
+            let heights = self.song_page.read(cx).row_heights_spec();
+            self.prefs.set_row_heights(file, &heights);
+        }
     }
 
     /// Setzt `file` an den Anfang der zuletzt geöffneten Projekte.

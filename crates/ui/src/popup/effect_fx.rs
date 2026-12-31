@@ -15,6 +15,7 @@ use gpui::{
     ParentElement, Styled, Subscription, Window, canvas, div, fill, point, px, size,
 };
 
+use crate::band_view::BandLayout;
 use crate::clip_curve::{self, CLIP_MAX_IN};
 use crate::comp_curve::{self, CURVE_MAX_DB, CURVE_MIN_DB, CompShape};
 use crate::design::POPUP_RADIUS;
@@ -28,6 +29,7 @@ use crate::instrument::is_instrument;
 use crate::layer;
 use crate::loudness::is_loudness;
 use crate::midi_learn::ControlTarget;
+use crate::popup::band_window::{self, BandEvent, BandWindow};
 use crate::popup::echo_row::EchoRow;
 use crate::popup::effect_cables::SidechainPick;
 use crate::popup::effect_logic::{EQ_WINDOW_H, EQ_WINDOW_W, InsertOwner, Key};
@@ -39,7 +41,7 @@ use crate::popup::fx_layout::{
 use crate::popup::gr_meter::GrMeter;
 use crate::popup::loudness_view::{LoudnessEvent, LoudnessView};
 use crate::popup::sample_view::{SampleEvent, SampleView};
-use crate::popup::tone_view::tone_curve_view;
+use crate::popup::tone_view::{VIEW_H as TONE_H, tone_curve_view};
 use crate::popup::tune_view::{LiveSwitch, NoteLine, TuneEvent, TuneView};
 use crate::popup::voice_pad_view::{VoicePad, VoicePadEvent};
 use crate::sat_curve::{self, SatShape};
@@ -51,7 +53,7 @@ use crate::widgets::checkbox::checkbox;
 use crate::widgets::dropdown::{Dropdown, DropdownEvent};
 use crate::widgets::field_bg;
 use crate::widgets::knob::{
-    KNOB_H, KNOB_LARGE, KNOB_SIZE, KNOB_STAR, KNOB_STAR_H, Knob, KnobEvent,
+    KNOB_H, KNOB_LARGE, KNOB_SIZE, KNOB_STAR, KNOB_STAR_H, Knob, KnobEvent, KnobStyle,
 };
 use crate::widgets::segmented::segmented_sized;
 
@@ -64,7 +66,7 @@ const SAT_H: f32 = DISPLAY_H;
 /// Pegel am oberen und unteren Rand der Sättigungskurve (plus und minus).
 const SAT_RANGE: f32 = 1.5;
 /// Oberer Rand der Clipperkurve und ihre Breite in Pixeln, beide Achsen im selben Maßstab.
-const CLIP_TOP: f32 = 1.08;
+pub(crate) const CLIP_TOP: f32 = 1.08;
 const CLIP_W: f32 = DISPLAY_H * CLIP_MAX_IN / CLIP_TOP;
 /// Stützpunkte der Kurven.
 const SHAPE_POINTS: usize = 121;
@@ -88,6 +90,9 @@ pub struct KnobSet {
     lists: Vec<Option<Entity<Dropdown>>>,
     /// Beim EQ die Kurve mit Spektrum und Knoten (ADR 0050).
     pub(crate) plot: Option<Entity<EqPlot>>,
+    /// Bei Kompressoren mit mehreren Bändern das grafische Fenster der erweiterten Ansicht
+    /// (ADR 0095).
+    pub(crate) bands: Option<Entity<BandWindow>>,
     /// Bei Pitch das XY Feld für Tonhöhe und Formant.
     pad: Option<Entity<VoicePad>>,
     /// Bei Delay und Bandecho die Notenwerte für die Zeit.
@@ -240,6 +245,31 @@ impl KnobSet {
             ));
             plot
         });
+        let bands = BandLayout::of(kind).map(|layout| {
+            for (index, knob) in knobs.iter().enumerate() {
+                if let Some(knob) = knob {
+                    knob.update(cx, |k, _| k.set_typable(index));
+                }
+            }
+            let params = (0..kind.param_count())
+                .filter_map(|i| kind.param(i))
+                .collect();
+            let faces = knobs.clone();
+            let view = cx.new(|cx| BandWindow::new(*theme, layout, params, values, faces, cx));
+            subscriptions.push(cx.subscribe(
+                &view,
+                move |shell: &mut Shell, _, event: &BandEvent, cx| match *event {
+                    BandEvent::Param { index, value } => {
+                        shell.set_inspector_param(key, kind, index, value, cx);
+                    }
+                    BandEvent::Menu { index, at } => {
+                        let target = ControlTarget::Effect { key, kind, index };
+                        shell.open_midi_menu(target, at, cx);
+                    }
+                },
+            ));
+            view
+        });
         let sample = (kind == FxKind::Sampler).then(|| {
             let view = cx.new(|_| SampleView::new(values, *theme));
             subscriptions.push(cx.subscribe(
@@ -289,6 +319,7 @@ impl KnobSet {
             knobs,
             lists,
             plot,
+            bands,
             pad,
             echo,
             meter,
@@ -321,7 +352,13 @@ impl KnobSet {
                 (None, Some(item)) => (KNOB_SIZE, item.size.1, item.label),
                 (None, None) => (KNOB_SIZE, KNOB_H, param.name),
             };
-            knob.update(cx, |k, cx| k.dress(face, height, label, cx));
+            knob.update(cx, |k, cx| {
+                k.set_style(KnobStyle::default(), cx);
+                k.dress(face, height, label, cx);
+            });
+        }
+        if let Some(bands) = self.bands.as_ref().filter(|_| self.bands_shown()) {
+            bands.update(cx, |b, cx| b.dress(cx));
         }
         if let Some(sample) = &self.sample {
             let width = match simple {
@@ -338,6 +375,11 @@ impl KnobSet {
             let simple = simple.is_some();
             loudness.update(cx, |l, cx| l.set_simple(simple, cx));
         }
+    }
+
+    /// Ob gerade das grafische Fenster mit den Bändern steht.
+    pub fn bands_shown(&self) -> bool {
+        self.bands.is_some() && self.simple().is_none()
     }
 
     /// Der Aufbau der einfachen Ansicht, solange sie gilt.
@@ -367,10 +409,20 @@ impl KnobSet {
     /// Breite und Höhe des Fensters.
     pub fn size(&self) -> (f32, f32) {
         match (self.kind, self.simple()) {
+            _ if self.bands_shown() => {
+                let bands = BandLayout::of(self.kind).map_or(0, |l| l.bands.len());
+                band_window::window_size(bands)
+            }
             (FxKind::Eq, _) => (EQ_WINDOW_W, EQ_WINDOW_H),
             (_, Some(simple)) => simple.size(),
             (_, None) => self.plan.size(),
         }
+    }
+
+    /// Die Farben, mit denen die Regler zeichnen.
+    #[cfg(test)]
+    pub(crate) fn theme(&self) -> Theme {
+        self.theme
     }
 
     /// Gleicht die Farben der Regler an das Theme an.
@@ -396,6 +448,9 @@ impl KnobSet {
         }
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_theme(*theme, cx));
+        }
+        if let Some(bands) = &self.bands {
+            bands.update(cx, |b, cx| b.set_theme(*theme, cx));
         }
         if let Some(pad) = &self.pad {
             pad.update(cx, |p, cx| p.set_theme(*theme, cx));
@@ -430,6 +485,9 @@ impl KnobSet {
         if let Some(plot) = &self.plot {
             plot.update(cx, |p, cx| p.set_value(index, value, cx));
         }
+        if let Some(bands) = &self.bands {
+            bands.update(cx, |b, cx| b.set_value(index, value, cx));
+        }
         if let Some(pad) = &self.pad {
             pad.update(cx, |p, cx| p.set_value(index, value, cx));
         }
@@ -440,6 +498,12 @@ impl KnobSet {
         if let Some(Some(knob)) = self.knobs.get(index) {
             knob.update(cx, |k, cx| k.set_value(value, cx));
         }
+    }
+
+    /// Was der Regler zum Engine Index `index` zeigt.
+    #[cfg(test)]
+    pub(crate) fn knob_value(&self, index: usize, cx: &App) -> Option<f32> {
+        Some(self.knobs.get(index)?.as_ref()?.read(cx).value())
     }
 
     /// Setzt alle Regler auf ihren Standard.
@@ -490,6 +554,9 @@ pub fn fx_body(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let kind = set.kind;
+    if let Some(bands) = set.bands.as_ref().filter(|_| set.bands_shown()) {
+        return bands.clone().into_any_element();
+    }
     let current = values.values(key, kind);
     let follows = set
         .tune
@@ -672,11 +739,11 @@ pub fn fx_body(
             Some(display(width, CURVE_H, head, theme))
         }
         Display::Saturation => {
-            let curve = saturation_curve(&current, theme);
+            let curve = saturation_curve(&current, SAT_H, theme);
             Some(display(width, CURVE_H, curve, theme))
         }
         Display::Tone => {
-            let curve = tone_curve_view(kind, &current, width, theme);
+            let curve = tone_curve_view(kind, &current, width, TONE_H, theme);
             Some(display(width, CURVE_H, curve, theme))
         }
         Display::Auto => set.meter.as_ref().map(|meter| {
@@ -754,7 +821,7 @@ fn eq_body<T: Fn(bool, &mut Window, &mut App) + 'static>(
 }
 
 /// Fläche, Raster und Linienfarben der Kurven.
-fn plot_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
+pub(crate) fn plot_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
     (
         field_bg(theme),
         Hsla::from(theme.border),
@@ -763,7 +830,11 @@ fn plot_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
 }
 
 /// Streckenzug durch `points` (schon in Pixeln) in der Farbe `color`.
-fn paint_line(window: &mut Window, points: impl IntoIterator<Item = (f32, f32)>, color: Hsla) {
+pub(crate) fn paint_line(
+    window: &mut Window,
+    points: impl IntoIterator<Item = (f32, f32)>,
+    color: Hsla,
+) {
     let mut path = gpui::PathBuilder::stroke(px(1.5));
     for (i, (x, y)) in points.into_iter().enumerate() {
         let p = point(px(x), px(y));
@@ -791,14 +862,14 @@ fn compressor_head(values: &[f32], meter: Option<&Entity<GrMeter>>, theme: &Them
         .flex_row()
         .items_center()
         .gap(px(14.0))
-        .child(comp_curve_view(shape, theme))
+        .child(comp_curve_view(shape, COMP_SIDE, theme))
         .child(div().flex_1().children(meter.cloned()))
         .into_any_element()
 }
 
 /// Kennlinie des Kompressors: Eingang waagerecht, Ausgang senkrecht, beide von -60 bis 0 dB,
 /// dazu die Diagonale (keine Wirkung), die Schwelle und die Kurve.
-fn comp_curve_view(shape: CompShape, theme: &Theme) -> AnyElement {
+pub(crate) fn comp_curve_view(shape: CompShape, side: f32, theme: &Theme) -> AnyElement {
     let (bg, grid, line) = plot_colors(theme);
     canvas(
         |_, _, _| (),
@@ -841,8 +912,8 @@ fn comp_curve_view(shape: CompShape, theme: &Theme) -> AnyElement {
         },
     )
     .flex_none()
-    .w(px(COMP_SIDE))
-    .h(px(COMP_SIDE))
+    .w(px(side))
+    .h(px(side))
     .rounded(px(POPUP_RADIUS / 3.0))
     .into_any_element()
 }
@@ -854,14 +925,26 @@ fn clipper_head(values: &[f32], meter: Option<&Entity<GrMeter>>, theme: &Theme) 
         .flex()
         .items_center()
         .gap(px(14.0))
-        .child(clip_curve_view(value(0), value(1), theme))
+        .child(clip_curve_view(
+            value(0),
+            value(1),
+            CLIP_W,
+            DISPLAY_H,
+            theme,
+        ))
         .child(div().flex_1().children(meter.cloned()))
         .into_any_element()
 }
 
 /// Kennlinie des Clippers: Eingang waagerecht bis [`CLIP_MAX_IN`], Ausgang senkrecht bis 0 dBFS,
 /// dazu die Diagonale (keine Wirkung), 0 dBFS am Eingang, die Schwelle und die Kurve.
-fn clip_curve_view(input_db: f32, threshold_db: f32, theme: &Theme) -> AnyElement {
+pub(crate) fn clip_curve_view(
+    input_db: f32,
+    threshold_db: f32,
+    width: f32,
+    height: f32,
+    theme: &Theme,
+) -> AnyElement {
     let (bg, grid, line) = plot_colors(theme);
     canvas(
         |_, _, _| (),
@@ -891,14 +974,14 @@ fn clip_curve_view(input_db: f32, threshold_db: f32, theme: &Theme) -> AnyElemen
         },
     )
     .flex_none()
-    .w(px(CLIP_W))
-    .h(px(DISPLAY_H))
+    .w(px(width))
+    .h(px(height))
     .rounded(px(POPUP_RADIUS / 3.0))
     .into_any_element()
 }
 
 /// Kennlinie der Sättigung: Eingang von -1 bis 1 mal Drive, Ausgang in der gewählten Form.
-fn saturation_curve(values: &[f32], theme: &Theme) -> AnyElement {
+pub(crate) fn saturation_curve(values: &[f32], height: f32, theme: &Theme) -> AnyElement {
     let value = |i: usize| values.get(i).copied().unwrap_or(0.0);
     let shape = SatShape::from_value(value(0));
     let drive = value(1);
@@ -926,7 +1009,7 @@ fn saturation_curve(values: &[f32], theme: &Theme) -> AnyElement {
     )
     .flex_none()
     .w_full()
-    .h(px(SAT_H))
+    .h(px(height))
     .rounded(px(POPUP_RADIUS / 3.0))
     .into_any_element()
 }

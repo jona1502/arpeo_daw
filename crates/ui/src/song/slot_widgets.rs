@@ -1,9 +1,7 @@
 //! Bausteine für Insert und Send Plätze: Chips, "+" Felder und ganze Zeilen eines Platzes.
 //!
-//! Die Spalten der Spurliste, die Seitenleiste der Song Seite und der Insert Stack im Kanal
-//! Inspektor des Vollbild Mixers (`mixer::full::inspector`) zeichnen damit. Wer sie
-//! zeigt, setzt [`SlotHost`] um und entscheidet, was ein Klick bewirkt: die Song Seite wendet
-//! Edits direkt an, der Mixer meldet `MixerEvent`s an die Shell.
+//! Die Spalten der Spurliste und die Seitenleiste der Song Seite zeichnen damit. Wer sie
+//! zeigt, setzt [`SlotHost`] um und entscheidet, was ein Klick bewirkt.
 
 use gpui::{
     ClickEvent, Context, Div, Hsla, InteractiveElement, MouseButton, MouseDownEvent, ParentElement,
@@ -58,8 +56,14 @@ pub trait SlotHost: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
-    /// Rechtsklick auf einen belegten Insert Platz: den Effekt sofort entfernen.
-    fn remove_by_right_click(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>);
+    /// Rechtsklick auf einen Insert Platz an der Stelle `at`: das Menü des Effekts öffnen.
+    fn open_insert_context(
+        &mut self,
+        track: TrackId,
+        slot: usize,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    );
     /// Eine Aktion direkt am Insert Platz (Knöpfe Bypass und Entfernen einer Zeile).
     fn insert_slot_action(
         &mut self,
@@ -162,7 +166,8 @@ pub fn size_plus(plus: Stateful<Div>, fit: Option<Fit>) -> Stateful<Div> {
 /// Der volle Name am Chip, er bleibt lesbar, wenn dort nur das Kürzel steht.
 pub fn name_tip(chip: Stateful<Div>, name: &str, t: Theme) -> Stateful<Div> {
     let name = name.to_string();
-    chip.hint(move || SlotTip(name.clone().into(), t))
+    let tip = gpui::SharedString::from(format!("{name} · Rechtsklick: Menü"));
+    chip.hint(move || SlotTip(tip.clone(), t))
 }
 
 /// Das Plus Feld für einen freien Platz. Es schrumpft, wenn die Chips den Platz brauchen.
@@ -202,8 +207,8 @@ fn slot_drop_zone<H: SlotHost>(
     })
 }
 
-/// Ein anklickbarer Insert Chip: Linksklick öffnet das Effektfenster, Rechtsklick entfernt den
-/// Effekt. Ein umgangenes Plugin (Bypass) ist gedimmt.
+/// Ein anklickbarer Insert Chip: Linksklick öffnet das Effektfenster, Rechtsklick das Menü des
+/// Effekts. Ein umgangenes Plugin (Bypass) ist gedimmt.
 pub fn insert_chip<H: SlotHost>(
     track: TrackId,
     slot: usize,
@@ -249,10 +254,10 @@ pub fn wire_insert_chip<H: SlotHost>(
     }))
     .on_mouse_down(
         MouseButton::Right,
-        cx.listener(move |host, _: &MouseDownEvent, _, cx| {
+        cx.listener(move |host, e: &MouseDownEvent, _, cx| {
             // Sonst öffnet die Zeile darunter das Spurmenü.
             cx.stop_propagation();
-            host.remove_by_right_click(track, slot, cx);
+            host.open_insert_context(track, slot, e.position, cx);
         }),
     )
 }
@@ -285,8 +290,14 @@ pub fn wire_insert_plus<H: SlotHost>(
         .on_click(cx.listener(move |host, e: &ClickEvent, window, cx| {
             host.open_insert_menu_at(track, slot, e.position(), window, cx);
         }))
-        // Ein freier Platz tut beim Rechtsklick nichts, auch kein Spurmenü.
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        // Auch ein freier Platz öffnet nie das Spurmenü.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |host, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                host.open_insert_context(track, slot, e.position, cx);
+            }),
+        )
 }
 
 /// Ein Send Chip: Name des Ziels und der Pegel in kleiner Schrift. Ein Klick öffnet das Send

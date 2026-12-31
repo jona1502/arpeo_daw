@@ -171,7 +171,7 @@ use rustdaw_dsp::flanger::Flanger;
 use rustdaw_dsp::gate::Gate;
 use rustdaw_dsp::limiter::Limiter;
 use rustdaw_dsp::phaser::Phaser;
-use rustdaw_dsp::rack::{PitchReading, RackEffect, RackKind};
+use rustdaw_dsp::rack::{BandReadings, PitchReading, RackEffect, RackKind};
 use rustdaw_dsp::reverb::Reverb;
 use rustdaw_dsp::saturation::{Saturation, SaturationMode};
 use rustdaw_dsp::smooth::{Ramp, ramp_len};
@@ -469,6 +469,14 @@ impl InsertFx {
             Self::DeEsser(fx) => Some(fx.gain_reduction_db()),
             Self::Denoise(fx, _) => Some(fx.gain_reduction_db()),
             Self::Rack(_, fx, _) => fx.reduction_db(),
+            _ => None,
+        }
+    }
+
+    /// Pegel und Aenderung je Band, `None` bei Arten ohne Baender dafuer.
+    pub fn band_readings(&self) -> Option<BandReadings> {
+        match self {
+            Self::Rack(_, fx, _) => fx.band_readings(),
             _ => None,
         }
     }
@@ -1042,6 +1050,16 @@ impl InsertChain {
         self.reduction = writer;
     }
 
+    /// Schreibt die Latenz jedes Platzes fuer die Oberflaeche, nach jeder Rechnung des
+    /// Ausgleichs. Nur ein Store je Platz.
+    pub(crate) fn publish_latency(&self) {
+        if let Some(writer) = &self.reduction {
+            for (slot, s) in self.slots.iter().enumerate() {
+                writer.report_latency(slot, s.latency());
+            }
+        }
+    }
+
     /// Setzt die Analyse Sonde in diese Kette, nur ein Zeigertausch. Gibt eine schon sitzende
     /// Sonde zurueck.
     pub(crate) fn attach_probe(&mut self, probe: Box<Probe>) -> Option<Box<Probe>> {
@@ -1082,16 +1100,6 @@ impl InsertChain {
                 let still = still && !s.mix.in_transit() && !s.is_switching();
                 s.leaving.is_none() && (meter || still)
             })
-    }
-
-    /// Ob ein Effekt gerade mit weniger als seiner groessten Latenz laeuft: jemand hat ihn zum
-    /// Mithoeren umgeschaltet.
-    pub(crate) fn is_live(&self) -> bool {
-        let fx = self.slots.iter().filter_map(|s| s.fx.as_deref());
-        fx.into_iter().any(|fx| match fx {
-            InsertFx::Rack(_, fx, _) => fx.latency_samples() < fx.max_latency_samples(),
-            _ => false,
-        })
     }
 
     /// Verzoegerung der ganzen Kette in Frames, Plaetze im Bypass zaehlen mit.
@@ -1578,6 +1586,9 @@ impl InsertChain {
             {
                 if let Some(db) = fx.reduction_db() {
                     writer.report(index, db);
+                }
+                if let Some(bands) = fx.band_readings() {
+                    writer.report_bands(index, &bands);
                 }
                 if let Some(reading) = fx.pitch_reading() {
                     writer.report_pitch(index, &reading);

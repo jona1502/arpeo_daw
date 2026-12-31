@@ -40,7 +40,7 @@ pub enum MixerEdit {
     Color(SetTrackColorEdit),
     /// Send anlegen, ändern oder entfernen, derselbe Edit wie auf der Song Seite.
     Send(SetSendEdit),
-    /// Ein Insert im Stack des Inspektors verschieben.
+    /// Ein Insert innerhalb seiner Kette verschieben.
     Reorder(ReorderSlotEdit),
     /// Ein Insert zu einem anderen Besitzer verschieben oder über einen kopieren.
     MoveEffect(Box<MoveEffectEdit>),
@@ -92,12 +92,13 @@ impl MixerEdit {
             MixerEvent::ToggleMonitor { .. }
             | MixerEvent::InputMenu { .. }
             | MixerEvent::OpenChains { .. }
-            | MixerEvent::RemoveInsert { .. }
+            | MixerEvent::InsertContext { .. }
             | MixerEvent::MidiMenu { .. }
             | MixerEvent::OpenEffect { .. }
             | MixerEvent::FxDrop { .. }
             | MixerEvent::OpenMasterEffect { .. }
             | MixerEvent::Select { .. }
+            | MixerEvent::OpenSettings { .. }
             | MixerEvent::Duplicate { .. }
             | MixerEvent::Delete { .. } => return None,
             MixerEvent::Bypass { track, slot } => {
@@ -113,6 +114,11 @@ impl MixerEdit {
                 new.level_db = clamp_db(to);
                 MixerEdit::Send(sends::change_send_edit(project, track, slot, new)?)
             }
+            MixerEvent::SendTarget {
+                track,
+                slot,
+                target,
+            } => change_send(project, track, slot, |s| s.target = Some(target))?,
             MixerEvent::RemoveSend { track, slot } => {
                 MixerEdit::Send(sends::remove_send_edit(project, track, slot)?)
             }

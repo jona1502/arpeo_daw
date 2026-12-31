@@ -34,6 +34,8 @@ pub(crate) enum Exit {
 pub(crate) struct Removed {
     /// Ob der Platz noch die Fahne einer geloeschten Spur ausspielt.
     draining: Box<[bool]>,
+    /// Ob auf dem Platz zuletzt eine Unterspur lag.
+    layer: Box<[bool]>,
     /// Platz des Ausgangsziels.
     out: Box<[usize]>,
     /// `MAX_SENDS` je Platz: Platz des Ziels und ob der Send vor dem Fader abgreift.
@@ -46,6 +48,7 @@ impl Removed {
     pub(crate) fn new() -> Self {
         Self {
             draining: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
+            layer: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
             out: vec![MASTER; PLAN_MIX_TRACKS].into_boxed_slice(),
             sends: vec![None; PLAN_MIX_TRACKS * MAX_SENDS].into_boxed_slice(),
             fade: vec![0; PLAN_MIX_TRACKS].into_boxed_slice(),
@@ -66,6 +69,12 @@ impl Removed {
             }
             *d = on;
         }
+    }
+
+    /// Ob auf dem Platz zuletzt eine Unterspur lag. Sie spielt auch ohne Latenz ueber ihre
+    /// Hauptspur aus, sonst ginge ihr Rest an deren Kette und Fader vorbei.
+    pub(crate) fn was_layer(&self, slot: usize) -> bool {
+        self.layer.get(slot).copied().unwrap_or(false)
     }
 
     /// Verbleibende Frames der Ausblendung, danach um `n` weniger.
@@ -142,6 +151,9 @@ impl Removed {
         track: &PlanTrack,
         slot_of: impl Fn(usize) -> Option<usize>,
     ) {
+        if let Some(layer) = self.layer.get_mut(slot) {
+            *layer = track.layer;
+        }
         if let Some(out) = self.out.get_mut(slot) {
             *out = track.output.and_then(&slot_of).unwrap_or(MASTER);
         }

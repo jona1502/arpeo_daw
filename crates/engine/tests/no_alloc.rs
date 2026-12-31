@@ -1837,6 +1837,72 @@ fn input_monitoring_neither_allocates_nor_frees_in_push_or_render() {
     );
 }
 
+/// Ausgleich um die mitgehoerte Spur, auch durch Gruppe, Send und Sidechain, und Abbau eines
+/// Staus im Ring (ADR 0074).
+#[test]
+fn monitoring_beside_a_latent_effect_neither_allocates_nor_frees() {
+    use rustdaw_engine::{InsertKind, InsertTarget, Plan, PlanTrack, TempoTable};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let (mut input, ctl) = engine.take_monitor().unwrap();
+    tx.send(Command::SetInsertKind {
+        target: InsertTarget::Plan(0),
+        slot: 0,
+        kind: Some(InsertKind::Denoise),
+    })
+    .unwrap();
+    let mut plan = Plan::new(1, 48_000);
+    plan.tempo = TempoTable::constant(1.0);
+    plan.tracks = (0..4)
+        .map(|c| PlanTrack {
+            inserts: Some(c),
+            ..PlanTrack::default()
+        })
+        .collect();
+    // Spur 1 in die Gruppe 2 mit Send in den Bus 3, Spur 0 duckt sich unter ihr.
+    plan.tracks[1].output = Some(2);
+    plan.tracks[1].sends[0] = Some(rustdaw_engine::PlanSend {
+        target: 3,
+        level: 0.5,
+        pre_fader: false,
+        pan: 0.0,
+    });
+    plan.keys = vec![rustdaw_engine::PlanKey {
+        track: 0,
+        slot: 1,
+        source: 1,
+    }];
+    plan.taps = vec![rustdaw_engine::PlanTap {
+        track: 1,
+        slot: 0,
+        output: 0,
+        target: 3,
+    }];
+    tx.set_plan(Box::new(plan)).unwrap();
+    tx.send(Command::Play).unwrap();
+    let block = [0.2f32; 2 * 64];
+    let mut out = [0.0f32; 2 * 64];
+    engine.render(&mut out);
+    let (before, freed) = (allocs(), frees());
+    let dropped = ctl.stats().dropped;
+    // Spur 1 bleibt mitgehoert, Spur 0 mit dem latenten Effekt kommt und geht.
+    ctl.set_track(1, true);
+    for round in 0..4 {
+        ctl.set_track(0, round % 2 == 1);
+        // Ein Stau, danach lange genug fuer ein ganzes Fenster.
+        for _ in 0..10 {
+            input.push(&block, 2);
+        }
+        for _ in 0..1_500 {
+            input.push(&block, 2);
+            engine.render(&mut out);
+        }
+    }
+    assert_eq!(allocs(), before);
+    assert_eq!(frees(), freed);
+    assert!(ctl.stats().dropped > dropped, "{:?}", ctl.stats());
+}
+
 #[test]
 fn live_notes_neither_allocate_nor_free_in_push_or_render() {
     use rustdaw_engine::{LiveNote, Plan, PlanTrack, TempoTable};
@@ -2271,6 +2337,63 @@ fn reporting_the_reduction_neither_allocates_nor_frees() {
     assert_eq!(allocs(), before);
     assert_eq!(frees(), freed);
     assert!(most > 1.0, "{most}");
+}
+
+#[test]
+fn reporting_the_bands_neither_allocates_nor_frees() {
+    use rustdaw_dsp::rack::RackKind;
+    use rustdaw_engine::{InsertKind, InsertTarget};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let reader = engine.reductions();
+    let targets = [
+        (InsertTarget::Track(0), 0),
+        (InsertTarget::Track(0), 3),
+        (InsertTarget::Master, 1),
+    ];
+    for (target, slot) in targets {
+        tx.send(Command::SetInsertKind {
+            target,
+            slot,
+            kind: Some(InsertKind::Rack(RackKind::DynamicEq)),
+        })
+        .unwrap();
+    }
+    for step in 0..16 {
+        tx.send(Command::SetStep {
+            track: 0,
+            step,
+            on: true,
+        })
+        .unwrap();
+    }
+    tx.send(Command::Play).unwrap();
+    let mut small = vec![0.0f32; 2 * 37];
+    let mut large = vec![0.0f32; 2 * 1500];
+    engine.render(&mut small);
+    let (before, freed) = (allocs(), frees());
+    let mut seen = 0;
+    for i in 0..300 {
+        if i % 20 == 0 {
+            let (target, slot) = targets[i / 20 % targets.len()];
+            tx.send(Command::SetInsertBypass {
+                target,
+                slot,
+                bypass: i % 40 == 0,
+            })
+            .unwrap();
+        }
+        engine.render(&mut small);
+        engine.render(&mut large);
+        for (target, slot) in targets {
+            seen += reader
+                .read_bands(target, slot)
+                .map_or(0, |b| u32::from(b.len));
+        }
+    }
+    assert_eq!(allocs(), before);
+    assert_eq!(frees(), freed);
+    assert!(seen > 0);
 }
 
 /// Plan mit `tracks` Spuren, je einem Bereich und einer Kette (Nummer = Index), ein Teil der
@@ -2753,4 +2876,166 @@ fn built_in_effects_with_a_plan_key_neither_allocate_nor_free() {
     assert_eq!((allocated, freed), (0, 0));
     assert!(sum > 0.0);
     unmeasured(|| tx.reclaim());
+}
+
+/// Stellt jeden Regler der Art im laufenden Ton auf beide Grenzen, auf NaN und zurueck.
+fn turn_every_knob_of(rack: rustdaw_dsp::rack::RackKind) {
+    use rustdaw_engine::{InsertKind, InsertTarget};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let target = InsertTarget::Track(0);
+    let kind = Some(InsertKind::Rack(rack));
+    tx.send(Command::SetInsertKind {
+        target,
+        slot: 0,
+        kind,
+    })
+    .unwrap();
+    for step in 0..16 {
+        tx.send(Command::SetStep {
+            track: 0,
+            step,
+            on: true,
+        })
+        .unwrap();
+    }
+    tx.send(Command::Play).unwrap();
+    let mut block = vec![0.0f32; 2 * 700];
+    engine.render(&mut block);
+    let (before, freed) = (allocs(), frees());
+    let params = rack.params();
+    for round in 0..4 {
+        for (param, p) in (0u8..).zip(params) {
+            let value = [p.max, p.min, f32::NAN, p.default][round];
+            tx.send(Command::SetInsertParam {
+                target,
+                slot: 0,
+                param,
+                value,
+            })
+            .unwrap();
+            engine.render(&mut block);
+        }
+    }
+    assert_eq!(allocs(), before);
+    assert_eq!(frees(), freed);
+    assert!(block.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn render_with_listen_stage_and_output_tap_does_not_allocate() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    for track in 0..3 {
+        for step in 0..16 {
+            tx.send(Command::SetStep {
+                track,
+                step,
+                on: true,
+            })
+            .unwrap();
+        }
+    }
+    tx.send(Command::Play).unwrap();
+    let listen = rustdaw_engine::ListenControl::default();
+    engine.set_listen(listen.clone());
+    let tap = engine.take_output_analysis_tap().unwrap();
+    let mut buf = vec![0.0f32; 2 * 1500];
+    engine.render(&mut buf);
+    let (before, freed) = (allocs(), frees());
+    for i in 0..200u32 {
+        listen.set(i % 3 == 0, i % 5 == 0);
+        tap.set_request((i % 7 < 4).then_some((rustdaw_engine::InsertTarget::Master, 0)));
+        engine.render(&mut buf);
+    }
+    // Ohne Abnehmer laeuft die Sonde leer weiter.
+    tap.set_request(Some((rustdaw_engine::InsertTarget::Master, 0)));
+    unmeasured(|| drop(tap));
+    engine.render(&mut buf);
+    assert_eq!((allocs(), frees()), (before, freed));
+}
+
+/// Hauptspuren mit je zwei Unterspuren ueber den ganzen Mixer, mit `layers` falsch dieselben
+/// Spuren ohne.
+fn layered_plan(id: u32, layers: bool) -> Box<rustdaw_engine::Plan> {
+    use rustdaw_engine::{PLAN_MIX_TRACKS, PlanTrack};
+    let mut p = full_mixer_plan(id, PLAN_MIX_TRACKS);
+    for (i, t) in p.tracks.iter_mut().enumerate() {
+        *t = PlanTrack {
+            inserts: Some(i),
+            ..PlanTrack::default()
+        };
+        if layers && i % 3 != 0 {
+            t.layer = true;
+            t.output = Some(i - i % 3);
+        }
+    }
+    p
+}
+
+#[test]
+fn layers_with_solo_monitoring_and_plan_swaps_neither_allocate_nor_free() {
+    use rustdaw_engine::{InsertKind, InsertTarget, PlanTrackValue};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let (mut input, ctl) = engine.take_monitor().unwrap();
+    unmeasured(|| {
+        tx.set_plan(layered_plan(1, true)).unwrap();
+        // Latenz auf zwei Hauptspuren, damit auch die Leitungen laufen.
+        for chain in [0, 3] {
+            tx.send(Command::SetInsertKind {
+                target: InsertTarget::Plan(chain),
+                slot: 0,
+                kind: Some(InsertKind::Denoise),
+            })
+            .unwrap();
+        }
+    });
+    tx.send(Command::SetLoop { on: true }).unwrap();
+    tx.send(Command::Play).unwrap();
+    let block = vec![0.1f32; 2 * 300];
+    let mut small = vec![0.0f32; 2 * 37];
+    let mut large = vec![0.0f32; 2 * 1500];
+    engine.render(&mut small);
+    let (mut allocated, mut freed, mut sum) = (0, 0, 0.0f32);
+    for i in 0..300usize {
+        unmeasured(|| {
+            let track = 1 + i % 8;
+            for value in [
+                PlanTrackValue::Solo(i % 3 == 0),
+                PlanTrackValue::Mute(i % 7 == 0),
+                PlanTrackValue::Pan((i % 9) as f32 / 4.0 - 1.0),
+            ] {
+                tx.send(Command::SetPlanTrack { track, value }).unwrap();
+            }
+            if i % 20 == 10 {
+                tx.set_plan(layered_plan(i as u32 + 2, i % 40 == 10))
+                    .unwrap();
+            }
+            if i % 13 == 0 {
+                ctl.set_track(1 + i % 5, i % 2 == 0);
+            }
+            tx.reclaim();
+        });
+        input.push(&block, 2);
+        let (a, f) = (allocs(), frees());
+        engine.render(&mut small);
+        engine.render(&mut large);
+        allocated += allocs() - a;
+        freed += frees() - f;
+        sum += large.iter().map(|s| s.abs()).sum::<f32>();
+    }
+    assert_eq!((allocated, freed), (0, 0));
+    assert!(sum > 0.0 && sum.is_finite(), "es klingt: {sum}");
+    unmeasured(|| tx.reclaim());
+}
+
+#[test]
+fn turning_every_multiband_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multiband);
+}
+
+#[test]
+fn turning_every_multi6_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
 }

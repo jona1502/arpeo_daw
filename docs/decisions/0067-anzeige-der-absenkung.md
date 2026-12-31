@@ -1,6 +1,6 @@
 # 0067 Anzeige der Absenkung je Insert Platz
 
-Status: angenommen. Berührt weder `model` noch `protocol`. Neues Modul `engine::reduction`, Vorgabe `RackEffect::reduction_db` in `dsp`, Vorgabe `EngineLink::insert_reduction` und `popup::gr_meter` in `ui`.
+Status: angenommen. Berührt weder `model` noch `protocol`. Neues Modul `engine::reduction`, Vorgaben `RackEffect::band_readings` in `dsp` und `EngineLink::insert_bands` in `ui`, Vorgabe `RackEffect::reduction_db` in `dsp`, Vorgabe `EngineLink::insert_reduction` und `popup::gr_meter` in `ui`.
 
 Kompressor, Limiter, Gate und die Studio Effekte mit Dynamik (ADR 0066) zeigten nicht, wie viel sie wegnehmen. Das Fenster des Kompressors trug einen Platzhalter. Der Wert entsteht im Audio Thread und muss von dort ohne Allokation, Sperre oder Warten in die Oberfläche.
 
@@ -11,6 +11,10 @@ Kompressor, Limiter, Gate und die Studio Effekte mit Dynamik (ADR 0066) zeigten 
 * **Schreiben.** Die Kette meldet nach jedem Teilblock die Absenkung ihrer aktiven Plätze, je Platz ein Laden und ein Speichern. Innerhalb eines Aufrufs bleibt der größte Wert. Am Ende von `render` zählt die Engine die Nummer weiter. Das kostet so wenig, dass es immer läuft, auch ohne offenes Fenster. Eine Anforderung wie beim Spektrum (ADR 0050) entfällt.
 * **Null von selbst.** Der Leser nimmt einen Wert nur, wenn er aus einem der letzten Aufrufe stammt und die Wiedergabe läuft. Bypass, entfernter oder getauschter Effekt, schlafende Kette und Stopp melden nichts mehr und zeigen deshalb 0. Der Audio Thread räumt nichts auf.
 * **Anzeige.** Die Shell liest im Takt der Oberfläche nur die Plätze offener Fenster. Der Balken springt sofort auf eine größere Absenkung und fällt mit 120 ms Zeitkonstante zurück. Steht er, zeichnet nichts neu.
+
+## Bänder
+
+Effekte mit mehreren Bändern zeigen mehr als die eine Zahl: je Band die bewegliche Änderung und den Pegel des Detektors in dB, beides über `RackEffect::band_readings` (Vorgabe `None`, höchstens sechs Bänder). Zuerst meldet der Dyn EQ, ohne Änderung am Klang. Die Bank trägt dafür je Platz sechs `AtomicU64`: oben die Nummer des Render Aufrufs, darunter Änderung und Pegel als `i16` in Schritten von 1/256 dB, ein Band steht damit in einem Wort. Je Aufruf zählen die betragsmäßig größte Änderung und der höchste Pegel. Nur Plätze mit Bändern kosten etwas. Die Werte verschwinden wie die Absenkung. Die Oberfläche liest sie mit `EngineLink::insert_bands` in ihrem Takt und nur für offene Fenster, die Mock Engine liefert bewegte Beispielwerte.
 
 ## Folgen
 

@@ -32,9 +32,10 @@ use crate::fx_params::FxKind;
 use crate::fx_values::FxValues;
 use crate::history::InsertState;
 use crate::instrument::{BUILTIN, BUILTIN_NAMES, is_instrument};
-use crate::link::{PitchFrame, SpectrumFrame};
+use crate::link::{BandLevels, PitchFrame, SpectrumFrame};
 use crate::mixer::full::insert_move::SlotOrder;
 use crate::plugin_instances::{PluginInstances, PluginView};
+use crate::popup::band_window::BandWindow;
 use crate::popup::effect_cables::PluginList;
 use crate::popup::effect_fx::{KnobSet, fx_body};
 use crate::popup::effect_logic::{
@@ -81,6 +82,8 @@ pub struct EffectLayer {
     values: FxValues,
     /// Die Regler der Fenster mit eingebautem Effekt.
     knobs: HashMap<Key, KnobSet>,
+    /// Die zuletzt gelesenen Bänder der offenen Fenster (ADR 0067).
+    bands: HashMap<Key, BandLevels>,
     /// Alle Regler statt der einfachen Ansicht, für alle Fenster (ADR 0070).
     advanced: bool,
     /// Die offene Liste "Presets", höchstens eine (ADR 0068).
@@ -169,14 +172,13 @@ impl EffectLayer {
         value
     }
 
-    /// Das oberste offene Fenster mit EQ Kurve, dessen Spektrum die Engine liefern soll.
+    /// Das oberste offene Fenster mit Kurve, dessen Spektrum die Engine liefern soll.
     pub fn spectrum_key(&self) -> Option<Key> {
-        self.windows
-            .keys()
-            .iter()
-            .rev()
-            .copied()
-            .find(|k| self.knobs.get(k).is_some_and(|set| set.plot.is_some()))
+        self.windows.keys().iter().rev().copied().find(|k| {
+            self.knobs
+                .get(k)
+                .is_some_and(|set| set.plot.is_some() || set.bands_shown())
+        })
     }
 
     /// Gibt den offenen Fenstern mit Anzeige der Absenkung den Wert, den `read` für ihren Platz
@@ -187,6 +189,46 @@ impl EffectLayer {
                 meter.update(cx, |m, cx| m.tick(read(key), dt, cx));
             }
         }
+    }
+
+    /// Liest für jedes offene Fenster die Bänder, die `read` für seinen Platz liefert, und gibt
+    /// sie an gezeigte Bandfenster. Diese zeichnen sich nur bei einer Änderung neu.
+    pub fn tick_bands(
+        &mut self,
+        read: impl Fn(Key) -> Option<BandLevels>,
+        cx: &mut Context<Shell>,
+    ) {
+        self.bands.clear();
+        let open = self.windows.keys().iter();
+        self.bands
+            .extend(open.filter_map(|&key| Some((key, read(key)?))));
+        for &key in self.windows.keys() {
+            let set = self.knobs.get(&key).filter(|set| set.bands_shown());
+            if let Some(view) = set.and_then(|set| set.bands.as_ref()) {
+                let levels = self.bands.get(&key).copied();
+                view.update(cx, |v, cx| v.tick(levels, cx));
+            }
+        }
+    }
+
+    /// Das Bandfenster im Fenster `key`, wenn der Effekt eines hat.
+    pub fn band_window(&self, key: Key) -> Option<&Entity<BandWindow>> {
+        self.knobs.get(&key)?.bands.as_ref()
+    }
+
+    /// Wählt im gezeigten Bandfenster `key` das nächste Band, `false` ohne Bandfenster.
+    fn cycle_band(&self, key: Key, back: bool, cx: &mut Context<Shell>) -> bool {
+        let set = self.knobs.get(&key).filter(|set| set.bands_shown());
+        let Some(view) = set.and_then(|set| set.bands.as_ref()) else {
+            return false;
+        };
+        view.update(cx, |v, cx| v.cycle(back, cx));
+        true
+    }
+
+    /// Die Bänder im Fenster `key` vom letzten Takt, `None` ohne offenes Fenster oder Werte.
+    pub fn band_levels(&self, key: Key) -> Option<BandLevels> {
+        self.bands.get(&key).copied()
     }
 
     /// Ob ein Tune Fenster offen ist.
@@ -206,6 +248,12 @@ impl EffectLayer {
     #[cfg(test)]
     pub(crate) fn tune_view(&self, key: Key) -> Option<&Entity<TuneView>> {
         self.knobs.get(&key)?.tune.as_ref()
+    }
+
+    /// Die Farben der Regler im Fenster des Platzes.
+    #[cfg(test)]
+    pub(crate) fn knob_theme(&self, key: Key) -> Option<crate::theme::Theme> {
+        self.knobs.get(&key).map(|set| set.theme())
     }
 
     /// Gibt den offenen Tune Fenstern Messwert und Verzögerung, die `read` für ihren Platz
@@ -254,6 +302,9 @@ impl EffectLayer {
         if let Some(plot) = self.knobs.get(&key).and_then(|set| set.plot.as_ref()) {
             plot.update(cx, |p, cx| p.tick(frame, dt, cx));
         }
+        if let Some(view) = self.band_window(key) {
+            view.update(cx, |v, cx| v.tick_spectrum(frame, dt, cx));
+        }
     }
 
     /// Lässt die Kurve des Fensters `key` das Spektrum vergessen.
@@ -261,9 +312,12 @@ impl EffectLayer {
         if let Some(plot) = self.knobs.get(&key).and_then(|set| set.plot.as_ref()) {
             plot.update(cx, |p, cx| p.clear_spectrum(cx));
         }
+        if let Some(view) = self.band_window(key) {
+            view.update(cx, |v, cx| v.clear_spectrum(cx));
+        }
     }
 
-    /// Ein Regler im Inspektor des Vollbild Mixers hat einen neuen Wert: wie [`Self::set_param`],
+    /// Ein Regler im Vollbild Mixer hat einen neuen Wert: wie [`Self::set_param`],
     /// dazu folgt der Regler eines offenen Fensters, damit beide dasselbe zeigen.
     pub fn set_param_from_inspector(
         &mut self,
@@ -279,7 +333,13 @@ impl EffectLayer {
         self.set_param(key, kind, index, value, cx)
     }
 
-    /// Die Reglerwerte aller Plätze, für den Inspektor.
+    /// Was der Regler zum Engine Index `index` im Fenster `key` zeigt.
+    #[cfg(test)]
+    pub(crate) fn knob_value(&self, key: Key, index: usize, cx: &App) -> Option<f32> {
+        self.knobs.get(&key)?.knob_value(index, cx)
+    }
+
+    /// Die Reglerwerte aller Plätze, für den Vollbild Mixer.
     pub fn values(&self) -> &FxValues {
         &self.values
     }
@@ -791,8 +851,15 @@ fn effect_window(
         Some((set, values)) => {
             let note = set.note.clone().filter(|_| set.simple().is_some());
             let source = set.loudness.as_ref().map(|l| l.read(cx).source());
+            let bands = set.bands_shown().then(|| {
+                let text = "Trennlinien, Bereich und Schwelle ziehen \u{b7} Umschalt: fein \u{b7} \
+                            Doppelklick: Vorgabe \u{b7} Tab: nächstes Band";
+                small(text, &t).into_any_element()
+            });
+            // Die Auswahl des Sidechains geht dem Hinweis zur Bedienung vor.
             let hint = note.map(IntoElement::into_any_element);
             let hint = hint.or_else(|| set.sidechain.as_ref()?.view(&t));
+            let hint = hint.or(bands);
             let hint = hint.or_else(|| Some(small(source?, &t).into_any_element()));
             (fx_body(key, set, values, &t, cx), hint)
         }
@@ -878,6 +945,11 @@ fn effect_window(
         .shadow_lg()
         .text_color(text)
         .on_key_down(cx.listener(move |shell, e: &KeyDownEvent, window, cx| {
+            let back = e.keystroke.modifiers.shift;
+            if e.keystroke.key == "tab" && shell.effects.cycle_band(key, back, cx) {
+                cx.stop_propagation();
+                return;
+            }
             if e.keystroke.key != "escape" {
                 return;
             }

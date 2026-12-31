@@ -69,9 +69,12 @@ fn compact<T>(mut items: Vec<T>, add: Option<T>, max: usize, more: fn(usize) -> 
     if max == 0 {
         return Vec::new();
     }
-    let need = items.len() + usize::from(add.is_some());
-    if need <= max {
+    if items.len() + usize::from(add.is_some()) <= max {
         items.extend(add);
+        return items;
+    }
+    // Passen alle belegten Plätze, fällt nur das "+" weg.
+    if items.len() <= max {
         return items;
     }
     let shown = max - 1;
@@ -94,6 +97,8 @@ pub struct SendRow {
     pub level_db: f32,
     /// Ob der Send stumm ist.
     pub mute: bool,
+    /// Abgriff vor dem Spur Regler.
+    pub pre_fader: bool,
 }
 
 /// Eine Zeile der Send Liste.
@@ -127,6 +132,7 @@ pub fn send_lines(project: &Project, track: &Track, rows: Rows) -> Vec<SendLine>
                     .map_or_else(|| "?".to_string(), |t| t.name.clone()),
                 level_db: s.level_db,
                 mute: s.mute,
+                pre_fader: s.pre_fader,
             }))
         })
         .collect();
@@ -249,6 +255,15 @@ mod tests {
         assert_eq!(rows.len(), 5);
         assert_eq!(rows[3], row(3, "D", false));
         assert_eq!(rows[4], InsertRow::More(2));
+        // Passen alle Plugins, aber kein "+", bleibt keines hinter "+n".
+        let rows = insert_rows(&t, Rows::Compact(6));
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[5], row(5, "F", false));
+        // "+n" zählt alles, was nicht mehr in die Liste passt.
+        assert_eq!(
+            insert_rows(&t, Rows::Compact(2)),
+            vec![row(0, "A", false), InsertRow::More(5)]
+        );
         // Vier Plugins und "+" passen genau.
         let t = track(&list[..4]);
         let rows = insert_rows(&t, Rows::Compact(5));
@@ -309,6 +324,7 @@ mod tests {
                     name: "Room".into(),
                     level_db: -14.0,
                     mute: false,
+                    pre_fader: false,
                 }),
                 SendLine::Add,
             ]
@@ -338,11 +354,13 @@ mod tests {
             t.sends[5].target = Some(room);
         }
         let t = p.track(lead).expect("lead");
-        let compact = send_lines(&p, t, Rows::Compact(3));
-        assert_eq!(compact.len(), 3);
+        let compact = send_lines(&p, t, Rows::Compact(2));
+        assert_eq!(compact.len(), 2);
         assert!(matches!(&compact[0], SendLine::Send(r) if r.slot == 0 && r.name == "Delay"));
-        assert!(matches!(&compact[1], SendLine::Send(r) if r.slot == 2));
-        assert_eq!(compact[2], SendLine::More(1));
+        assert_eq!(compact[1], SendLine::More(2));
+        // Alle drei Sends passen, nur das "+" nicht.
+        let three = send_lines(&p, t, Rows::Compact(3));
+        assert!(matches!(&three[2], SendLine::Send(r) if r.slot == 5));
         let all = send_lines(&p, t, Rows::All);
         assert_eq!(all.len(), 4);
         assert_eq!(all[3], SendLine::Add);

@@ -251,7 +251,7 @@ fn owner_name(project: &Project, owner: FxOwner) -> String {
     }
 }
 
-fn only_midi(slot: &Slot) -> String {
+pub(crate) fn only_midi(slot: &Slot) -> String {
     format!(
         "{} ist ein Instrument und geht nur auf eine MIDI Spur",
         name(slot)
@@ -338,6 +338,7 @@ impl Render for SlotTip {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.1;
         div()
+            .debug_selector(|| "slot-tip".into())
             .flex()
             .flex_col()
             .px(px(6.0))

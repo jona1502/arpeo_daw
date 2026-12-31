@@ -3,6 +3,7 @@
 
 pub mod assets;
 pub mod audio_settings;
+pub mod band_view;
 pub mod beat;
 pub mod bottom_panel;
 pub mod bpm_ask;
@@ -38,6 +39,7 @@ pub mod keys_piano;
 pub mod layer;
 pub mod layout;
 pub mod link;
+pub mod listen;
 pub mod live_route;
 pub mod loudness;
 pub mod master_loudness;
