@@ -1177,6 +1177,13 @@ impl Shell {
                 SongEvent::Seek(tick) => shell.seek(*tick, cx),
                 SongEvent::TrackView(view) => shell.prefs.set_track_view(*view),
                 SongEvent::FreezeRequest(track) => shell.begin_freeze(*track, cx),
+                SongEvent::BounceRequest { track, clips } => {
+                    shell.begin_bounce(*track, clips, cx);
+                }
+                SongEvent::Bounced(edit) => {
+                    shell.state.record((**edit).clone());
+                    shell.publish_song(Instant::now(), cx);
+                }
                 SongEvent::ToggleMonitor(track) => shell.toggle_monitor(*track, cx),
             }
             // Ein neuer Edit kann Redo Schritte oder alte Schritte aus der Historie werfen und
@@ -1189,6 +1196,7 @@ impl Shell {
                     | SongEvent::Manage(_)
                     | SongEvent::ClipEdit(_)
                     | SongEvent::ClipGroupEdit(_)
+                    | SongEvent::Bounced(_)
                     | SongEvent::CompEdit(_)
             ) {
                 let mut used = shell.state.history().referenced_assets();
@@ -1656,9 +1664,9 @@ impl Shell {
             .update(cx, |page, _| page.set_track_freezer(freezer));
     }
 
-    /// Menü "Spur einfrieren": sammelt die Reglerwerte der Inserts der Spur (sie leben in der
-    /// Oberfläche, nicht im Modell) und startet das Rendern in der Song Seite.
-    fn begin_freeze(&mut self, track: TrackId, cx: &mut Context<Self>) {
+    /// Die Reglerwerte der belegten Insert Plätze der Spur. Sie leben in der Oberfläche, nicht
+    /// im Modell.
+    fn slot_values(&self, track: TrackId, cx: &App) -> Vec<SlotValues> {
         let mut params = Vec::new();
         if let Some(t) = self.song_page.read(cx).project().track(track) {
             for (slot, s) in t.inserts.iter().enumerate() {
@@ -1674,10 +1682,36 @@ impl Shell {
                 }
             }
         }
+        params
+    }
+
+    /// Menü "Spur einfrieren": sammelt die Reglerwerte der Inserts der Spur und startet das
+    /// Rendern in der Song Seite.
+    fn begin_freeze(&mut self, track: TrackId, cx: &mut Context<Self>) {
+        let params = self.slot_values(track, cx);
         self.sync_leads(cx);
         let bpm = self.state.transport.bpm;
         self.song_page
             .update(cx, |page, cx| page.start_freeze(track, params, bpm, cx));
+    }
+
+    /// "In neue Spur rendern": wie [`Shell::begin_freeze`].
+    fn begin_bounce(&mut self, track: TrackId, clips: &[ClipId], cx: &mut Context<Self>) {
+        let params = self.slot_values(track, cx);
+        self.sync_leads(cx);
+        let bpm = self.state.transport.bpm;
+        self.song_page.update(cx, |page, cx| {
+            page.start_bounce(track, clips, params, bpm, cx);
+        });
+    }
+
+    /// Meldet der Song Seite die Reglerwerte, die in einem laufenden Render stecken.
+    fn watch_bounce(&mut self, cx: &mut Context<Self>) {
+        if let Some(track) = self.song_page.read(cx).bounce_watch() {
+            let now = self.slot_values(track, cx);
+            self.song_page
+                .update(cx, |page, _| page.note_bounce_params(&now));
+        }
     }
 
     /// Reicht den Speicher für Einstellungen der Oberfläche an die Shell weiter (siehe
@@ -1875,6 +1909,7 @@ impl Shell {
         // Eine eingefrorene Spur gilt nur bei dem Tempo, bei dem sie entstand.
         self.song_page
             .update(cx, |page, cx| page.set_tempo(bpm, cx));
+        self.watch_bounce(cx);
         let key = self.song_key(cx);
         let page = self.song_page.read(cx);
         // Der Tausch des Plans beendet alle Stimmen, eine angehörte Note klingt erst aus.

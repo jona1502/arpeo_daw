@@ -1,5 +1,5 @@
-//! Rendern auf der Song Seite (ADR 0085): "Clips verbinden" im Hintergrund, mit Fortschritt und
-//! Abbrechen. Die Rechnung steht in [`crate::song::bounce`].
+//! Rendern auf der Song Seite (ADR 0085): "Clips verbinden" und "In neue Spur rendern" im
+//! Hintergrund, mit Fortschritt und Abbrechen. Die Rechnung steht in [`crate::song::bounce`].
 //!
 //! Es läuft höchstens ein Render. Ändert sich, was er ersetzt, wird seine Datei verworfen, nie
 //! etwas überschrieben.
@@ -8,14 +8,18 @@ use std::time::Duration;
 
 use super::*;
 use crate::design::{CHIP_RADIUS, FONT_LABEL};
-use crate::song::bounce::{JoinPlan, RenderJoin, plan_join, render_project};
-use crate::song::freeze::{BounceRequest, FreezeProgress, FreezeRequest, FrozenFile};
+use crate::song::bounce::{JoinPlan, RenderJoin, bounced_track, plan_join, render_project};
+use crate::song::freeze::{
+    BounceRequest, FreezeProgress, FreezeRequest, FrozenFile, SlotValues, freeze_blocker,
+};
 use crate::song::import::{AssetInfo, AudioInfo, name_from_path, probe_files};
 use crate::timeline::edit::placement_of;
 use crate::timeline::group::GroupClipEdit;
 
 /// Wie oft der Hintergrund Task den Fortschritt neu zeichnet.
 const PROGRESS_POLL: Duration = Duration::from_millis(250);
+/// Meldung, wenn sich währenddessen etwas geändert hat.
+const CHANGED: &str = "Während des Renderns geändert, Ergebnis verworfen";
 /// Längster Teil des Spurnamens im Dateinamen.
 const NAME_CHARS: usize = 40;
 
@@ -27,6 +31,10 @@ pub(super) struct BounceJob {
     title: &'static str,
     /// Unterscheidet ihn von späteren.
     serial: u64,
+    /// Die Reglerwerte der Inserts, die in die Datei gehen.
+    watch: Option<(TrackId, Vec<SlotValues>)>,
+    /// Ein Regler wurde währenddessen bewegt.
+    stale: bool,
 }
 
 /// Dateiname der gerenderten Datei: `<Spur>-<Art>-<eindeutig>.wav`.
@@ -57,6 +65,143 @@ impl SongPage {
             job.progress.cancel();
             cx.notify();
         }
+    }
+
+    /// Die Spur, deren Reglerwerte im laufenden Render stecken.
+    pub(crate) fn bounce_watch(&self) -> Option<TrackId> {
+        self.bounce
+            .as_ref()?
+            .watch
+            .as_ref()
+            .map(|(track, _)| *track)
+    }
+
+    /// Die Reglerwerte dieser Spur, wie sie jetzt stehen. Weichen sie ab, wird die Datei
+    /// verworfen.
+    pub(crate) fn note_bounce_params(&mut self, now: &[SlotValues]) {
+        if let Some(job) = &mut self.bounce
+            && let Some((_, used)) = &job.watch
+            && used.as_slice() != now
+        {
+            job.stale = true;
+        }
+    }
+
+    /// Die Spur, deren Clips gemeint sind.
+    fn track_of(&self, clips: &[ClipId]) -> Option<TrackId> {
+        let mut tracks = clips
+            .iter()
+            .filter_map(|id| placement_of(&self.project, *id))
+            .map(|p| p.track);
+        let first = tracks.next()?;
+        tracks.all(|t| t == first).then_some(first)
+    }
+
+    /// Warum die Clips `clips` der Spur sich nicht rendern lassen.
+    fn bounce_blocker(&self, track: TrackId, clips: &[ClipId]) -> Option<String> {
+        if self.bounce.is_some() {
+            return Some("Es wird schon gerendert".to_owned());
+        }
+        let project = render_project(&self.project, track, clips, false);
+        let assets = self.assets.borrow();
+        freeze_blocker(&project, track, |a| assets.get(a).is_some()).map(|why| {
+            why.replace("einfrieren", "rendern")
+                .replace("einfrierbar", "renderbar")
+        })
+    }
+
+    /// Menü "In neue Spur rendern" für Clips: prüft, ob es geht, und fragt die Shell nach den
+    /// Reglerwerten der Inserts (`SongEvent::BounceRequest`).
+    pub(super) fn request_bounce(&mut self, clips: &[ClipId], cx: &mut Context<Self>) {
+        let why = match self.track_of(clips) {
+            None => Some("Nur Clips einer Spur".to_owned()),
+            Some(track) => match self.bounce_blocker(track, clips) {
+                None => {
+                    cx.emit(SongEvent::BounceRequest {
+                        track,
+                        clips: clips.to_vec(),
+                    });
+                    None
+                }
+                why => why,
+            },
+        };
+        if let Some(why) = why {
+            cx.emit(SongEvent::Status(format!("Rendern nicht möglich: {why}")));
+        }
+    }
+
+    /// Dasselbe für alle Clips der Spur (Menü des Spurkopfs).
+    pub fn request_bounce_track(&mut self, track: TrackId, cx: &mut Context<Self>) {
+        let clips: Vec<ClipId> = self
+            .project
+            .track(track)
+            .map_or_else(Vec::new, |t| t.clips.iter().map(|c| c.id).collect());
+        if clips.is_empty() {
+            cx.emit(SongEvent::Status(
+                "Rendern nicht möglich: Spur ohne Clips".to_owned(),
+            ));
+            return;
+        }
+        self.request_bounce(&clips, cx);
+    }
+
+    /// Rendert die Clips mit den Effekten der Spur. `params` sind die Reglerwerte der Inserts,
+    /// `bpm` das Tempo der Transportleiste.
+    pub fn start_bounce(
+        &mut self,
+        track: TrackId,
+        clips: &[ClipId],
+        params: Vec<SlotValues>,
+        bpm: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(why) = self.bounce_blocker(track, clips) {
+            cx.emit(SongEvent::Status(format!("Rendern nicht möglich: {why}")));
+            return;
+        }
+        self.tempo_bpm = bpm;
+        let project = render_project(&self.project, track, clips, false);
+        let Some(from) = project
+            .track(track)
+            .and_then(|t| t.clips.iter().map(|c| c.start).min())
+        else {
+            return;
+        };
+        // Alles, was in die Datei geht, ohne die Regler des Mixers.
+        let Some(hash) = self.frozen.hash_of(&self.project, track) else {
+            return;
+        };
+        let tempo = self.project.tempo_map.clone();
+        let request =
+            self.bounce_request(&project, track, "gerendert", (from, true), params.clone());
+        self.run_bounce(
+            "Spur wird gerendert",
+            request,
+            Some((track, params)),
+            move |page, file, info, cx| {
+                if page.frozen.hash_of(&page.project, track) != Some(hash)
+                    || page.project.tempo_map != tempo
+                {
+                    return Err(CHANGED.to_owned());
+                }
+                let seconds = info.duration_seconds;
+                let start = page.project.tempo_map.tick_to_seconds(from);
+                let end = page.project.tempo_map.seconds_to_tick(start + seconds);
+                let length = Tick(end.0.saturating_sub(from.0).max(1));
+                let asset = page.register_rendered(file, info, length);
+                let color = next_free_color(&page.project, &page.theme.track_palette);
+                let edit = bounced_track(&mut page.project, track, color, asset, (from, length))
+                    .ok_or("Spur nicht gefunden")?;
+                edit.apply_project(&mut page.project);
+                let name = edit.track.name.clone();
+                page.track_sel = Some(edit.track.id);
+                cx.emit(SongEvent::Bounced(Box::new(edit)));
+                page.project_edited(cx);
+                Ok(format!("{name} angelegt, das Original ist stumm"))
+            },
+            cx,
+        );
     }
 
     /// Vergisst den laufenden Render ohne Meldung (anderes Projekt).
@@ -125,6 +270,7 @@ impl SongPage {
         self.run_bounce(
             "Clips werden verbunden",
             request,
+            None,
             move |page, file, info, cx| {
                 // Die Clips müssen noch sein, was gerendert wurde.
                 let now: Vec<_> = render
@@ -136,7 +282,7 @@ impl SongPage {
                     })
                     .collect();
                 if now.len() != render.clips.len() || page.project.tempo_map != tempo {
-                    return Err("Während des Renderns geändert, Ergebnis verworfen".to_owned());
+                    return Err(CHANGED.to_owned());
                 }
                 let length = Tick(render.until.0.saturating_sub(render.from.0));
                 let asset = page.register_rendered(file, info, length);
@@ -204,6 +350,7 @@ impl SongPage {
         &mut self,
         title: &'static str,
         request: BounceRequest,
+        watch: Option<(TrackId, Vec<SlotValues>)>,
         done: impl FnOnce(
             &mut Self,
             FrozenFile,
@@ -224,6 +371,8 @@ impl SongPage {
             progress: progress.clone(),
             title,
             serial,
+            watch,
+            stale: false,
         });
         cx.emit(SongEvent::Status(format!("{title}…")));
         cx.notify();
@@ -280,6 +429,10 @@ impl SongPage {
                     Ok((file, None)) => {
                         discard(file.path, cx);
                         "Rendern fehlgeschlagen: Datei nicht lesbar".to_owned()
+                    }
+                    Ok((file, _)) if job.stale => {
+                        discard(file.path, cx);
+                        CHANGED.to_owned()
                     }
                     Ok((file, Some(info))) => {
                         let path = file.path.clone();

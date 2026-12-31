@@ -4,11 +4,18 @@
 //! MIDI Clips werden ein Clip mit allen hörbaren Noten, Lücken bleiben. Audio Clips, die nur
 //! zerschnittene Teile eines Clips sind, werden ohne Rendern wieder einer. Alles andere rendert
 //! die app trocken (vor Inserts und Fader) in eine neue Datei, siehe [`RenderJoin`].
+//!
+//! "In neue Spur rendern" legt die Datei mit den Effekten auf eine neue Spur darunter und
+//! schaltet das Original stumm, siehe [`BounceTrackEdit`].
+
+use std::collections::BTreeSet;
 
 use rustdaw_model::{
-    AssetId, Clip, ClipContent, ClipId, Fades, Note, Project, Slot, Tick, TrackId,
+    AssetId, AutoMode, AutoTarget, Clip, ClipContent, ClipId, Fades, LaneId, Note, Project, Rgb,
+    Slot, Tick, Track, TrackId, TrackKind,
 };
 
+use crate::history::{Commands, Edit};
 use crate::song::import::AssetTable;
 use crate::timeline::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
 use crate::timeline::group::GroupClipEdit;
@@ -257,6 +264,135 @@ pub fn render_project(project: &Project, track: TrackId, ids: &[ClipId], dry: bo
         }
     }
     sub
+}
+
+/// Zusatz am Namen der neuen Spur.
+pub const BOUNCE_SUFFIX: &str = " (gerendert)";
+
+/// Neue Spur mit der gerenderten Datei direkt unter dem Original, das stumm wird. Ein Schritt.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BounceTrackEdit {
+    /// Platz der neuen Spur in `Project::tracks`.
+    pub index: usize,
+    /// Die neue Spur.
+    pub track: Track,
+    /// Das Original.
+    pub source: TrackId,
+    /// Ob das Original schon stumm war.
+    pub was_muted: bool,
+    /// Die Mute Automation des Originals mit ihrem Modus. Sie ginge vor dem Stummschalten und
+    /// ist deshalb aus, die neue Spur hat ihre Kopie.
+    pub mute_lanes: Vec<(LaneId, AutoMode)>,
+}
+
+impl BounceTrackEdit {
+    fn set_source(&self, project: &mut Project, muted: bool, off: bool) {
+        let Some(source) = project.track_mut(self.source) else {
+            return;
+        };
+        source.mute = muted;
+        for (id, mode) in &self.mute_lanes {
+            if let Some(lane) = source.lanes.iter_mut().find(|l| l.id == *id) {
+                lane.mode = if off { AutoMode::Off } else { *mode };
+            }
+        }
+    }
+}
+
+impl Edit for BounceTrackEdit {
+    fn approx_bytes(&self) -> usize {
+        std::mem::size_of_val(self) + crate::history_size::track_heap(&self.track)
+    }
+
+    fn assets(&self, out: &mut BTreeSet<AssetId>) {
+        crate::song::import::track_assets(&self.track, out);
+    }
+
+    fn apply(&self, _out: &mut Commands) {}
+
+    fn revert(&self, _out: &mut Commands) {}
+
+    fn apply_project(&self, project: &mut Project) {
+        if project.track(self.track.id).is_none() {
+            let at = self.index.min(project.tracks.len());
+            project.tracks.insert(at, self.track.clone());
+        }
+        self.set_source(project, true, true);
+    }
+
+    fn revert_project(&self, project: &mut Project) {
+        project.tracks.retain(|t| t.id != self.track.id);
+        self.set_source(project, self.was_muted, false);
+    }
+
+    fn label(&self) -> String {
+        let name = &self.track.name;
+        let original = name.strip_suffix(BOUNCE_SUFFIX).unwrap_or(name);
+        format!("Spur {original} in neue Spur rendern")
+    }
+}
+
+/// Der Edit für die gerenderte Datei `asset` der Spur `source`, ab `from` über `length` Ticks.
+/// Die neue Spur übernimmt Fader, Pan, Solo, Ausgang, Sends und die Automation davon. Die
+/// Inserts stecken in der Datei. `None` ohne die Spur.
+pub fn bounced_track(
+    project: &mut Project,
+    source: TrackId,
+    color: Rgb,
+    asset: AssetId,
+    (from, length): (Tick, Tick),
+) -> Option<BounceTrackEdit> {
+    let index = project.tracks.iter().position(|t| t.id == source)?;
+    let old = project.tracks.get(index)?.clone();
+    let id = project.next_track_id();
+    let name = format!("{}{BOUNCE_SUFFIX}", old.name);
+    let mut track = Track::new(id, name.as_str(), color, TrackKind::Audio);
+    track.volume_db = old.volume_db;
+    track.pan = old.pan;
+    track.solo = old.solo;
+    track.output = old.output;
+    track.sends = old.sends;
+    for lane in &old.lanes {
+        let target = match lane.target {
+            AutoTarget::TrackVolume(_) => AutoTarget::TrackVolume(id),
+            AutoTarget::TrackPan(_) => AutoTarget::TrackPan(id),
+            AutoTarget::TrackMute(_) => AutoTarget::TrackMute(id),
+            AutoTarget::Send { slot, .. } => AutoTarget::Send { track: id, slot },
+            _ => continue,
+        };
+        let mut copy = lane.clone();
+        copy.id = project.next_lane_id();
+        copy.target = target;
+        track.lanes.push(copy);
+    }
+    track.clips.push(Clip {
+        id: project.next_clip_id(),
+        start: from,
+        length,
+        offset: Tick::ZERO,
+        name,
+        color: None,
+        content: ClipContent::Audio {
+            asset,
+            gain_db: 0.0,
+            fades: Fades::NONE,
+            warp: None,
+        },
+        comp_of: None,
+    });
+    let mute_lanes = old
+        .lanes
+        .iter()
+        .filter(|l| matches!(l.target, AutoTarget::TrackMute(_)))
+        .map(|l| (l.id, l.mode))
+        .collect();
+    Some(BounceTrackEdit {
+        index: index.saturating_add(1),
+        track,
+        source,
+        was_muted: old.mute,
+        mute_lanes,
+    })
 }
 
 #[cfg(test)]
