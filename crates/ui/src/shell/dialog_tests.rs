@@ -1,6 +1,12 @@
 //! Solange eine Rückfrage offen ist, erreicht nichts die App dahinter.
 
-use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{
+    Modifiers, MouseButton, PromptButton, PromptLevel, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point, px,
+};
 use rustdaw_model::TrackKind;
 
 use super::beat_timeline_tests::{
@@ -8,7 +14,7 @@ use super::beat_timeline_tests::{
 };
 use super::*;
 use crate::commands::TRACK_ADD_AUDIO;
-use crate::layout_tests::bounds;
+use crate::layout_tests::{assert_inside, bounds, window};
 use crate::link::RecordingLink;
 use crate::mock::demo_rows;
 
@@ -102,4 +108,109 @@ fn the_space_bar_does_not_start_playback_behind_a_dialog(cx: &mut TestAppContext
     cx.simulate_keystrokes("space");
     cx.run_until_parked();
     assert!(!link.sent().contains(&rustdaw_protocol::Command::Play));
+}
+
+/// Die Antwort einer Rückfrage, `None` solange sie offen ist.
+type Answer = Rc<Cell<Option<usize>>>;
+
+/// Zeigt eine Rückfrage direkt.
+fn ask(cx: &mut VisualTestContext, detail: &str, buttons: &[PromptButton]) -> Answer {
+    let got = Answer::default();
+    let seen = got.clone();
+    cx.update(|window, cx| {
+        let answer = window.prompt(PromptLevel::Warning, "Frage", Some(detail), buttons, cx);
+        cx.spawn(async move |_| seen.set(answer.await.ok()))
+            .detach();
+    });
+    cx.run_until_parked();
+    assert!(is_open(cx));
+    got
+}
+
+/// Die Antwort auf `keys`.
+fn press(cx: &mut TestAppContext, buttons: &[PromptButton], keys: &str) -> Option<usize> {
+    install(cx);
+    let (_shell, cx) = open_demo(cx);
+    let answer = ask(cx, "Einzelheiten", buttons);
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+    answer.get()
+}
+
+fn save_question() -> [PromptButton; 3] {
+    [
+        PromptButton::ok("Speichern"),
+        PromptButton::new("Verwerfen"),
+        PromptButton::cancel("Abbrechen"),
+    ]
+}
+
+#[gpui::test]
+fn enter_takes_the_primary_action_and_escape_cancels(cx: &mut TestAppContext) {
+    assert_eq!(press(cx, &save_question(), "enter"), Some(0));
+    assert_eq!(press(cx, &save_question(), "escape"), Some(2));
+    assert_eq!(
+        press(cx, &save_question(), "space"),
+        None,
+        "Leertaste tut nichts"
+    );
+}
+
+#[gpui::test]
+fn tab_moves_the_focus_between_the_buttons(cx: &mut TestAppContext) {
+    // Reihenfolge im Dialog: Verwerfen, Abbrechen, Speichern.
+    assert_eq!(press(cx, &save_question(), "tab enter"), Some(1));
+    assert_eq!(press(cx, &save_question(), "tab tab enter"), Some(2));
+    assert_eq!(press(cx, &save_question(), "shift-tab enter"), Some(2));
+    assert_eq!(press(cx, &save_question(), "tab tab tab enter"), Some(0));
+}
+
+#[gpui::test]
+fn escape_never_discards(cx: &mut TestAppContext) {
+    let no_cancel = [
+        PromptButton::ok("Wiederherstellen"),
+        PromptButton::new("Verwerfen"),
+    ];
+    assert_eq!(press(cx, &no_cancel, "escape"), Some(usize::MAX));
+    assert_eq!(press(cx, &[PromptButton::ok("OK")], "escape"), Some(0));
+    let overwrite = [
+        PromptButton::new("Überschreiben"),
+        PromptButton::cancel("Abbrechen"),
+    ];
+    assert_eq!(press(cx, &overwrite, "enter"), Some(0));
+    assert_eq!(press(cx, &overwrite, "escape"), Some(1));
+}
+
+#[gpui::test]
+fn the_focused_button_is_marked(cx: &mut TestAppContext) {
+    install(cx);
+    let (_shell, cx) = open_demo(cx);
+    let _answer = ask(cx, "", &save_question());
+    let ring = |cx: &mut VisualTestContext| bounds(cx, "dialog-focus");
+    assert!(ring(cx).contains(&bounds(cx, "dialog-button-0").center()));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(ring(cx).contains(&bounds(cx, "dialog-button-1").center()));
+}
+
+#[gpui::test]
+fn a_long_list_scrolls_and_keeps_the_buttons_in_the_window(cx: &mut TestAppContext) {
+    install(cx);
+    let (_shell, cx) = open_demo(cx);
+    cx.simulate_resize(gpui::size(px(1240.0), px(600.0)));
+    let lines: Vec<String> = (0..200).map(|n| format!("/musik/take-{n}.wav")).collect();
+    let _answer = ask(cx, &lines.join("\n"), &[PromptButton::ok("OK")]);
+    let screen = window(cx);
+    let card = bounds(cx, "dialog-card");
+    assert_inside(cx, "dialog-card", screen);
+    assert_inside(cx, "dialog-button-0", card);
+    let first = bounds(cx, "dialog-text").origin.y;
+    let position = bounds(cx, "dialog-detail").center();
+    cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-100.0))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx, "dialog-text").origin.y < first, "gescrollt");
 }
