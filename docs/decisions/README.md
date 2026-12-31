@@ -87,6 +87,7 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0080 | Clip Felder: Stumm, Schleife, Rückwärts, Transpose, Warp Marker, Blendenformen, Clip Automation | [0080-clip-felder.md](0080-clip-felder.md) |
 | 0082 | Eingang je Spur: mehrere Eingänge zugleich aufnehmen | [0082-eingang-je-spur.md](0082-eingang-je-spur.md) |
 | 0086 | Große Spurzeile als Standardansicht der Song Seite | [0086-grosse-spurzeile.md](0086-grosse-spurzeile.md) |
+| 0087 | Clip Schleife und Stumm: Bedienung und Klang | [0087-clip-schleife-und-stumm.md](0087-clip-schleife-und-stumm.md) |
 
 ## Vorlage
 
