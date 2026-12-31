@@ -1169,6 +1169,7 @@ impl Shell {
         let song_page = cx.new(|cx| SongPage::new(theme, cx));
         let song_edits = cx.subscribe(&song_page, |shell, _page, event: &SongEvent, cx| {
             match event {
+                SongEvent::RowHeights => shell.store_row_heights(cx),
                 SongEvent::Edit(edit) => {
                     shell.rec_flag(edit, cx);
                     shell.state.record(edit.clone());

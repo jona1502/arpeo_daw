@@ -5,7 +5,8 @@
 //! das Trait mit einer Datei um, so wie `AudioProbe` beim Audio Import.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use crate::bpm_ask::BpmAnswer;
 use crate::mixer::full::chain_layout::DEFAULT_H;
@@ -29,6 +30,10 @@ pub trait Preferences {
     fn recent_projects(&self) -> Vec<PathBuf>;
     /// Merkt die zuletzt benutzten Projektdateien, ersetzt die bisherigen.
     fn set_recent_projects(&self, projects: &[PathBuf]);
+    /// Die gezogenen Zeilenhöhen zur Projektdatei (ADR 0094), leer ohne eigene.
+    fn row_heights(&self, project: &Path) -> String;
+    /// Merkt die Zeilenhöhen zur Projektdatei, leer vergisst sie.
+    fn set_row_heights(&self, project: &Path, heights: &str);
     /// Eigene Plugin Ordner in ihrer Reihenfolge, ohne Angabe keine. Sie werden nach den
     /// Standardordnern nach Plugins durchsucht.
     fn plugin_dirs(&self) -> Vec<PathBuf>;
@@ -119,11 +124,13 @@ pub struct MemoryPreferences {
     audio_log: Cell<u32>,
     advanced_effects: Cell<bool>,
     note_audition: Cell<bool>,
+    row_heights: RefCell<HashMap<PathBuf, String>>,
 }
 
 impl Default for MemoryPreferences {
     fn default() -> Self {
         Self {
+            row_heights: RefCell::default(),
             bpm: Cell::new(None),
             favorites: RefCell::new(Vec::new()),
             recent: RefCell::new(Vec::new()),
@@ -218,6 +225,20 @@ impl Preferences for MemoryPreferences {
 
     fn set_auto_crossfade(&self, on: bool) {
         self.crossfade.set(on);
+    }
+
+    fn row_heights(&self, project: &Path) -> String {
+        let heights = self.row_heights.borrow();
+        heights.get(project).cloned().unwrap_or_default()
+    }
+
+    fn set_row_heights(&self, project: &Path, heights: &str) {
+        let mut all = self.row_heights.borrow_mut();
+        if heights.is_empty() {
+            all.remove(project);
+        } else {
+            all.insert(project.to_path_buf(), heights.to_owned());
+        }
     }
 
     fn default_grid(&self) -> Snap {

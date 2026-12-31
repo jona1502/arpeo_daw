@@ -100,6 +100,13 @@ use crate::timeline::chordtrack::{KEY_FLAG_W, KEY_STRIP_H};
 
 /// Abstand der Wellenform vom oberen und unteren Clip Rand in Pixel.
 const WAVE_PAD: f32 = 5.0;
+/// Niedrige Clips halten höchstens diesen Anteil ihrer Höhe als Rand frei.
+const SMALL_PAD: f32 = 0.15;
+
+/// Rand über und unter der Wellenform.
+fn wave_pad(rect: Rect) -> f32 {
+    WAVE_PAD.min(rect.h * SMALL_PAD)
+}
 /// Abstand der Notenstriche vom oberen und unteren Clip Rand in Pixel.
 const NOTE_PAD: f32 = 7.0;
 
@@ -578,7 +585,7 @@ fn paint_live_clip(
         LIVE_COLUMN_PX,
     );
     let cy = rect.y + rect.h / 2.0;
-    let amp = (rect.h / 2.0 - WAVE_PAD).max(1.0);
+    let amp = (rect.h / 2.0 - wave_pad(rect)).max(1.0);
     for (part, alpha) in parts {
         let bounds = frame.bounds(part);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -1124,7 +1131,7 @@ fn range_shape(
         return WaveShape::new(None, Vec::new(), 0);
     }
     let cy = rect.y + rect.h / 2.0;
-    let amp = (rect.h / 2.0 - WAVE_PAD).max(1.0);
+    let amp = (rect.h / 2.0 - wave_pad(rect)).max(1.0);
     let x_of = |i: usize| grid.x + (i as f32 + 0.5) * COLUMN_PX;
     // Oberer und unterer Rand je Spalte, mindestens ein Pixel dick, damit Stille sichtbar bleibt.
     let edges: Vec<(f32, f32, bool)> = ranges
@@ -1166,7 +1173,7 @@ fn coarse_shape(peaks: &[f32], rect: Rect, linear: f32, view_w: f32, frame: &Fra
     };
     let col_w = rect.w / peaks.len() as f32;
     let cy = rect.y + rect.h / 2.0;
-    let amp = (rect.h / 2.0 - WAVE_PAD).max(1.0);
+    let amp = (rect.h / 2.0 - wave_pad(rect)).max(1.0);
     let x_of = |i: usize| rect.x + (i as f32 + 0.5) * col_w;
     // Die Hüllkurve wächst mit dem Clip Gain und stößt am Clip Rand an.
     let half = |p: f32| (scale_peak(p, linear).0 * amp).max(0.5);
@@ -1227,8 +1234,9 @@ fn paint_notes(
         return;
     }
     let ppt = viewport.px_per_tick();
-    let top = rect.y + NOTE_PAD;
-    let span = (rect.h - 2.0 * NOTE_PAD - NOTE_H).max(0.0);
+    let pad = NOTE_PAD.min(rect.h * SMALL_PAD);
+    let top = rect.y + pad;
+    let span = (rect.h - 2.0 * pad - NOTE_H).max(0.0);
     let view_w = viewport.width_px() as f32;
     for n in notes {
         let x = rect.x + (n.start.0 as f64 * ppt) as f32;

@@ -30,12 +30,13 @@ use crate::song::latency;
 use crate::song::master_row::{self, MASTER_LABEL};
 use crate::song::master_row_view::{self, MasterState};
 use crate::song::row_meter::{LevelBars, MeterViews, head_meter_h};
+use crate::song::row_size::{HeadTier, head_tier, io_parts, slot_below, slot_view};
 use crate::song::row_view::{mode_of, view_label};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::can_have_sends;
 use crate::song::slot_widgets;
 use crate::song::track_layout::ColumnWidths;
-use crate::song::track_list::{self, SlotWindow, VISIBLE_SLOTS};
+use crate::song::track_list::{self, SlotWindow};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_volume_view;
 use crate::theme::Theme;
@@ -67,10 +68,21 @@ const SLOT_GAP: f32 = 3.0;
 /// Innenabstände einer Spalte.
 const CELL_PAD_X: f32 = 5.0;
 const CELL_PAD_Y: f32 = 6.0;
+const CELL_PAD_Y_LOW: f32 = 2.0;
 /// Breite des Buchstabens eines Platzes.
 const LETTER_W: f32 = 8.0;
 /// Abstand des Eingangspegels vom unteren Rand der Zeile.
 const INPUT_METER_GAP: f32 = 1.0;
+/// Breite der Knöpfe und Abstand im Spurkopf einer ganz niedrigen Zeile.
+const COMPACT_BUTTON_W: f32 = 22.0;
+const COMPACT_GAP: f32 = 2.0;
+/// So viel freien Platz braucht der Eingangspegel unter dem Inhalt.
+const METER_ROOM: f32 = 6.0;
+/// Ab dieser Höhe zeigt die Master Zeile den Ausgang und darunter Vol.
+const MASTER_OUTPUT_H: f32 = 48.0;
+const MASTER_VOLUME_H: f32 = 60.0;
+/// Kennung der Master Zeile, wo eine Spur erwartet wird: keine Spur trägt sie.
+const MASTER_OWNER: TrackId = TrackId(u32::MAX);
 /// Höhe einer Zeile Vol oder Pan.
 const VALUE_H: f32 = 18.0;
 /// Deckkraft des Grunds eines freien Platzes.
@@ -80,6 +92,7 @@ const FROZEN_ROW_TINT: f32 = 0.10;
 const FROZEN_CHIP_OPACITY: f32 = 0.4;
 
 /// Was die großen Zeilen über die niedrigen hinaus brauchen.
+#[derive(Clone, Copy)]
 pub struct BigUi<'a> {
     /// Die Pegel.
     pub views: &'a MeterViews,
@@ -87,8 +100,10 @@ pub struct BigUi<'a> {
     pub typing: Option<(Option<TrackId>, ValueField, &'a str, &'a FocusHandle)>,
     /// Der Wert, an dem gerade gezogen wird.
     pub dragging: Option<(Option<TrackId>, ValueField)>,
-    /// Höhe jeder großen Zeile, mit "A-J" höher.
+    /// Höhe dieser Zeile: mit "A-J" höher, oder frei gezogen.
     pub row_h: f32,
+    /// Ob die Höhe frei gezogen ist (ADR 0094): dann richten sich die Plätze nach ihr.
+    pub custom: bool,
 }
 
 impl BigUi<'_> {
@@ -96,15 +111,6 @@ impl BigUi<'_> {
     /// Platz unten frei und bleibt so oben.
     fn extra(&self) -> f32 {
         (self.row_h - TRACK_BIG_ROW_H).max(0.0)
-    }
-
-    /// Freier Platz unter den Plätzen von `window`: zehn füllen die Zeile.
-    fn slot_space(&self, window: SlotWindow) -> f32 {
-        if window.range().len() > VISIBLE_SLOTS {
-            0.0
-        } else {
-            self.extra()
-        }
     }
 }
 
@@ -355,12 +361,17 @@ fn head(
                 page.open_menu(id, event.position, cx);
             }),
         );
+    let tier = head_tier(big.row_h);
+    if tier == HeadTier::Row {
+        return compact_head(track, t, ui, big, cx);
+    }
     let dragging = ui.volume_drag == Some(id);
     let name_row = div()
         .flex()
         .flex_none()
         .items_center()
         .h(px(NAME_H))
+        .line_height(px(NAME_H))
         .child(track_list::chevron(id, false, t, cx))
         .child(track_manage_view::name(track, ui, t, cx))
         .when(dragging || ui.volume_hover == Some(id), |d| {
@@ -411,24 +422,94 @@ fn head(
     let bounds = ui.volume_bounds.cloned().unwrap_or_default();
     // Scharfe und mitgehörte Spuren zeigen unten ihren Eingangspegel.
     let extra = big.extra();
-    let input_meter = ui.inputs.and_then(|i| i.meter(id)).map(|meter| {
-        div()
-            .absolute()
-            .bottom(px(INPUT_METER_GAP + extra))
-            .left(px(HEAD_PAD))
-            .right(px(HEAD_PAD))
-            .child(meter)
-    });
-    head_column(extra)
+    // Unter dem mittig stehenden Inhalt braucht der Pegel seine Höhe.
+    let room = (big.row_h.min(TRACK_BIG_ROW_H) - 1.0 - head_content_h(tier)) / 2.0;
+    let input_meter = ui
+        .inputs
+        .and_then(|i| i.meter(id))
+        .filter(|_| room >= METER_ROOM)
+        .map(|meter| {
+            div()
+                .absolute()
+                .bottom(px(INPUT_METER_GAP + extra))
+                .left(px(HEAD_PAD))
+                .right(px(HEAD_PAD))
+                .child(meter)
+        });
+    let mut column = head_column(extra)
         .relative()
         .children(input_meter)
         .child(name_row)
-        .child(buttons)
-        .child(view_field(Some(id), label, t, cx))
-        .child(mode_field(Some(id), mode, what, t, cx))
-        .child(track_volume_view::slider(
+        .child(buttons);
+    if tier >= HeadTier::View {
+        column = column.child(view_field(Some(id), label, t, cx));
+    }
+    if tier >= HeadTier::Mode {
+        column = column.child(mode_field(Some(id), mode, what, t, cx));
+    }
+    if tier == HeadTier::Full {
+        column = column.child(track_volume_view::slider(
             track, width, dragging, &bounds, t, cx,
-        ))
+        ));
+    }
+    column
+}
+
+/// Höhe der Teile im Spurkopf der Stufe `tier` samt Abständen, ohne Rand.
+fn head_content_h(tier: HeadTier) -> f32 {
+    let parts: &[f32] = match tier {
+        HeadTier::Row => &[NAME_H],
+        HeadTier::Buttons => &[NAME_H, BUTTON_H],
+        HeadTier::View => &[NAME_H, BUTTON_H, FIELD_H],
+        HeadTier::Mode => &[NAME_H, BUTTON_H, FIELD_H, FIELD_H],
+        HeadTier::Full => &[NAME_H, BUTTON_H, FIELD_H, FIELD_H, track_volume_view::HIT_H],
+    };
+    parts.iter().sum::<f32>() + HEAD_GAP * (parts.len() - 1) as f32
+}
+
+/// Der Spurkopf einer ganz niedrigen Zeile: Pfeil, Name, Aufnahme, S und M in einer Reihe.
+fn compact_head(
+    track: &Track,
+    t: &Theme,
+    ui: &RowUi,
+    big: &BigUi,
+    cx: &mut Context<SongPage>,
+) -> Div {
+    let id = track.id;
+    let height = (big.row_h - 5.0).min(BUTTON_H);
+    let sized = |b: Stateful<Div>| b.w(px(COMPACT_BUTTON_W)).h(px(height));
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(COMPACT_GAP))
+        .h(px(height))
+        .line_height(px(height))
+        .child(track_list::chevron(id, false, t, cx))
+        .child(track_manage_view::name(track, ui, t, cx))
+        .when(ui.is_frozen(id), |d| d.child(track_list::freeze_mark(t)));
+    if track_list::has_rec_button(track) {
+        row = row.child(sized(track_list::flag_button(
+            track,
+            TrackFlag::RecArm,
+            t,
+            cx,
+        )));
+    }
+    row = row
+        .child(sized(track_list::flag_button(
+            track,
+            TrackFlag::Solo,
+            t,
+            cx,
+        )))
+        .child(sized(track_list::flag_button(
+            track,
+            TrackFlag::Mute,
+            t,
+            cx,
+        )));
+    head_column(0.0).child(row)
 }
 
 /// Die Spalte im Spurkopf, in der die Teile untereinander stehen. `extra` bleibt unten frei.
@@ -522,7 +603,14 @@ fn insert_column(
     cx: &mut Context<SongPage>,
 ) -> Div {
     let id = track.id;
-    let mut column = slot_column(cols.inserts, big.slot_space(window), t)
+    let used: Vec<bool> = track
+        .inserts
+        .iter()
+        .map(|s| matches!(s, Slot::Plugin { .. }))
+        .collect();
+    let view = slot_view(window, big.row_h, big.custom, &used);
+    let below = slot_below(big.row_h, view.slots.len());
+    let mut column = slot_column(cols.inserts, below, t)
         .debug_selector(move || format!("insert-cell-{}", id.0))
         // Auch neben einem Platz kein Spurmenü.
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -530,8 +618,13 @@ fn insert_column(
             MouseButton::Left,
             cx.listener(|page, _, _, _| page.mark_row_control()),
         );
-    for slot in window.range() {
-        column = column.child(match track.inserts.get(slot) {
+    for (i, slot) in view.slots.iter().copied().enumerate() {
+        let hidden = if i + 1 == view.slots.len() {
+            view.hidden
+        } else {
+            0
+        };
+        let chip = match track.inserts.get(slot) {
             Some(Slot::Plugin { name, bypass, .. }) => {
                 let mut face = slot_face(slot, true, t).child(slot_name(name));
                 if *bypass {
@@ -544,9 +637,44 @@ fn insert_column(
                     .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY))
             }
             _ => slot_widgets::wire_insert_plus(slot_face(slot, false, t), id, slot, t, cx),
-        });
+        };
+        column = column.child(with_hidden(chip, hidden, "inserts", id, t));
     }
     column
+}
+
+/// Hängt an den letzten Platz die Zahl der belegten Plätze, die wegen der Höhe fehlen.
+fn with_hidden(
+    chip: impl IntoElement,
+    hidden: usize,
+    column: &'static str,
+    id: TrackId,
+    t: &Theme,
+) -> AnyElement {
+    if hidden == 0 {
+        return chip.into_any_element();
+    }
+    let owner = if id == MASTER_OWNER {
+        "master".to_owned()
+    } else {
+        id.0.to_string()
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(COMPACT_GAP))
+        .w_full()
+        .child(div().flex_1().min_w_0().child(chip))
+        .child(
+            div()
+                .debug_selector(move || format!("slots-hidden-{column}-{owner}"))
+                .flex_none()
+                .text_size(px(FONT_SMALL))
+                .text_color(Hsla::from(t.text_muted))
+                .child(format!("+{hidden}")),
+        )
+        .into_any_element()
 }
 
 /// Die Spalte SENDS: Ziel, Pegel in dB und kleiner Balken. Send Spuren haben keine Sends.
@@ -563,7 +691,10 @@ fn send_column(
     cx: &mut Context<SongPage>,
 ) -> Div {
     let id = track.id;
-    let mut column = slot_column(cols.sends, big.slot_space(window), t)
+    let used: Vec<bool> = track.sends.iter().map(|s| s.target.is_some()).collect();
+    let view = slot_view(window, big.row_h, big.custom, &used);
+    let below = slot_below(big.row_h, view.slots.len());
+    let mut column = slot_column(cols.sends, below, t)
         .debug_selector(move || format!("send-cell-{}", id.0))
         .on_mouse_down(
             MouseButton::Left,
@@ -572,10 +703,15 @@ fn send_column(
     if !can_have_sends(track) {
         return column;
     }
-    for slot in window.range() {
+    for (i, slot) in view.slots.iter().copied().enumerate() {
+        let hidden = if i + 1 == view.slots.len() {
+            view.hidden
+        } else {
+            0
+        };
         let send = track.sends.get(slot);
         let target = send.and_then(|s| s.target);
-        column = column.child(match (send, target) {
+        let chip = match (send, target) {
             (Some(send), Some(target)) => {
                 let name = project.track(target).map_or("?", |t| t.name.as_str());
                 let mut face = slot_face(slot, true, t)
@@ -593,7 +729,7 @@ fn send_column(
                 if send.mute {
                     face = face.text_color(Hsla::from(t.text_dim));
                 }
-                slot_widgets::wire_send_chip(face, id, slot, &send_ui.bounds, cx)
+                slot_widgets::wire_send_chip(face, id, slot, &send_ui.bounds, cx).into_any_element()
             }
             _ => slot_widgets::wire_send_plus(
                 slot_face(slot, false, t),
@@ -602,8 +738,10 @@ fn send_column(
                 &send_ui.bounds,
                 t,
                 cx,
-            ),
-        });
+            )
+            .into_any_element(),
+        };
+        column = column.child(with_hidden(chip, hidden, "sends", id, t));
     }
     column
 }
@@ -630,21 +768,34 @@ fn io_column(
         .on_click(cx.listener(move |page, event: &gpui::ClickEvent, _, cx| {
             page.open_output_menu(id, event.position(), cx);
         }));
-    let values = value_box(t)
-        .child(value_row(
+    // Was nicht mehr ganz hineinpasst, fehlt: nie halb abgeschnitten.
+    let parts = io_parts(big.row_h);
+    let mut cell = io_cell(
+        format!("io-cell-{}", id.0),
+        ui.cols.io,
+        big.row_h,
+        big.extra(),
+        t,
+        cx,
+    );
+    if parts >= 2 {
+        cell = cell.child(input_field(track, ui, t, cx)).child(output);
+    }
+    if parts >= 3 {
+        let mut values = value_box(t).child(value_row(
             Some(id),
             ValueField::Volume,
             track.volume_db,
             t,
             big,
             cx,
-        ))
-        .child(value_row(Some(id), ValueField::Pan, track.pan, t, big, cx));
-    io_cell(format!("io-cell-{}", id.0), ui.cols.io, big.extra(), t, cx)
-        .child(input_field(track, ui, t, cx))
-        .child(output)
-        .child(values)
-        .children(latency_line(Some(id), ui.cols.io, big))
+        ));
+        if parts >= 4 {
+            values = values.child(value_row(Some(id), ValueField::Pan, track.pan, t, big, cx));
+        }
+        cell = cell.child(values);
+    }
+    cell.children(latency_line(Some(id), ui.cols.io, big))
         .children(value_drag_listener(Some(id), big, cx))
 }
 
@@ -688,7 +839,19 @@ fn input_field(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>)
 }
 
 /// Der Rahmen der Zelle I/O, `extra` bleibt unten frei.
-fn io_cell(selector: String, width: f32, extra: f32, t: &Theme, cx: &mut Context<SongPage>) -> Div {
+fn io_cell(
+    selector: String,
+    width: f32,
+    row_h: f32,
+    extra: f32,
+    t: &Theme,
+    cx: &mut Context<SongPage>,
+) -> Div {
+    let pad = if row_h < TRACK_BIG_ROW_H {
+        CELL_PAD_Y_LOW
+    } else {
+        CELL_PAD_Y
+    };
     div()
         .debug_selector(move || selector.clone())
         .relative()
@@ -700,8 +863,8 @@ fn io_cell(selector: String, width: f32, extra: f32, t: &Theme, cx: &mut Context
         .w(px(width))
         .h_full()
         .px(px(CELL_PAD_X))
-        .pt(px(CELL_PAD_Y))
-        .pb(px(CELL_PAD_Y + extra))
+        .pt(px(pad))
+        .pb(px(pad + extra))
         .overflow_hidden()
         .border_r_1()
         .border_color(Hsla::from(t.row_separator))
@@ -855,6 +1018,7 @@ pub fn master_row(
         .flex_none()
         .items_center()
         .h(px(NAME_H))
+        .line_height(px(NAME_H))
         .child(chevron)
         .child(
             div()
@@ -877,13 +1041,22 @@ pub fn master_row(
         );
     let mode = mode_of(project, LaneOwner::Master, AutoTarget::MasterVolume);
     let width = (cols.track - BAR_W - METER_W - 2.0 * HEAD_PAD).max(0.0);
-    let column = head_column(big.extra())
-        .child(name_row)
-        // Ohne Knöpfe, ihr Platz bleibt: so stehen die Felder wie bei den Spuren.
-        .child(div().flex_none().h(px(BUTTON_H)))
-        .child(view_field(None, "Automation".to_owned(), &t, cx))
-        .child(mode_field(None, mode, "Lautstärke".to_owned(), &t, cx))
-        .child(master_row_view::slider(state, width, &t, cx));
+    let tier = head_tier(big.row_h);
+    let mut column = head_column(big.extra()).child(name_row);
+    // Ohne Knöpfe, ihr Platz bleibt, wo die Felder darunter passen: so stehen sie wie bei den
+    // Spuren.
+    if tier >= HeadTier::View {
+        if tier >= HeadTier::Mode {
+            column = column.child(div().flex_none().h(px(BUTTON_H)));
+        }
+        column = column.child(view_field(None, "Automation".to_owned(), &t, cx));
+    }
+    if tier >= HeadTier::Mode {
+        column = column.child(mode_field(None, mode, "Lautstärke".to_owned(), &t, cx));
+    }
+    if tier == HeadTier::Full {
+        column = column.child(master_row_view::slider(state, width, &t, cx));
+    }
     let head = head_cell("master-name-cell".to_owned(), cols.track, &t)
         .id("master-name-cell")
         .on_mouse_down(
@@ -907,11 +1080,20 @@ pub fn master_row(
             &t,
         ));
 
-    let mut inserts = slot_column(cols.inserts, big.slot_space(window), &t);
+    let all = master_row::cells(project, SlotWindow::All);
+    let used: Vec<bool> = all.iter().map(|c| c.name.is_some()).collect();
+    let view = slot_view(window, big.row_h, big.custom, &used);
+    let below = slot_below(big.row_h, view.slots.len());
+    let mut inserts = slot_column(cols.inserts, below, &t);
     if cols.inserts > 0.0 {
-        for cell in master_row::cells(project, window) {
+        for (i, cell) in view.slots.iter().filter_map(|s| all.get(*s)).enumerate() {
             let slot = cell.slot;
-            inserts = inserts.child(match cell.name {
+            let hidden = if i + 1 == view.slots.len() {
+                view.hidden
+            } else {
+                0
+            };
+            let chip = match cell.name {
                 Some(name) => {
                     let mut face = slot_face(slot, true, &t).child(slot_name(name));
                     if cell.bypassed {
@@ -930,24 +1112,44 @@ pub fn master_row(
                         .id(format!("master-insert-chip-{slot}"))
                         .debug_selector(move || format!("master-insert-chip-{slot}"));
                     let chip = fxdrop::drag_source(slot_widgets::name_tip(chip, name, t), drag, t);
-                    master_row_view::wire_insert_chip(chip, slot, &t, cx)
+                    master_row_view::wire_insert_chip(chip, slot, &t, cx).into_any_element()
                 }
                 None => {
                     let face = slot_face(slot, false, &t)
                         .id(format!("master-insert-plus-{slot}"))
                         .debug_selector(move || format!("master-insert-plus-{slot}"));
-                    master_row_view::wire_insert_plus(face, slot, &t, cx)
+                    master_row_view::wire_insert_plus(face, slot, &t, cx).into_any_element()
                 }
-            });
+            };
+            inserts = inserts.child(with_hidden(chip, hidden, "inserts", MASTER_OWNER, &t));
         }
     }
 
     let output = field(&t)
         .debug_selector(|| "io-output-master".into())
         .child(div().min_w_0().truncate().child(state.output.clone()));
-    let io = io_cell("io-cell-master".to_owned(), cols.io, big.extra(), &t, cx)
-        .child(output)
-        .child(value_box(&t).child(value_row(None, ValueField::Volume, state.db, &t, big, cx)))
+    let mut io = io_cell(
+        "io-cell-master".to_owned(),
+        cols.io,
+        big.row_h,
+        big.extra(),
+        &t,
+        cx,
+    );
+    if big.row_h >= MASTER_OUTPUT_H {
+        io = io.child(output);
+    }
+    if big.row_h >= MASTER_VOLUME_H {
+        io = io.child(value_box(&t).child(value_row(
+            None,
+            ValueField::Volume,
+            state.db,
+            &t,
+            big,
+            cx,
+        )));
+    }
+    let io = io
         .children(latency_line(None, cols.io, big))
         .children(value_drag_listener(None, big, cx));
 
