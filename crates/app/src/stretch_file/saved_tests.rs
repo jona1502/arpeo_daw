@@ -110,3 +110,33 @@ fn a_file_a_running_job_reads_is_not_deleted_until_the_job_is_done() {
     assert_eq!(cache.release_unused(&HashSet::new()), 1);
     assert!(!files[0].exists());
 }
+
+/// Stände beider Endungen halten ihre Dateien, auch gemischt im selben Ordner und in jeder
+/// Schreibweise.
+#[test]
+fn saved_states_of_both_extensions_keep_their_files() {
+    for (state, backup) in [
+        ("Song.arpeo", "Backup/Song 2026-03-01 12-00-00.rustdaw"),
+        ("Song.rustdaw", "Backup/Song 2026-03-01 12-00-00.arpeo"),
+        ("Song.ARPEO", "Backup/Song 2026-03-01 12-00-00.RustDaw"),
+    ] {
+        let folder = Folder::new(&format!("both-{state}"));
+        let (cache, files) = used(&folder, &["a.wav", "b.wav", "c.wav"]);
+        folder.state(state, "a.wav");
+        folder.state(backup, "b.wav");
+        assert_eq!(cache.release_unused(&HashSet::new()), 1, "{state}");
+        assert!(files[0].exists(), "{state}");
+        assert!(files[1].exists(), "{backup}");
+        assert!(!files[2].exists());
+    }
+}
+
+#[test]
+fn two_projects_in_one_folder_both_keep_their_files() {
+    let folder = Folder::new("two-projects");
+    let (cache, files) = used(&folder, &["alt.wav", "neu.wav"]);
+    folder.state("x.rustdaw", "alt.wav");
+    folder.state("x.arpeo", "neu.wav");
+    assert_eq!(cache.release_unused(&HashSet::new()), 0);
+    assert!(files.iter().all(|f| f.exists()));
+}
