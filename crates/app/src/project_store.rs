@@ -31,6 +31,8 @@ pub struct FileStore {
     current: CurrentProject,
     /// Merker für die Wiederherstellung nach einem Absturz, `None` führt keinen.
     markers: Option<Arc<Markers>>,
+    /// Die offene Projektdatei, sie öffnet sich nach einem Neustart für ein Update wieder.
+    open: Arc<Mutex<Option<PathBuf>>>,
 }
 
 /// Der eigene Merker und die, die abgestürzte Läufe hinterlassen haben.
@@ -64,7 +66,17 @@ impl FileStore {
         Self {
             current,
             markers: None,
+            open: Arc::default(),
         }
+    }
+
+    /// Die zuletzt geöffnete oder gespeicherte Projektdatei, `None` bei einem neuen Projekt.
+    /// Bleibt nach dem Schließen des Fensters stehen.
+    pub fn open_file(&self) -> Option<PathBuf> {
+        self.open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Führt Merker im Ordner `dir` und bietet an, was abgestürzte Läufe hinterlassen haben.
@@ -84,7 +96,12 @@ impl FileStore {
         self
     }
 
+    fn remember(&self, file: Option<&Path>) {
+        *self.open.lock().unwrap_or_else(PoisonError::into_inner) = file.map(Path::to_path_buf);
+    }
+
     fn mark(&self, root: &Path, file: Option<&Path>) {
+        self.remember(file);
         if let Some(markers) = &self.markers {
             running::set(&markers.dir, markers.pid, root, file);
         }
@@ -546,6 +563,7 @@ impl ProjectStore for FileStore {
 
     fn start_new(&self) {
         self.current.start_new(unix_now());
+        self.remember(None);
         match self.current.dirs() {
             Some(dirs) => self.mark(dirs.root(), None),
             None => self.closed(),
