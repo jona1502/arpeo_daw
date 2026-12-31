@@ -2,7 +2,7 @@
 //!
 //! * [`ProjectDocument::sanitize_numbers`] ersetzt vor dem Speichern nicht endliche Zahlen.
 //! * [`ProjectDocument::repair`] räumt auf, was eine eindeutige, harmlose Lösung hat
-//!   (verwaiste Sends und Ausgänge, Plätze außerhalb des Bereichs).
+//!   (verwaiste Sends und Ausgänge, unbrauchbare Unterspuren, Plätze außerhalb des Bereichs).
 //! * [`ProjectDocument::check`] meldet Widersprüche, die niemand raten darf (doppelte
 //!   Kennungen, Kreise im Routing, unbrauchbare Zahlen).
 
@@ -17,6 +17,7 @@ use crate::id::{
     AssetId, ChordId, ClipId, MarkerId, PadId, SectionId, TakeGroupId, TakeId, TrackId,
 };
 use crate::instrument::{Instrument, InstrumentKind};
+use crate::layer;
 use crate::project::Project;
 use crate::time::{DEFAULT_BPM, MAX_BPM, MIN_BPM, Tick};
 use crate::track::{INSERT_SLOTS, SEND_SLOTS, Send, TrackKind};
@@ -55,7 +56,7 @@ pub enum ProjectError {
     DuplicateTake(TakeId),
     /// Zwei Take Gruppen haben dieselbe Kennung.
     DuplicateTakeGroup(TakeGroupId),
-    /// Ausgänge und Sends führen von der Spur wieder zu ihr zurück.
+    /// Ausgänge, Sends und Unterspuren führen von der Spur wieder zu ihr zurück.
     RoutingCycle(TrackId),
     /// Eine Kennung ist größer als [`MAX_ID`].
     IdTooLarge(u32),
@@ -93,6 +94,9 @@ impl std::error::Error for ProjectError {}
 pub enum Repair {
     /// Der Ausgang der Spur zeigte auf keine Bus Spur, er geht jetzt auf den Master.
     Output(TrackId),
+    /// Die Verknüpfung der Spur mit ihrer Hauptspur galt nicht und wurde gelöst, oder die
+    /// Unterspur stand nicht bei ihr und wurde hinter sie gestellt.
+    Parent(TrackId),
     /// Der Send zeigte auf eine fehlende Spur, der Platz ist jetzt frei.
     Send {
         /// Spur mit dem Send.
@@ -151,6 +155,7 @@ impl fmt::Display for Repair {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Output(t) => write!(f, "Ausgang von Spur {} auf den Master gelegt", t.0),
+            Self::Parent(t) => write!(f, "Unterspur {} aufgeräumt", t.0),
             Self::Send { track, slot } => {
                 write!(f, "Send {} von Spur {} ohne Ziel entfernt", slot, track.0)
             }
@@ -202,6 +207,7 @@ impl ProjectDocument {
     pub fn repair(&mut self) -> Vec<Repair> {
         let mut repairs = Vec::new();
         repair_routing(&mut self.project, &mut repairs);
+        layer::repair(&mut self.project, &mut repairs);
         repair_lanes(&mut self.project, &mut repairs);
         repair_notes(&mut self.project, &mut repairs);
         repair_clips(&mut self.project, &mut repairs);
@@ -790,7 +796,8 @@ fn check_cycles(p: &Project) -> Result<(), ProjectError> {
         .iter()
         .map(|t| {
             let sends = t.sends.iter().filter_map(|s| s.target);
-            (t.id, t.output.into_iter().chain(sends).collect())
+            let outputs = t.output.into_iter().chain(t.parent);
+            (t.id, outputs.chain(sends).collect())
         })
         .collect();
     // Fertig geprüfte Spuren und die Spuren auf dem aktuellen Weg.

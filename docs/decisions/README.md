@@ -53,7 +53,7 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0049 | Rauschunterdrückung als eingebauter Insert | [0049-rauschunterdrueckung.md](0049-rauschunterdrueckung.md) |
 | 0050 | EQ Analyse: Live Spektrum und greifbare Kurve (Vorschlag, braucht Spur A) | [0050-eq-analyse.md](0050-eq-analyse.md) |
 | 0051 | Projekt Ordner mit Audio Files, Backup und Bounced Files (Vorschlag, braucht beide) | [0051-projekt-ordner.md](0051-projekt-ordner.md) |
-| 0052 | Unterspuren und Ordner Spuren (Vorschlag, braucht beide) | [0052-unterspuren.md](0052-unterspuren.md) |
+| 0052 | Unterspuren und Ordner Spuren (ersetzt durch 0096) | [0052-unterspuren.md](0052-unterspuren.md) |
 | 0053 | Spurlimit 128 und paralleles Rendern (Teil 1 umgesetzt, Teil 2 Vorschlag, braucht Spur A) | [0053-spurlimit-und-paralleles-rendern.md](0053-spurlimit-und-paralleles-rendern.md) |
 | 0054 | Song offline als WAV oder FLAC exportieren, Stems, nie überschreiben | [0054-export.md](0054-export.md) |
 | 0055 | Latenzausgleich der Inserts (braucht Spur A) | [0055-latenzausgleich.md](0055-latenzausgleich.md) |
@@ -110,3 +110,4 @@ Was dadurch einfacher oder schwerer wird.
 | 0091 | Insert Effekte ziehen: verschieben, tauschen, kopieren | [0091-effekte-ziehen.md](0091-effekte-ziehen.md) |
 | 0092 | Alle zehn Insert und Send Plätze in der Spurliste | [0092-alle-zehn-plaetze.md](0092-alle-zehn-plaetze.md) |
 | 0094 | Spurhöhe je Spur frei ziehen | [0094-spurhoehe.md](0094-spurhoehe.md) |
+| 0096 | Unterspuren beim Aufnehmen (Vorschlag, braucht beide) | [0096-unterspuren-beim-aufnehmen.md](0096-unterspuren-beim-aufnehmen.md) |

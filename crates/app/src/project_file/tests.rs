@@ -428,14 +428,14 @@ fn missing_fields_get_defaults_and_unknown_ones_are_ignored() {
 
 #[test]
 fn newer_versions_and_foreign_files_are_named_clearly() {
-    let newer = r#"{"format":"arpeo-project","version":4,"project":{"tracks":"anders"}}"#;
+    let newer = r#"{"format":"arpeo-project","version":5,"project":{"tracks":"anders"}}"#;
     let error = decode(newer.as_bytes(), &root()).unwrap_err();
     assert!(
         matches!(
             error,
             ProjectFileError::Newer {
-                found: 4,
-                supported: 3
+                found: 5,
+                supported: 4
             }
         ),
         "{error:?}"

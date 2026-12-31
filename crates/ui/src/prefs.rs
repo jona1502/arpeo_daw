@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::bpm_ask::BpmAnswer;
 use crate::song::publish::ClickSettings;
 use crate::song::track_view::TrackView;
-use crate::theme::ThemeMode;
+use crate::theme::{Accent, ThemeMode};
 use crate::timeline::viewport::Snap;
 
 /// Speicher für Einstellungen der Oberfläche. Die app setzt ihn mit einer Datei um. Der Aufruf
@@ -42,6 +42,10 @@ pub trait Preferences {
     fn theme_mode(&self) -> ThemeMode;
     /// Merkt das Theme.
     fn set_theme_mode(&self, mode: ThemeMode);
+    /// Die Akzentfarbe, ohne Angabe Orange.
+    fn accent(&self) -> Accent;
+    /// Merkt die Akzentfarbe.
+    fn set_accent(&self, accent: Accent);
     /// Auto BPM beim Start, ohne Angabe an.
     fn auto_bpm(&self) -> bool;
     /// Merkt, ob Auto BPM beim Start an ist.
@@ -101,6 +105,7 @@ pub struct MemoryPreferences {
     recent: RefCell<Vec<PathBuf>>,
     plugin_dirs: RefCell<Vec<PathBuf>>,
     theme: Cell<ThemeMode>,
+    accent: Cell<Accent>,
     auto_bpm: Cell<bool>,
     warp_import: Cell<bool>,
     crossfade: Cell<bool>,
@@ -125,6 +130,7 @@ impl Default for MemoryPreferences {
             recent: RefCell::new(Vec::new()),
             plugin_dirs: RefCell::new(Vec::new()),
             theme: Cell::new(ThemeMode::default()),
+            accent: Cell::default(),
             auto_bpm: Cell::new(true),
             warp_import: Cell::new(true),
             crossfade: Cell::new(true),
@@ -180,6 +186,14 @@ impl Preferences for MemoryPreferences {
 
     fn set_theme_mode(&self, mode: ThemeMode) {
         self.theme.set(mode);
+    }
+
+    fn accent(&self) -> Accent {
+        self.accent.get()
+    }
+
+    fn set_accent(&self, accent: Accent) {
+        self.accent.set(accent);
     }
 
     fn auto_bpm(&self) -> bool {
