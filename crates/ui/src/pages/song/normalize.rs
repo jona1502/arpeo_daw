@@ -27,7 +27,7 @@ impl SongPage {
             jobs.into_iter()
                 .map(|job| {
                     // Bei Rückwärts oder Tonhöhe zählt, was klingt: die gerechnete Fassung.
-                    let peak = match job.variant {
+                    let peak = match job.variant.clone() {
                         Some(variant) => stretcher
                             .variant(&job.path, variant)
                             .map_err(|_| ProbeError::Unsupported)

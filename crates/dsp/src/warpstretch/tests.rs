@@ -34,7 +34,12 @@ fn peak(v: &[f32], around: usize, radius: usize) -> (usize, f32) {
 #[test]
 fn neutral_anchors_copy_the_material_exactly() {
     let input = sine(48_000);
-    let anchors = [at(0, 0), at(10_000, 10_000), at(30_001, 30_001), at(48_000, 48_000)];
+    let anchors = [
+        at(0, 0),
+        at(10_000, 10_000),
+        at(30_001, 30_001),
+        at(48_000, 48_000),
+    ];
     for quality in [Quality::Tonal, Quality::Beats] {
         assert_eq!(warp(&input, 1, SR, &anchors, 0, quality), input);
     }
@@ -71,7 +76,10 @@ fn clicks_on_anchors_land_within_a_few_samples() {
         assert_eq!(out.len(), 94_000);
         for want in [30_000, 44_000, 70_000] {
             let (found, value) = peak(&out, want, 2_000);
-            assert!(found.abs_diff(want) <= 2, "{quality:?}: {found} statt {want}");
+            assert!(
+                found.abs_diff(want) <= 2,
+                "{quality:?}: {found} statt {want}"
+            );
             assert!(value > 0.7, "{quality:?}: {value}");
         }
     }

@@ -19,7 +19,8 @@ use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick};
 use super::edit::placement_of;
 use super::gain::{GAIN_MAX_DB, GAIN_MIN_DB, GainEdit, gain_edits};
 use crate::song::import::{AssetInfo, AssetTable, ProbeError};
-use crate::song::pitch::Variant;
+use crate::song::pitch::{FileLength, Variant};
+use crate::song::warp_curve::source_of;
 
 /// Ziel der Spitze in dBFS.
 pub const TARGET_DBFS: f32 = -1.0;
@@ -84,11 +85,20 @@ fn job(project: &Project, assets: &AssetTable, id: ClipId) -> Option<Job> {
         return None;
     };
     let info = assets.get(asset)?;
-    let (from, to) = span(project, info, &clip);
+    let map = &project.tempo_map;
+    let file = FileLength::new(info.nominal_ticks, info.duration_seconds, map);
+    let variant = Variant::for_clip(&clip, file, map);
+    let (mut from, mut to) = span(project, info, &clip);
+    // Eine gewarpte Fassung hat ihre eigene Zeit.
+    if let Some(curve) = variant.as_ref().and_then(|v| v.warp.as_ref()) {
+        let offset = curve.offset_for(source_of(&clip, file, map, 0.0));
+        let at = curve.duration_seconds() / curve.ticks().0 as f64 * offset.0 as f64;
+        (from, to) = (at, at + (to - from));
+    }
     Some(Job {
         clip: id,
         path: info.path.clone(),
-        variant: Variant::of(&clip.content),
+        variant,
         from,
         to,
         gain_db,

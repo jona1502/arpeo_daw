@@ -2,7 +2,8 @@
 //!
 //! Beides ändert nur Felder am Clip, die Datei bleibt. Gespielt wird eine vorab gerechnete
 //! Fassung der ganzen Datei ([`Variant`]), die die app im Hintergrund schreibt. In ihr zählen
-//! `offset`, Schleife und Marker, deshalb rechnet [`mirrored`] beim Umdrehen um.
+//! `offset`, Schleife und Marker, deshalb rechnet [`mirrored`] beim Umdrehen um. Auch die
+//! Warp Marker stecken in der Fassung (ADR 0090, [`crate::song::warp_curve`]).
 
 use std::collections::HashSet;
 
@@ -11,22 +12,25 @@ use rustdaw_model::{
 };
 
 use crate::song::import::AssetTable;
+use crate::song::warp_curve::{WarpCurve, curve, markers_of};
 use crate::timeline::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
 use crate::timeline::group::GroupClipEdit;
 
 /// Größte Verschiebung in Cent je Richtung.
 pub const MAX_CENTS: i32 = 2400;
 
-/// Was eine gerechnete Fassung von ihrer Datei unterscheidet. Ein Nachfolger für Warp Marker
-/// ergänzt sie hier und in der Rechnung der app (`clip_variant`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Was eine gerechnete Fassung von ihrer Datei unterscheidet, die Rechnung steht in der app
+/// (`clip_variant`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Variant {
     /// Die Datei läuft rückwärts.
     pub reversed: bool,
     /// Tonhöhe in Cent bei gleicher Länge.
     pub cents: i32,
-    /// Verfahren der Tonhöhen Rechnung.
+    /// Verfahren der Tonhöhen Rechnung und des Dehnens.
     pub quality: WarpQuality,
+    /// Zuordnung der Warp Marker, `None` ohne.
+    pub warp: Option<WarpCurve>,
 }
 
 /// Von Hand: `WarpQuality` aus `model` hat keinen Hash.
@@ -36,13 +40,39 @@ impl std::hash::Hash for Variant {
             self.reversed,
             self.cents,
             self.quality == WarpQuality::Beats,
+            &self.warp,
         )
             .hash(state);
     }
 }
 
 impl Variant {
-    /// Die Fassung, die ein Clip braucht, `None` wenn er die Datei selbst spielt.
+    /// Die Fassung, die ein Clip braucht, samt Warp Markern. `None`, wenn er die Datei selbst
+    /// spielt.
+    #[must_use]
+    pub fn for_clip(clip: &Clip, file: FileLength, map: &TempoMap) -> Option<Self> {
+        let Some(curve) = curve(clip, file, map) else {
+            return Self::of(&clip.content);
+        };
+        let ClipContent::Audio {
+            reversed,
+            transpose_cents,
+            warp,
+            ..
+        } = &clip.content
+        else {
+            return None;
+        };
+        Some(Self {
+            reversed: *reversed,
+            cents: (*transpose_cents).clamp(-MAX_CENTS, MAX_CENTS),
+            quality: warp.map_or(WarpQuality::Tonal, |w| w.quality),
+            warp: Some(curve),
+        })
+    }
+
+    /// Rückwärts und Tonhöhe eines Clips ohne Blick auf Warp Marker, `None` ohne beides. Für die
+    /// Anzeige, gerechnet wird mit [`Variant::for_clip`].
     #[must_use]
     pub fn of(content: &ClipContent) -> Option<Self> {
         let ClipContent::Audio {
@@ -64,6 +94,7 @@ impl Variant {
                 Some(w) if cents != 0 => w.quality,
                 _ => WarpQuality::Tonal,
             },
+            warp: None,
         })
     }
 }
@@ -148,7 +179,7 @@ pub fn mirrored(clip: &Clip, file: FileLength, map: &TempoMap) -> Clip {
     if let Some(len) = looped {
         let phase = (u128::from(clip.loop_phase.0) + u128::from(clip.length.0)) % u128::from(len);
         out.loop_phase = Tick((len - phase as u64) % len);
-    } else if end > total && offset < total {
+    } else if end > total && offset < total && markers_of(clip).is_none() {
         // Hinter dem Ende der Datei ist es still, rückwärts stünde dort anderes Material.
         let audible = total - offset;
         out.length = if map.tempo_points().len() <= 1 {
@@ -300,22 +331,39 @@ pub fn pitch_label(cents: i32) -> String {
     }
 }
 
-/// Das Zeichen auf dem Clip: "◀" für rückwärts, die Tonhöhe, "…" solange `rendering` seine
-/// Fassung nennt. `None` ohne beides.
+/// Das Zeichen auf dem Clip: "◀" für rückwärts, die Tonhöhe, "W" für Warp Marker, "…" solange
+/// `rendering` seine Fassung nennt. `None` ohne all das.
 #[must_use]
 pub fn mark_text(content: &ClipContent, rendering: &HashSet<(AssetId, Variant)>) -> Option<String> {
-    let variant = Variant::of(content)?;
-    let ClipContent::Audio { asset, .. } = content else {
+    let ClipContent::Audio { asset, markers, .. } = content else {
         return None;
     };
+    let warped = markers.len() >= 2;
+    let variant = Variant::of(content);
+    if variant.is_none() && !warped {
+        return None;
+    }
     let mut parts = Vec::new();
-    if variant.reversed {
-        parts.push("\u{25c0}".to_owned());
+    if let Some(variant) = &variant {
+        if variant.reversed {
+            parts.push("\u{25c0}".to_owned());
+        }
+        if variant.cents != 0 {
+            parts.push(pitch_label(variant.cents));
+        }
     }
-    if variant.cents != 0 {
-        parts.push(pitch_label(variant.cents));
+    if warped {
+        parts.push("W".to_owned());
     }
-    if rendering.contains(&(*asset, variant)) {
+    // Die Zuordnung eines gewarpten Clips hängt an Datei und Tempo: es zählt die Datei.
+    let pending = if warped {
+        rendering
+            .iter()
+            .any(|(a, v)| a == asset && v.warp.is_some())
+    } else {
+        variant.is_some_and(|v| rendering.contains(&(*asset, v)))
+    };
+    if pending {
         parts.push("\u{2026}".to_owned());
     }
     Some(parts.join(" "))

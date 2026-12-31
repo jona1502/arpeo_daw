@@ -1,6 +1,6 @@
-//! Hängt die gerechneten Fassungen an den Plan: ein Clip mit Rückwärts oder Tonhöhe bekommt
-//! eine eigene Quelle, die auf die Fassung zeigt, und danach keine der beiden Angaben mehr. Der
-//! Plan Bauer und die Engine sehen einen gewöhnlichen Clip.
+//! Hängt die gerechneten Fassungen an den Plan: ein Clip mit Rückwärts, Tonhöhe oder Warp
+//! Markern bekommt eine eigene Quelle, die auf die Fassung zeigt, und danach keine dieser Angaben
+//! mehr. Der Plan Bauer und die Engine sehen einen gewöhnlichen Clip.
 //!
 //! * [`materialize`] für Offline Render: rechnet Fehlendes sofort.
 //! * [`LiveVariants`] für die Wiedergabe: rechnet im Hintergrund, bis dahin spielt der Clip wie
@@ -9,12 +9,13 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use rustdaw_model::{AssetId, Clip, ClipContent, ClipId, Project, TrackId};
+use rustdaw_model::{AssetId, Clip, ClipContent, ClipId, Project, TempoMap, Tick, TrackId};
 use rustdaw_ui::song::pitch::{FileLength, Variant, mirrored};
 use rustdaw_ui::song::publish::AssetSource;
+use rustdaw_ui::song::warp_curve::{markers_of, source_of};
 
 use super::{ensure, path_in};
 use crate::stretch_file;
@@ -24,18 +25,37 @@ use crate::stretch_file;
 struct Ids(HashMap<(AssetId, Variant), AssetId>);
 
 impl Ids {
-    fn of(&mut self, asset: AssetId, variant: Variant) -> AssetId {
+    fn of(&mut self, asset: AssetId, variant: &Variant) -> AssetId {
         let next = AssetId(u32::MAX - self.0.len() as u32);
-        *self.0.entry((asset, variant)).or_insert(next)
+        *self.0.entry((asset, variant.clone())).or_insert(next)
     }
 }
 
-/// Die Quelle und Fassung eines Audio Clips.
-fn wanted(clip: &Clip) -> Option<(AssetId, Option<Variant>)> {
+/// Die Quelle eines Audio Clips.
+fn asset_of(clip: &Clip) -> Option<AssetId> {
     match clip.content {
-        ClipContent::Audio { asset, .. } => Some((asset, Variant::of(&clip.content))),
+        ClipContent::Audio { asset, .. } => Some(asset),
         ClipContent::Midi { .. } => None,
     }
+}
+
+fn file_of(source: &AssetSource, map: &TempoMap) -> FileLength {
+    FileLength::new(source.nominal_ticks, source.duration_seconds, map)
+}
+
+/// Der `offset`, mit dem `clip` (in der Laufrichtung der Fassung) die Fassung `play` spielt,
+/// ohne Fassung die Datei selbst.
+fn offset_in(clip: &Clip, source: &AssetSource, map: &TempoMap, play: Option<&Variant>) -> Tick {
+    let file = file_of(source, map);
+    if let Some(curve) = play.and_then(|v| v.warp.as_ref()) {
+        return curve.offset_for(source_of(clip, file, map, 0.0));
+    }
+    if markers_of(clip).is_none() || file.seconds <= 0.0 {
+        return clip.offset;
+    }
+    // Die Fassung fehlt noch: ungedehnt ab der richtigen Stelle der Datei. `as` sättigt.
+    let start = source_of(clip, file, map, 0.0).max(0.0);
+    Tick((start / file.seconds * file.ticks.0 as f64).round() as u64)
 }
 
 /// Macht aus `clip` einen gewöhnlichen Clip, der `source` spielt.
@@ -51,15 +71,23 @@ fn point_at(clip: &mut Clip, source: AssetId) {
         *reversed = false;
         *transpose_cents = 0;
     }
+    if let ClipContent::Audio { markers, .. } = &mut clip.content {
+        markers.clear();
+    }
 }
 
 /// Dauer und Ticks der Datei wie die Quelle, nur Kennung und Pfad der Fassung.
-fn copy_of(source: &AssetSource, id: AssetId, path: PathBuf) -> AssetSource {
-    AssetSource {
+fn copy_of(source: &AssetSource, id: AssetId, variant: &Variant, path: PathBuf) -> AssetSource {
+    let mut copy = AssetSource {
         id,
         path,
         ..source.clone()
+    };
+    if let Some(curve) = &variant.warp {
+        copy.duration_seconds = curve.duration_seconds();
+        copy.nominal_ticks = curve.ticks();
     }
+    copy
 }
 
 /// `dir` oder der Ordner des laufenden Projekts.
@@ -91,27 +119,32 @@ pub fn materialize(
             continue;
         }
         for (c, clip) in source_track.clips.iter().enumerate() {
-            let Some((asset, Some(variant))) = wanted(clip) else {
+            let Some(asset) = asset_of(clip) else {
                 continue;
             };
             // Ohne Datei bleibt der Clip still, wie ohne Fassung.
             let Some(source) = assets.iter().find(|a| a.id == asset) else {
                 continue;
             };
+            let map = &project.tempo_map;
+            let Some(variant) = Variant::for_clip(clip, file_of(source, map), map) else {
+                continue;
+            };
             if !source.path.is_file() {
                 continue;
             }
-            let id = ids.of(asset, variant);
+            let id = ids.of(asset, &variant);
             if !out.iter().any(|a| a.id == id) {
                 if cancelled() {
                     return Err("Abgebrochen".to_owned());
                 }
-                let path = ensure(&target(dir)?, &source.path, variant, rate)
+                let path = ensure(&target(dir)?, &source.path, variant.clone(), rate)
                     .map_err(|e| format!("Clip „{}“ lässt sich nicht berechnen: {e}", clip.name))?;
-                out.push(copy_of(source, id, path));
+                out.push(copy_of(source, id, &variant, path));
             }
             let sub = changed.get_or_insert_with(|| Project::clone(project));
             if let Some(clip) = sub.tracks.get_mut(t).and_then(|t| t.clips.get_mut(c)) {
+                clip.offset = offset_in(clip, source, map, Some(&variant));
                 point_at(clip, id);
             }
         }
@@ -122,7 +155,10 @@ pub fn materialize(
 
 /// Quelle, Fassung und Rate.
 type Key = (PathBuf, Variant, u32);
-type Finished = (Key, Result<PathBuf, String>);
+/// Der Fehler `None` heißt: nicht gerechnet, weil überholt.
+type Finished = (Key, Result<PathBuf, Option<String>>);
+/// Die Aufträge, die noch jemand braucht.
+type Wanted = Arc<Mutex<HashSet<Key>>>;
 
 /// Die Fassungen der laufenden Wiedergabe, besessen vom Thread des Songs.
 #[derive(Debug, Default)]
@@ -133,6 +169,8 @@ pub struct LiveVariants {
     ready: HashMap<Key, PathBuf>,
     pending: HashSet<Key>,
     failed: HashSet<Key>,
+    /// Was der letzte Stand braucht: überholte Aufträge rechnet der Thread nicht.
+    wanted: Wanted,
     worker: Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)>,
     /// Was jeder Clip zuletzt gespielt hat: Datei und Fassung. Die Datei, weil sich Kennungen
     /// nach einem Wechsel des Projekts wiederholen.
@@ -162,25 +200,37 @@ impl LiveVariants {
     ) -> &[AssetSource] {
         self.current.clear();
         let mut needed = Vec::new();
+        let mut asked = Vec::new();
+        let map = &project.tempo_map;
         for clip in project.tracks.iter().flat_map(|t| &t.clips) {
-            let Some((asset, variant)) = wanted(clip) else {
+            let Some(asset) = asset_of(clip) else {
                 continue;
             };
             let Some(source) = assets.iter().find(|a| a.id == asset) else {
                 continue;
             };
+            let variant = Variant::for_clip(clip, file_of(source, map), map);
             let last = self.last_of(clip.id, &source.path);
+            asked.extend(
+                variant
+                    .iter()
+                    .map(|v| (source.path.clone(), v.clone(), rate)),
+            );
             for variant in variant.into_iter().chain(last) {
-                let id = self.ids.of(asset, variant);
+                let id = self.ids.of(asset, &variant);
                 if self.current.iter().any(|a| a.id == id) {
                     continue;
                 }
-                if let Some(path) = self.path_of(&source.path, variant, rate) {
+                if let Some(path) = self.path_of(&source.path, &variant, rate) {
                     needed.push(path.clone());
-                    self.current.push(copy_of(source, id, path));
+                    self.current.push(copy_of(source, id, &variant, path));
                 }
             }
         }
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        wanted.clear();
+        wanted.extend(asked);
+        drop(wanted);
         super::tidy(needed);
         &self.current
     }
@@ -188,12 +238,12 @@ impl LiveVariants {
     /// Die zuletzt gespielte Fassung des Clips, wenn er noch dieselbe Datei hat.
     fn last_of(&self, clip: ClipId, source: &Path) -> Option<Variant> {
         let (path, variant) = self.last.get(&clip)?;
-        (path == source).then_some(*variant)
+        (path == source).then(|| variant.clone())
     }
 
     /// Die fertige Fassung, sonst `None` und ein Auftrag.
-    fn path_of(&mut self, source: &Path, variant: Variant, rate: u32) -> Option<PathBuf> {
-        let key = (source.to_path_buf(), variant, rate);
+    fn path_of(&mut self, source: &Path, variant: &Variant, rate: u32) -> Option<PathBuf> {
+        let key = (source.to_path_buf(), variant.clone(), rate);
         if let Some(path) = self.ready.get(&key) {
             if path.is_file() {
                 return Some(path.clone());
@@ -205,15 +255,20 @@ impl LiveVariants {
         }
         let dir = target(self.dir.as_deref()).ok()?;
         // Schon früher gerechnet, etwa vor dem Öffnen des Projekts.
-        if let Ok(path) = path_in(&dir, source, variant, rate)
+        if let Ok(path) = path_in(&dir, source, variant.clone(), rate)
             && path.is_file()
         {
             self.ready.insert(key, path.clone());
             return Some(path);
         }
+        // Vor dem Senden als gebraucht melden, sonst gälte der Auftrag als überholt.
+        self.wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.clone());
         let worker = match &self.worker {
             Some(worker) => worker,
-            None => self.worker.insert(spawn()?),
+            None => self.worker.insert(spawn(Arc::clone(&self.wanted))?),
         };
         if worker.0.send((key.clone(), dir)).is_ok() {
             self.pending.insert(key);
@@ -234,10 +289,12 @@ impl LiveVariants {
                     self.ready.insert(key, path);
                     new = true;
                 }
-                Err(e) => {
+                Err(Some(e)) => {
                     eprintln!("arpeo: {} nicht berechnet: {e}", key.0.display());
                     self.failed.insert(key);
                 }
+                // Überholt: wird neu bestellt, falls doch wieder gebraucht.
+                Err(None) => new = true,
             }
         }
         new
@@ -253,42 +310,39 @@ impl LiveVariants {
         loaded: impl Fn(AssetId) -> bool,
     ) -> (Cow<'a, Project>, &[AssetSource]) {
         let mut out = Cow::Borrowed(project);
+        let map = &project.tempo_map;
         for (t, track) in project.tracks.iter().enumerate() {
             for (c, clip) in track.clips.iter().enumerate() {
-                let Some((asset, variant)) = wanted(clip) else {
+                let Some(asset) = asset_of(clip) else {
                     continue;
                 };
-                if variant.is_none() {
-                    self.last.remove(&clip.id);
-                    continue;
-                }
                 let Some(source) = assets.iter().find(|a| a.id == asset) else {
                     continue;
                 };
+                let file = file_of(source, map);
+                let Some(variant) = Variant::for_clip(clip, file, map) else {
+                    self.last.remove(&clip.id);
+                    continue;
+                };
                 let last = self.last_of(clip.id, &source.path);
-                let mut ready = |v: Variant| {
+                let mut ready = |v: &Variant| {
                     let id = self.ids.of(asset, v);
                     (self.current.iter().any(|a| a.id == id) && loaded(id)).then_some(id)
                 };
                 // Die gewünschte Fassung, sonst die von eben, sonst die Datei selbst.
-                let found = variant
-                    .into_iter()
-                    .chain(last)
-                    .find_map(|v| ready(v).map(|id| (v, id)));
+                let found = std::iter::once(&variant)
+                    .chain(last.as_ref())
+                    .find_map(|v| ready(v).map(|id| (v.clone(), id)));
                 let (play, id) = match found {
                     Some((v, id)) => (Some(v), Some(id)),
                     None => (None, None),
                 };
                 let mut clip_out = clip.clone();
                 // Rückwärts erst umgeschaltet, die Fassung fehlt noch: zurückrechnen.
-                if variant.is_some_and(|v| v.reversed) != play.is_some_and(|v| v.reversed) {
-                    let file = FileLength::new(
-                        source.nominal_ticks,
-                        source.duration_seconds,
-                        &project.tempo_map,
-                    );
-                    clip_out = mirrored(&clip_out, file, &project.tempo_map);
+                if variant.reversed != play.as_ref().is_some_and(|v| v.reversed) {
+                    clip_out = mirrored(&clip_out, file, map);
                 }
+                clip_out.offset = offset_in(&clip_out, source, map, play.as_ref());
                 point_at(&mut clip_out, id.unwrap_or(asset));
                 if let Some(play) = play {
                     self.last.insert(clip.id, (source.path.clone(), play));
@@ -308,14 +362,22 @@ impl LiveVariants {
 }
 
 /// Ein Thread, der nacheinander rechnet. Er endet mit seinem Auftraggeber.
-fn spawn() -> Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)> {
+fn spawn(wanted: Wanted) -> Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)> {
     let (jobs, inbox) = mpsc::channel::<(Key, PathBuf)>();
     let (outbox, done) = mpsc::channel();
     std::thread::Builder::new()
         .name("arpeo-variants".to_owned())
         .spawn(move || {
             while let Ok((key, dir)) = inbox.recv() {
-                let result = ensure(&dir, &key.0, key.1, key.2);
+                let needed = wanted
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&key);
+                let result = if needed {
+                    ensure(&dir, &key.0, key.1.clone(), key.2).map_err(Some)
+                } else {
+                    Err(None)
+                };
                 if outbox.send((key, result)).is_err() {
                     break;
                 }
