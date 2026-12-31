@@ -141,7 +141,7 @@ pub fn visible(widths: &[f32], scrolled: f32, view: f32) -> Range<usize> {
     first..last.max(first)
 }
 
-/// So hoch sind die Kanalzüge mit [`KEPT_ROWS`] Insert Zeilen, einem Send und der kleinsten
+/// So hoch sind die Kanalzüge mit `KEPT_ROWS` Insert Zeilen, einem Send und der kleinsten
 /// Fader Bahn.
 pub fn strips_need() -> f32 {
     let sections = Sections {
