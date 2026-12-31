@@ -512,7 +512,7 @@ fn what_cannot_move_says_so_and_changes_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn both_mixers_and_the_inspector_move_and_swap(cx: &mut TestAppContext) {
+fn both_mixers_move_and_swap(cx: &mut TestAppContext) {
     let mut t = setup(cx, &["Comp", "Limiter"], &[]);
     let (a, b) = (t.a, t.b);
     t.turn(key(a, 0), COMP, -40.0);

@@ -270,7 +270,7 @@ fn the_sidebar_opens_the_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn both_mixers_and_the_inspector_open_the_menu(cx: &mut TestAppContext) {
+fn both_mixers_and_the_plugin_row_open_the_menu(cx: &mut TestAppContext) {
     let mut t = setup(cx);
     let id = t.track;
     t.act(|s, cx| s.show_bottom_tab(BottomTab::Mixer, cx));
@@ -304,12 +304,10 @@ fn both_mixers_and_the_inspector_open_the_menu(cx: &mut TestAppContext) {
         "fm-ins-master-1",
         None,
     );
-    t.check(
-        "Inspektor",
-        &format!("insert-row-{key}-0"),
-        &format!("insert-row-{key}-3"),
-        Some(id),
-    );
+    t.check("Plugin Reihe", "chain-head-0", "chain-add-2", Some(id));
+    // Die Master Spalte zeigt die Master Plätze, die Reihe nach einem Klick auf sie auch.
+    t.click("fm-master-device");
+    t.check("Plugin Reihe Master", "chain-head-0", "chain-add-1", None);
 }
 
 #[gpui::test]

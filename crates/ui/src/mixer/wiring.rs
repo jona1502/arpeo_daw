@@ -40,7 +40,7 @@ pub enum MixerEdit {
     Color(SetTrackColorEdit),
     /// Send anlegen, ändern oder entfernen, derselbe Edit wie auf der Song Seite.
     Send(SetSendEdit),
-    /// Ein Insert im Stack des Inspektors verschieben.
+    /// Ein Insert innerhalb seiner Kette verschieben.
     Reorder(ReorderSlotEdit),
     /// Ein Insert zu einem anderen Besitzer verschieben oder über einen kopieren.
     MoveEffect(Box<MoveEffectEdit>),
