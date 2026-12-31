@@ -67,20 +67,28 @@ pub fn resolve_input(
     choice.filter(|c| c.needed() <= count).unwrap_or(global)
 }
 
-/// Mit so vielen Kanälen muss der Stream öffnen: genug für die globale Wahl und jede Wahl, die
-/// das Gerät mit `count` Eingängen hat.
+/// Bis hierher gilt die genannte Zahl der Eingänge als die des Geräts. Mehr melden ALSA
+/// Zusatzgeräte, die jede Kanalzahl annehmen.
+const MAX_WHOLE_DEVICE: u16 = 32;
+
+/// Mit so vielen Kanälen muss der Stream öffnen. Ohne eigene Wahl einer Spur genug für die
+/// globale Wahl. Mit eigener Wahl alle `count` Eingänge des Geräts: bei weniger Kanälen im
+/// Stream als am Gerät mischt PipeWire sie womöglich zusammen.
 #[must_use]
 pub fn needed_channels(
     global: InputChannels,
     choices: impl IntoIterator<Item = Option<InputChannels>>,
     count: u16,
 ) -> u16 {
-    choices
-        .into_iter()
-        .flatten()
-        .map(|c| c.needed())
-        .filter(|&n| n <= count)
-        .fold(global.needed(), u16::max)
+    let mut need = global.needed();
+    for choice in choices.into_iter().flatten() {
+        let whole = count <= MAX_WHOLE_DEVICE;
+        let wanted = if whole { count } else { choice.needed() };
+        if choice.needed() <= count {
+            need = need.max(wanted);
+        }
+    }
+    need
 }
 
 /// Eine geplante Datei.

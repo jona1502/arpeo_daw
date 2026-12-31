@@ -378,13 +378,12 @@ impl RecordPort {
         &self.routes
     }
 
-    /// So viele Kanäle brauchen die eigenen Wahlen der Spuren, soweit `device` sie hat, ohne
-    /// eigene Wahl 0.
+    /// So viele Kanäle brauchen die eigenen Wahlen der Spuren an `device`, siehe
+    /// [`multi_take::needed_channels`]. Ohne eigene Wahl 1.
     pub fn route_need(&self, device: Option<&str>) -> u16 {
         let count = self.ports_of(device).map_or(u16::MAX, |p| p.count);
-        let choices = self.routes.iter().filter_map(|r| r.input);
-        let needs = choices.map(|c| c.needed()).filter(|&n| n <= count);
-        needs.max().unwrap_or(0)
+        let choices = self.routes.iter().map(|r| r.input);
+        multi_take::needed_channels(InputChannels::Mono(0), choices, count)
     }
 
     /// Was über die Eingänge von `device` bekannt ist.
@@ -539,7 +538,7 @@ impl RecordPort {
                 .chain(routes.iter().map(|r| r.input))
                 .collect();
             let need = |max: u16| {
-                let count = known.as_ref().map_or(max, |k| k.count.min(max));
+                let count = known.as_ref().map_or(u16::MAX, |k| k.count.min(max));
                 let global = InputChannels::resolve(channels, max);
                 multi_take::needed_channels(global, choices.iter().copied(), count)
             };
