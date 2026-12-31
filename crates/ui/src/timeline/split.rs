@@ -20,6 +20,12 @@ pub enum ClipMenuItem {
     Rename,
     /// Direkt hinter dem Original duplizieren.
     Duplicate,
+    /// Die gewählten Clips stumm schalten (ADR 0087).
+    Mute,
+    /// Die Stummschaltung der gewählten Clips aufheben.
+    Unmute,
+    /// Die Schleife der gewählten Clips aufheben.
+    Unloop,
     /// Am Abspielkopf teilen.
     SplitAtPlayhead,
     /// An der Stelle des Rechtsklicks teilen.
@@ -70,6 +76,9 @@ impl ClipMenuItem {
         match self {
             Self::Rename => "Umbenennen",
             Self::Duplicate => "Duplizieren",
+            Self::Mute => "Stumm",
+            Self::Unmute => "Stumm aufheben",
+            Self::Unloop => "Schleife aufheben",
             Self::SplitAtPlayhead => "Teilen am Abspielkopf",
             Self::SplitAtMouse => "Teilen an der Maus",
             Self::Join => "Clips verbinden",

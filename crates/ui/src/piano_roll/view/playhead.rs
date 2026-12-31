@@ -4,7 +4,6 @@
 use gpui::Context;
 use rustdaw_model::Tick;
 
-use super::super::ruler::clip_position;
 use super::{PianoRollEvent, PianoRollView, TransportInfo};
 
 impl PianoRollView {
@@ -34,7 +33,7 @@ impl PianoRollView {
 
     /// Stelle des Abspielkopfs ab dem Clipanfang, `None` davor oder ohne Clip.
     pub(crate) fn playhead_in_clip(&self) -> Option<Tick> {
-        clip_position(self.transport.playhead, self.open.as_ref()?.start)
+        self.open.as_ref()?.position(self.transport.playhead)
     }
 
     /// Klick ins Lineal bei `x` ab dem linken Rand des Rasters, mit `free` ohne Raster.
@@ -44,7 +43,11 @@ impl PianoRollView {
         };
         let tick = self.viewport.x_to_tick(f64::from(x));
         let local = self.grid.for_drag(free).snap(tick);
-        cx.emit(PianoRollEvent::Seek(open.start.saturating_add(local)));
+        let song = match open.looped {
+            Some(view) => view.seek(local),
+            None => open.start.saturating_add(local),
+        };
+        cx.emit(PianoRollEvent::Seek(song));
     }
 
     /// Ob der Ausschnitt mitläuft, der Schalter gehört der Zeitleiste.

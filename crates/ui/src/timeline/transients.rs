@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 
+use super::cliploop::passes;
 use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick};
 
 use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of, snap_at};
@@ -60,8 +61,35 @@ pub fn offset_seconds(project: &Project, clock: Option<AssetClock>, offset: Tick
 }
 
 /// Positionen der Einsätze `frames` (Frames der Datei bei `sample_rate`) auf der Zeitleiste, als
-/// Ticks, aufsteigend. Nur Einsätze, die im Clip hörbar sind (ab Beginn, vor dem Ende).
+/// Ticks, aufsteigend. Nur Einsätze, die im Clip hörbar sind (ab Beginn, vor dem Ende), bei
+/// einer Schleife in jedem Durchlauf.
 pub fn clip_transient_ticks(
+    project: &Project,
+    clip: &Clip,
+    clock: Option<AssetClock>,
+    sample_rate: u32,
+    frames: &[u64],
+) -> Vec<Tick> {
+    if clip.loop_len.is_none() {
+        return span_ticks(project, clip, clock, sample_rate, frames);
+    }
+    passes(clip)
+        .flat_map(|pass| {
+            let part = Clip {
+                start: clip.start.saturating_add(pass.at),
+                length: pass.length,
+                offset: clip.offset.saturating_add(pass.from),
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                ..clip.clone()
+            };
+            span_ticks(project, &part, clock, sample_rate, frames)
+        })
+        .collect()
+}
+
+/// Die Einsätze eines Clips ohne Schleife.
+fn span_ticks(
     project: &Project,
     clip: &Clip,
     clock: Option<AssetClock>,

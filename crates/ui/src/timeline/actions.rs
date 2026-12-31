@@ -21,6 +21,8 @@ actions!(
         DuplicateClip,
         /// Teilt den gewählten Clip am Abspielkopf (S).
         SplitClip,
+        /// Schaltet die gewählten Clips stumm oder wieder laut (0).
+        MuteClip,
         /// Wählt alle Clips (Strg+A).
         SelectAllClips,
         /// Kopiert die gewählten Clips (Strg+C).
@@ -72,6 +74,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-d", DuplicateClip, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-a", SelectAllClips, Some(KEY_CONTEXT)),
         KeyBinding::new("s", SplitClip, Some(KEY_CONTEXT)),
+        KeyBinding::new("0", MuteClip, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", CancelClipDrag, Some(KEY_CONTEXT)),
         KeyBinding::new("l", ToggleLoop, Some(KEY_CONTEXT)),
         KeyBinding::new("f", ToggleFollow, Some(KEY_CONTEXT)),

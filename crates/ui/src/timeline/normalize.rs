@@ -74,7 +74,13 @@ fn span(project: &Project, info: &AssetInfo, clip: &Clip) -> (f64, f64) {
     } else {
         map.tick_to_seconds(clip.offset)
     };
-    let length = map.tick_to_seconds(clip.end()) - map.tick_to_seconds(clip.start);
+    // Eine Schleife spielt nie mehr als einen Durchlauf ab `offset`, mit Phase auch den ganzen.
+    let played = match clip.loop_len {
+        Some(pass) if pass < clip.length || clip.loop_phase > Tick::ZERO => pass,
+        _ => clip.length,
+    };
+    let end = clip.start.saturating_add(played);
+    let length = map.tick_to_seconds(end) - map.tick_to_seconds(clip.start);
     (from, from + length)
 }
 

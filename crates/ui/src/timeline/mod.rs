@@ -22,6 +22,7 @@ pub mod chordtrack;
 #[cfg(test)]
 mod clip_fields_tests;
 pub mod clipboard;
+pub mod cliploop;
 pub mod edit;
 pub mod editmode;
 pub mod eraser;

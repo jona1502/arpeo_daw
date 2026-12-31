@@ -5,7 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use rustdaw_model::{ClipContent, Project, Rgb, Slot, Tick, Track, TrackId, TrackKind};
+use crate::song::clip_notes::sounding_notes;
+use rustdaw_model::{Project, Rgb, Slot, Tick, Track, TrackId, TrackKind};
 
 use crate::fx_params::FxKind;
 use crate::fx_values::FxValues;
@@ -84,16 +85,12 @@ pub fn melody(project: &Project, track: TrackId) -> Vec<(Tick, Tick, u8)> {
     let clips = project.track(track).map_or(&[][..], |t| &t.clips);
     let mut all: Vec<_> = clips
         .iter()
-        .filter_map(|c| match &c.content {
-            ClipContent::Midi { notes } => Some((c, notes)),
-            ClipContent::Audio { .. } => None,
-        })
-        .flat_map(|(c, notes)| {
-            notes.iter().filter_map(|n| {
-                let end = n.start.saturating_add(n.length).min(c.length);
-                let at = |t: Tick| c.start.saturating_add(t);
-                (end > n.start).then(|| (at(n.start), at(end), n.pitch))
-            })
+        .filter(|c| !c.muted)
+        .flat_map(|c| {
+            let at = |t: Tick| c.start.saturating_add(t);
+            sounding_notes(c)
+                .into_iter()
+                .map(move |n| (at(n.start), at(n.start.saturating_add(n.length)), n.pitch))
         })
         .collect();
     all.sort_unstable();

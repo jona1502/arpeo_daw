@@ -576,6 +576,7 @@ fn song_plan(id: u32, len: usize) -> Box<rustdaw_engine::Plan> {
                 } else {
                     FadeShape::EqualPower
                 },
+                ..RegionFade::NONE
             },
             start_sample: i as u64 * 3000,
             len_samples: 20_000,
@@ -1954,6 +1955,7 @@ fn streamed_song_plan(id: u32, len: usize) -> Box<rustdaw_engine::Plan> {
                 out_len: 600,
                 out_from: 14_400,
                 shape: FadeShape::EqualPower,
+                ..RegionFade::NONE
             },
             start_sample: k as u64 * 4_000,
             len_samples: 15_000,

@@ -332,6 +332,7 @@ fn targets(
                 length: place.clip.length,
                 offset: place.clip.offset,
                 copy: false,
+                looping: false,
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
