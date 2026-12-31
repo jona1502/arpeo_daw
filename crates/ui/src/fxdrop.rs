@@ -251,7 +251,7 @@ fn owner_name(project: &Project, owner: FxOwner) -> String {
     }
 }
 
-fn only_midi(slot: &Slot) -> String {
+pub(crate) fn only_midi(slot: &Slot) -> String {
     format!(
         "{} ist ein Instrument und geht nur auf eine MIDI Spur",
         name(slot)

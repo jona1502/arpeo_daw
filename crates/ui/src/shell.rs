@@ -874,11 +874,11 @@ mod font_tests;
 mod full_mixer_tests;
 #[cfg(test)]
 mod insert_drag_tests;
+mod insert_menu;
+#[cfg(test)]
+mod insert_menu_tests;
 mod insert_move;
 mod insert_open;
-mod insert_remove;
-#[cfg(test)]
-mod insert_remove_tests;
 mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
@@ -1022,6 +1022,8 @@ pub struct Shell {
     monitor: crate::monitor::MonitorState,
     /// Eingänge der scharfen und mitgehörten Spuren, siehe [`track_input`].
     inputs: track_input::InputHost,
+    /// Menü und Zwischenablage der Insert Plätze.
+    inserts: insert_menu::InsertMenuHost,
     /// Hält das Abo auf die Ereignisse des Vollbild Mixers am Leben.
     _full_mixer_events: Subscription,
     /// Lautheit des Masters für den Vollbild Mixer, gelesen nur, solange er offen ist.
@@ -1250,7 +1252,9 @@ impl Shell {
                     },
                     cx,
                 ),
-                SongEvent::RemoveInsert { owner, slot } => shell.remove_insert((*owner, *slot), cx),
+                SongEvent::InsertContext { owner, slot, at } => {
+                    shell.open_insert_context((*owner, *slot), *at, cx)
+                }
                 SongEvent::MasterBypass { slot } => {
                     shell.apply_mixer(&MixerEvent::MasterBypass { slot: *slot }, cx)
                 }
@@ -1442,6 +1446,7 @@ impl Shell {
             full_mixer_open: false,
             monitor: crate::monitor::MonitorState::default(),
             inputs: Default::default(),
+            inserts: Default::default(),
             _full_mixer_events: full_mixer_events,
             loudness: LoudnessPoll::default(),
             load: LoadPoll::default(),
@@ -3291,8 +3296,8 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let MixerEvent::RemoveInsert { owner, slot } = *event {
-            self.remove_insert((owner, slot), cx);
+        if let MixerEvent::InsertContext { owner, slot, at } = *event {
+            self.open_insert_context((owner, slot), at, cx);
             return;
         }
         if let MixerEvent::OpenChains { owner, at } = *event {
@@ -4565,6 +4570,7 @@ impl Render for Shell {
         let midi_menu = self.midi_menu(cx);
         let midi_banner = self.midi_banner(cx);
         let input_menu = self.input_menu(cx);
+        let insert_menu = self.insert_menu(cx);
         let mono_offer = self.mono_offer(cx);
         let frame_overlay = frame::overlay(window, &t, cx);
         let page_view = match self.page {
@@ -4803,6 +4809,7 @@ impl Render for Shell {
             .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)
             .children(input_menu)
+            .children(insert_menu)
             .children(midi_banner)
             .children(frame_overlay)
     }
