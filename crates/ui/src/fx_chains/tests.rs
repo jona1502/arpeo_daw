@@ -268,7 +268,7 @@ fn factory_chains_use_real_effects_and_knobs_within_their_range() {
     for f in factory() {
         assert_eq!(clean_name(f.name).as_deref(), Some(f.name));
         assert!(seen.insert(f.name), "{} doppelt", f.name);
-        assert!((1..=8).contains(&f.effects.len()), "{}", f.name);
+        assert!((3..=9).contains(&f.effects.len()), "{}", f.name);
         for (effect, values) in f.effects {
             let kind = FxKind::from_name(effect).unwrap_or_else(|| panic!("{effect}"));
             let mut names = std::collections::BTreeSet::new();
@@ -353,13 +353,27 @@ fn is_adlib(f: &FactoryChain) -> bool {
     f.name.starts_with("Adlibs")
 }
 
+/// Jede Kette beginnt mit Tune und Denoise. An sind sie nur, wo sie dem Klang guttun: Tune hält
+/// Sprache für falsche Töne und zerlegt Schlagzeug, Akkorde und Summen, Denoise hält liegende Töne
+/// für Rauschen. Dort stehen sie umgangen bereit.
 #[test]
-fn vocal_chains_start_with_tune_and_stay_dry() {
+fn every_chain_starts_with_tune_and_denoise() {
+    let ready = ["Drum Bus", "Bass", "Akustikgitarre", "Mastering"];
+    for f in factory() {
+        assert_eq!(effects_of(f)[..2], ["Tune", "Denoise"], "{}", f.name);
+        let chain = f.chain();
+        let off: Vec<bool> = chain.effects.iter().map(|e| e.bypass).collect();
+        let tune = ready.contains(&f.name) || f.name == "Sprache";
+        assert_eq!(off[..2], [tune, ready.contains(&f.name)], "{}", f.name);
+        assert!(!off[2..].contains(&true), "{}", f.name);
+    }
+}
+
+#[test]
+fn vocal_chains_stay_dry() {
     for f in factory().iter().filter(|f| !is_adlib(f)) {
         let effects = effects_of(f);
         let vocal = f.name.starts_with("Gesang") || f.name == "Rap";
-        let tune = effects.iter().position(|e| *e == "Tune");
-        assert_eq!(tune, vocal.then_some(0), "{}", f.name);
         if vocal || f.name == "Sprache" {
             for slow in ["Atem", "Lin EQ", "Pitch"] {
                 assert!(!effects.contains(&slow), "{} {slow}", f.name);
@@ -378,11 +392,7 @@ fn adlib_chains_have_echo_and_reverb_within_their_limits() {
     assert_eq!(adlibs.len(), 5);
     for f in adlibs {
         let effects = effects_of(f);
-        assert!(effects.len() <= 8, "{}", f.name);
-        // Nur "weit" und "Telefon" korrigieren die Tonhöhe, dann zuerst.
-        let tuned = ["Adlibs weit", "Adlibs Telefon"].contains(&f.name);
-        let tune = effects.iter().position(|e| *e == "Tune");
-        assert_eq!(tune, tuned.then_some(0), "{}", f.name);
+        assert!(effects.len() <= 9, "{}", f.name);
         for slow in ["Atem", "Lin EQ"] {
             assert!(!effects.contains(&slow), "{} {slow}", f.name);
         }
