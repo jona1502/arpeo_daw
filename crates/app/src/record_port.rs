@@ -403,12 +403,7 @@ impl RecordPort {
         self.asked = Some(device.clone());
         let ports = Arc::clone(&self.ports);
         host.run(move |_| {
-            if let Ok((node, max)) = input_channel_counts(device.as_deref())
-                && let Ok(mut known) = ports.lock()
-            {
-                let count = node.unwrap_or(max);
-                *known = Some(KnownPorts { device, count, max });
-            }
+            query_ports(&ports, device);
         });
     }
 
@@ -530,6 +525,13 @@ impl RecordPort {
             let secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
+            // Hinter derselben Auswahl kann inzwischen ein anderes Gerät stehen, etwa nach einem
+            // Wechsel des Systemstandards. Mit eigener Wahl zählt deshalb der Stand von jetzt.
+            let own = tracks.iter().any(|t| t.input.is_some())
+                || routes.iter().any(|r| r.input.is_some());
+            if own {
+                query_ports(&ports, input.clone());
+            }
             let known = ports.lock().ok().and_then(|p| p.clone());
             let known = known.filter(|k| k.device == input);
             let choices: Vec<_> = tracks
@@ -651,6 +653,18 @@ impl RecordPort {
     /// Die seit dem letzten Aufruf beendeten Aufnahmen.
     pub fn take(&mut self) -> Vec<Take> {
         self.done.try_iter().collect()
+    }
+}
+
+/// Fragt die Eingänge von `device` ab und merkt sie sich. Scheitert das, bleibt das Bekannte.
+/// Nur im Thread des Hosts.
+fn query_ports(ports: &Mutex<Option<KnownPorts>>, device: Option<String>) {
+    let Ok((node, max)) = input_channel_counts(device.as_deref()) else {
+        return;
+    };
+    if let Ok(mut known) = ports.lock() {
+        let count = node.unwrap_or(max);
+        *known = Some(KnownPorts { device, count, max });
     }
 }
 
