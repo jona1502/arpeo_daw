@@ -11,6 +11,7 @@
 //! den kleinsten Kosten: ein Sprung um eine Oktave oder ein Aussetzer muss sich ueber mehrere
 //! Auswertungen lohnen, ein einzelner Ausreisser setzt sich nicht durch.
 
+use super::align::best_lag;
 use crate::effect::prefaulted_line;
 use std::f64::consts::{PI, TAU};
 
@@ -713,6 +714,19 @@ impl Tracker {
         };
         let step = period * drift.clamp(-0.05, 0.05).exp2() * self.dec.factor() as f64;
         mark + ((time - mark) / step).round() * step
+    }
+
+    /// Wo nahe `mark` die Wellenform zu der um `anchor` passt, `None` wenn `mark` das schon tut oder
+    /// es ohne Ton oder Signal nicht zu sagen ist.
+    pub fn align(&self, mark: f64, anchor: f64, slack: f32) -> Option<f64> {
+        let period = self.period.map(f64::from)?.round() as usize;
+        // Der Abstand in der Leitung haengt nicht daran, wo im Raster der Anker sitzt.
+        let factor = self.dec.factor() as f64;
+        let at = self.dec.index_of(anchor).round();
+        let guess = (mark - anchor) / factor;
+        let lag =
+            (at >= 0.0).then(|| best_lag(&self.line, self.count, at as u64, guess, period, slack));
+        lag.flatten().map(|lag| anchor + lag * factor)
     }
 
     /// Gewicht der frueheren Marke. Ohne Zukunft kostet sie Genauigkeit, wenn die Stimme sich
