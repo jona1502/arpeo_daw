@@ -85,6 +85,7 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0085 | Clips verbinden und in neue Spur rendern | [0085-clips-verbinden-und-rendern.md](0085-clips-verbinden-und-rendern.md) |
 | 0084 | Zeitbereich über mehrere Spuren | [0084-zeitbereich.md](0084-zeitbereich.md) |
 | 0082 | Eingang je Spur: mehrere Eingänge zugleich aufnehmen | [0082-eingang-je-spur.md](0082-eingang-je-spur.md) |
+| 0086 | Große Spurzeile als Standardansicht der Song Seite | [0086-grosse-spurzeile.md](0086-grosse-spurzeile.md) |
 
 ## Vorlage
 

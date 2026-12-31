@@ -70,7 +70,7 @@ impl OverviewStrip {
     fn map(&self, cx: &Context<Self>) -> Overview {
         let tl = self.timeline.read(cx);
         let width = f64::from(self.bounds.get().size.width.as_f32());
-        Overview::new(tl.project(), &tl.viewport(), width)
+        Overview::new(tl.full_project(), &tl.viewport(), width)
     }
 
     fn on_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
@@ -118,7 +118,7 @@ impl Render for OverviewStrip {
         let (project, view, playhead, looped, running) = {
             let tl = self.timeline.read(cx);
             (
-                tl.project().clone(),
+                tl.full_project().clone(),
                 tl.viewport(),
                 tl.playhead(),
                 tl.loop_range(),

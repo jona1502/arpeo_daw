@@ -204,7 +204,7 @@ pub fn playhead_from_event(event: &Event) -> Option<Tick> {
 mod tests {
     use super::*;
     use crate::chrome::time_display::{format_position, step_to_tick};
-    use crate::design::TRACK_ROW_H;
+    use crate::design::{TRACK_BIG_ROW_H, TRACK_ROW_H};
     use crate::song::demo::demo_project;
     use crate::song::track_list::{list_rows, list_tracks};
     use crate::timeline::geometry::{max_scroll_y, row_top, rows_view_h};
@@ -331,6 +331,7 @@ mod tests {
             for (i, row) in rows.iter().enumerate() {
                 let expected = match row {
                     ListRow::Track(t) if collapsed.contains(t.id) => COLLAPSED_ROW_H,
+                    ListRow::Track(_) => TRACK_BIG_ROW_H,
                     _ => TRACK_ROW_H,
                 };
                 assert_eq!((&layout).height(i), expected, "{} Zeile {i}", p.name);
@@ -714,7 +715,7 @@ mod tests {
             match row {
                 ListRow::Track(t) => {
                     owner = Some(t.id);
-                    assert_eq!(h, TRACK_ROW_H);
+                    assert_eq!(h, TRACK_BIG_ROW_H);
                 }
                 ListRow::Lane { track, lane } => {
                     assert_eq!(Some(track.id), owner, "Lane steht unter ihrer Spur");
@@ -904,7 +905,7 @@ mod tests {
         let blocks = track_blocks(&p, &Collapsed::default(), &shown);
         assert_eq!(
             (&blocks).height(0),
-            TRACK_ROW_H + 2.0 * TAKE_ROW_H + TAKE_FOOT_H
+            TRACK_BIG_ROW_H + 2.0 * TAKE_ROW_H + TAKE_FOOT_H
         );
     }
 }

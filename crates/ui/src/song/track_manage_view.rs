@@ -14,6 +14,7 @@ use crate::design::{CHIP_RADIUS, FONT_CHIP, FONT_TRACK, TRACK_NAME_GAP, TRACK_SW
 use crate::pages::song::SongPage;
 use crate::palette::OpenCommandPalette;
 use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
+use crate::song::big_row::BigUi;
 use crate::song::lane_rows::LanesShown;
 use crate::song::track_layout::{Collapsed, ColumnWidths};
 use crate::song::track_list::rgb_hsla;
@@ -71,6 +72,12 @@ pub struct RowUi<'a> {
     pub lanes: Option<&'a LanesShown>,
     /// Die Parameter der Plugins für die Namen der Lanes, `None` heißt: keine bekannt.
     pub params: Option<&'a PluginParams>,
+    /// Was die großen Zeilen brauchen (ADR 0086), `None` heißt: nur niedrige Zeilen.
+    pub big: Option<&'a BigUi<'a>>,
+    /// Scroll Position und Höhe des sichtbaren Bereichs, `None` baut jede Zeile.
+    pub visible: Option<(f32, f32)>,
+    /// Eine Zeile, die auch außerhalb des Sichtbaren gebaut wird (laufender Zug, Eingabe).
+    pub keep: Option<TrackId>,
 }
 
 impl RowUi<'_> {

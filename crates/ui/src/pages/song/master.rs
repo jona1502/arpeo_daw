@@ -20,8 +20,22 @@ impl SongPage {
         }
     }
 
+    /// Die Shell meldet das Audiogerät, auf das der Master ausgibt.
+    pub fn set_master_output(&mut self, name: String, cx: &mut Context<Self>) {
+        if self.master.output != name {
+            self.master.output = name;
+            cx.notify();
+        }
+    }
+
+    /// Name des Audiogeräts in der Master Zeile.
+    #[cfg(test)]
+    pub(crate) fn master_output(&self) -> &str {
+        &self.master.output
+    }
+
     /// Setzt den Pegel und meldet ihn der Shell, die ihn der Engine gibt.
-    fn set_master_volume(&mut self, db: f32, cx: &mut Context<Self>) {
+    pub(super) fn set_master_volume(&mut self, db: f32, cx: &mut Context<Self>) {
         if self.master.db != db {
             self.master.db = db;
             cx.emit(SongEvent::MasterVolume(db));
