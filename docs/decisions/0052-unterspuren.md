@@ -1,6 +1,6 @@
 # 0052 Unterspuren und Ordner Spuren (Vorschlag)
 
-Status: Vorschlag, braucht beide Personen (ändert `model`). Baut auf `Track::output` und `Project::check_output` (Bus Routing) auf. Verwandt mit [0038-takes-und-comping.md](0038-takes-und-comping.md), ersetzt es nicht.
+Status: ersetzt durch [0096-unterspuren-beim-aufnehmen.md](0096-unterspuren-beim-aufnehmen.md). Baut auf `Track::output` und `Project::check_output` (Bus Routing) auf. Verwandt mit [0038-takes-und-comping.md](0038-takes-und-comping.md), ersetzt es nicht.
 
 ## Problem
 

@@ -198,6 +198,11 @@ pub struct Track {
     /// `Project::check_output`. Ein älterer Stand ohne diese Angabe geht auf den Master.
     #[serde(default)]
     pub output: Option<TrackId>,
+    /// Hauptspur, wenn dies eine Unterspur ist (ADR 0096): das Signal geht in deren Inserts, die
+    /// Spur selbst hat weder Inserts noch Sends noch einen Ausgang. Erlaubte Verknüpfungen prüft
+    /// `Project::check_parent`. `None` fehlt in der Datei.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TrackId>,
     /// Clips in der Reihenfolge, in der sie angelegt wurden, nicht nach Zeit sortiert.
     #[serde(default)]
     pub clips: Vec<Clip>,
@@ -221,7 +226,7 @@ pub struct Track {
 
 impl Track {
     /// Legt eine Spur an: nicht stumm, nicht solo, nicht scharf, 0 dB, Mitte, alle Plätze
-    /// frei, Ausgang auf den Master, ohne Clips.
+    /// frei, Ausgang auf den Master, keine Unterspur, ohne Clips.
     #[must_use]
     pub fn new(id: TrackId, name: impl Into<String>, color: Rgb, kind: TrackKind) -> Self {
         Self {
@@ -237,6 +242,7 @@ impl Track {
             inserts: std::array::from_fn(|_| Slot::Empty),
             sends: [Send::default(); SEND_SLOTS],
             output: None,
+            parent: None,
             clips: Vec::new(),
             lanes: Vec::new(),
             input: None,

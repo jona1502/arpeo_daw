@@ -1,0 +1,50 @@
+# 0096 Unterspuren beim Aufnehmen
+
+Status: Vorschlag, braucht vor dem Merge die Zustimmung beider Personen (ändert `model`). Ersetzt [0052-unterspuren.md](0052-unterspuren.md).
+
+## Problem
+
+Wer auf eine Spur aufnimmt, auf der schon etwas liegt, will den neuen Take daneben haben: auf einer eigenen Spur, die zur ursprünglichen gehört und wie sie klingt, ohne dass Plugins kopiert werden.
+
+ADR 0052 schlug dafür Ordner Spuren vor, deren Unterspuren eigene Inserts und Sends behalten und bis zu zwei Ebenen tief sind. Dabei liefe die neue Aufnahme nicht durch die Effekte der Hauptspur.
+
+## Entscheidung
+
+Eine Unterspur ist eine echte Audio Spur mit `Track::parent`. Ihr Signal läuft durch Inserts, Fader, Pan und Sends der Hauptspur.
+
+* Eigen: Pegel, Pan, Stumm, Solo, Eingang, Clips.
+* Nicht erlaubt: Inserts, Sends, eigener Ausgang.
+* Eine Ebene. Hauptspur und Unterspur sind Audio Spuren, MIDI, Bus und Master haben keine Unterspuren.
+
+### Modell
+
+* `Track::parent: Option<TrackId>`, `None` fehlt in der Datei.
+* `Project::check_parent(track, parent)` prüft vor einer Änderung und nennt den Grund (`ParentError`: `UnknownTrack`, `UnknownParent`, `NotAudio`, `Nested`, `HasOwnChain`).
+* `Project::layers(parent)` und `Project::family_root(track)` beschreiben die Familie.
+* `Project::check_output` lehnt jedes Ziel einer Unterspur mit `RouteError::SubTrack` ab.
+* Die Verknüpfung zählt im Routing wie ein Ausgang: `Project::feeds` folgt ihr, ein Plugin Kabel dagegen wirkt nicht, `check` meldet einen Kreis.
+* Unterspuren stehen in `Project::tracks` direkt hinter ihrer Hauptspur.
+
+### Laden
+
+`repair` löst eine Verknüpfung (`parent = None`, gemeldet als `Repair::Parent`), wenn die Hauptspur fehlt, die Spur selbst ist, keine Audio Spur ist oder selbst eine Unterspur ist, wenn die Unterspur keine Audio Spur ist oder eigene Inserts, Sends oder einen Ausgang hat, und wenn ein Send der Hauptspur (auch über Umwege) in die Unterspur zurückführt. Es geht nichts verloren, die Spur ist dann eine normale Spur. Steht eine Unterspur nicht bei ihrer Hauptspur, wird sie hinter sie sortiert, ebenfalls gemeldet.
+
+### Projektdatei
+
+Version 4 wird nur geschrieben, wenn es eine Unterspur gibt, sonst weiter Version 3, byteweise wie bisher. ADR 0056 hebt die Version eigentlich nur bei geänderter Bedeutung. Hier muss sie steigen, weil ein älteres Programm das Feld überläse, die Unterspur an den Master spielte und die Verknüpfung beim Speichern verlöre. Es lehnt Version 4 ab.
+
+### Verhalten (folgt in eigenen Paketen)
+
+* Engine: die Unterspur geht in den Eingang der Hauptspur, ihr Pan ist eine Balance ohne 3 dB Verlust. Solo auf einer Unterspur lässt den eigenen Inhalt der Hauptspur schweigen, deren Kette läuft. Mithören markiert auch die Hauptspur.
+* Aufnahme: es zählen die scharfen Audio Spuren, ist keine scharf, die angeklickte. Liegt am Startpunkt (oder im Punch und Loop Bereich) schon ein Clip, nimmt die erste freie Lage der Familie auf, sonst eine neue Unterspur. Ein Undo Schritt. Abschaltbar mit der Einstellung `record_layers`, Standard an.
+* Stumm und Solo der Hauptspur gelten für alle Lagen. Löschen der Hauptspur löscht die Lagen mit.
+* Familien lassen sich vorerst nicht einfrieren.
+
+## Folgen
+
+* Effekte gelten für alle Lagen, kein Plugin läuft doppelt.
+* Wer eine Lage anders bearbeiten will, macht daraus eine normale Spur.
+* Jede Unterspur kostet einen Kanal wie jede Spur.
+* Bearbeitungen, die Spuren löschen, verschieben, einfügen oder ihre Kette ändern, müssen Familien kennen. Bis dahin löst erst das Speichern und Laden, was sie zerreißen.
+* Projekte ohne Unterspuren ändern sich nicht, auch die Hashes eingefrorener Spuren nicht.
+* `protocol` bleibt unverändert.
