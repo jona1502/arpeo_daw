@@ -16,7 +16,7 @@ use serde_json::Value;
 /// Kennzeichen im Feld `format`.
 pub const FORMAT: &str = "arpeo-project";
 /// Version, die dieses Programm schreibt.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Endung der Projektdatei.
 pub const EXTENSION: &str = "rustdaw";
 /// Größte Projektdatei, die gelesen wird.
@@ -30,7 +30,7 @@ const _: () = assert!(MAX_BYTES > 4 * (rustdaw_plugins::control::MAX_STATE as u6
 pub type Migration = fn(&mut Value) -> Result<Vec<Repair>, String>;
 
 /// Die Schritte bis [`VERSION`].
-const MIGRATIONS: &[Migration] = &[chords_v1::migrate];
+const MIGRATIONS: &[Migration] = &[chords_v1::migrate, clips_v2::migrate];
 
 /// Warum eine Projektdatei nicht gelesen oder geschrieben werden konnte.
 #[derive(Debug)]
@@ -279,6 +279,7 @@ fn migrate(
 }
 
 mod chords_v1;
+mod clips_v2;
 
 #[cfg(test)]
 mod tests;
