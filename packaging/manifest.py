@@ -3,6 +3,7 @@
 
     packaging/manifest.py write ARCHIV VERSION            neben das Archiv schreiben
     packaging/manifest.py check MANIFEST ARCHIV VERSION   Angaben gegen das Archiv prüfen
+    packaging/manifest.py show MANIFEST                   lesbar ausgeben
 """
 
 import hashlib
@@ -69,12 +70,21 @@ def check(manifest, archive, version):
             sys.exit(f"Manifest: {name} ist {fields.get(name)!r}, erwartet {value!r}")
 
 
+def show(manifest):
+    fields = json.loads(manifest.read_bytes())
+    for name in ["version", "file", "size", "sha256", "project_format"]:
+        print(f"{name}: {fields.get(name)}")
+    print(f"notes:\n\n{fields.get('notes')}")
+
+
 def main(args):
     match args:
         case ["write", archive, version]:
             write(pathlib.Path(archive), version)
         case ["check", manifest, archive, version]:
             check(pathlib.Path(manifest), pathlib.Path(archive), version)
+        case ["show", manifest]:
+            show(pathlib.Path(manifest))
         case _:
             sys.exit(__doc__)
 
