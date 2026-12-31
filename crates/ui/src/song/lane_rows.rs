@@ -26,6 +26,8 @@ pub struct LanesShown {
     inline: bool,
     /// Die Spuren ohne große Zeile.
     flat: HashSet<TrackId>,
+    /// Die Hauptspuren mit eingeklappten Unterspuren (ADR 0096).
+    folded: HashSet<TrackId>,
 }
 
 impl LanesShown {
@@ -115,6 +117,36 @@ impl LanesShown {
         self.takes.contains(&track)
     }
 
+    /// Ob die Unterspuren der Hauptspur eingeklappt sind.
+    pub fn layers_folded(&self, root: TrackId) -> bool {
+        self.folded.contains(&root)
+    }
+
+    /// Die Hauptspuren mit eingeklappten Unterspuren.
+    pub fn folded_layers(&self) -> &HashSet<TrackId> {
+        &self.folded
+    }
+
+    /// Ob die Spur eine eingeklappte Unterspur ist und keine Zeile hat.
+    pub fn hides(&self, track: &Track) -> bool {
+        track.parent.is_some_and(|root| self.layers_folded(root))
+    }
+
+    /// Klappt die Unterspuren ein oder aus. Gibt zurück, ob sie danach eingeklappt sind.
+    pub fn toggle_layers(&mut self, root: TrackId) -> bool {
+        if self.folded.remove(&root) {
+            false
+        } else {
+            self.folded.insert(root);
+            true
+        }
+    }
+
+    /// Klappt die Unterspuren aus, `true`, wenn sie eingeklappt waren.
+    pub fn unfold_layers(&mut self, root: TrackId) -> bool {
+        self.folded.remove(&root)
+    }
+
     /// Klappt die Take Zeilen auf oder zu. Gibt zurück, ob sie danach gezeigt werden.
     pub fn toggle_takes(&mut self, track: TrackId) -> bool {
         if self.takes.remove(&track) {
@@ -134,6 +166,7 @@ impl LanesShown {
     pub fn retain_existing(&mut self, project: &Project) {
         self.tracks.retain(|id| project.track(*id).is_some());
         self.takes.retain(|id| project.track(*id).is_some());
+        self.folded.retain(|id| project.track(*id).is_some());
         self.views.retain(|id, _| project.track(*id).is_some());
     }
 

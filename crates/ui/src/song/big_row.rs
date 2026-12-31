@@ -27,6 +27,7 @@ use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
 use crate::song::big_cells::{ValueField, input_text, value_text};
 use crate::song::lane_rows::LanesShown;
 use crate::song::latency;
+use crate::song::layer_row;
 use crate::song::master_row::{self, MASTER_LABEL};
 use crate::song::master_row_view::{self, MasterState};
 use crate::song::row_meter::{LevelBars, MeterViews, head_meter_h};
@@ -48,19 +49,19 @@ use crate::widgets::caret::typed;
 use crate::widgets::floating::Floating;
 
 /// Breite des Farbstreifens der Spur.
-const BAR_W: f32 = 6.0;
+pub(crate) const BAR_W: f32 = 6.0;
 /// Breite der Spalte mit dem Pegel rechts im Spurkopf.
-const METER_W: f32 = 20.0;
+pub(crate) const METER_W: f32 = 20.0;
 /// Innenabstand des Spurkopfs.
-const HEAD_PAD: f32 = 6.0;
+pub(crate) const HEAD_PAD: f32 = 6.0;
 /// Senkrechter Abstand der Teile im Spurkopf.
 const HEAD_GAP: f32 = 4.0;
 /// Höhe der Zeile mit dem Namen.
-const NAME_H: f32 = 18.0;
+pub(crate) const NAME_H: f32 = 18.0;
 /// Höhe und größte Breite der Knöpfe Aufnahme, I, S und M.
-const BUTTON_H: f32 = 21.0;
+pub(crate) const BUTTON_H: f32 = 21.0;
 const BUTTON_W: f32 = 30.0;
-const BUTTON_GAP: f32 = 4.0;
+pub(crate) const BUTTON_GAP: f32 = 4.0;
 /// Höhe der Felder Ansicht, Modus, Eingang, Ausgang und eines Platzes.
 const FIELD_H: f32 = 20.0;
 /// Abstand der Plätze untereinander.
@@ -181,7 +182,7 @@ pub fn row(
 }
 
 /// Der Rahmen des Spurkopfs samt Farbstreifen und Pegel.
-fn head_cell(selector: String, width: f32, t: &Theme) -> Div {
+pub(crate) fn head_cell(selector: String, width: f32, t: &Theme) -> Div {
     div()
         .debug_selector(move || selector.clone())
         .flex()
@@ -195,7 +196,7 @@ fn head_cell(selector: String, width: f32, t: &Theme) -> Div {
 
 /// Der Farbstreifen links: wie das Farbquadrat der niedrigen Zeile greift man daran die Spur
 /// oder öffnet die Farbauswahl.
-fn color_bar(
+pub(crate) fn color_bar(
     project: &Project,
     track: &Track,
     t: &Theme,
@@ -209,7 +210,7 @@ fn color_bar(
 }
 
 /// Die Spalte mit dem senkrechten Pegel.
-fn meter_column(
+pub(crate) fn meter_column(
     selector: String,
     bars: Option<&gpui::Entity<LevelBars>>,
     row_h: f32,
@@ -332,19 +333,12 @@ fn owner_key(owner: Option<TrackId>) -> String {
     owner.map_or_else(|| "master".to_owned(), |id| id.0.to_string())
 }
 
-/// Der Spurkopf: Name, Knöpfe, Ansicht, Modus und Lautstärke Regler.
-fn head(
-    project: &Project,
-    track: &Track,
-    t: &Theme,
-    ui: &RowUi,
-    big: &BigUi,
-    cx: &mut Context<SongPage>,
-) -> Div {
-    let id = track.id;
+/// Der Pfeil, der das Menü der Spur öffnet.
+pub(crate) fn menu_button(id: TrackId, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
     let tc = *t;
-    let menu = div()
+    div()
         .id(format!("track-menu-button-{}", id.0))
+        .debug_selector(move || format!("track-menu-button-{}", id.0))
         .flex_none()
         .cursor_pointer()
         .rounded(px(CHIP_RADIUS))
@@ -360,10 +354,24 @@ fn head(
                 page.mark_row_control();
                 page.open_menu(id, event.position, cx);
             }),
-        );
+        )
+}
+
+/// Der Spurkopf: Name, Knöpfe, Ansicht, Modus und Lautstärke Regler.
+fn head(
+    project: &Project,
+    track: &Track,
+    t: &Theme,
+    ui: &RowUi,
+    big: &BigUi,
+    cx: &mut Context<SongPage>,
+) -> Div {
+    let id = track.id;
+    let menu = menu_button(id, t, cx);
     let tier = head_tier(big.row_h);
     if tier == HeadTier::Row {
-        return compact_head(track, t, ui, big, cx);
+        let chip = layer_row::fold_chip(project, track, ui, t, cx);
+        return compact_head(chip, track, t, ui, big, cx);
     }
     let dragging = ui.volume_drag == Some(id);
     let name_row = div()
@@ -378,6 +386,7 @@ fn head(
             d.child(track_volume_view::value(track, dragging, t))
         })
         .when(ui.is_frozen(id), |d| d.child(track_list::freeze_mark(t)))
+        .children(layer_row::fold_chip(project, track, ui, t, cx))
         .child(menu);
 
     let sized = |b: Stateful<Div>| b.w(px(BUTTON_W)).h(px(BUTTON_H));
@@ -468,7 +477,8 @@ fn head_content_h(tier: HeadTier) -> f32 {
 }
 
 /// Der Spurkopf einer ganz niedrigen Zeile: Pfeil, Name, Aufnahme, S und M in einer Reihe.
-fn compact_head(
+pub(crate) fn compact_head(
+    chip: Option<Stateful<Div>>,
     track: &Track,
     t: &Theme,
     ui: &RowUi,
@@ -487,7 +497,8 @@ fn compact_head(
         .line_height(px(height))
         .child(track_list::chevron(id, false, t, cx))
         .child(track_manage_view::name(track, ui, t, cx))
-        .when(ui.is_frozen(id), |d| d.child(track_list::freeze_mark(t)));
+        .when(ui.is_frozen(id), |d| d.child(track_list::freeze_mark(t)))
+        .children(chip);
     if track_list::has_rec_button(track) {
         row = row.child(sized(track_list::flag_button(
             track,
@@ -811,7 +822,12 @@ fn latency_line(
 
 /// Das Feld Eingang. Bei Audio Spuren öffnet ein Klick die Wahl der Shell (ADR 0082), MIDI
 /// und Send Spuren haben keinen Audio Eingang.
-fn input_field(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
+pub(crate) fn input_field(
+    track: &Track,
+    ui: &RowUi,
+    t: &Theme,
+    cx: &mut Context<SongPage>,
+) -> Stateful<Div> {
     let id = track.id;
     let tc = *t;
     let inputs = ui.inputs.cloned().unwrap_or_default();
@@ -839,7 +855,7 @@ fn input_field(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>)
 }
 
 /// Der Rahmen der Zelle I/O, `extra` bleibt unten frei.
-fn io_cell(
+pub(crate) fn io_cell(
     selector: String,
     width: f32,
     row_h: f32,
@@ -875,7 +891,7 @@ fn io_cell(
 }
 
 /// Der Kasten um Vol und Pan.
-fn value_box(t: &Theme) -> Div {
+pub(crate) fn value_box(t: &Theme) -> Div {
     div()
         .flex()
         .flex_col()
@@ -889,7 +905,7 @@ fn value_box(t: &Theme) -> Div {
 }
 
 /// Eine Zeile Vol oder Pan: ziehen ändert den Wert, ein Doppelklick tippt ihn.
-fn value_row(
+pub(crate) fn value_row(
     owner: Option<TrackId>,
     which: ValueField,
     value: f32,
@@ -963,7 +979,7 @@ fn value_row(
 }
 
 /// Solange an einem Wert der Zeile gezogen wird, hört sie im ganzen Fenster auf die Maus.
-fn value_drag_listener(
+pub(crate) fn value_drag_listener(
     owner: Option<TrackId>,
     big: &BigUi,
     cx: &mut Context<SongPage>,

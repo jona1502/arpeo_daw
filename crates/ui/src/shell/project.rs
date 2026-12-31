@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use gpui::{AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, WeakEntity};
 use rustdaw_model::{BeatRow, ProjectDocument};
 
+use super::lost_takes::{finish_recordings, show_lost};
 use super::*;
 use crate::fx_values::defaults;
 use crate::midi_learn::MidiMap;
@@ -211,6 +212,10 @@ impl Shell {
             });
             self.files.request.get_or_insert(FileCommand::Recover);
         }
+        // Erst der offene Dialog, der Befehl bleibt solange liegen.
+        if self.lost_dialog_open() {
+            return;
+        }
         let Some(command) = self.files.request.take() else {
             return;
         };
@@ -236,12 +241,21 @@ impl Shell {
     }
 
     /// Ob das Fenster jetzt zugehen darf. Sonst läuft der Ablauf "Schließen" an.
-    fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
         if self.files.busy {
             self.say("Bitte warten, ein Dateivorgang läuft noch", cx);
             return false;
         }
-        let waits = self.capturing || self.is_rendering_export() || self.files.release.is_some();
+        // Die Meldung zu einer Aufnahme will erst gelesen sein.
+        if self.lost_dialog_open() {
+            return false;
+        }
+        // Eine ausstehende Aufnahme wird erst fertig, sonst ginge sie mit dem Fenster.
+        let waits = self.capturing
+            || self.recording_in_flight(cx)
+            || self.lost_takes_waiting()
+            || self.is_rendering_export()
+            || self.files.release.is_some();
         if waits || self.is_unsaved(cx) {
             self.file_command(FileCommand::Close, cx);
             return false;
@@ -264,7 +278,13 @@ impl Shell {
         if self.capturing {
             return Some("Erst die Aufnahme stoppen");
         }
-        if *command != FileCommand::Close && self.song_page.read(cx).is_busy() {
+        // Ein Wechsel wartet selbst auf Aufnahmen, ein Speichern, das Dateien bewegt, nicht.
+        let page = self.song_page.read(cx);
+        let busy = match command {
+            FileCommand::Save | FileCommand::SaveAs => page.is_busy(),
+            _ => page.is_busy_besides_recordings(),
+        };
+        if *command != FileCommand::Close && busy {
             return Some("Erst läuft noch ein Import, Dehnen oder Einfrieren");
         }
         // Das erste Speichern verschiebt `Bounced Files` und die Audiodateien des Exports.
@@ -272,6 +292,15 @@ impl Shell {
             return Some("Erst den Export abschließen oder abbrechen");
         }
         None
+    }
+
+    /// Wie [`Shell::blocked`] direkt vor dem Ersetzen oder Schließen: während der Fragen kann
+    /// auch eine Aufnahme gestoppt worden sein, deren Datei noch kommt.
+    fn blocked_now(&self, command: &FileCommand, cx: &App) -> Option<&'static str> {
+        self.blocked(command, cx).or_else(|| {
+            self.recording_in_flight(cx)
+                .then_some("Erst wird noch die Aufnahme eingelesen")
+        })
     }
 
     /// Ob ein Befehl aus dem Menü "Datei" noch läuft, auch während seiner Fragen.
@@ -634,14 +663,26 @@ async fn run(this: &WeakEntity<Shell>, command: FileCommand, cx: &mut AsyncWindo
         FileCommand::SaveAs => {
             save(this, true, cx).await;
         }
-        FileCommand::New => replace_with(this, &command, loaded(empty_project()), cx).await,
-        FileCommand::Demo => replace_with(this, &command, loaded(demo_project()), cx).await,
-        FileCommand::Open(path) => open(this, path, cx).await,
+        FileCommand::New | FileCommand::Demo | FileCommand::Open(_) => {
+            if !finish_recordings(this, cx, "Trotzdem fortfahren").await {
+                return;
+            }
+            match command {
+                FileCommand::New => {
+                    replace_with(this, &command, loaded(empty_project()), cx).await;
+                }
+                FileCommand::Demo => {
+                    replace_with(this, &command, loaded(demo_project()), cx).await;
+                }
+                FileCommand::Open(path) => open(this, path, cx).await,
+                _ => {}
+            }
+        }
         FileCommand::Close => {
-            if stop_export(this, cx).await && confirm_leave(this, cx).await {
+            if stop_export(this, cx).await && leave_for_good(this, cx).await {
                 this.update_in(cx, |shell, window, cx| {
                     // Während der Frage kann eine Aufnahme begonnen haben.
-                    match shell.blocked(&FileCommand::Close, cx) {
+                    match shell.blocked_now(&FileCommand::Close, cx) {
                         Some(reason) => shell.say(reason, cx),
                         None => {
                             shell.files.store.closed();
@@ -654,6 +695,20 @@ async fn run(this: &WeakEntity<Shell>, command: FileCommand, cx: &mut AsyncWindo
         }
         FileCommand::Recover => recover(this, cx).await,
     }
+}
+
+/// Alles vor dem Schließen: ausstehende Aufnahmen fertigstellen, ihre Meldungen zeigen und nach
+/// ungespeicherten Änderungen fragen. Was währenddessen verloren ging, wird noch gezeigt.
+async fn leave_for_good(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> bool {
+    if !finish_recordings(this, cx, "Trotzdem schließen").await {
+        return false;
+    }
+    show_lost(this, cx).await;
+    if !confirm_leave(this, cx).await {
+        return false;
+    }
+    show_lost(this, cx).await;
+    true
 }
 
 /// Fragt, ob ein laufender Export enden soll, und wartet, bis er seine halben Dateien weggeräumt
@@ -785,7 +840,7 @@ async fn replace_with(
     };
     this.update_in(cx, |shell, window, cx| {
         // Während der Frage kann eine Aufnahme oder ein Import begonnen haben.
-        if let Some(reason) = shell.blocked(command, cx) {
+        if let Some(reason) = shell.blocked_now(command, cx) {
             shell.say(reason, cx);
             return;
         }
@@ -863,7 +918,7 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
     } = opened;
     let applied = this.update_in(cx, |shell, window, cx| {
         // Während des Dialogs kann eine Aufnahme oder ein Import begonnen haben.
-        if let Some(reason) = shell.blocked(&FileCommand::Open(None), cx) {
+        if let Some(reason) = shell.blocked_now(&FileCommand::Open(None), cx) {
             shell.say(reason, cx);
             return false;
         }

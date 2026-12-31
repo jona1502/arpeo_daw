@@ -337,3 +337,35 @@ fn a_changed_track_or_effect_value_discards_the_bounce(cx: &mut TestAppContext) 
     assert_eq!(fake.discarded.lock().unwrap().len(), 2);
     assert!(status(&events, "verworfen"), "{:?}", events.borrow());
 }
+
+/// Eine Hauptspur, deren Clips alle auf ihrer Unterspur liegen, rendert die Familie (ADR 0096).
+#[gpui::test]
+fn a_main_track_renders_the_clips_of_its_layers(cx: &mut TestAppContext) {
+    let mut p = project();
+    let main = p.tracks[0].id;
+    let id = p.next_track_id();
+    let mut layer = Track::new(id, "Gitarre 2", Rgb(1, 2, 3), TrackKind::Audio);
+    layer.parent = Some(main);
+    layer.clips = std::mem::take(&mut p.tracks[0].clips);
+    layer.clips[0].start = Tick(960);
+    p.tracks.push(layer);
+    let (page, cx, events, fake) = page_with(p, cx);
+    page.update(cx, |page, cx| page.request_bounce_track(main, cx));
+    cx.run_until_parked();
+    let asked = events
+        .borrow()
+        .iter()
+        .any(|e| matches!(e, SongEvent::BounceRequest { track, .. } if *track == main));
+    assert!(asked);
+    page.update(cx, |page, cx| {
+        page.start_bounce(main, &[], Vec::new(), 120.0, cx);
+    });
+    cx.run_until_parked();
+    let requests = fake.requests.lock().unwrap().clone();
+    assert_eq!(requests[0].from, Tick(960));
+    assert_eq!(requests[0].render.project.tracks[1].clips.len(), 2);
+    let after = current(&page, cx);
+    assert_eq!(after.tracks.len(), 3);
+    assert_eq!(after.tracks[2].parent, None);
+    assert!(after.tracks[0].mute);
+}

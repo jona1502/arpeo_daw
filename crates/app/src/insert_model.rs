@@ -6,6 +6,7 @@
 //! Ein Plugin des Systems wird zu `InsertKind::External` mit der Kennung seiner Instanz, der
 //! Abgleich holt sie aus dem [`crate::plugin_rack`]. Ein unbekannter Name bleibt ein leerer Platz.
 
+use crate::plan_build::layer_parent;
 use rustdaw_dsp::rack::RackKind;
 use rustdaw_engine::{INSERT_SLOTS, InsertKind};
 use rustdaw_model::{Project, Slot};
@@ -61,7 +62,9 @@ pub fn model_inserts(project: &Project) -> Vec<TrackInserts> {
         .iter()
         .map(|t| {
             let mut slots = [None; INSERT_SLOTS];
-            for (state, slot) in slots.iter_mut().zip(&t.inserts) {
+            // Eine Unterspur läuft durch die Kette ihrer Hauptspur (ADR 0096).
+            let own = layer_parent(project, t).is_none();
+            for (state, slot) in slots.iter_mut().zip(&t.inserts).filter(|_| own) {
                 *state = slot_state(slot);
             }
             TrackInserts { track: t.id, slots }
@@ -121,6 +124,25 @@ mod tests {
         want[9] = Some((InsertKind::Compressor, true));
         assert_eq!(got[0].slots, want);
         assert_eq!(got[1].track, TrackId(2));
+        assert!(got[1].slots.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_layer_has_no_slots_of_its_own() {
+        let mut p = Project::new("t");
+        let mut a = Track::new(TrackId(1), "a", Rgb(1, 2, 3), TrackKind::Audio);
+        a.inserts[0] = Slot::Plugin {
+            name: "EQ".into(),
+            bypass: false,
+            external: None,
+            sidechain: None,
+        };
+        let mut layer = a.clone();
+        layer.id = TrackId(2);
+        layer.parent = Some(a.id);
+        p.tracks = vec![a, layer];
+        let got = model_inserts(&p);
+        assert!(got[0].slots[0].is_some());
         assert!(got[1].slots.iter().all(Option::is_none));
     }
 }

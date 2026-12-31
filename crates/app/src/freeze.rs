@@ -17,11 +17,11 @@
 
 use rustdaw_engine::{Command, Engine, INSERT_SLOTS, InsertKind, InsertTarget, command_queue};
 use rustdaw_io::AudioBuffer;
-use rustdaw_model::{AssetId, AutoLane, AutoTarget, Project, Slot, TrackId};
+use rustdaw_model::{AssetId, AutoLane, AutoTarget, Project, Slot, Track, TrackId};
 
 use crate::clip_loader::Source;
 use crate::export::render::push;
-use crate::plan_build::{AssetTiming, build_plan, guides};
+use crate::plan_build::{AssetTiming, build_plan, guides, layer_parent};
 use crate::plugin_rack::{Connected, NamedPlugin, OfflinePlugins, PluginRack};
 
 /// Pegel der beiden Render Spuren: 2 hoch minus 4, damit das Zurückrechnen exakt ist.
@@ -102,9 +102,35 @@ fn insert_lanes(lanes: &[AutoLane], copy: TrackId) -> Vec<AutoLane> {
         .collect()
 }
 
+/// Die Kopie `id` der Unterspur für die Render Spur `main` (ADR 0096): Pegel, Pan, Stumm und
+/// ihre Automation gehen in die Datei, Solo nicht.
+fn layer_copy(layer: &Track, id: TrackId, main: TrackId) -> Track {
+    let mixer = |target| match target {
+        AutoTarget::TrackVolume(_) => Some(AutoTarget::TrackVolume(id)),
+        AutoTarget::TrackPan(_) => Some(AutoTarget::TrackPan(id)),
+        AutoTarget::TrackMute(_) => Some(AutoTarget::TrackMute(id)),
+        _ => None,
+    };
+    let mut copy = layer.clone();
+    copy.id = id;
+    copy.parent = Some(main);
+    copy.solo = false;
+    copy.lanes = (layer.lanes.iter())
+        .filter_map(|lane| {
+            let mut lane = lane.clone();
+            lane.target = mixer(lane.target)?;
+            Some(lane)
+        })
+        .collect();
+    copy
+}
+
 /// Rendert die Spur `track` des Projekts vor Fader und Pan, ab Tick 0 bis zum Ende der Clips und
 /// dem Ausklang der Inserts, bei der Rate `sample_rate`. `audio` liefert die Puffer der
 /// Audio Clips (im Speicher, nie als Strom), `rack` die Plugins, `progress` bekommt Werte von 0 bis 1.
+///
+/// Bei einer Hauptspur laufen ihre Unterspuren mit durch die Inserts, eine Unterspur allein ist
+/// trocken (ADR 0096).
 ///
 /// Ein Plan ohne Inhalt ist ein Fehler: es gäbe nichts einzufrieren.
 pub fn render_track(
@@ -149,6 +175,7 @@ pub(crate) fn render_track_with(
     // Ein Projekt aus zwei Kopien der Spur: Pan ganz links und ganz rechts (siehe Moduldoku).
     // Alles, was hinter der Spur liegt, entfällt, ihre Werte setzt der Plan unten.
     let mut left = source.clone();
+    left.parent = None;
     left.output = None;
     left.sends = Default::default();
     left.mute = false;
@@ -161,8 +188,20 @@ pub(crate) fn render_track_with(
     let mut right = left.clone();
     right.id = TrackId(left.id.0.wrapping_add(1));
     right.lanes = insert_lanes(&source.lanes, right.id);
+    let layers: Vec<&Track> = (project.layers(track))
+        .filter(|l| layer_parent(project, l).is_some())
+        .collect();
+    // Die Unterspuren stehen hinter den beiden Render Spuren, jede Kopie hat ihre eigenen.
+    let mut copies = vec![left, right];
+    let mut next = copies[1].id.0;
+    for main in [copies[0].id, copies[1].id] {
+        for layer in &layers {
+            next = next.wrapping_add(1);
+            copies.push(layer_copy(layer, TrackId(next), main));
+        }
+    }
     let mut sub = project.clone();
-    sub.tracks = vec![left, right];
+    sub.tracks = copies;
     sub.master_inserts = std::array::from_fn(|_| Slot::Empty);
     sub.master_lanes.clear();
     sub.loop_range = None;
@@ -401,10 +440,12 @@ mod port {
             })?;
 
             let held = crate::stretch_refs::hold(request.assets.iter().map(|a| a.path.clone()));
-            // Alle Dateien der Spur ganz in den Speicher, auf die Rate der Engine.
+            // Alle Dateien der Spur und ihrer Unterspuren ganz in den Speicher, auf die Rate der
+            // Engine.
             let mut loader = ClipLoader::new(rate, DEFAULT_WORKERS).map_err(|e| e.to_string())?;
             loader.set_stream_threshold(f64::INFINITY);
-            for clip in &track.clips {
+            let family = std::iter::once(track).chain(project.layers(request.track));
+            for clip in family.flat_map(|t| &t.clips) {
                 if let rustdaw_model::ClipContent::Audio { asset, .. } = clip.content {
                     let source = request
                         .assets
@@ -494,7 +535,7 @@ mod port {
                 &request.assets,
                 self.dir.as_deref(),
                 engine_rate().unwrap_or(FALLBACK_RATE),
-                |t| t == request.track,
+                |t| t == request.track || request.project.family_root(t) == request.track,
                 &|| progress.cancelled(),
             )?;
             Ok(FreezeRequest {

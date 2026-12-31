@@ -29,7 +29,7 @@ impl TimelineView {
 
     pub(super) fn copy_to_clipboard(&mut self, ids: &[ClipId]) {
         if !ids.is_empty() {
-            self.clipboard = Clipboard::copy(&self.project, ids);
+            self.clipboard = Clipboard::copy(&self.ops, ids);
         }
     }
 
@@ -65,7 +65,7 @@ impl TimelineView {
         let mut counter = (*self.project).clone();
         let paste = self
             .clipboard
-            .paste(&self.project, self.playhead, self.snap, track, || {
+            .paste(&self.ops, self.playhead, self.snap, track, || {
                 counter.next_clip_id()
             });
         if let Some(edit) = paste.edit {

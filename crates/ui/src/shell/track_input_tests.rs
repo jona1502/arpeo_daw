@@ -45,8 +45,12 @@ fn open(
         shell.song_page.update(cx, |page, cx| {
             page.edit_project(cx, |project| {
                 *project = crate::song::demo::demo_project();
-                // Die Demo hat eine scharfe Spur, die Tests machen ihre selbst scharf.
-                project.tracks.iter_mut().for_each(|t| t.rec_arm = false);
+                // Die Demo hat eine scharfe Spur, die Tests machen ihre selbst scharf. Ohne ihr
+                // Material nehmen die Spuren selbst auf statt auf Unterspuren.
+                project.tracks.iter_mut().for_each(|t| {
+                    t.rec_arm = false;
+                    t.clips.clear();
+                });
                 let mut audio = project
                     .tracks
                     .iter_mut()
