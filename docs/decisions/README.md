@@ -109,3 +109,4 @@ Was dadurch einfacher oder schwerer wird.
 | 0090 | Warp Marker: Klang und Bedienung | [0090-warp-marker.md](0090-warp-marker.md) |
 | 0091 | Insert Effekte ziehen: verschieben, tauschen, kopieren | [0091-effekte-ziehen.md](0091-effekte-ziehen.md) |
 | 0092 | Alle zehn Insert und Send Plätze in der Spurliste | [0092-alle-zehn-plaetze.md](0092-alle-zehn-plaetze.md) |
+| 0097 | Großer Mixer: Plugin Reihe unten, Master fest rechts | [0097-mixer-plugin-reihe.md](0097-mixer-plugin-reihe.md) |
