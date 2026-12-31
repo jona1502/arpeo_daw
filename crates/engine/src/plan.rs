@@ -24,6 +24,7 @@ use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
 use crate::fade_shape::FadeShape;
 use crate::guide::Guide;
 use crate::insert::{INSERT_SLOTS, InsertKind};
+use crate::lane_window::{self, LaneWindow};
 use crate::plan_mix::PLAN_MIX_TRACKS;
 use rustdaw_dsp::sample_player::{PlayerParams, Sample};
 use rustdaw_dsp::synth::SynthParams;
@@ -753,6 +754,9 @@ pub struct Plan {
     /// hoechstens [`PLAN_MAX_LANES`]. Pro Ziel gilt die erste Lane (sorgt [`Plan::normalize`]
     /// fuer).
     pub lanes: Vec<PlanLane>,
+    /// Lanes aus `lanes`, die nur in Bereichen wirken (ADR 0089). Nach Kennung sortiert, je
+    /// Kennung eines (sorgt [`Plan::normalize`] fuer).
+    pub lane_windows: Vec<LaneWindow>,
     /// Sidechain Quellen, je Platz eine, nach Spur sortiert (sorgt [`Plan::normalize`] fuer).
     pub keys: Vec<PlanKey>,
     /// Weitere Ausgaenge von Plugins, nach Spur sortiert (sorgt [`Plan::normalize`] fuer).
@@ -855,6 +859,7 @@ impl Plan {
         self.guides.sort_by_key(|g| g.id);
         self.guides.dedup_by_key(|g| g.id);
         self.normalize_lanes();
+        lane_window::normalize(&mut self.lane_windows);
         self.loop_range = self.loop_range.filter(|&(start, end)| start < end);
         self.song_end = self.song_end.filter(|&end| end > 0);
     }

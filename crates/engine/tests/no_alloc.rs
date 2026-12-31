@@ -690,6 +690,15 @@ fn lane_plan(id: u32) -> Box<rustdaw_engine::Plan> {
         scale: None,
     });
     add_target_lanes(&mut p);
+    // Lanes, die nur in Bereichen wirken (ADR 0089): Fader, Send und Insert mit Reglerwert.
+    p.lane_windows = [(0, None), (1, None), (204, None), (209, Some(-3.0))]
+        .into_iter()
+        .map(|(lane, rest)| rustdaw_engine::LaneWindow {
+            lane,
+            spans: vec![(1_000, 4_000), (6_500, 6_600), (9_000, 20_000)],
+            rest,
+        })
+        .collect();
     p
 }
 

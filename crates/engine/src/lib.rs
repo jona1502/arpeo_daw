@@ -10,6 +10,7 @@ pub mod graph;
 mod guide;
 pub mod insert;
 mod lane_eval;
+mod lane_window;
 pub mod live;
 pub mod meter;
 pub mod meter_fx;
@@ -33,6 +34,7 @@ pub use engine::{
 pub use external::{ExternalControl, ExternalFx, ExternalInsert, ExternalNote, ExternalTransport};
 pub use fade_shape::FadeShape;
 pub use guide::{Guide, NoteStep};
+pub use lane_window::LaneWindow;
 pub use insert::{INSERT_SLOTS, InsertChain, InsertFx, InsertKind, InsertTarget};
 pub use live::{LIVE_BLOCK_EVENTS, LIVE_RING_EVENTS, LiveKind, LiveNote, LiveNoteInput};
 pub use meter::{CLIP_LEVEL, MeterReader, MeterReading, RMS_TIME_MS};

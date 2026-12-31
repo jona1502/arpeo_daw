@@ -106,6 +106,7 @@ use crate::insert::Cables;
 use crate::insert::InsertChain;
 use crate::insert::InsertKind;
 use crate::lane_eval::{lane_value, lane_value_before, next_step};
+use crate::lane_window::window_of;
 use crate::meter::{ChunkStats, MeterWriter};
 use crate::monitor::{MonitorFrames, MonitorMask, mask_clear, mask_has, mask_tracks};
 use crate::notes::NOTE_BLOCK;
@@ -434,11 +435,11 @@ impl PlanMixer {
     /// fuehren. `chain` ist die Nummer der Plan Kette (`PlanTrack::inserts`), `None` der Master.
     pub(crate) fn note_insert_value(
         &mut self,
-        plan: &Plan,
+        plan: &mut Plan,
         (chain, slot, param): (Option<usize>, u8, u8),
         value: f32,
     ) {
-        if self.override_len == 0 || !value.is_finite() {
+        if !value.is_finite() || (self.override_len == 0 && plan.lane_windows.is_empty()) {
             return;
         }
         for lane in plan.lanes.iter().take(PLAN_MAX_LANES) {
@@ -459,6 +460,16 @@ impl PlanMixer {
                 } => s == slot && p == param && chain.is_none(),
                 _ => false,
             };
+            // Der neue Reglerwert gilt auch ausserhalb der Bereiche der Lane.
+            if hit
+                && let Ok(i) = plan
+                    .lane_windows
+                    .binary_search_by_key(&lane.id, |w| w.lane)
+                && let Some(window) = plan.lane_windows.get_mut(i)
+                && window.rest.is_some()
+            {
+                window.rest = Some(value);
+            }
             if hit
                 && let Some(e) = self
                     .overrides
@@ -567,6 +578,30 @@ impl PlanMixer {
                 }),
                 None => None,
             };
+            // Ausserhalb ihrer Bereiche gilt die Lane nicht (ADR 0089): Fader und Sends folgen
+            // dann dem Regler, ein Insert bekommt seinen Reglerwert zurueck.
+            if let Some(window) = window_of(&plan.lane_windows, lane.id)
+                && !window.contains(pos)
+            {
+                if let (
+                    PlanTarget::Insert {
+                        track,
+                        slot,
+                        param,
+                        kind,
+                    },
+                    Some(rest),
+                ) = (lane.target, window.rest)
+                    && let Some(chain) = plan
+                        .tracks
+                        .get(track)
+                        .and_then(|t| t.inserts)
+                        .and_then(|c| self.chains.get_mut(c))
+                {
+                    push_param(chain, last, (slot, param, kind), rest);
+                }
+                continue;
+            }
             let Some(v0) = lane_value(&lane.points, cursor, pos) else {
                 continue;
             };
@@ -672,6 +707,12 @@ impl PlanMixer {
             let bound = found.unwrap_or(limit);
             if let Some(s) = next_step(&lane.points, pos, bound, lane.target.is_step()) {
                 found = Some(found.map_or(s, |f| f.min(s)));
+            }
+        }
+        // Auch Anfang und Ende eines Bereichs sind Stufen.
+        for window in plan.lane_windows.iter().take(PLAN_MAX_LANES) {
+            if let Some(s) = window.next_edge(pos, found.unwrap_or(limit)) {
+                found = Some(s);
             }
         }
         found
