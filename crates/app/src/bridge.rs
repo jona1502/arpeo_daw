@@ -1159,8 +1159,8 @@ impl BridgeCore {
     }
 
     /// Setzt die Spur (Index der Plan Spur), die der MIDI Eingang spielt.
-    pub fn set_live_target(&self, track: Option<usize>) {
-        self.midi.set_target(track);
+    pub fn set_live_targets(&self, tracks: &[usize]) {
+        self.midi.set_targets(tracks);
     }
 
     /// Sieht nach dem MIDI Port (siehe [`MidiHub::poll`]).
@@ -1202,7 +1202,7 @@ impl BridgeCore {
     }
 
     /// Noten, die der MIDI Eingang gespielt hat (Tonhöhe, Anschlag, 0 beim Loslassen).
-    pub fn take_midi_played(&mut self) -> Vec<(u8, u8)> {
+    pub fn take_midi_played(&mut self) -> Vec<crate::midi_input::Played> {
         self.midi.take_played()
     }
 
@@ -2411,11 +2411,11 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow().live_note(live_of(msg));
     }
 
-    fn set_live_target(&mut self, track: Option<usize>) {
-        self.core.borrow().set_live_target(track);
+    fn set_live_targets(&mut self, tracks: &[usize]) {
+        self.core.borrow().set_live_targets(tracks);
     }
 
-    fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+    fn take_played_notes(&mut self) -> Vec<crate::midi_input::Played> {
         self.core.borrow_mut().take_midi_played()
     }
 

@@ -25,7 +25,7 @@ impl Shell {
         match event {
             PianoRollEvent::Audition(tones) => {
                 for tone in tones {
-                    self.play_live_note(tone.pitch, tone.velocity, cx);
+                    self.play_heard_note(tone.pitch, tone.velocity, cx);
                 }
             }
             PianoRollEvent::AuditionChanged(on) => self.prefs.set_note_audition(*on),

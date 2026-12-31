@@ -79,7 +79,7 @@ use crate::history::{
 use crate::history_panel::{history_panel, reveal_current};
 use crate::instrument::{INSTRUMENT_SLOT, SoundChange, is_instrument};
 use crate::link::{EngineLink, Landing};
-use crate::live_route::{LiveRouter, target_of};
+use crate::live_route::{LiveRouter, live_targets, target_of};
 use crate::master_loudness::{LoudnessPoll, MasterLoudness};
 use crate::meter::MeterState;
 use crate::metering_view::MeteringView;
@@ -115,9 +115,11 @@ use crate::song::clip_load::{ClipLoadFeed, ClipLoadPort, PlayWait, play_ready};
 use crate::song::import::{Anchor, AudioProbe, DropTarget, armed_audio_tracks};
 use crate::song::inserts::{self, InsertEdit, SetSlotEdit};
 use crate::song::midi_files::ImportMidiEdit;
+use crate::song::midi_take::Moment;
 use crate::song::midi_take::{MidiTake, armed_midi_tracks};
 use crate::song::page_logic::recording_not_played_status;
 use crate::song::plugin_choice;
+use crate::song::position_trail::{Sample, Trail};
 use crate::song::publish::{PlayPoint, SongFeed, SongKey, SongSink, SongSnapshot};
 use crate::song::record_place::TakeTiming;
 use crate::song::track_manage_view::RenameTrack;
@@ -738,12 +740,12 @@ impl ShellState {
     }
 
     /// Setzt die Spur, die ein MIDI Eingang spielt (ADR 0045).
-    pub fn set_live_target(&mut self, track: Option<usize>) {
-        self.link.set_live_target(track);
+    pub fn set_live_targets(&mut self, tracks: &[usize]) {
+        self.link.set_live_targets(tracks);
     }
 
     /// Die Noten, die ein MIDI Eingang gespielt hat (Tonhöhe, Anschlag, 0 beim Loslassen).
-    pub fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+    pub fn take_played_notes(&mut self) -> Vec<(u8, u8, Instant)> {
         self.link.take_played_notes()
     }
 
@@ -938,8 +940,12 @@ pub struct Shell {
     capture_epoch: Instant,
     /// Ziel der Live Noten (ADR 0045).
     live: LiveRouter,
+    /// Angehörte Noten der Piano Roll, getrennt, damit sie die gespielten nicht abschneiden.
+    heard: LiveRouter,
     /// Die Spur, die der Engine zuletzt als Ziel des MIDI Eingangs gemeldet wurde.
-    midi_target: Option<Option<usize>>,
+    midi_target: Option<Vec<usize>>,
+    /// Proben der gehörten Position, um live Noten an ihrer Ankunftszeit einzuordnen.
+    trail: Trail,
     mode: ThemeMode,
     theme: Theme,
     state: ShellState,
@@ -1401,7 +1407,9 @@ impl Shell {
             capture: CaptureRing::new(),
             capture_epoch: Instant::now(),
             live: LiveRouter::new(),
+            heard: LiveRouter::new(),
             midi_target: None,
+            trail: Trail::default(),
             chrome: ChromeState::new(AudioInfo::mock()),
             audio_settings: AudioHost::default(),
             _grid_commands: grid_commands,
@@ -3558,40 +3566,57 @@ impl Shell {
         });
     }
 
-    /// Spielt eine live gespielte Note auf der Ziel Spur (ADR 0045): die Spur der geöffneten
-    /// Piano Roll, sonst die gewählte MIDI Spur.
+    /// Spielt eine live gespielte Note auf den Ziel Spuren (ADR 0045, ADR 0081): die scharfen
+    /// MIDI Spuren, sonst die Spur der geöffneten Piano Roll, sonst die gewählte MIDI Spur.
     fn play_live_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
-        let target = target_of(
-            page.project(),
+        let project = page.project();
+        let targets = live_targets(
+            project,
             self.piano.read(cx).open_track(),
             page.selected_track(),
         );
-        let msgs = self
-            .live
-            .note(self.song_page.read(cx).project(), target, pitch, velocity);
-        for msg in msgs {
+        for msg in self.live.note(project, &targets, pitch, velocity) {
             self.state.live_note(msg);
         }
     }
 
-    /// Meldet der Engine das Ziel des MIDI Eingangs (bei Änderung) und nimmt die Noten, die er
-    /// gespielt hat, in den Erfassen Ring auf (ADR 0045, ADR 0044).
-    fn sync_midi(&mut self, cx: &mut Context<Self>) {
+    /// Spielt eine angehörte Note: sie bleibt auf der Spur der Piano Roll (ADR 0045), auch wenn
+    /// eine andere scharf ist.
+    fn play_heard_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
         let project = page.project();
         let target = target_of(
             project,
             self.piano.read(cx).open_track(),
             page.selected_track(),
-        )
-        .and_then(|id| project.tracks.iter().position(|t| t.id == id));
-        if self.midi_target != Some(target) {
-            self.midi_target = Some(target);
-            self.state.set_live_target(target);
+        );
+        let msgs = self.heard.note(project, target.as_slice(), pitch, velocity);
+        for msg in msgs {
+            self.state.live_note(msg);
         }
-        for (pitch, velocity) in self.state.take_played_notes() {
-            self.record_live_note(pitch, velocity, cx);
+    }
+
+    /// Meldet der Engine die Ziele des MIDI Eingangs (bei Änderung) und nimmt die Noten, die er
+    /// gespielt hat, in den Erfassen Ring auf (ADR 0045, ADR 0044).
+    fn sync_midi(&mut self, cx: &mut Context<Self>) {
+        let page = self.song_page.read(cx);
+        let project = page.project();
+        let targets: Vec<usize> = live_targets(
+            project,
+            self.piano.read(cx).open_track(),
+            page.selected_track(),
+        )
+        .into_iter()
+        .filter_map(|id| project.tracks.iter().position(|t| t.id == id))
+        .collect();
+        if self.midi_target.as_ref() != Some(&targets) {
+            self.state.set_live_targets(&targets);
+            self.midi_target = Some(targets);
+        }
+        self.sample_position(cx);
+        for (pitch, velocity, at) in self.state.take_played_notes() {
+            self.record_live_note(pitch, velocity, at, cx);
         }
     }
 
@@ -3602,23 +3627,52 @@ impl Shell {
         }
     }
 
-    /// Nimmt eine live gespielte Note in den Ring auf, mit Wanduhr und, solange die Wiedergabe
-    /// läuft, mit der Songposition.
-    fn record_live_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
-        let now = Instant::now();
-        let song = self
-            .state
-            .transport
-            .playing
-            .then(|| self.song_page.read(cx).playhead_at(now, cx));
-        let wall_us = now.duration_since(self.capture_epoch).as_micros() as u64;
+    /// Legt eine Probe der gehörten Position ab.
+    fn sample_position(&mut self, cx: &App) {
+        let at = Instant::now();
+        let sample = Sample {
+            at,
+            tick: self.song_page.read(cx).playhead_at(at, cx),
+            running: self.state.transport.playing && !self.state.position_held(),
+        };
+        self.trail.push(sample);
+    }
+
+    /// Die Schleife, wenn sie an ist.
+    fn looped(&self, cx: &App) -> Option<(Tick, Tick)> {
+        self.chrome
+            .looping
+            .then(|| self.song_page.read(cx).loop_range(cx))
+            .flatten()
+    }
+
+    /// Nimmt eine live gespielte Note in den Ring auf, mit ihrer Ankunftszeit und, solange die
+    /// Wiedergabe läuft, mit der Songposition dazu.
+    fn record_live_note(&mut self, pitch: u8, velocity: u8, at: Instant, cx: &mut Context<Self>) {
+        let project = self.song_page.read(cx).project();
+        let playhead = self.song_page.read(cx).playhead_at(at, cx);
+        let bpm = project.tempo_map.tempo_at(playhead);
+        let (tick, running) = self
+            .trail
+            .at(at, bpm, self.looped(cx))
+            .unwrap_or((playhead, false));
+        let wall_us = at.saturating_duration_since(self.capture_epoch).as_micros() as u64;
         self.capture.push(LiveEvent {
             wall_us,
-            song,
+            song: (running || self.state.transport.playing).then_some(tick),
             pitch,
             velocity,
         });
-        self.midi_take_note(pitch, velocity, cx);
+        self.midi_take_note(
+            pitch,
+            velocity,
+            Moment {
+                position: running.then_some(tick),
+                wall_us,
+                bpm,
+            },
+            cx,
+        );
     }
 
     /// "MIDI erfassen": legt die letzte live gespielte Phrase als MIDI Clip an (ein Undo Schritt).
@@ -3660,9 +3714,15 @@ impl Shell {
 
     /// Wendet eine Notenänderung der Piano Roll über die Song Seite an und zeichnet sie auf.
     fn apply_piano(&mut self, event: &PianoRollEvent, cx: &mut Context<Self>) {
-        if let PianoRollEvent::LiveNote { pitch, velocity } = *event {
+        if let PianoRollEvent::LiveNote {
+            pitch,
+            velocity,
+            at,
+        } = *event
+        {
             self.play_live_note(pitch, velocity, cx);
-            return self.record_live_note(pitch, velocity, cx);
+            self.sample_position(cx);
+            return self.record_live_note(pitch, velocity, at, cx);
         }
         if matches!(event, PianoRollEvent::LiveStop) {
             return self.stop_live(cx);
@@ -4092,7 +4152,7 @@ impl Shell {
         }
         // Eine laufende Aufnahme von Automation endet an dieser Stelle und beginnt am Ziel neu.
         self.rec_seek();
-        self.midi_take_seek();
+        self.midi_take_seek(cx);
         self.state.seek(tick);
         self.forward_events(cx);
         cx.notify();
@@ -4742,12 +4802,17 @@ mod tests {
     #[test]
     fn the_midi_target_and_played_notes_pass_through_the_link() {
         let (mut s, probe) = state();
-        s.set_live_target(Some(3));
-        s.set_live_target(None);
-        assert_eq!(probe.targets(), [Some(3), None]);
+        s.set_live_targets(&[1, 3]);
+        s.set_live_targets(&[]);
+        assert_eq!(probe.targets(), [vec![1, 3], vec![]]);
         probe.push_played(60, 100);
         probe.push_played(60, 0);
-        assert_eq!(s.take_played_notes(), [(60, 100), (60, 0)]);
+        let played: Vec<_> = s
+            .take_played_notes()
+            .into_iter()
+            .map(|(pitch, velocity, _)| (pitch, velocity))
+            .collect();
+        assert_eq!(played, [(60, 100), (60, 0)]);
         assert_eq!(s.take_played_notes(), []);
     }
 
