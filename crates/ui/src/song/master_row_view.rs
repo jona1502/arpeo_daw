@@ -16,10 +16,11 @@ use gpui::{
 };
 use rustdaw_model::Project;
 
+use crate::assets::{Icon, icon};
 use crate::design::{
-    CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_SMALL, FONT_TRACK, INSERT_MENU_ITEM_H,
-    INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, MENU_MAX_H, SLIDER_THUMB, SLIDER_THUMB_RING,
-    SLIDER_TRACK_H, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_SWATCH,
+    CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_SMALL, FONT_TRACK, ICON_S,
+    INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, MENU_MAX_H, SLIDER_THUMB,
+    SLIDER_THUMB_RING, SLIDER_TRACK_H, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_SWATCH,
 };
 use crate::fx_chains::CHAINS_ENTRY;
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource};
@@ -40,6 +41,9 @@ use crate::song::track_volume_view::HIT_H;
 use crate::theme::Theme;
 use crate::widgets::slider::{Scale, SliderState};
 
+/// Ausgang, solange kein Gerät gewählt ist.
+pub(crate) const DEFAULT_OUTPUT: &str = "Systemstandard";
+
 /// Sitzungszustand der Master Zeile.
 pub struct MasterState {
     /// Master Lautstärke in dB, wie die Shell sie zuletzt gemeldet hat.
@@ -48,6 +52,10 @@ pub struct MasterState {
     pub drag: Option<SliderState>,
     /// Linke Kante und Länge der Bahn im Fenster, vom letzten Zeichnen gemessen.
     pub bounds: Rc<Cell<(f32, f32)>>,
+    /// Name des Audiogeräts, auf das der Master ausgibt.
+    pub output: String,
+    /// Die Zeile steht in der niedrigen Form (Pfeil oder "alle einklappen").
+    pub collapsed: bool,
     /// Das offene Menü eines Platzes: Platz und Stelle.
     pub menu: Option<(usize, Point<Pixels>)>,
     /// Das offene Kontextmenü der Zeile ("Automation zeigen"): die Stelle.
@@ -59,6 +67,8 @@ impl Default for MasterState {
         Self {
             db: 0.0,
             drag: None,
+            output: DEFAULT_OUTPUT.to_owned(),
+            collapsed: false,
             bounds: Rc::new(Cell::new((0.0, 0.0))),
             menu: None,
             auto_menu: None,
@@ -73,6 +83,7 @@ pub fn row(
     theme: &Theme,
     window: SlotWindow,
     cols: ColumnWidths,
+    chevron: Option<AnyElement>,
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let t = *theme;
@@ -142,8 +153,13 @@ pub fn row(
             }),
         )
         .h_full()
-        .pl(px(CHEVRON_PAD_L + CHEVRON_W + CHEVRON_GAP))
+        .pl(px(if chevron.is_some() {
+            CHEVRON_PAD_L
+        } else {
+            CHEVRON_PAD_L + CHEVRON_W + CHEVRON_GAP
+        }))
         .pr(px(TRACK_BUTTON_PAD_R))
+        .children(chevron.map(|c| div().flex_none().mr(px(CHEVRON_GAP)).child(c)))
         .child(
             div()
                 .flex_none()
@@ -184,6 +200,7 @@ pub fn row(
 
     div()
         .id("master-row")
+        .debug_selector(|| "master-row".into())
         .flex()
         .flex_none()
         .w(px(cols.total()))
@@ -194,11 +211,19 @@ pub fn row(
         .child(name_cell)
         .when(cols.inserts > 0.0, |d| d.child(insert_cell))
         .when(cols.sends > 0.0, |d| d.child(send_cell))
+        .when(cols.io > 0.0, |d| {
+            d.child(div().flex_none().w(px(cols.io)).h_full())
+        })
 }
 
 /// Der Regler: eine waagrechte Bahn wie im Spurkopf. Ziehen (mit Umschalt fein), Mausrad und
 /// Doppelklick (auf 0 dB) wirken über die Seite.
-fn slider(state: &MasterState, width: f32, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
+pub(crate) fn slider(
+    state: &MasterState,
+    width: f32,
+    t: &Theme,
+    cx: &mut Context<SongPage>,
+) -> Stateful<Div> {
     let t = *t;
     let dragging = state.drag.is_some();
     let inner = (width - SLIDER_THUMB).max(0.0);
@@ -304,10 +329,7 @@ fn insert_chip(
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let tc = *t;
-    let mut c = slot_widgets::chip_in(name, fit, t)
-        .id(format!("master-insert-chip-{slot}"))
-        .cursor_pointer()
-        .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
+    let mut c = slot_widgets::chip_in(name, fit, t).id(format!("master-insert-chip-{slot}"));
     if bypassed {
         c = c.text_color(Hsla::from(t.text_dim));
     }
@@ -319,7 +341,21 @@ fn insert_chip(
         label: name.to_string(),
     };
     let c = fxdrop::drag_source(slot_widgets::name_tip(c, name, tc), drag, tc);
-    drop_zone(c, slot, &tc, cx)
+    wire_insert_chip(c, slot, &tc, cx)
+}
+
+/// Hängt Klicks und Ablegen eines belegten Master Platzes an `chip`.
+pub(crate) fn wire_insert_chip(
+    chip: Stateful<Div>,
+    slot: usize,
+    t: &Theme,
+    cx: &mut Context<SongPage>,
+) -> Stateful<Div> {
+    let tc = *t;
+    let chip = chip
+        .cursor_pointer()
+        .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
+    drop_zone(chip, slot, &tc, cx)
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(
             MouseButton::Right,
@@ -331,14 +367,50 @@ fn insert_chip(
 
 /// Das "+" eines freien Master Platzes, es öffnet die Effektauswahl.
 fn insert_plus(slot: usize, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
+    let face = slot_widgets::plus(t).id(format!("master-insert-plus-{slot}"));
+    wire_insert_plus(face, slot, t, cx)
+}
+
+/// Hängt Klick und Ablegen eines freien Master Platzes an `zone`.
+pub(crate) fn wire_insert_plus(
+    zone: Stateful<Div>,
+    slot: usize,
+    t: &Theme,
+    cx: &mut Context<SongPage>,
+) -> Stateful<Div> {
     let tc = *t;
-    let zone = slot_widgets::plus(t)
-        .id(format!("master-insert-plus-{slot}"))
+    let zone = zone
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(tc.control)));
     drop_zone(zone, slot, &tc, cx).on_click(cx.listener(move |page, e: &ClickEvent, _, cx| {
         page.open_master_menu(slot, e.position(), cx);
     }))
+}
+
+/// Der Pfeil der Master Zeile: klappt sie auf die niedrige Form und zurück.
+pub(crate) fn chevron(collapsed: bool, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
+    let t = *t;
+    div()
+        .id("master-chevron")
+        .debug_selector(|| "master-chevron".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(CHEVRON_W))
+        .rounded(px(CHIP_RADIUS))
+        .cursor_pointer()
+        .hover(|s| s.bg(Hsla::from(t.control)))
+        .child(
+            icon(if collapsed {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            })
+            .size(px(ICON_S))
+            .text_color(Hsla::from(t.text_muted)),
+        )
+        .on_click(cx.listener(|page, _, _, cx| page.toggle_master_collapsed(cx)))
 }
 
 /// Macht einen Master Platz zum Ziel für gezogene Effekte.

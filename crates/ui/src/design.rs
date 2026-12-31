@@ -16,18 +16,23 @@ pub const RULER_H: f32 = SECTION_TOP + 3.0;
 pub const SECTION_H: f32 = 26.0;
 /// Höhe der Kopfzeile der Spurliste (TRACK, INSERTS, SENDS): [`HEADER_H`] ohne das Lineal.
 pub const TRACK_HEADER_H: f32 = HEADER_H - RULER_H;
-/// Höhe einer Spurzeile.
+/// Höhe einer Spurzeile ohne Plätze untereinander: Zeilen "+ Spur", die Beat Seite und der
+/// Standard der Zeitleiste.
 pub const TRACK_ROW_H: f32 = 54.0;
+/// Höhe der großen Spurzeile der Song Seite, die Standardansicht jeder Spur (ADR 0086).
+pub const TRACK_BIG_ROW_H: f32 = 128.0;
 /// Höhe der aufgeklappten Spur (Lead Vocal mit Hüllkurven Zeile).
 pub const TRACK_ROW_EXPANDED_H: f32 = 86.0;
 
 /// Breite des Spurnamen Bereichs mit Farbe, Name, M, S, Rec und I.
 pub const TRACK_NAME_W: f32 = 239.0;
 /// Breite des Insert Bereichs.
-pub const INSERTS_W: f32 = 234.0;
+pub const INSERTS_W: f32 = 118.0;
 /// Breite des Send Bereichs.
-pub const SENDS_W: f32 = 211.0;
-/// Breite der gesamten Spurliste, Zeitleiste beginnt danach.
+pub const SENDS_W: f32 = 118.0;
+/// Breite der Spalte I/O der großen Spurzeile. Sie lässt sich nicht ziehen.
+pub const IO_W: f32 = 112.0;
+/// Breite der Spalten TRACK, INSERTS und SENDS zusammen.
 pub const TRACK_LIST_W: f32 = TRACK_NAME_W + INSERTS_W + SENDS_W;
 /// Breite eines Takts bei der Standard Vergrößerung.
 pub const BAR_W: f32 = 52.0;
@@ -338,7 +343,8 @@ pub const PICKER_OFFSET: f32 = 6.0;
 const _: () = {
     assert!(SEND_CHIP_H > CHIP_H && SEND_CHIP_H < TRACK_ROW_H);
     assert!(PLUS_MIN_W < PLUS_W);
-    assert!(TRACK_LIST_W == 684.0);
+    assert!(TRACK_LIST_W == 475.0);
+    assert!(TRACK_BIG_ROW_H > TRACK_ROW_H);
     assert!(TRACK_ROW_EXPANDED_H > TRACK_ROW_H);
     assert!(FONT_SMALL < FONT_CHIP && FONT_CHIP < FONT_RULER && FONT_RULER < FONT_LABEL);
     assert!(FONT_LABEL < FONT_TRACK && FONT_TRACK < FONT_TITLE && FONT_TITLE < FONT_TIME);

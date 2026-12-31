@@ -3,6 +3,8 @@
 
 pub mod align;
 pub mod asset_peaks;
+pub mod big_cells;
+pub mod big_row;
 #[cfg(test)]
 mod big_row_tests;
 pub mod chord_edit;
@@ -40,6 +42,9 @@ pub mod publish;
 pub mod record_place;
 pub mod record_takes;
 pub mod retime;
+pub mod row_menu;
+pub mod row_meter;
+pub mod row_view;
 pub mod send_overlay;
 pub mod send_track;
 pub mod sends;

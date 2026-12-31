@@ -5,9 +5,11 @@
 //! gespeichert und hat keine Undo Schritte. Hinzufügen und Entfernen einer Lane sind dagegen
 //! Edits ([`crate::timeline::autolane_edit`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use rustdaw_model::{AutoLane, Project, Track, TrackId};
+use rustdaw_model::{AutoLane, AutoTarget, Project, Track, TrackId, TrackKind};
+
+use crate::song::track_layout::Collapsed;
 
 use crate::timeline::lane_target::{LaneOwner, has_free_target, owner_of};
 use crate::timeline::plugin_params::PluginParams;
@@ -18,9 +20,49 @@ pub struct LanesShown {
     tracks: HashSet<TrackId>,
     master: bool,
     takes: HashSet<TrackId>,
+    /// Die gewählte Ansicht je Spur: das Automationsziel, dessen Kurve in der Zeile selbst steht.
+    views: HashMap<TrackId, AutoTarget>,
+    /// Ob die Zeilen überhaupt eine Kurve zeigen (nur große Zeilen).
+    inline: bool,
+    /// Die Spuren ohne große Zeile.
+    flat: HashSet<TrackId>,
 }
 
 impl LanesShown {
+    /// Setzt die Ansicht der Spur, `None` ist Wellenform oder Noten.
+    pub fn set_view(&mut self, track: TrackId, target: Option<AutoTarget>) {
+        match target {
+            Some(target) => self.views.insert(track, target),
+            None => self.views.remove(&track),
+        };
+    }
+
+    /// Die vom Nutzer gewählte Ansicht der Spur.
+    pub fn chosen_view(&self, track: TrackId) -> Option<AutoTarget> {
+        self.views.get(&track).copied()
+    }
+
+    /// Gleicht ab, welche Zeilen groß sind: nur sie zeigen eine Kurve.
+    pub fn follow_rows(&mut self, rows: &Collapsed, project: &Project) {
+        self.inline = !rows.is_low();
+        self.flat = project
+            .tracks
+            .iter()
+            .map(|t| t.id)
+            .filter(|id| rows.contains(*id))
+            .collect();
+    }
+
+    /// Das Ziel, dessen Kurve in der Zeile der Spur steht. Send Spuren haben keine Clips, sie
+    /// zeigen ohne andere Wahl ihre Lautstärke.
+    pub fn inline_target(&self, track: &Track) -> Option<AutoTarget> {
+        if !self.inline || self.flat.contains(&track.id) {
+            return None;
+        }
+        self.chosen_view(track.id)
+            .or_else(|| (track.kind == TrackKind::Bus).then_some(AutoTarget::TrackVolume(track.id)))
+    }
+
     /// Ob die Zeilen der Spur gezeigt werden.
     pub fn contains(&self, track: TrackId) -> bool {
         self.tracks.contains(&track)
@@ -92,6 +134,7 @@ impl LanesShown {
     pub fn retain_existing(&mut self, project: &Project) {
         self.tracks.retain(|id| project.track(*id).is_some());
         self.takes.retain(|id| project.track(*id).is_some());
+        self.views.retain(|id, _| project.track(*id).is_some());
     }
 
     /// Anzahl der Spuren mit gezeigten Zeilen (ohne den Master).

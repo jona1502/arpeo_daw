@@ -133,7 +133,11 @@ impl SongPage {
         self.monitored.clear();
         self.freezing.clear();
         self.frozen_ids.clear();
+        let low = self.collapsed.is_low();
         self.collapsed = Collapsed::default();
+        self.collapsed.set_low(low);
+        self.master.collapsed = false;
+        self.rows.reset();
         self.lanes_shown = LanesShown::default();
         self.sidebar = Sidebar::default();
         self.sends = SendsView::default();
