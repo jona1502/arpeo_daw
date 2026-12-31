@@ -5,9 +5,11 @@
 //! das Trait mit einer Datei um, so wie `AudioProbe` beim Audio Import.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use crate::bpm_ask::BpmAnswer;
+use crate::mixer::full::chain_layout::DEFAULT_H;
 use crate::song::publish::ClickSettings;
 use crate::song::track_view::TrackView;
 use crate::theme::{Accent, ThemeMode};
@@ -28,6 +30,10 @@ pub trait Preferences {
     fn recent_projects(&self) -> Vec<PathBuf>;
     /// Merkt die zuletzt benutzten Projektdateien, ersetzt die bisherigen.
     fn set_recent_projects(&self, projects: &[PathBuf]);
+    /// Die gezogenen Zeilenhöhen zur Projektdatei (ADR 0094), leer ohne eigene.
+    fn row_heights(&self, project: &Path) -> String;
+    /// Merkt die Zeilenhöhen zur Projektdatei, leer vergisst sie.
+    fn set_row_heights(&self, project: &Path, heights: &str);
     /// Eigene Plugin Ordner in ihrer Reihenfolge, ohne Angabe keine. Sie werden nach den
     /// Standardordnern nach Plugins durchsucht.
     fn plugin_dirs(&self) -> Vec<PathBuf>;
@@ -66,10 +72,14 @@ pub trait Preferences {
     fn track_view(&self) -> TrackView;
     /// Merkt die Ansicht der Spurliste.
     fn set_track_view(&self, view: TrackView);
-    /// Ob der Inspektor im Vollbild Mixer aufgeklappt ist, ohne Angabe ja.
-    fn mixer_inspector(&self) -> bool;
-    /// Merkt, ob der Inspektor im Vollbild Mixer aufgeklappt ist.
-    fn set_mixer_inspector(&self, open: bool);
+    /// Ob die Plugin Reihe im Vollbild Mixer aufgeklappt ist, ohne Angabe ja.
+    fn mixer_chain_open(&self) -> bool;
+    /// Merkt, ob die Plugin Reihe aufgeklappt ist.
+    fn set_mixer_chain_open(&self, open: bool);
+    /// Höhe der Plugin Reihe in Pixeln, ohne Angabe [`DEFAULT_H`].
+    fn mixer_chain_height(&self) -> u32;
+    /// Merkt die Höhe der Plugin Reihe.
+    fn set_mixer_chain_height(&self, height: u32);
     /// Ob die Übersichtsleiste unter der Zeitleiste sichtbar ist, ohne Angabe ja.
     fn overview_strip(&self) -> bool;
     /// Merkt, ob die Übersichtsleiste sichtbar ist.
@@ -107,17 +117,20 @@ pub struct MemoryPreferences {
     grid: Cell<Snap>,
     snap_on: Cell<bool>,
     track_view: Cell<TrackView>,
-    inspector: Cell<bool>,
+    chain_open: Cell<bool>,
+    chain_height: Cell<u32>,
     overview: Cell<bool>,
     click: Cell<ClickSettings>,
     audio_log: Cell<u32>,
     advanced_effects: Cell<bool>,
     note_audition: Cell<bool>,
+    row_heights: RefCell<HashMap<PathBuf, String>>,
 }
 
 impl Default for MemoryPreferences {
     fn default() -> Self {
         Self {
+            row_heights: RefCell::default(),
             bpm: Cell::new(None),
             favorites: RefCell::new(Vec::new()),
             recent: RefCell::new(Vec::new()),
@@ -130,7 +143,8 @@ impl Default for MemoryPreferences {
             grid: Cell::new(Snap::DEFAULT),
             snap_on: Cell::new(true),
             track_view: Cell::new(TrackView::default()),
-            inspector: Cell::new(true),
+            chain_open: Cell::new(true),
+            chain_height: Cell::new(DEFAULT_H as u32),
             click: Cell::new(ClickSettings::default()),
             overview: Cell::new(true),
             audio_log: Cell::new(0),
@@ -213,6 +227,20 @@ impl Preferences for MemoryPreferences {
         self.crossfade.set(on);
     }
 
+    fn row_heights(&self, project: &Path) -> String {
+        let heights = self.row_heights.borrow();
+        heights.get(project).cloned().unwrap_or_default()
+    }
+
+    fn set_row_heights(&self, project: &Path, heights: &str) {
+        let mut all = self.row_heights.borrow_mut();
+        if heights.is_empty() {
+            all.remove(project);
+        } else {
+            all.insert(project.to_path_buf(), heights.to_owned());
+        }
+    }
+
     fn default_grid(&self) -> Snap {
         self.grid.get()
     }
@@ -239,12 +267,20 @@ impl Preferences for MemoryPreferences {
         self.track_view.set(view);
     }
 
-    fn mixer_inspector(&self) -> bool {
-        self.inspector.get()
+    fn mixer_chain_open(&self) -> bool {
+        self.chain_open.get()
     }
 
-    fn set_mixer_inspector(&self, open: bool) {
-        self.inspector.set(open);
+    fn set_mixer_chain_open(&self, open: bool) {
+        self.chain_open.set(open);
+    }
+
+    fn mixer_chain_height(&self) -> u32 {
+        self.chain_height.get()
+    }
+
+    fn set_mixer_chain_height(&self, height: u32) {
+        self.chain_height.set(height);
     }
 
     fn click_settings(&self) -> ClickSettings {
@@ -346,17 +382,6 @@ mod tests {
         };
         prefs.set_click_settings(quiet);
         assert_eq!(prefs.click_settings(), quiet);
-    }
-
-    #[test]
-    fn memory_preferences_keep_the_mixer_inspector() {
-        let prefs = MemoryPreferences::default();
-        assert!(prefs.mixer_inspector());
-        prefs.set_mixer_inspector(false);
-        prefs.set_auto_bpm(false);
-        assert!(!prefs.mixer_inspector());
-        prefs.set_mixer_inspector(true);
-        assert!(prefs.mixer_inspector());
     }
 
     #[test]

@@ -54,6 +54,7 @@ impl RowsState {
     pub(super) fn ui(&self, row_h: f32) -> BigUi<'_> {
         BigUi {
             row_h,
+            custom: false,
             views: &self.views,
             typing: self
                 .typing
@@ -99,11 +100,11 @@ impl SongPage {
     }
 
     /// Höhe der Master Zeile.
-    fn master_height(&self) -> f32 {
+    pub(super) fn master_height(&self) -> f32 {
         if self.master_is_low() {
             TRACK_ROW_H
         } else {
-            self.collapsed.big_row_h()
+            self.collapsed.master_row_h()
         }
     }
 

@@ -71,20 +71,30 @@ fn the_line_sits_below_pan_and_follows_the_engine(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_inspector_of_the_full_mixer_shows_it_too(cx: &mut TestAppContext) {
+fn the_plugin_row_of_the_full_mixer_shows_it_in_its_head(cx: &mut TestAppContext) {
     let (shell, probe, id, cx) = open(cx);
     probe.set_latency((InsertOwner::Track(id), 0), 20.0);
+    probe.set_latency((InsertOwner::Master, 0), 3.0);
     shell.update(cx, |shell, cx| {
         shell
             .song_page
             .update(cx, |page, cx| page.select_track(Some(id), cx));
         shell.toggle_full_mixer(cx);
-        shell.full_mixer.update(cx, |mixer, cx| {
-            mixer.set_selected(Some(id), cx);
-            mixer.set_inspector_open(true, cx);
-        });
     });
     cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("latency-chain").is_none(),
+        "noch kein Stand"
+    );
     tick(&shell, cx);
-    crate::layout_tests::bounds(cx, "latency-inspector");
+    let line = crate::layout_tests::bounds(cx, "latency-chain");
+    let head = crate::layout_tests::bounds(cx, "chain-header");
+    assert!(line.top() >= head.top() && line.bottom() <= head.bottom());
+    // Der Master hat seine eigene Zahl.
+    let master = crate::layout_tests::bounds(cx, "fm-master-device").center();
+    cx.simulate_click(master, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("latency-chain").is_none(), "alte Zahl weg");
+    tick(&shell, cx);
+    crate::layout_tests::bounds(cx, "latency-chain");
 }

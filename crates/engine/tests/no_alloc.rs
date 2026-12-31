@@ -2812,6 +2812,39 @@ fn built_in_effects_with_a_plan_key_neither_allocate_nor_free() {
     unmeasured(|| tx.reclaim());
 }
 
+#[test]
+fn render_with_listen_stage_and_output_tap_does_not_allocate() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    for track in 0..3 {
+        for step in 0..16 {
+            tx.send(Command::SetStep {
+                track,
+                step,
+                on: true,
+            })
+            .unwrap();
+        }
+    }
+    tx.send(Command::Play).unwrap();
+    let listen = rustdaw_engine::ListenControl::default();
+    engine.set_listen(listen.clone());
+    let tap = engine.take_output_analysis_tap().unwrap();
+    let mut buf = vec![0.0f32; 2 * 1500];
+    engine.render(&mut buf);
+    let (before, freed) = (allocs(), frees());
+    for i in 0..200u32 {
+        listen.set(i % 3 == 0, i % 5 == 0);
+        tap.set_request((i % 7 < 4).then_some((rustdaw_engine::InsertTarget::Master, 0)));
+        engine.render(&mut buf);
+    }
+    // Ohne Abnehmer laeuft die Sonde leer weiter.
+    tap.set_request(Some((rustdaw_engine::InsertTarget::Master, 0)));
+    unmeasured(|| drop(tap));
+    engine.render(&mut buf);
+    assert_eq!((allocs(), frees()), (before, freed));
+}
+
 /// Hauptspuren mit je zwei Unterspuren ueber den ganzen Mixer, mit `layers` falsch dieselben
 /// Spuren ohne.
 fn layered_plan(id: u32, layers: bool) -> Box<rustdaw_engine::Plan> {
