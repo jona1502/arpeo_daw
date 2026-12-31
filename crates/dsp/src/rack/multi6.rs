@@ -722,4 +722,182 @@ mod tests {
         let six = time(&mut Multi6::new(SR));
         println!("Multi 4: {four:.2} ns je Sample, Multi 6: {six:.2} ns je Sample");
     }
+
+    /// Je Band ein Ton mitten darin: die vier der Weichen, dann die freien bei ihrer Vorgabe.
+    const CENTRES: [f32; 6] = [60.0, 350.0, 2_500.0, 11_000.0, 250.0, 4_000.0];
+
+    fn external(band: usize) -> usize {
+        65 + band
+    }
+
+    /// Alle Schwellen bei -30 ohne Knie, die freien Baender mit offenem Bereich. Mit `only` ruhen
+    /// die freien Baender, wenn eines der Weichen geprueft wird, sonst die der Weichen.
+    fn keyed_band(band: usize) -> Multi6 {
+        let mut m = Multi6::new(SR);
+        for i in 0..4 {
+            m.set_param(3 + i, -30.0);
+            m.set_param(crossover(i, 4), 0.0);
+            if band >= 4 {
+                m.set_param(crossover(i, CROSS_BYPASS), 1.0);
+            }
+        }
+        if let Some(free) = band.checked_sub(4) {
+            m.set_param(at(free, SCHWELLE), -30.0);
+            m.set_param(at(free, BEREICH), -60.0);
+            m.set_param(at(free, KNIE), 0.0);
+        }
+        m
+    }
+
+    fn run_keyed(m: &mut Multi6, input: &[f32], key: &[f32]) -> Vec<f32> {
+        let (mut l, mut r) = (input.to_vec(), input.to_vec());
+        m.process_keyed(&mut l, &mut r, (key, key));
+        assert_eq!(l, r);
+        l
+    }
+
+    #[test]
+    fn only_multi_6_takes_a_key() {
+        use crate::rack::RackKind;
+        assert!(RackKind::Multi6.takes_key());
+        assert!(!RackKind::Multiband.takes_key());
+    }
+
+    #[test]
+    fn every_band_hears_the_key_in_its_own_range() {
+        for (band, freq) in CENTRES.into_iter().enumerate() {
+            // Der eigene Ton liegt unter der Schwelle, der Schluessel 24 dB darueber.
+            let own = tone(freq, -40.0, secs(0.6));
+            let key = tone(freq, -6.0, secs(0.6));
+            let mut m = keyed_band(band);
+            run_keyed(&mut m, &own, &key);
+            assert_eq!(change(&m, band), 0.0, "Band {band} ohne Schalter");
+            let mut m = keyed_band(band);
+            m.set_param(external(band), 1.0);
+            let out = run_keyed(&mut m, &own, &key);
+            let got = m.band_readings().unwrap().bands[band];
+            assert!((got.change_db + 12.0).abs() < 1.5, "Band {band}: {got:?}");
+            assert!((got.level_db + 6.0).abs() < 1.5, "Band {band}: {got:?}");
+            assert!(tail_gain(&own, &out) < -8.0, "Band {band}");
+            // Ein Schluessel weit neben dem Band erreicht den Detektor nicht.
+            let far = tone(if freq < 1_000.0 { 9_000.0 } else { 60.0 }, -6.0, secs(0.6));
+            let mut m = keyed_band(band);
+            m.set_param(external(band), 1.0);
+            run_keyed(&mut m, &own, &far);
+            assert!(change(&m, band) > -0.5, "Band {band}: {}", change(&m, band));
+        }
+    }
+
+    #[test]
+    fn an_external_band_no_longer_hears_itself() {
+        for (band, freq) in CENTRES.into_iter().enumerate() {
+            let loud = tone(freq, -6.0, secs(0.5));
+            let mut m = keyed_band(band);
+            m.set_param(external(band), 1.0);
+            let out = run_keyed(&mut m, &loud, &vec![0.0; loud.len()]);
+            assert_eq!(change(&m, band), 0.0, "Band {band}");
+            assert!(tail_gain(&loud, &out).abs() < 0.5, "Band {band}");
+        }
+    }
+
+    #[test]
+    fn the_key_follows_a_moved_band() {
+        let own = tone(350.0, -40.0, secs(0.5));
+        let key = tone(350.0, -6.0, secs(0.5));
+        // Trennung 1 ueber den Ton: er gehoert jetzt zu Band 1.
+        let mut m = keyed_band(0);
+        m.set_param(0, 500.0);
+        m.set_param(external(0), 1.0);
+        run_keyed(&mut m, &own, &key);
+        assert!(change(&m, 0) < -8.0, "{}", change(&m, 0));
+        let mut m = keyed_band(4);
+        m.set_param(at(0, FREQ), 2_000.0);
+        m.set_param(external(4), 1.0);
+        run_keyed(
+            &mut m,
+            &tone(2_000.0, -40.0, secs(0.5)),
+            &tone(2_000.0, -6.0, secs(0.5)),
+        );
+        assert!(change(&m, 4) < -8.0, "{}", change(&m, 4));
+    }
+
+    #[test]
+    fn without_a_cable_or_without_the_switch_nothing_changes() {
+        let input = noise(20_000, 4);
+        let key = noise(20_000, 5);
+        let edits = [(3, -40.0), (at(0, BEREICH), -12.0), (at(1, GAIN), 3.0)];
+        let build = |switches: bool| {
+            let mut m = Multi6::new(SR);
+            for (knob, value) in edits {
+                m.set_param(knob, value);
+            }
+            for band in 0..6 {
+                m.set_param(external(band), f32::from(u8::from(switches)));
+            }
+            m
+        };
+        let plain = run(&mut build(false), &input);
+        let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        // Ein Kabel ohne Schalter, und Schalter ohne Kabel.
+        assert!(bits(&run_keyed(&mut build(false), &input, &key)) == bits(&plain));
+        assert!(bits(&run(&mut build(true), &input)) == bits(&plain));
+        // Mit beidem ist es anders.
+        assert!(max_diff(&run_keyed(&mut build(true), &input, &key), &plain) > 0.01);
+    }
+
+    fn max_diff(a: &[f32], b: &[f32]) -> f32 {
+        a.iter().zip(b).fold(0.0, |m, (a, b)| m.max((a - b).abs()))
+    }
+
+    #[test]
+    fn switching_extern_and_pulling_the_cable_does_not_click() {
+        let own = tone(350.0, -20.0, secs(0.6));
+        let key = tone(350.0, -3.0, secs(0.6));
+        let mut m = keyed_band(1);
+        let calm = max_step(&own) * 1.3;
+        let (mut l, mut r) = (own.clone(), own.clone());
+        let chunks = l
+            .chunks_mut(331)
+            .zip(r.chunks_mut(331))
+            .zip(key.chunks(331));
+        for (i, ((l, r), key)) in chunks.enumerate() {
+            m.set_param(external(1), f32::from(u8::from(i / 5 % 2 == 1)));
+            // Das Kabel kommt und geht.
+            if i / 13 % 3 == 2 {
+                m.process(l, r);
+            } else {
+                m.process_keyed(l, r, (key, key));
+            }
+        }
+        let step = max_step(&l);
+        assert!(step < calm, "{step} {calm}");
+        assert!(max_diff(&l, &own) > 0.01, "der Schluessel wirkte");
+    }
+
+    #[test]
+    fn wild_keys_stay_harmless() {
+        let mut m = Multi6::new(SR);
+        for band in 0..6 {
+            m.set_param(external(band), 1.0);
+        }
+        m.set_param(at(0, BEREICH), 24.0);
+        m.set_param(at(1, BEREICH), -60.0);
+        for sr in [8_000.0, 768_000.0, 48_000.0] {
+            m.set_sample_rate(sr);
+            let mut l = noise(4_000, 5);
+            let mut r = l.clone();
+            let mut key = noise(4_000, 6);
+            (key[1], key[2], key[3]) = (f32::NAN, f32::INFINITY, 1e30);
+            // Ein zu kurzer Schluessel zaehlt am Ende als Stille.
+            m.process_keyed(&mut l, &mut r, (&key[..3_000], &key));
+            assert!(l.iter().chain(&r).all(|v| v.is_finite()), "{sr}");
+            let readings = m.band_readings().unwrap();
+            assert!(readings.bands.iter().all(|b| b.change_db.is_finite()));
+        }
+        // Nach dem Loeschen klingt nichts nach.
+        m.reset();
+        let (mut l, mut r) = (vec![0.0; 4_000], vec![0.0; 4_000]);
+        m.process_keyed(&mut l, &mut r, (&vec![0.0; 4_000], &vec![0.0; 4_000]));
+        assert!(l.iter().chain(&r).all(|v| *v == 0.0));
+    }
 }

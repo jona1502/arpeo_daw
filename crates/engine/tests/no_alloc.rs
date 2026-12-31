@@ -2760,7 +2760,7 @@ fn built_in_effects_with_a_plan_key_neither_allocate_nor_free() {
                 ..PlanTrack::default()
             })
             .collect();
-        p.keys = (0..id as usize % 4)
+        p.keys = (0..id as usize % 5)
             .map(|slot| PlanKey {
                 track: 2,
                 slot: slot + 1,
@@ -2773,12 +2773,23 @@ fn built_in_effects_with_a_plan_key_neither_allocate_nor_free() {
         InsertKind::Compressor,
         InsertKind::Gate,
         InsertKind::Rack(RackKind::VintageComp),
+        InsertKind::Rack(RackKind::Multi6),
     ];
     for (slot, kind) in keyed.into_iter().enumerate() {
         tx.send(Command::SetInsertKind {
             target: InsertTarget::Plan(2),
             slot: slot + 1,
             kind: Some(kind),
+        })
+        .unwrap();
+    }
+    // Alle Schalter "Extern" von Multi 6, die freien Baender arbeiten mit.
+    for (param, value) in (65..71).map(|p| (p, 1.0)).chain([(46, -12.0), (57, -12.0)]) {
+        tx.send(Command::SetInsertParam {
+            target: InsertTarget::Plan(2),
+            slot: 4,
+            param,
+            value,
         })
         .unwrap();
     }
