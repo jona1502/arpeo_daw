@@ -772,6 +772,30 @@ mod tests {
         assert_ne!(clips[1].id, notes.id);
     }
 
+    /// Pegel und Pan eines Clips liegen hinter der Datei: sie bleiben, die Regler der Effekte
+    /// stecken in ihr (ADR 0089).
+    #[test]
+    fn apply_keeps_the_mixer_automation_of_the_clips() {
+        use rustdaw_model::{AutoLane, AutoTarget, LaneId, ParamId};
+        let mut p = project();
+        let target = AutoTarget::Insert {
+            track: TrackId(1),
+            slot: 0,
+            param: ParamId(0),
+        };
+        let pan = AutoLane::new(LaneId(1), AutoTarget::TrackPan(TrackId(1)));
+        p.tracks[0].clips[0].lanes = vec![AutoLane::new(LaneId(0), target), pan.clone()];
+        let frozen = frozen_for(&p, 1);
+        let mut q = p.clone();
+        apply(&mut q, &mut Vec::new(), &frozen, &frozen.frozen_ids(&p, 120.0));
+        let clips = &q.tracks[0].clips;
+        assert_eq!(clips.len(), 2);
+        let (was, carrier) = (&p.tracks[0].clips[0], &clips[0]);
+        assert_eq!((carrier.start, carrier.length), (was.start, was.length));
+        assert_eq!(carrier.content, ClipContent::Midi { notes: Vec::new() });
+        assert_eq!(carrier.lanes, vec![pan]);
+    }
+
     #[test]
     fn apply_leaves_a_stale_track_live() {
         let p = project();

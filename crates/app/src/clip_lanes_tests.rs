@@ -214,3 +214,21 @@ fn a_track_without_clip_automation_has_no_windows() {
     // Auch ein MIDI Clip trägt Automation.
     assert_eq!(plan_of(&p).lane_windows.len(), 1);
 }
+
+/// Pegel und Pan liegen hinter der gerenderten Datei: eingefroren wirken sie live, nicht in ihr.
+#[test]
+fn freezing_bakes_only_the_insert_automation_of_a_clip() {
+    let audio = Arc::new(ClipAudio::mono(vec![DC; 16 * BEAT_S]));
+    let rendered = |p: &Project| {
+        let source = |_| Some(Source::Memory(Arc::clone(&audio)));
+        let id = p.tracks[0].id;
+        crate::freeze::render_track(p, id, SR, &[], (&[], None), source, &|_| {}).expect("Render")
+    };
+    let mut p = song(&[(0, 2)]);
+    let plain = rendered(&p);
+    p.tracks[0].clips[0].lanes.push(pan(0.0));
+    let mut volume = lane(AutoTarget::TrackVolume(TrackId(0)), &[(0, 0.0)]);
+    volume.id = LaneId(1);
+    p.tracks[0].clips[0].lanes.push(volume);
+    assert!(rendered(&p) == plain, "Datei ohne Pegel und Pan des Clips");
+}
