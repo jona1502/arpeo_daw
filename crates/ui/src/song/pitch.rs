@@ -85,7 +85,7 @@ impl Variant {
             return None;
         };
         let cents = (*transpose_cents).clamp(-MAX_CENTS, MAX_CENTS);
-        (*reversed || cents != 0).then(|| Self {
+        (*reversed || cents != 0).then_some(Self {
             reversed: *reversed,
             cents,
             // Ohne Tempo Bezug klingt der Phasen Vocoder für das meiste besser. Ohne

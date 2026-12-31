@@ -20,9 +20,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::stream::StreamCell;
 
+use crate::fade_shape::FadeShape;
 use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
 use crate::guide::Guide;
 use crate::insert::{INSERT_SLOTS, InsertKind};
+use crate::lane_window::{self, LaneWindow};
 use crate::plan_mix::PLAN_MIX_TRACKS;
 use rustdaw_dsp::sample_player::{PlayerParams, Sample};
 use rustdaw_dsp::synth::SynthParams;
@@ -595,21 +597,14 @@ pub struct PlanLane {
     pub scale: Option<ParamScale>,
 }
 
-/// Kurvenform einer Blende des Plans (spiegelt `rustdaw_model::FadeCurve`, damit der Plan kein
-/// Modell Typ ist, anders als `PlanPoint::curve`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FadeShape {
-    /// Gerade Linie von 0 nach 1.
-    #[default]
-    Linear,
-    /// Viertelsinus, haelt die Leistung bei Ueberblendungen gleich.
-    EqualPower,
-}
-
 /// Ein und Ausblendung eines Audio Bereichs, in Samples relativ zum Bereichsbeginn.
 ///
 /// Der Gain ist eine reine Funktion der Position im Bereich ([`RegionFade::gain`]), die Engine
 /// rechnet ihn fuer jedes Sample einzeln: keine Blockgrenzen, kein Zustand, keine Allokation.
+///
+/// Ist der Bereich nur ein Stueck eines Clips (ein Durchlauf seiner Schleife, ADR 0087), sagt
+/// `skip`, wie weit dahinter er beginnt: `in_len` und `out_from` zaehlen dann ab dem Beginn
+/// des Clips. Die Nahtblenden zaehlen immer ab dem Bereich selbst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RegionFade {
     /// Laenge der Einblendung ab dem ersten Sample, 0 heisst keine.
@@ -619,8 +614,18 @@ pub struct RegionFade {
     /// Erstes Sample der Ausblendung relativ zum Bereichsbeginn. Der Plan Bau setzt es aus dem
     /// Ende des Clips, auch wenn das Material frueher endet.
     pub out_from: u64,
-    /// Kurvenform beider Blenden.
-    pub shape: FadeShape,
+    /// Kurvenform der Einblendung.
+    pub in_shape: FadeShape,
+    /// Kurvenform der Ausblendung.
+    pub out_shape: FadeShape,
+    /// Samples zwischen dem Beginn des Clips und dem des Bereichs.
+    pub skip: u64,
+    /// Entklickung an der Naht am Beginn: Laenge in Samples, 0 heisst keine Naht.
+    pub seam_in: u64,
+    /// Entklickung an der Naht am Ende: Laenge in Samples, 0 heisst keine Naht.
+    pub seam_out: u64,
+    /// Laenge des Bereichs, nur fuer `seam_out`: dort endet die Entklickung.
+    pub seam_end: u64,
 }
 
 impl RegionFade {
@@ -629,13 +634,18 @@ impl RegionFade {
         in_len: 0,
         out_len: 0,
         out_from: 0,
-        shape: FadeShape::Linear,
+        in_shape: FadeShape::Linear,
+        out_shape: FadeShape::Linear,
+        skip: 0,
+        seam_in: 0,
+        seam_out: 0,
+        seam_end: 0,
     };
 
     /// Ob es nichts zu rechnen gibt.
     #[must_use]
     pub fn is_none(&self) -> bool {
-        self.in_len == 0 && self.out_len == 0
+        self.in_len == 0 && self.out_len == 0 && self.seam_in == 0 && self.seam_out == 0
     }
 
     /// Gain am Sample `p` (relativ zum Bereichsbeginn), 0 bis 1. Die Einblendung beginnt mit 0
@@ -644,27 +654,30 @@ impl RegionFade {
     #[must_use]
     pub fn gain(&self, p: u64) -> f32 {
         let mut g = 1.0;
+        // Die Nahtblenden halten die Leistung gleich wie die Kantenblenden an Schnitten.
+        if p < self.seam_in {
+            g *= FadeShape::EqualPower.apply(p as f32 / self.seam_in as f32);
+        }
+        if self.seam_out > 0 {
+            // 0 am letzten Sample des Bereichs.
+            let left = self.seam_end.saturating_sub(p.saturating_add(1));
+            if left < self.seam_out {
+                g *= FadeShape::EqualPower.apply(left as f32 / self.seam_out as f32);
+            }
+        }
+        // Ab hier die Blenden des Clips.
+        let p = p.saturating_add(self.skip);
         if p < self.in_len {
-            g *= self.shape.apply(p as f32 / self.in_len as f32);
+            g *= self.in_shape.apply(p as f32 / self.in_len as f32);
         }
         if self.out_len > 0 && p >= self.out_from {
             let q = p - self.out_from;
             if q >= self.out_len {
                 return 0.0;
             }
-            g *= self.shape.apply(1.0 - q as f32 / self.out_len as f32);
+            g *= self.out_shape.apply(1.0 - q as f32 / self.out_len as f32);
         }
         g
-    }
-}
-
-impl FadeShape {
-    /// Kurve fuer `x` in 0 bis 1: 0 bleibt 0, 1 bleibt 1.
-    fn apply(self, x: f32) -> f32 {
-        match self {
-            Self::Linear => x,
-            Self::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
-        }
     }
 }
 
@@ -770,6 +783,9 @@ pub struct Plan {
     /// hoechstens [`PLAN_MAX_LANES`]. Pro Ziel gilt die erste Lane (sorgt [`Plan::normalize`]
     /// fuer).
     pub lanes: Vec<PlanLane>,
+    /// Lanes aus `lanes`, die nur in Bereichen wirken (ADR 0089). Nach Kennung sortiert, je
+    /// Kennung eines (sorgt [`Plan::normalize`] fuer).
+    pub lane_windows: Vec<LaneWindow>,
     /// Sidechain Quellen, je Platz eine, nach Spur sortiert (sorgt [`Plan::normalize`] fuer).
     pub keys: Vec<PlanKey>,
     /// Weitere Ausgaenge von Plugins, nach Spur sortiert (sorgt [`Plan::normalize`] fuer).
@@ -872,6 +888,7 @@ impl Plan {
         self.guides.sort_by_key(|g| g.id);
         self.guides.dedup_by_key(|g| g.id);
         self.normalize_lanes();
+        lane_window::normalize(&mut self.lane_windows);
         self.loop_range = self.loop_range.filter(|&(start, end)| start < end);
         self.song_end = self.song_end.filter(|&end| end > 0);
     }
@@ -1275,7 +1292,9 @@ mod tests {
             in_len: 100,
             out_len: 200,
             out_from: 800,
-            shape: FadeShape::Linear,
+            in_shape: FadeShape::Linear,
+            out_shape: FadeShape::Linear,
+            ..RegionFade::NONE
         };
         assert_eq!(f.gain(0), 0.0);
         assert!((f.gain(50) - 0.5).abs() < 1e-6);
@@ -1292,12 +1311,12 @@ mod tests {
     fn region_fade_equal_power_keeps_power_across_a_crossfade() {
         let out = RegionFade {
             out_len: 1000,
-            shape: FadeShape::EqualPower,
+            out_shape: FadeShape::EqualPower,
             ..RegionFade::NONE
         };
         let inn = RegionFade {
             in_len: 1000,
-            shape: FadeShape::EqualPower,
+            in_shape: FadeShape::EqualPower,
             ..RegionFade::NONE
         };
         for p in 0..1000 {
@@ -1312,12 +1331,44 @@ mod tests {
             in_len: u64::MAX,
             out_len: u64::MAX,
             out_from: u64::MAX,
-            shape: FadeShape::EqualPower,
+            in_shape: FadeShape::Exponential,
+            out_shape: FadeShape::SCurve,
+            skip: u64::MAX,
+            seam_in: u64::MAX,
+            seam_out: u64::MAX,
+            seam_end: u64::MAX,
         };
         for p in [0, 1, u64::MAX - 1, u64::MAX] {
             let g = f.gain(p);
             assert!((0.0..=1.0).contains(&g), "{p}: {g}");
         }
+    }
+
+    #[test]
+    fn region_fade_skip_continues_the_clip_fades_and_seams_end_at_zero() {
+        let whole = RegionFade {
+            in_len: 1000,
+            out_len: 400,
+            out_from: 2000,
+            ..RegionFade::NONE
+        };
+        let part = RegionFade { skip: 600, ..whole };
+        for p in [0, 1, 399, 400, 1399, 1400, 1600, 1799, 1800, 5000] {
+            assert_eq!(part.gain(p), whole.gain(p + 600), "{p}");
+        }
+        let seam = RegionFade {
+            seam_in: 100,
+            seam_out: 100,
+            seam_end: 1000,
+            ..RegionFade::NONE
+        };
+        assert!(!seam.is_none());
+        assert_eq!(seam.gain(0), 0.0);
+        assert!((seam.gain(50) - (std::f32::consts::FRAC_PI_4).sin()).abs() < 1e-6);
+        assert_eq!(seam.gain(100), 1.0);
+        assert_eq!(seam.gain(899), 1.0);
+        assert!(seam.gain(900) < 1.0);
+        assert_eq!(seam.gain(999), 0.0);
     }
 
     fn region(start: u64, len: u64, track: usize, gain: f32) -> AudioRegion {

@@ -42,7 +42,8 @@
 //!   [`PlanLanes::dropped`].
 
 use rustdaw_engine::{
-    LANE_SILENT_DB, PLAN_MAX_LANES, ParamScale, PlanLane, PlanPoint, PlanTarget, TempoTable,
+    LANE_SILENT_DB, LaneWindow, PLAN_MAX_LANES, ParamScale, PlanLane, PlanPoint, PlanTarget,
+    TempoTable,
 };
 use rustdaw_model::{
     AutoLane, AutoMode, AutoTarget, ParamId, PointCurve, Project, SEND_SLOTS, Slot,
@@ -66,6 +67,8 @@ const LEVEL_POINTS: [(f32, f32); 5] = [
 pub struct PlanLanes {
     /// Die Lanes für `Plan::lanes`.
     pub lanes: Vec<PlanLane>,
+    /// Für `Plan::lane_windows`: Lanes aus Clips ohne Spur Lane darunter.
+    pub windows: Vec<LaneWindow>,
     /// Wie viele Lanes wegen [`PLAN_MAX_LANES`] fehlen.
     pub dropped: usize,
 }
@@ -92,16 +95,14 @@ pub fn build(project: &Project, tempo: &TempoTable) -> PlanLanes {
         .flat_map(|t| t.lanes.iter())
         .map(|l| (false, l));
     let master = project.master_lanes.iter().map(|l| (true, l));
-    for (master_list, lane) in tracks.chain(master) {
-        let Some(lane) = plan_lane(project, tempo, master_list, lane) else {
-            continue;
-        };
-        if out.lanes.len() < PLAN_MAX_LANES {
-            out.lanes.push(lane);
-        } else {
-            out.dropped += 1;
-        }
-    }
+    out.lanes = tracks
+        .chain(master)
+        .filter_map(|(master_list, lane)| plan_lane(project, tempo, master_list, lane))
+        .collect();
+    // Die Automation der Clips liegt über den Spur Lanes (ADR 0089).
+    out.windows = crate::clip_lanes::overlay(project, tempo, &mut out.lanes);
+    out.dropped = out.lanes.len().saturating_sub(PLAN_MAX_LANES);
+    out.lanes.truncate(PLAN_MAX_LANES);
     out
 }
 
@@ -197,7 +198,7 @@ fn insert_param(
     Some((kind, param, param_scale(kind, param)?))
 }
 
-fn plan_lane(
+pub(crate) fn plan_lane(
     project: &Project,
     tempo: &TempoTable,
     master_list: bool,

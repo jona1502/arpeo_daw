@@ -51,6 +51,9 @@ pub struct StreamCell {
     rest: Box<Rest>,
     /// Frame der Quelle hinter dem zuletzt gelieferten, `None` nach einem Sprung.
     next: Option<u64>,
+    /// Ob in diesem Durchgang schon ein Bereich vorab gesucht hat, siehe
+    /// [`StreamCell::claim_preseek`].
+    claimed: bool,
 }
 
 /// Frames einer Ueberblendung.
@@ -142,6 +145,7 @@ impl StreamCell {
             key,
             heads: Vec::new(),
             next: None,
+            claimed: false,
             rest: Box::new(Rest {
                 start: 0,
                 len: 0,
@@ -246,6 +250,18 @@ impl StreamCell {
         self.inner.right.get(..frames).unwrap_or_default()
     }
 
+    /// Beginnt einen Durchgang der Suche vorab ueber alle Bereiche.
+    pub(crate) fn begin_preseek(&mut self) {
+        self.claimed = false;
+    }
+
+    /// `true` fuer den ersten Bereich dieses Durchgangs. Die Durchlaeufe einer Clip Schleife teilen
+    /// sich den Strom (ADR 0087): nur der naechste darf ihn stellen, sonst holte ihn ein spaeterer
+    /// unter der Position weg.
+    pub(crate) fn claim_preseek(&mut self) -> bool {
+        !std::mem::replace(&mut self.claimed, true)
+    }
+
     /// Stellt den Strom vorab auf Frame `src` der Quelle (ADR 0031), damit er bereit steht, wenn
     /// die Wiedergabe dort ankommt. Deckt der Kopf `src` ab, geht der Strom hinter den Kopf. Tut
     /// nichts, wenn er schon dort steht oder die Suche dorthin aussteht. Nur Atomics (Suche ohne
@@ -321,10 +337,14 @@ impl StreamCell {
                 done = n;
             }
             let end = h.end();
-            if may_seek
-                && st.pending != Some(end)
-                && !(st.source.ready() && st.source.position() == end)
-            {
+            // `pending` gilt nur bis zur Quittung: danach zaehlt, wo der Strom steht. Sonst
+            // suchte er bei der zweiten Rueckkehr zum selben Kopf nicht mehr (Clip Schleife).
+            let there = if st.source.ready() {
+                st.source.position() == end
+            } else {
+                st.pending == Some(end)
+            };
+            if may_seek && !there {
                 st.source.seek(end);
                 st.pending = Some(end);
             }

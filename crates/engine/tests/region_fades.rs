@@ -8,6 +8,7 @@ use rustdaw_engine::{
     AudioRegion, ClipAudio, Command, Engine, FadeShape, PLAN_FADE_FRAMES, Plan, PlanTrack,
     RegionFade, TempoTable, demo_engine,
 };
+use rustdaw_model::FadeCurve;
 use std::sync::Arc;
 
 const SR: u32 = 48_000;
@@ -57,22 +58,39 @@ fn render_left(fade: RegionFade, frames: usize, block: usize) -> Vec<f32> {
         .collect()
 }
 
-fn check(shape: FadeShape, block: usize) {
+const SHAPES: [(FadeShape, FadeCurve); 4] = [
+    (FadeShape::Linear, FadeCurve::Linear),
+    (FadeShape::EqualPower, FadeCurve::EqualPower),
+    (FadeShape::Exponential, FadeCurve::Exponential),
+    (FadeShape::SCurve, FadeCurve::SCurve),
+];
+
+/// Ein- und Ausblendung mit eigener Form, gegen die Referenz `FadeCurve::gain` des Modells.
+fn check(left: (FadeShape, FadeCurve), right: (FadeShape, FadeCurve), block: usize) {
     let fade = RegionFade {
         in_len: 1000,
         out_len: 2000,
         out_from: 8000,
-        shape,
+        in_shape: left.0,
+        out_shape: right.0,
+        ..RegionFade::NONE
     };
     assert!(u64::from(PLAN_FADE_FRAMES) < START);
     let out = render_left(fade, (START + LEN) as usize + 100, block);
     let s = START as usize;
     for i in 0..LEN as usize {
-        let want = LEVEL * fade.gain(i as u64);
+        let gain = if i < 1000 {
+            left.1.gain(i as f32 / 1000.0)
+        } else if i >= 8000 {
+            right.1.gain(1.0 - (i - 8000) as f32 / 2000.0)
+        } else {
+            1.0
+        };
         let got = out[s + i];
         assert!(
-            (got - want).abs() <= TOL,
-            "{shape:?} block {block} sample {i}: {got} vs {want}"
+            (got - LEVEL * gain).abs() <= TOL,
+            "{left:?} {right:?} block {block} sample {i}: {got} vs {}",
+            LEVEL * gain
         );
     }
     // Davor und danach Stille.
@@ -84,16 +102,20 @@ fn check(shape: FadeShape, block: usize) {
 }
 
 #[test]
-fn linear_fades_are_sample_accurate_in_any_block_size() {
-    for block in [1usize, 37, 256, 1000, 4096] {
-        check(FadeShape::Linear, block);
+fn every_shape_matches_the_model_in_any_block_size() {
+    for shape in SHAPES {
+        for block in [1usize, 37, 256, 1000, 4096] {
+            check(shape, shape, block);
+        }
     }
 }
 
 #[test]
-fn equal_power_fades_are_sample_accurate_in_any_block_size() {
-    for block in [1usize, 37, 256, 4096] {
-        check(FadeShape::EqualPower, block);
+fn both_sides_have_their_own_shape() {
+    for left in SHAPES {
+        for right in SHAPES {
+            check(left, right, 256);
+        }
     }
 }
 
@@ -105,7 +127,9 @@ fn a_fade_out_follows_the_clip_end_even_if_the_material_ends_early() {
         in_len: 0,
         out_len: 2000,
         out_from: 8000,
-        shape: FadeShape::Linear,
+        in_shape: FadeShape::Linear,
+        out_shape: FadeShape::Linear,
+        ..RegionFade::NONE
     };
     let mut p = plan(fade);
     p.regions[0].len_samples = 6000;

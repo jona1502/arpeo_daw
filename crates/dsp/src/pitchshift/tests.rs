@@ -12,9 +12,11 @@ fn sine(freq: f64, secs: f32) -> Vec<f32> {
 /// Frequenz aus steigenden Nulldurchgängen der Mitte, mit Interpolation.
 fn frequency(x: &[f32]) -> f64 {
     let x = &x[x.len() / 4..x.len() * 3 / 4];
-    let mut crossings = x.windows(2).enumerate().filter_map(|(i, w)| {
-        (w[0] < 0.0 && w[1] >= 0.0).then(|| i as f64 + f64::from(-w[0] / (w[1] - w[0])))
-    });
+    let mut crossings = x
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0)
+        .map(|(i, w)| i as f64 + f64::from(-w[0] / (w[1] - w[0])));
     let first = crossings.next().unwrap();
     let (count, last) = crossings.fold((0u32, first), |(n, _), at| (n + 1, at));
     f64::from(count) * f64::from(SR) / (last - first)

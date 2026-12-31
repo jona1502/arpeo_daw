@@ -20,6 +20,12 @@ pub enum ClipMenuItem {
     Rename,
     /// Direkt hinter dem Original duplizieren.
     Duplicate,
+    /// Die gewählten Clips stumm schalten (ADR 0087).
+    Mute,
+    /// Die Stummschaltung der gewählten Clips aufheben.
+    Unmute,
+    /// Die Schleife der gewählten Clips aufheben.
+    Unloop,
     /// Am Abspielkopf teilen.
     SplitAtPlayhead,
     /// An der Stelle des Rechtsklicks teilen.
@@ -36,6 +42,12 @@ pub enum ClipMenuItem {
     ResetGain,
     /// Mit dem überlappenden Nachbarn überblenden (nur Audio mit Überlapp).
     Crossfade,
+    /// Automation im Clip wählen (ADR 0089).
+    Automation,
+    /// Form der Einblendung wählen (nur Audio mit Einblendung).
+    FadeInCurve,
+    /// Form der Ausblendung wählen (nur Audio mit Ausblendung).
+    FadeOutCurve,
     /// Tempo aus der Audio Datei des Clips erkennen (nur Audio).
     DetectTempo,
     /// Die gewählten Audio Clips auf den Takt ausrichten (nur Audio).
@@ -70,6 +82,9 @@ impl ClipMenuItem {
         match self {
             Self::Rename => "Umbenennen",
             Self::Duplicate => "Duplizieren",
+            Self::Mute => "Stumm",
+            Self::Unmute => "Stumm aufheben",
+            Self::Unloop => "Schleife aufheben",
             Self::SplitAtPlayhead => "Teilen am Abspielkopf",
             Self::SplitAtMouse => "Teilen an der Maus",
             Self::Join => "Clips verbinden",
@@ -78,6 +93,9 @@ impl ClipMenuItem {
             Self::Normalize => "Normalisieren",
             Self::ResetGain => "Clip Gain zurücksetzen",
             Self::Crossfade => "Crossfade",
+            Self::Automation => "Automation im Clip",
+            Self::FadeInCurve => "Form der Einblendung",
+            Self::FadeOutCurve => "Form der Ausblendung",
             Self::DetectTempo => "Tempo aus Clip erkennen",
             Self::AlignToBeat => "Auf Takt ausrichten",
             Self::ToggleTransients => "Transienten anzeigen",
@@ -172,6 +190,12 @@ pub fn menu_items(
         }
         if crossfade_edit(project, clip).is_some() {
             items.push(ClipMenuItem::Crossfade);
+        }
+        if c.fades().is_some_and(|f| f.fade_in > Tick::ZERO) {
+            items.push(ClipMenuItem::FadeInCurve);
+        }
+        if c.fades().is_some_and(|f| f.fade_out > Tick::ZERO) {
+            items.push(ClipMenuItem::FadeOutCurve);
         }
         items.push(ClipMenuItem::Normalize);
         items.push(ClipMenuItem::DetectTempo);

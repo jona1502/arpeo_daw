@@ -365,8 +365,7 @@ pub fn apply(
         if let Some(t) = project.tracks.iter_mut().find(|t| t.id == *id) {
             // Einer MIDI Spur bleiben ihre Noten, andere können ihnen folgen (ADR 0075). Der Plan
             // Bauer spielt sie neben der Datei nicht.
-            t.clips
-                .retain(|c| matches!(c.content, ClipContent::Midi { .. }));
+            keep_beside_the_file(&mut t.clips);
             t.clips.push(clip);
             t.inserts = std::array::from_fn(|_| Slot::Empty);
             debug_assert_eq!(t.inserts.len(), INSERT_SLOTS);
@@ -374,6 +373,24 @@ pub fn apply(
     }
     assets.sort_by_key(|a| a.id);
     ids
+}
+
+/// Was eine eingefrorene Spur neben ihrer Datei behält: die Noten und die Automation der Clips,
+/// die hinter der Datei wirkt (Pegel, Pan, ADR 0089). Die Regler der Effekte stecken in ihr.
+/// Ein Audio Clip mit solcher Automation bleibt als leerer MIDI Clip, der nur sie trägt.
+fn keep_beside_the_file(clips: &mut Vec<Clip>) {
+    for clip in clips.iter_mut() {
+        clip.lanes
+            .retain(|l| !matches!(l.target, AutoTarget::Insert { .. }));
+    }
+    clips.retain(|c| matches!(c.content, ClipContent::Midi { .. }) || !c.lanes.is_empty());
+    for clip in clips {
+        if matches!(clip.content, ClipContent::Audio { .. }) {
+            clip.content = ClipContent::Midi { notes: Vec::new() };
+            clip.loop_len = None;
+            clip.loop_phase = Tick::ZERO;
+        }
+    }
 }
 
 /// Fortschritt eines Einfrierens von 0 bis 1, vom Hintergrund Task geschrieben und von der
@@ -770,6 +787,35 @@ mod tests {
         assert_eq!((clips.len(), &clips[0]), (2, &notes));
         assert!(matches!(clips[1].content, ClipContent::Audio { .. }));
         assert_ne!(clips[1].id, notes.id);
+    }
+
+    /// Pegel und Pan eines Clips liegen hinter der Datei: sie bleiben, die Regler der Effekte
+    /// stecken in ihr (ADR 0089).
+    #[test]
+    fn apply_keeps_the_mixer_automation_of_the_clips() {
+        use rustdaw_model::{AutoLane, AutoTarget, LaneId, ParamId};
+        let mut p = project();
+        let target = AutoTarget::Insert {
+            track: TrackId(1),
+            slot: 0,
+            param: ParamId(0),
+        };
+        let pan = AutoLane::new(LaneId(1), AutoTarget::TrackPan(TrackId(1)));
+        p.tracks[0].clips[0].lanes = vec![AutoLane::new(LaneId(0), target), pan.clone()];
+        let frozen = frozen_for(&p, 1);
+        let mut q = p.clone();
+        apply(
+            &mut q,
+            &mut Vec::new(),
+            &frozen,
+            &frozen.frozen_ids(&p, 120.0),
+        );
+        let clips = &q.tracks[0].clips;
+        assert_eq!(clips.len(), 2);
+        let (was, carrier) = (&p.tracks[0].clips[0], &clips[0]);
+        assert_eq!((carrier.start, carrier.length), (was.start, was.length));
+        assert_eq!(carrier.content, ClipContent::Midi { notes: Vec::new() });
+        assert_eq!(carrier.lanes, vec![pan]);
     }
 
     #[test]

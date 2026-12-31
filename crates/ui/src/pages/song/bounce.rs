@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use super::*;
 use crate::design::{CHIP_RADIUS, FONT_LABEL};
-use crate::song::bounce::{JoinPlan, RenderJoin, bounced_track, plan_join, render_project};
+use crate::song::bounce::{
+    JoinPlan, RenderJoin, bounced_track, mixer_lanes, plan_join, render_project,
+};
 use crate::song::freeze::{
     BounceRequest, FreezeProgress, FreezeRequest, FrozenFile, SlotValues, freeze_blocker,
 };
@@ -102,6 +104,9 @@ impl SongPage {
         if self.bounce.is_some() {
             return Some("Es wird schon gerendert".to_owned());
         }
+        if mixer_lanes(&self.project, clips).is_none() {
+            return Some("Die Clips haben eigene Automation für Pegel oder Pan".to_owned());
+        }
         let project = render_project(&self.project, track, clips, false);
         let assets = self.assets.borrow();
         freeze_blocker(&project, track, |a| assets.get(a).is_some()).map(|why| {
@@ -175,6 +180,7 @@ impl SongPage {
         let tempo = self.project.tempo_map.clone();
         let request =
             self.bounce_request(&project, track, "gerendert", (from, true), params.clone());
+        let ids = clips.to_vec();
         self.run_bounce(
             "Spur wird gerendert",
             request,
@@ -191,8 +197,13 @@ impl SongPage {
                 let length = Tick(end.0.saturating_sub(from.0).max(1));
                 let asset = page.register_rendered(file, info, length);
                 let color = next_free_color(&page.project, &page.theme.track_palette);
-                let edit = bounced_track(&mut page.project, track, color, asset, (from, length))
-                    .ok_or("Spur nicht gefunden")?;
+                let lanes = mixer_lanes(&page.project, &ids).ok_or(CHANGED)?;
+                let mut edit =
+                    bounced_track(&mut page.project, track, color, asset, (from, length))
+                        .ok_or("Spur nicht gefunden")?;
+                if let Some(clip) = edit.track.clips.first_mut() {
+                    clip.lanes = lanes;
+                }
                 edit.apply_project(&mut page.project);
                 let name = edit.track.name.clone();
                 page.track_sel = Some(edit.track.id);

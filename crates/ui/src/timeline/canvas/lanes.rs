@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui::{
     App, BorderStyle, ContentMask, Corners, Edges, FontWeight, PathBuilder, Window, fill, px, quad,
 };
-use rustdaw_model::{AutoLane, AutoMode, LaneId, Project, Tick, Track};
+use rustdaw_model::{AutoLane, AutoMode, LaneId, Project, Rgb, Tick, Track};
 
 use super::{Frame, Rect, TimelineInput, Viewport, hsla, paint_text, paint_tooltip_with, rgb};
 use crate::design::FONT_SMALL;
@@ -81,10 +81,35 @@ pub(super) fn paint_lane_row(
         .filter(|_| active)
         .or(recording)
         .unwrap_or(base);
-    let h = row_h;
     let area = Rect::new(0.0, top, frame.width, row_h - 1.0);
     window.paint_quad(fill(frame.bounds(area), hsla(t.surface).opacity(0.55)));
-    let color = rgb(track.color);
+    paint_curve(
+        lane,
+        (area, row_h),
+        track.color,
+        (project, input, viewport),
+        frame,
+        window,
+        cx,
+    );
+}
+
+/// Zeichnet die Kurve von `lane` in die Fläche `area`: Hilfslinie, Linie, Punkte, Rahmen und den
+/// Wert unter dem Zeiger. Die Höhe `h` gilt für die Werte, `area` ist der Ausschnitt.
+pub(super) fn paint_curve(
+    lane: &AutoLane,
+    (area, h): (Rect, f32),
+    color: Rgb,
+    (project, input, viewport): (&Project, &TimelineInput, &Viewport),
+    frame: &Frame,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let t = &input.theme;
+    let lanes = &input.lanes;
+    let top = area.y;
+    let active = lanes.active == Some(lane.id);
+    let color = rgb(color);
     let info = describe(project, &lanes.params, lane.target);
     let dim = if lane.mode == AutoMode::Off || info.missing {
         0.35
@@ -126,7 +151,7 @@ pub(super) fn paint_lane_row(
                     FONT_SMALL,
                     FontWeight::NORMAL,
                     hsla(t.text_muted),
-                    frame.pt(10.0, hint_y),
+                    frame.pt(area.x.max(0.0) + 10.0, hint_y),
                     window,
                     cx,
                 );

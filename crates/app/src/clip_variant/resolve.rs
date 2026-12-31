@@ -160,6 +160,9 @@ type Finished = (Key, Result<PathBuf, Option<String>>);
 /// Die Aufträge, die noch jemand braucht.
 type Wanted = Arc<Mutex<HashSet<Key>>>;
 
+/// Aufträge an den rechnenden Thread und was er fertig hat.
+type Worker = (Sender<(Key, PathBuf)>, Receiver<Finished>);
+
 /// Die Fassungen der laufenden Wiedergabe, besessen vom Thread des Songs.
 #[derive(Debug, Default)]
 pub struct LiveVariants {
@@ -171,7 +174,7 @@ pub struct LiveVariants {
     failed: HashSet<Key>,
     /// Was der letzte Stand braucht: überholte Aufträge rechnet der Thread nicht.
     wanted: Wanted,
-    worker: Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)>,
+    worker: Option<Worker>,
     /// Was jeder Clip zuletzt gespielt hat: Datei und Fassung. Die Datei, weil sich Kennungen
     /// nach einem Wechsel des Projekts wiederholen.
     last: HashMap<ClipId, (PathBuf, Variant)>,
@@ -362,7 +365,7 @@ impl LiveVariants {
 }
 
 /// Ein Thread, der nacheinander rechnet. Er endet mit seinem Auftraggeber.
-fn spawn(wanted: Wanted) -> Option<(Sender<(Key, PathBuf)>, Receiver<Finished>)> {
+fn spawn(wanted: Wanted) -> Option<Worker> {
     let (jobs, inbox) = mpsc::channel::<(Key, PathBuf)>();
     let (outbox, done) = mpsc::channel();
     std::thread::Builder::new()
