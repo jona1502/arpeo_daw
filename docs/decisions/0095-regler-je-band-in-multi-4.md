@@ -12,6 +12,8 @@ Multi 4 hatte je Band nur Schwelle und Gain, Ratio und Tempo galten für alle. J
 * Kennlinie, Detektor und Weichenbaum stehen in `dsp/rack/band_dynamics.rs`, damit ein Effekt mit mehr Bändern sie ohne Kopie nutzt.
 * Ein Effekt des Racks darf 96 statt 40 Regler haben.
 
+* Die erweiterte Ansicht ist ein grafisches Fenster (`ui/popup/band_window.rs`): Bänder über den Frequenzen mit Spektrum und Gesamtkurve, Trennfrequenzen, Bereich und Schwelle zum Ziehen (Schwelle auf einer Pegelachse von -60 bis 0 dB), darunter je Band Solo, Bypass und die aktuelle Änderung, die Regler des gewählten Bandes mit Kennlinie und die gemeinsamen. Welche Bänder ein Effekt hat, sagt eine `BandSpec` (`ui/band_view.rs`): so viele mit Übergang und so viele freie mit Güte, die Regler findet sie am Namen. Achsen, Spektrum und Zeichenhilfen sind die des EQ Fensters, die Regler die des Effektfensters, damit Undo, MIDI und Automation wie überall gelten. Ihre Werte lassen sich mit einem Klick auf die Zahl tippen, vorerst nur in diesem Fenster. Die einfache Ansicht bleibt. Das Fenster ist 950 Pixel breit und passt auf 1280 mal 720.
+
 ## Folgen
 
 * Alte Projekte und Presets nennen 14 Werte, der Rest steht auf der Vorgabe. Eine ältere Version liest neue Projekte und lässt die neuen Werte weg.
