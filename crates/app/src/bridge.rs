@@ -4152,6 +4152,87 @@ mod tests {
         }
     }
 
+    /// Plan mit 3 kHz und -6 dBFS auf Spur 4, dort liegt Band 3 des Dyn EQ.
+    fn tone_plan() -> Box<rustdaw_engine::Plan> {
+        let tone = (0..96_000)
+            .map(|i| 0.5 * (std::f32::consts::TAU * 3_000.0 * i as f32 / SR).sin())
+            .collect();
+        clip_plan(
+            1,
+            SR as u32,
+            &Arc::new(rustdaw_engine::ClipAudio::mono(tone)),
+        )
+    }
+
+    fn dyn_eq_on(track: u32, slot: usize) -> crate::insert_sync::TrackInserts {
+        let kind = InsertKind::Rack(rustdaw_dsp::rack::RackKind::DynamicEq);
+        let mut slots = [None; rustdaw_engine::INSERT_SLOTS];
+        slots[slot] = Some((kind, false));
+        crate::insert_sync::TrackInserts {
+            track: TrackId(track),
+            slots,
+        }
+    }
+
+    #[test]
+    fn the_bands_of_a_song_track_and_the_master_arrive() {
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        out.send_inserts(vec![dyn_eq_on(4, 0)]);
+        out.send_master(dyn_eq_on(0, 1).slots);
+        out.send_plan(tone_plan(), vec![TrackId(4)]);
+        let _ = events(&mut core);
+        assert_eq!(core.insert_bands(Some(TrackId(4)), 0), None);
+        core.send(Command::Play);
+        let _ = last_left(&mut engine, 24_000);
+        let track = core.insert_bands(Some(TrackId(4)), 0).expect("Spur");
+        assert_eq!(track.len, 4);
+        assert!((track.bands[2].change_db + 5.0).abs() < 0.4, "{track:?}");
+        assert!((track.bands[2].level_db + 6.0).abs() < 1.0, "{track:?}");
+        assert_eq!(core.insert_bands(None, 1).expect("Master").len, 4);
+        for (track, slot) in [(Some(TrackId(4)), 1), (Some(TrackId(99)), 0), (None, 0)] {
+            assert_eq!(core.insert_bands(track, slot), None, "{track:?} {slot}");
+        }
+        core.send(Command::Stop);
+        let _ = last_left(&mut engine, 256);
+        assert_eq!(core.insert_bands(Some(TrackId(4)), 0), None, "gestoppt");
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_link_reads_the_bands_of_a_track_and_of_the_master() {
+        use rustdaw_ui::link::EngineLink;
+        use rustdaw_ui::popup::effect_logic::InsertOwner;
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        out.send_inserts(vec![dyn_eq_on(4, 0)]);
+        out.send_master(dyn_eq_on(0, 1).slots);
+        out.send_plan(tone_plan(), vec![TrackId(4)]);
+        let _ = events(&mut core);
+        core.send(Command::Play);
+        let _ = last_left(&mut engine, 24_000);
+        let want = [
+            core.insert_bands(Some(TrackId(4)), 0).unwrap(),
+            core.insert_bands(None, 1).unwrap(),
+        ];
+        let bridge = EngineBridge::silent();
+        *bridge.core.borrow_mut() = core;
+        let track = InsertOwner::Track(TrackId(4));
+        for (target, want) in [((track, 0), want[0]), ((InsertOwner::Master, 1), want[1])] {
+            let got = bridge.insert_bands(target).unwrap();
+            assert_eq!(got.len, want.len);
+            for (got, want) in got.bands.iter().zip(&want.bands) {
+                assert_eq!(
+                    (got.change_db, got.level_db),
+                    (want.change_db, want.level_db)
+                );
+            }
+        }
+        assert_eq!(bridge.insert_bands((track, 1)), None);
+    }
+
     #[test]
     fn a_place_without_a_voice_reports_no_pitch() {
         let (mut core, mut engine) = BridgeCore::demo(SR);
