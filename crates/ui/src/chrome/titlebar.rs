@@ -62,16 +62,19 @@ pub fn view(
     let registry = default_registry();
     let menus = Menu::ALL.map(|menu| {
         let is_open = open == Some(menu);
+        // Der Rahmen setzt das Menü unter die Leiste, so bleiben die anderen Titel frei.
         let dropdown = is_open.then(|| {
-            deferred(dropdown::view(
-                menu,
-                &registry,
-                &props.history,
-                &props.chrome.recent,
-                &t,
-                cx,
-            ))
-            .with_priority(4)
+            div().absolute().top_full().left(px(0.0)).child(
+                deferred(dropdown::view(
+                    menu,
+                    &registry,
+                    &props.history,
+                    &props.chrome.recent,
+                    &t,
+                    cx,
+                ))
+                .with_priority(4),
+            )
         });
         div()
             .id(menu.label())
@@ -88,7 +91,9 @@ pub fn view(
             .when(is_open, |d| d.bg(Hsla::from(t.control)))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |shell, _: &MouseDownEvent, _window, cx| {
+                cx.listener(move |shell, _: &MouseDownEvent, window, cx| {
+                    // Der Fokus bleibt, wo er war, und ist nach dem Menü noch dort.
+                    window.prevent_default();
                     shell.chrome.toggle_menu(menu);
                     cx.notify();
                 }),
