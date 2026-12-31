@@ -23,6 +23,7 @@ use rustdaw_model::{Clip, ClipContent, ClipId, FadeCurve, Fades, Project, Tick, 
 
 use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
 use super::group::GroupClipEdit;
+use super::timerange::RangeOp;
 use crate::history::Edit;
 
 /// Ob ein Edit dieser Art Überlappungen ändern kann. Teilen, Gain, Name, Farbe, Blenden und
@@ -39,6 +40,14 @@ pub fn triggers(kind: ClipEditKind) -> bool {
             | K::Paste
             | K::Shift
             | K::Quantize
+            | K::Range(
+                RangeOp::Delete
+                    | RangeOp::Cut
+                    | RangeOp::Move
+                    | RangeOp::Copy
+                    | RangeOp::Duplicate
+                    | RangeOp::Paste
+            )
     )
 }
 
@@ -308,7 +317,6 @@ mod tests {
     use crate::timeline::group::{GroupClipEdit, group_move_edit};
     use crate::timeline::shuffle::{shuffle_delete_edit, shuffle_duplicate_edit};
     use crate::timeline::spot::spot_edit;
-    use crate::timeline::timerange::RangeOp;
     use rustdaw_model::{AssetId, Rgb, TakeGroupId, Track, TrackId, TrackKind};
 
     /// Clip: Kennung, Beginn, Länge, Offset, Datei.
