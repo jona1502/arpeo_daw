@@ -20,9 +20,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::stream::StreamCell;
 
+use crate::fade_shape::FadeShape;
 use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
 use crate::guide::Guide;
 use crate::insert::{INSERT_SLOTS, InsertKind};
+use crate::lane_window::{self, LaneWindow};
 use crate::plan_mix::PLAN_MIX_TRACKS;
 use rustdaw_dsp::sample_player::{PlayerParams, Sample};
 use rustdaw_dsp::synth::SynthParams;
@@ -595,17 +597,6 @@ pub struct PlanLane {
     pub scale: Option<ParamScale>,
 }
 
-/// Kurvenform einer Blende des Plans (spiegelt `rustdaw_model::FadeCurve`, damit der Plan kein
-/// Modell Typ ist, anders als `PlanPoint::curve`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FadeShape {
-    /// Gerade Linie von 0 nach 1.
-    #[default]
-    Linear,
-    /// Viertelsinus, haelt die Leistung bei Ueberblendungen gleich.
-    EqualPower,
-}
-
 /// Ein und Ausblendung eines Audio Bereichs, in Samples relativ zum Bereichsbeginn.
 ///
 /// Der Gain ist eine reine Funktion der Position im Bereich ([`RegionFade::gain`]), die Engine
@@ -623,8 +614,10 @@ pub struct RegionFade {
     /// Erstes Sample der Ausblendung relativ zum Bereichsbeginn. Der Plan Bau setzt es aus dem
     /// Ende des Clips, auch wenn das Material frueher endet.
     pub out_from: u64,
-    /// Kurvenform beider Blenden.
-    pub shape: FadeShape,
+    /// Kurvenform der Einblendung.
+    pub in_shape: FadeShape,
+    /// Kurvenform der Ausblendung.
+    pub out_shape: FadeShape,
     /// Samples zwischen dem Beginn des Clips und dem des Bereichs.
     pub skip: u64,
     /// Entklickung an der Naht am Beginn: Laenge in Samples, 0 heisst keine Naht.
@@ -641,7 +634,8 @@ impl RegionFade {
         in_len: 0,
         out_len: 0,
         out_from: 0,
-        shape: FadeShape::Linear,
+        in_shape: FadeShape::Linear,
+        out_shape: FadeShape::Linear,
         skip: 0,
         seam_in: 0,
         seam_out: 0,
@@ -674,26 +668,16 @@ impl RegionFade {
         // Ab hier die Blenden des Clips.
         let p = p.saturating_add(self.skip);
         if p < self.in_len {
-            g *= self.shape.apply(p as f32 / self.in_len as f32);
+            g *= self.in_shape.apply(p as f32 / self.in_len as f32);
         }
         if self.out_len > 0 && p >= self.out_from {
             let q = p - self.out_from;
             if q >= self.out_len {
                 return 0.0;
             }
-            g *= self.shape.apply(1.0 - q as f32 / self.out_len as f32);
+            g *= self.out_shape.apply(1.0 - q as f32 / self.out_len as f32);
         }
         g
-    }
-}
-
-impl FadeShape {
-    /// Kurve fuer `x` in 0 bis 1: 0 bleibt 0, 1 bleibt 1.
-    fn apply(self, x: f32) -> f32 {
-        match self {
-            Self::Linear => x,
-            Self::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
-        }
     }
 }
 
@@ -799,6 +783,9 @@ pub struct Plan {
     /// hoechstens [`PLAN_MAX_LANES`]. Pro Ziel gilt die erste Lane (sorgt [`Plan::normalize`]
     /// fuer).
     pub lanes: Vec<PlanLane>,
+    /// Lanes aus `lanes`, die nur in Bereichen wirken (ADR 0089). Nach Kennung sortiert, je
+    /// Kennung eines (sorgt [`Plan::normalize`] fuer).
+    pub lane_windows: Vec<LaneWindow>,
     /// Sidechain Quellen, je Platz eine, nach Spur sortiert (sorgt [`Plan::normalize`] fuer).
     pub keys: Vec<PlanKey>,
     /// Weitere Ausgaenge von Plugins, nach Spur sortiert (sorgt [`Plan::normalize`] fuer).
@@ -901,6 +888,7 @@ impl Plan {
         self.guides.sort_by_key(|g| g.id);
         self.guides.dedup_by_key(|g| g.id);
         self.normalize_lanes();
+        lane_window::normalize(&mut self.lane_windows);
         self.loop_range = self.loop_range.filter(|&(start, end)| start < end);
         self.song_end = self.song_end.filter(|&end| end > 0);
     }
@@ -1304,7 +1292,8 @@ mod tests {
             in_len: 100,
             out_len: 200,
             out_from: 800,
-            shape: FadeShape::Linear,
+            in_shape: FadeShape::Linear,
+            out_shape: FadeShape::Linear,
             ..RegionFade::NONE
         };
         assert_eq!(f.gain(0), 0.0);
@@ -1322,12 +1311,12 @@ mod tests {
     fn region_fade_equal_power_keeps_power_across_a_crossfade() {
         let out = RegionFade {
             out_len: 1000,
-            shape: FadeShape::EqualPower,
+            out_shape: FadeShape::EqualPower,
             ..RegionFade::NONE
         };
         let inn = RegionFade {
             in_len: 1000,
-            shape: FadeShape::EqualPower,
+            in_shape: FadeShape::EqualPower,
             ..RegionFade::NONE
         };
         for p in 0..1000 {
@@ -1342,7 +1331,8 @@ mod tests {
             in_len: u64::MAX,
             out_len: u64::MAX,
             out_from: u64::MAX,
-            shape: FadeShape::EqualPower,
+            in_shape: FadeShape::Exponential,
+            out_shape: FadeShape::SCurve,
             skip: u64::MAX,
             seam_in: u64::MAX,
             seam_out: u64::MAX,

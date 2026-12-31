@@ -28,6 +28,7 @@
 //!   gibt), ladende Clips nutzen einen festen Text.
 //! * [`TimelineInput`] hält das Projekt als `Arc`, ein Frame kopiert nur den Zeiger.
 
+mod cliplane;
 mod lanes;
 mod loops;
 mod pitch;
@@ -36,7 +37,7 @@ mod takes;
 pub use lanes::{LaneInput, LaneTip};
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -180,6 +181,8 @@ pub struct TimelineInput {
     pub tempo: Option<TempoLaneInput>,
     /// Zustand der Automation Zeilen: Auswahl, Vorschau beim Ziehen, Wert unter dem Zeiger.
     pub lanes: LaneInput,
+    /// Die Clips, deren Kurve zum Bearbeiten offen liegt, mit dem Ziel (ADR 0089).
+    pub clip_lanes: HashMap<rustdaw_model::ClipId, rustdaw_model::AutoTarget>,
     /// Die Spuren, die in ihrer Zeile eine Kurve statt Clips zeigen.
     pub inline: std::collections::HashSet<TrackId>,
     /// Das Comp während eines Zugs in einer Take Zeile, es gilt statt dem der Gruppe.
@@ -475,6 +478,7 @@ fn paint_rows(
             paint_clip(
                 clip, track, rect, selected, gain, viewport, peaks, t, frame, window, cx,
             );
+            cliplane::paint_clip_lanes(clip, track, rect, input, viewport, frame, window, cx);
             pitch::paint_mark(input, clip, rect, frame, window, cx);
             if input.erasing.contains(&clip.id) {
                 paint_erasing(rect, t, frame, window);
@@ -507,6 +511,7 @@ fn paint_rows(
                 paint_clip(
                     clip, track, rect, true, gain, viewport, peaks, t, frame, window, cx,
                 );
+                cliplane::paint_clip_lanes(clip, track, rect, input, viewport, frame, window, cx);
                 tooltip = paint_load_state(input, clip, rect, frame, window, cx).or(tooltip);
             }
         }

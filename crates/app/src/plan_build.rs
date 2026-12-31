@@ -145,6 +145,7 @@ pub fn build_live_plan(
         );
     }
     plan.lanes = lanes.lanes;
+    plan.lane_windows = lanes.windows;
     plan.loop_range = project.loop_range.map(|(a, b)| {
         (
             plan.tempo.tick_to_sample(a.0),
@@ -316,27 +317,25 @@ fn region_fade(
     end: u64,
 ) -> RegionFade {
     let fades = fades.clamped(clip.length);
-    // Die Engine kennt eine Form je Bereich und die neuen noch nicht (ADR 0080).
-    // Der Plan kennt nur eine Form je Clip: die der Einblendung, ohne Einblendung die andere.
-    let curve = if fades.fade_in == rustdaw_model::Tick::ZERO {
-        fades.curve_out
-    } else {
-        fades.curve_in
-    };
-    let shape = match curve {
-        rustdaw_model::FadeCurve::EqualPower => FadeShape::EqualPower,
-        rustdaw_model::FadeCurve::Linear
-        | rustdaw_model::FadeCurve::Exponential
-        | rustdaw_model::FadeCurve::SCurve => FadeShape::Linear,
-    };
     let in_end = tempo.tick_to_sample(clip.start.0.saturating_add(fades.fade_in.0));
     let out_start = tempo.tick_to_sample(clip.end().0.saturating_sub(fades.fade_out.0));
     RegionFade {
         in_len: in_end.saturating_sub(start),
         out_len: end.saturating_sub(out_start),
         out_from: out_start.saturating_sub(start),
-        shape,
+        in_shape: fade_shape(fades.curve_in),
+        out_shape: fade_shape(fades.curve_out),
         ..RegionFade::NONE
+    }
+}
+
+/// Die Form des Modells als Form des Plans.
+fn fade_shape(curve: rustdaw_model::FadeCurve) -> FadeShape {
+    match curve {
+        rustdaw_model::FadeCurve::Linear => FadeShape::Linear,
+        rustdaw_model::FadeCurve::EqualPower => FadeShape::EqualPower,
+        rustdaw_model::FadeCurve::Exponential => FadeShape::Exponential,
+        rustdaw_model::FadeCurve::SCurve => FadeShape::SCurve,
     }
 }
 
@@ -687,7 +686,35 @@ pub(crate) mod tests {
         assert_eq!(f.in_len, 2400);
         assert_eq!(f.out_len, 12_000);
         assert_eq!(f.out_from, 48_000 - 12_000);
-        assert_eq!(f.shape, rustdaw_engine::FadeShape::EqualPower);
+        assert_eq!(f.in_shape, rustdaw_engine::FadeShape::EqualPower);
+        assert_eq!(f.out_shape, rustdaw_engine::FadeShape::EqualPower);
+    }
+
+    #[test]
+    fn each_side_keeps_its_own_fade_shape() {
+        use rustdaw_engine::FadeShape;
+        use rustdaw_model::FadeCurve;
+        let pairs = [
+            (FadeCurve::Linear, FadeShape::Linear),
+            (FadeCurve::EqualPower, FadeShape::EqualPower),
+            (FadeCurve::Exponential, FadeShape::Exponential),
+            (FadeCurve::SCurve, FadeShape::SCurve),
+        ];
+        for (i, (curve_in, in_shape)) in pairs.into_iter().enumerate() {
+            let (curve_out, out_shape) = pairs[(i + 1) % pairs.len()];
+            let mut p = project(120.0);
+            add_clip(&mut p, 0, 1, (0, 1920, 0), 0.0);
+            if let ClipContent::Audio { fades, .. } = &mut p.tracks[0].clips[0].content {
+                *fades = rustdaw_model::Fades {
+                    fade_in: Tick(96),
+                    fade_out: Tick(96),
+                    curve_in,
+                    curve_out,
+                };
+            }
+            let f = one_region(&plan_with(&p, &[], 96_000)).fade;
+            assert_eq!((f.in_shape, f.out_shape), (in_shape, out_shape));
+        }
     }
 
     #[test]

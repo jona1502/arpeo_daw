@@ -103,6 +103,7 @@ impl Edit for GroupClipEdit {
             ClipEditKind::Quantize => "quantisieren",
             ClipEditKind::Align => "auf Takt ausrichten",
             ClipEditKind::Paste => "einfügen",
+            ClipEditKind::Fade => "Blende ändern",
             ClipEditKind::Reverse => "rückwärts",
             ClipEditKind::Transpose => "Tonhöhe ändern",
             _ => "verschieben",
