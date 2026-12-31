@@ -338,6 +338,7 @@ impl Render for SlotTip {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.1;
         div()
+            .debug_selector(|| "slot-tip".into())
             .flex()
             .flex_col()
             .px(px(6.0))

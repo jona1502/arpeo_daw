@@ -21,6 +21,7 @@ use crate::mixer::move_effect::{accepts, paste_edit};
 use crate::popup::effect_logic::{self, InsertOwner, Key};
 use crate::song::effect_menu::EffectMenu;
 use crate::song::plugin_choice;
+use crate::widgets::floating::hide_hints;
 
 /// Das offene Menü an einem Platz.
 struct OpenInsertMenu {
@@ -223,10 +224,12 @@ impl Shell {
 
     /// Das offene Menü, ganz im Fenster.
     pub(super) fn insert_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        hide_hints(self.inserts.open.is_some(), cx);
         let menu = self.inserts.open.as_ref()?;
         let (key, at, picking) = (menu.key, menu.at, menu.picking);
         if self.slot_at(key, cx).as_ref() != Some(&menu.seen) {
             self.inserts.open = None;
+            hide_hints(false, cx);
             return None;
         }
         let panel = if picking {

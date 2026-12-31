@@ -539,3 +539,29 @@ fn the_menu_stays_inside_the_window(cx: &mut TestAppContext) {
         assert!(menu.bottom() <= size.height, "{menu:?}");
     }
 }
+
+/// Ein beim Rechtsklick schon geplanter Hinweis darf nicht über dem Menü erscheinen.
+#[gpui::test]
+fn the_hint_of_the_slot_stays_away_from_the_menu(cx: &mut TestAppContext) {
+    let mut t = setup(cx);
+    let id = format!("insert-chip-{}-0", t.track.0);
+    let at = t.cx.debug_bounds(leak(&id)).expect("Chip").center();
+    let wait = |t: &mut Setup| {
+        t.cx.executor().advance_clock(Duration::from_secs(2));
+        t.cx.run_until_parked();
+    };
+    t.cx.simulate_mouse_move(at, None, Modifiers::default());
+    t.cx.run_until_parked();
+    t.right_click_at(at);
+    wait(&mut t);
+    assert!(t.open());
+    assert!(!t.sees("slot-tip"));
+    t.keys("escape");
+    assert!(!t.open());
+    let away = point(px(1500.0), px(900.0));
+    t.cx.simulate_mouse_move(away, None, Modifiers::default());
+    wait(&mut t);
+    t.cx.simulate_mouse_move(at, None, Modifiers::default());
+    wait(&mut t);
+    assert!(t.sees("slot-tip"), "ohne Menü wieder da");
+}
