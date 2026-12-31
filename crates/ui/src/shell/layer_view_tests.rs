@@ -496,17 +496,23 @@ fn narrow_strips_cut_on_the_right_and_keep_the_number(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_hint_of_the_arrow_follows_the_new_state(cx: &mut TestAppContext) {
     let (_shell, _, cx) = open(cx, true, (1920.0, 1080.0));
-    let hover = |cx: &mut VisualTestContext| {
-        let at = bounds(cx, "layer-fold-0").center();
-        cx.simulate_mouse_move(at, None, Modifiers::default());
+    let wait = |cx: &mut VisualTestContext| {
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
     };
-    hover(cx);
-    assert!(has(cx, "hint Unterspuren einklappen"));
+    let at = bounds(cx, "layer-fold-0").center();
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.run_until_parked();
+    // Geklickt, bevor der Hinweis erscheint: der alte darf nicht mehr kommen.
     click(cx, "layer-fold-0");
-    hover(cx);
+    wait(cx);
     assert!(!has(cx, "hint Unterspuren einklappen"));
+    cx.simulate_mouse_move(
+        at + gpui::point(px(1.0), px(0.0)),
+        None,
+        Modifiers::default(),
+    );
+    wait(cx);
     assert!(has(cx, "hint Unterspuren ausklappen (1)"));
 }

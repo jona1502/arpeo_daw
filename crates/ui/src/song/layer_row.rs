@@ -124,7 +124,9 @@ pub(crate) fn fold_chip(
     let label = fold_label(count, folded);
     Some(
         div()
-            .id(format!("layer-fold-{}", id.0))
+            // Der Zustand gehört zur Kennung: sonst bliebe nach dem Klick der alte Hinweis
+            // stehen.
+            .id(format!("layer-fold-{}-{folded}", id.0))
             .debug_selector(move || format!("layer-fold-{}", id.0))
             .flex()
             .flex_none()

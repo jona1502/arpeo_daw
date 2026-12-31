@@ -97,7 +97,8 @@ pub fn fold_mark(
     let label = fold_label(count, folded);
     Some(
         div()
-            .id(format!("layer-strip-fold-{}", track.0))
+            // Der Zustand gehört zur Kennung: sonst bliebe nach dem Klick der alte Hinweis stehen.
+            .id(format!("layer-strip-fold-{}-{folded}", track.0))
             .debug_selector(move || format!("layer-strip-fold-{}", track.0))
             .flex()
             .flex_none()
