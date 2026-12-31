@@ -8,13 +8,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Context};
-use rustdaw_model::ProjectDocument;
+use rustdaw_model::{AssetId, ProjectDocument};
 
 use super::*;
 use crate::fx_values::FxValues;
+use crate::history::Edit;
 use crate::persist::Moved;
 use crate::persist::document::{Parts, build};
+use crate::relink::{MissingFile, RelinkEdit, nominal};
 use crate::song::freeze::FrozenTracks;
+use crate::song::import::{AssetInfo, AudioInfo};
 use crate::tune_melody::Leads;
 
 impl SongPage {
@@ -104,6 +107,34 @@ impl SongPage {
         self.assets.borrow_mut().relocate(moved);
         self.frozen.relocate(moved);
         self.project_edited(cx);
+    }
+
+    /// Die fehlenden Dateien aus `missing`, die das Projekt nutzt (ADR 0083).
+    pub(crate) fn missing_files(&self, missing: &HashSet<PathBuf>) -> Vec<MissingFile> {
+        crate::relink::missing_files(&self.project, &self.assets.borrow(), missing)
+    }
+
+    /// Verbindet die fehlenden Dateien mit den gefundenen: trägt sie unter neuer Kennung ein
+    /// und stellt das Projekt um. Den Edit zeichnet die Shell auf.
+    pub(crate) fn relink(
+        &mut self,
+        found: Vec<(Vec<AssetId>, PathBuf, AudioInfo)>,
+        cx: &mut Context<Self>,
+    ) -> Option<RelinkEdit> {
+        let mut pairs = Vec::new();
+        for (old, path, info) in found {
+            let new = self.assets.borrow_mut().add(AssetInfo {
+                path,
+                nominal_ticks: nominal(&self.project, info.duration_seconds),
+                duration_seconds: info.duration_seconds,
+                peaks: info.peaks,
+                detail: info.detail,
+            });
+            pairs.extend(old.into_iter().map(|old| (old, new)));
+        }
+        let edit = RelinkEdit::plan(&self.project, &pairs)?;
+        self.edit_project(cx, |p| edit.apply_project(p));
+        Some(edit)
     }
 
     /// Beginnt mit einem anderen Projekt: `document` mit den Dateien `assets`. Kein Edit, alles,

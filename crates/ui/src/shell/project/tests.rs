@@ -161,16 +161,18 @@ impl ProjectStore for FakeStore {
     }
 }
 
-/// Jede Datei ist zwei Sekunden lang, außer sie heißt `weg.wav`.
+/// Jede Datei ist zwei Sekunden lang, `kurz.wav` eine Zehntelsekunde, `weg.wav` und alles unter
+/// `/alt` gibt es nicht.
 struct FakeProbe;
 
 impl AudioProbe for FakeProbe {
     fn probe(&self, path: &Path) -> Result<FileInfo, ProbeError> {
-        if path.ends_with("weg.wav") {
+        if path.ends_with("weg.wav") || path.starts_with("/alt") {
             return Err(ProbeError::Unreadable("fehlt".to_owned()));
         }
+        let short = path.ends_with("kurz.wav");
         Ok(FileInfo {
-            duration_seconds: 2.0,
+            duration_seconds: if short { 0.1 } else { 2.0 },
             peaks: vec![0.5],
             detail: None,
         })
@@ -463,8 +465,7 @@ fn a_missing_file_is_reported_and_the_clip_stays(cx: &mut TestAppContext) {
     put(&store, file, stored(missing), &[missing]);
 
     command(&shell, cx, FileCommand::Open(Some(file.into())));
-    assert!(prompt_text(cx).contains("weg.wav"));
-    answer(cx, "OK");
+    assert!(shell.read_with(cx, |s, _| s.missing_dialog()).is_some());
     shell.read_with(cx, |s, cx| {
         let document = s.current_document(cx);
         assert_eq!(document.project.tracks[0].clips.len(), 1);
@@ -1107,3 +1108,6 @@ fn only_its_own_midi_assignments_are_replaced(cx: &mut TestAppContext) {
     pick(cx, "/projects/Song");
     assert_eq!(store.state().controllers_own.take(), Some(false));
 }
+
+#[path = "../relink_tests.rs"]
+mod relink;
