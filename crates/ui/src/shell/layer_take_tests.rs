@@ -12,6 +12,8 @@ use rustdaw_model::{
 
 use super::*;
 use crate::link::{Landing, Recorded, RecordingLink};
+use crate::mixer::InsertChoice;
+use crate::mixer::view::MixerEvent;
 use crate::mock::demo_rows;
 use crate::prefs::{MemoryPreferences, Preferences};
 use crate::song::clip_load::{ClipLoadPort, ClipLoads};
@@ -279,6 +281,34 @@ fn undoing_during_the_recording_does_not_lose_the_take(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn duplicating_while_recording_survives_undo_and_redo(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true);
+    let before = shell.read_with(cx, project);
+    shell.update(cx, |shell, cx| shell.toggle_recording(cx));
+    cx.run_until_parked();
+    shell.update(cx, |shell, cx| {
+        shell
+            .song_page
+            .update(cx, |page, cx| page.duplicate_track(MIC, cx));
+    });
+    cx.run_until_parked();
+    land(&shell, &probe, cx, take(Some(0), Some("/r/mic.wav")));
+    let after = shell.read_with(cx, project);
+    valid(&after);
+    for _ in 0..2 {
+        shell.update(cx, |shell, cx| shell.undo(cx));
+        cx.run_until_parked();
+        valid(&shell.read_with(cx, project));
+    }
+    assert_eq!(shell.read_with(cx, project).tracks, before.tracks);
+    for _ in 0..2 {
+        shell.update(cx, |shell, cx| shell.redo(cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(shell.read_with(cx, project).tracks, after.tracks);
+}
+
+#[gpui::test]
 fn a_take_without_material_leaves_nothing_behind(cx: &mut TestAppContext) {
     for recorded in [take(None, Some("/r/a.wav")), take(Some(0), None)] {
         let (shell, probe, cx) = open(cx, true);
@@ -391,4 +421,59 @@ fn the_clicked_audio_track_records_when_none_is_armed(cx: &mut TestAppContext) {
         assert!(project(shell, cx).tracks[0].rec_arm);
         assert_eq!(probe.record_calls(), ["start"]);
     });
+}
+
+#[gpui::test]
+fn effects_and_sends_on_a_layer_are_refused_with_a_hint(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(cx, true);
+    shell.update(cx, |shell, cx| shell.toggle_recording(cx));
+    cx.run_until_parked();
+    let before = shell.read_with(cx, project);
+    let layer = before.tracks[1].id;
+    let cases = [
+        (
+            MixerEvent::Insert {
+                track: layer,
+                slot: 0,
+                choice: InsertChoice::Effect(1),
+            },
+            crate::song::families::LAYER_NO_EFFECT,
+        ),
+        (
+            MixerEvent::AddSend {
+                track: layer,
+                target: MIC,
+            },
+            crate::song::families::LAYER_NO_SEND,
+        ),
+    ];
+    for (event, hint) in cases {
+        shell.update(cx, |shell, cx| {
+            shell.apply_mixer(&event, cx);
+            let (text, _) = shell.status.as_ref().expect("Hinweis");
+            assert_eq!(text.as_ref(), hint);
+        });
+        assert_eq!(shell.read_with(cx, project).tracks, before.tracks);
+    }
+}
+
+#[gpui::test]
+fn detaching_a_layer_is_one_undo_step(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true);
+    shell.update(cx, |shell, cx| shell.toggle_recording(cx));
+    cx.run_until_parked();
+    land(&shell, &probe, cx, take(Some(0), Some("/r/mic.wav")));
+    let before = shell.read_with(cx, project);
+    let layer = before.tracks[1].id;
+    shell.update(cx, |shell, cx| {
+        shell
+            .song_page
+            .update(cx, |page, cx| page.detach_layer(layer, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(shell.read_with(cx, project).tracks[1].parent, None);
+    valid(&shell.read_with(cx, project));
+    shell.update(cx, |shell, cx| shell.undo(cx));
+    cx.run_until_parked();
+    assert_eq!(shell.read_with(cx, project).tracks, before.tracks);
 }
