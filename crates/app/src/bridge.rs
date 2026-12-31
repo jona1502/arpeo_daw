@@ -3372,6 +3372,68 @@ mod tests {
         }
     }
 
+    /// Rendert `frames` Frames durch den Inhalt des Audio Callbacks.
+    fn live_block(core: &BridgeCore, engine: &mut Engine, frames: usize) -> Vec<f32> {
+        let mut master = core.master_stage(SR);
+        let mut scratch = [0.0; SCRATCH_LEN];
+        let mut out = vec![0.0f32; 2 * frames];
+        render_block(engine, &mut scratch, &mut out, 2, &mut master);
+        out
+    }
+
+    #[test]
+    fn mono_and_dim_reach_the_live_output_but_no_export_and_no_meter() {
+        let export = || {
+            let (mut engine, mut tx) = rustdaw_engine::demo_engine(SR);
+            tx.send(EngineCommand::Play).unwrap();
+            crate::offline::render_aligned(&mut engine, SR as u32, 4_096).left
+        };
+        let before = export();
+        let (mut plain, mut plain_engine) = audible_demo(SR);
+        let (mut core, mut engine) = audible_demo(SR);
+        core.set_listen(false, true);
+        plain.send(Command::Play);
+        core.send(Command::Play);
+        let reference = live_block(&plain, &mut plain_engine, 4_096);
+        let dimmed = live_block(&core, &mut engine, 4_096);
+        assert!(reference.iter().any(|&x| x.abs() > 0.05));
+        for (r, d) in reference.iter().zip(&dimmed) {
+            assert!((d - 0.1 * r).abs() < 1e-6);
+        }
+        assert_eq!(levels_of(&mut core), levels_of(&mut plain), "Anzeigen");
+        assert_eq!(export(), before);
+    }
+
+    #[test]
+    fn the_master_spectrum_is_measured_behind_the_master_volume() {
+        let (mut core, mut engine) = audible_demo(SR);
+        core.send(Command::Play);
+        assert!(core.poll_master_spectrum().is_none(), "aus");
+        core.set_master_spectrum(true);
+        live_block(&core, &mut engine, 8_192);
+        let full = core.poll_master_spectrum().expect("Bild");
+        assert!(core.master_correlation().is_some());
+        let peak = |db: &[f32]| db.iter().copied().fold(f32::MIN, f32::max);
+
+        let (mut quiet, mut engine2) = audible_demo(SR);
+        quiet.master.set(0.5);
+        quiet.send(Command::Play);
+        quiet.set_master_spectrum(true);
+        live_block(&quiet, &mut engine2, 8_192);
+        let half = quiet.poll_master_spectrum().expect("Bild");
+        assert!((peak(&full.post_db) - peak(&half.post_db) - 6.02).abs() < 0.01);
+
+        quiet.master.set(0.0);
+        assert_eq!(quiet.master_correlation(), None, "Fader zu ist Stille");
+        quiet.set_master_spectrum(false);
+        live_block(&quiet, &mut engine2, 8_192);
+        assert!(quiet.poll_master_spectrum().is_none());
+    }
+
+    fn levels_of(core: &mut BridgeCore) -> Vec<(MeterTarget, Level)> {
+        level_events(&events(core))
+    }
+
     #[test]
     fn render_block_at_unity_matches_the_bare_engine_bit_for_bit() {
         let (mut bare_core, mut bare) = BridgeCore::demo(SR);
