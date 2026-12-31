@@ -84,6 +84,7 @@ use crate::master_loudness::{LoudnessPoll, MasterLoudness};
 use crate::meter::MeterState;
 use crate::metering_view::MeteringView;
 use crate::mixer::InsertChoice;
+use crate::mixer::full::chain_panel::ChainValues;
 use crate::mixer::full::inspector_state::FxSnapshot;
 use crate::mixer::full::view::{FullMixerEvent, FullMixerView};
 use crate::mixer::view::{MixerEvent, MixerView};
@@ -1000,7 +1001,7 @@ pub struct Shell {
     mixer_revision: Option<u64>,
     /// Stand der Effektwerte, gewählte Spur und Revision, mit dem der Inspektor des Vollbild
     /// Mixers zuletzt seine Kopie der Effektwerte bekam.
-    full_mixer_fx: Option<(u64, Option<TrackId>, u64)>,
+    full_mixer_fx: Option<(u64, Option<TrackId>, u64, Option<InsertOwner>)>,
     /// Stand von Effektwerten und Projekt beim letzten [`Shell::sync_leads`].
     leads_key: Option<(u64, u64)>,
     /// Mixer im Vollbild, ersetzt den Hauptbereich samt unterem Dock, solange er offen ist.
@@ -1370,6 +1371,10 @@ impl Shell {
                     value,
                 } => shell.set_inspector_param(*key, *kind, *index, *value, cx),
                 FullMixerEvent::InspectorOpen(open) => shell.prefs.set_mixer_inspector(*open),
+                FullMixerEvent::ChainOpen(open) => shell.prefs.set_mixer_chain_open(*open),
+                FullMixerEvent::ChainHeight(height) => {
+                    shell.prefs.set_mixer_chain_height(height.round() as u32);
+                }
                 FullMixerEvent::ToggleMonitor(track) => {
                     shell.toggle_monitor(*track, cx);
                 }
@@ -1525,8 +1530,11 @@ impl Shell {
         self.song_page
             .update(cx, |page, cx| page.tick_meters(dt, cx));
         if self.full_mixer_open {
-            self.full_mixer
-                .update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
+            let state = &self.state;
+            self.full_mixer.update(cx, |mixer, cx| {
+                mixer.tick_meters(dt, cx);
+                mixer.tick_chain(|key| state.insert_reduction(key), dt, cx);
+            });
         }
         let metering = self.metering_visible();
         if metering {
@@ -1878,8 +1886,14 @@ impl Shell {
         self.piano
             .update(cx, |piano, cx| piano.set_audition(audition, cx));
         let inspector = self.prefs.mixer_inspector();
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_inspector_open(inspector, cx));
+        let (chain, height) = (
+            self.prefs.mixer_chain_open(),
+            self.prefs.mixer_chain_height() as f32,
+        );
+        self.full_mixer.update(cx, |mixer, cx| {
+            mixer.set_inspector_open(inspector, cx);
+            mixer.set_chain_prefs(chain, height, cx);
+        });
         cx.notify();
     }
 
@@ -3216,23 +3230,39 @@ impl Shell {
             .update(cx, |mixer, cx| mixer.set_selected(selected, cx));
     }
 
-    /// Gibt dem Inspektor des Vollbild Mixers die Effektwerte der gewählten Spur, nur solange
-    /// der Mixer offen ist und nur, wenn sich Werte, Auswahl oder Projekt geändert haben.
+    /// Gibt dem Inspektor des Vollbild Mixers die Effektwerte der gewählten Spur und der Plugin
+    /// Reihe die ihres Kanals, nur solange der Mixer offen ist und nur, wenn sich Werte,
+    /// Auswahl, Kanal oder Projekt geändert haben.
     fn sync_full_mixer_fx(&mut self, cx: &mut Context<Self>) {
         if !self.full_mixer_open {
             return;
         }
+        let mixer = self.full_mixer.read(cx);
+        let chain = mixer.chain_owner().filter(|_| mixer.chain_open());
         let page = self.song_page.read(cx);
         let selected = page.selected_track();
-        let key = (self.effects.values().revision(), selected, page.revision());
+        let revision = self.effects.values().revision();
+        let key = (revision, selected, page.revision(), chain);
         if self.full_mixer_fx == Some(key) {
             return;
         }
         self.full_mixer_fx = Some(key);
-        let track = selected.and_then(|id| page.project().track(id));
+        let project = page.project();
+        let track = selected.and_then(|id| project.track(id));
         let snapshot = FxSnapshot::of_track(track, self.effects.values());
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_inspector_fx(snapshot, cx));
+        let values = chain.and_then(|owner| {
+            let slots = match owner {
+                InsertOwner::Track(id) => &project.track(id)?.inserts,
+                InsertOwner::Master => &project.master_inserts,
+            };
+            Some(ChainValues::of(owner, slots, self.effects.values()))
+        });
+        self.full_mixer.update(cx, |mixer, cx| {
+            mixer.set_inspector_fx(snapshot, cx);
+            if let Some(values) = values {
+                mixer.set_chain_values(values, cx);
+            }
+        });
     }
 
     /// Wendet eine Änderung aus dem Mixer über die Song Seite an und zeichnet sie auf.

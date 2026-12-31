@@ -1,7 +1,7 @@
 //! Die Plugin Reihe des gewählten Kanals unten im Vollbild Mixer (ADR 0097).
 
 use gpui::{
-    Modifiers, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent,
+    Modifiers, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
 
@@ -41,7 +41,7 @@ fn setup<'a>(cx: &'a mut TestAppContext, a: &[&str], size: (f32, f32)) -> Setup<
                 project.master_inserts.fill(Slot::Empty);
                 for (slot, name) in a.iter().enumerate() {
                     if !name.is_empty() {
-                        project.tracks[0].inserts[slot] = Slot::built_in(name);
+                        project.tracks[0].inserts[slot] = Slot::built_in(*name);
                     }
                 }
                 [project.tracks[0].id, project.tracks[1].id]
@@ -287,10 +287,8 @@ fn a_double_click_gives_the_default_and_a_right_click_offers_midi(cx: &mut TestA
         kind: COMP,
         index: THRESHOLD,
     };
-    let menu = t
-        .shell
-        .read_with(t.cx, |s, _| s.midi_learn.menu.map(|m| m.0));
-    assert_eq!(menu, Some(target));
+    assert!(t.sees(&format!("FullMixerView:{target:?}")));
+    assert!(t.sees("midi-assign"), "Menü MIDI zuweisen");
 }
 
 #[gpui::test]
@@ -409,7 +407,7 @@ fn many_effects_scroll_sideways_and_only_visible_cards_are_drawn(cx: &mut TestAp
     assert!(!t.sees("chain-card-9"));
     let at = t.at("chain-cards");
     // Das Mausrad allein, ohne Umschalt.
-    t.cx.simulate_event(ScrollWheelEvent {
+    t.cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.0), px(-5000.0))),
         ..Default::default()

@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 use crate::bpm_ask::BpmAnswer;
+use crate::mixer::full::chain_layout::DEFAULT_H;
 use crate::song::publish::ClickSettings;
 use crate::song::track_view::TrackView;
 use crate::theme::ThemeMode;
@@ -66,6 +67,14 @@ pub trait Preferences {
     fn mixer_inspector(&self) -> bool;
     /// Merkt, ob der Inspektor im Vollbild Mixer aufgeklappt ist.
     fn set_mixer_inspector(&self, open: bool);
+    /// Ob die Plugin Reihe im Vollbild Mixer aufgeklappt ist, ohne Angabe ja.
+    fn mixer_chain_open(&self) -> bool;
+    /// Merkt, ob die Plugin Reihe aufgeklappt ist.
+    fn set_mixer_chain_open(&self, open: bool);
+    /// Höhe der Plugin Reihe in Pixeln, ohne Angabe [`DEFAULT_H`].
+    fn mixer_chain_height(&self) -> u32;
+    /// Merkt die Höhe der Plugin Reihe.
+    fn set_mixer_chain_height(&self, height: u32);
     /// Ob die Übersichtsleiste unter der Zeitleiste sichtbar ist, ohne Angabe ja.
     fn overview_strip(&self) -> bool;
     /// Merkt, ob die Übersichtsleiste sichtbar ist.
@@ -103,6 +112,8 @@ pub struct MemoryPreferences {
     snap_on: Cell<bool>,
     track_view: Cell<TrackView>,
     inspector: Cell<bool>,
+    chain_open: Cell<bool>,
+    chain_height: Cell<u32>,
     overview: Cell<bool>,
     click: Cell<ClickSettings>,
     audio_log: Cell<u32>,
@@ -125,6 +136,8 @@ impl Default for MemoryPreferences {
             snap_on: Cell::new(true),
             track_view: Cell::new(TrackView::default()),
             inspector: Cell::new(true),
+            chain_open: Cell::new(true),
+            chain_height: Cell::new(DEFAULT_H as u32),
             click: Cell::new(ClickSettings::default()),
             overview: Cell::new(true),
             audio_log: Cell::new(0),
@@ -231,6 +244,22 @@ impl Preferences for MemoryPreferences {
 
     fn set_mixer_inspector(&self, open: bool) {
         self.inspector.set(open);
+    }
+
+    fn mixer_chain_open(&self) -> bool {
+        self.chain_open.get()
+    }
+
+    fn set_mixer_chain_open(&self, open: bool) {
+        self.chain_open.set(open);
+    }
+
+    fn mixer_chain_height(&self) -> u32 {
+        self.chain_height.get()
+    }
+
+    fn set_mixer_chain_height(&self, height: u32) {
+        self.chain_height.set(height);
     }
 
     fn click_settings(&self) -> ClickSettings {

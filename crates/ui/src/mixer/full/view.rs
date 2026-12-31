@@ -32,6 +32,7 @@ use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::history::TrackFlag;
 use crate::master_loudness::{LoudnessView, true_peak_over};
 use crate::midi_learn::ControlTarget;
+use crate::mixer::full::chain_panel::ChainState;
 use crate::mixer::full::filter::{
     LoudnessSlot, MixerTab, OutputFilter, Rows, Sections, bus_label, buses, filter_label,
     filter_options, loudness_slot, resolve_bus, resolve_filter, sections, visible_strips,
@@ -122,6 +123,10 @@ pub enum FullMixerEvent {
     ToggleMonitor(TrackId),
     /// Der Inspektor wurde auf- (`true`) oder eingeklappt, die Shell merkt es sich.
     InspectorOpen(bool),
+    /// Die Plugin Reihe wurde auf- (`true`) oder zugeklappt, die Shell merkt es sich.
+    ChainOpen(bool),
+    /// Die Plugin Reihe wurde auf diese Höhe gezogen, die Shell merkt sie sich.
+    ChainHeight(f32),
 }
 
 /// Welcher Fader: der einer Spur oder der Master.
@@ -155,6 +160,15 @@ enum MenuKind {
 enum SlotOwner {
     Track(TrackId),
     Master,
+}
+
+impl From<InsertOwner> for SlotOwner {
+    fn from(owner: InsertOwner) -> Self {
+        match owner {
+            InsertOwner::Track(id) => SlotOwner::Track(id),
+            InsertOwner::Master => SlotOwner::Master,
+        }
+    }
 }
 
 impl SlotOwner {
@@ -295,6 +309,8 @@ pub struct FullMixerView {
     scroll: ScrollHandle,
     /// Zustand des Inspektors, siehe [`crate::mixer::full::inspector`].
     pub inspector: InspectorState,
+    /// Zustand der Plugin Reihe, siehe [`crate::mixer::full::chain_panel`].
+    pub(super) chain: ChainState,
     /// Spuren mit "I", wie die Shell sie kennt.
     monitored: std::collections::HashSet<TrackId>,
     /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
@@ -303,8 +319,8 @@ pub struct FullMixerView {
 
 impl EventEmitter<FullMixerEvent> for FullMixerView {}
 
-/// Meldet einen Rechtsklick auf Fader oder Pan, die Shell zeigt das Menü.
-fn midi_menu(
+/// Meldet einen Rechtsklick auf Fader, Pan oder einen Regler, die Shell zeigt das Menü.
+pub(super) fn midi_menu(
     this: &mut FullMixerView,
     target: ControlTarget,
     at: Point<Pixels>,
@@ -340,6 +356,7 @@ impl FullMixerView {
             strip: Default::default(),
             scroll: ScrollHandle::new(),
             inspector: InspectorState::default(),
+            chain: ChainState::default(),
             monitored: std::collections::HashSet::new(),
             inputs: InputShow::default(),
         }
@@ -436,6 +453,7 @@ impl FullMixerView {
     pub fn set_selected(&mut self, track: Option<TrackId>, cx: &mut Context<Self>) {
         if self.selected != track {
             self.selected = track;
+            self.chain.master = false;
             cx.notify();
         }
     }
@@ -540,6 +558,10 @@ impl FullMixerView {
     }
 
     fn select(&mut self, id: TrackId, cx: &mut Context<Self>) {
+        // Auch die schon gewählte Spur führt die Plugin Reihe vom Master zurück.
+        if std::mem::take(&mut self.chain.master) {
+            cx.notify();
+        }
         if self.selected != Some(id) {
             self.selected = Some(id);
             cx.notify();
@@ -626,6 +648,51 @@ impl FullMixerView {
         cx: &mut Context<Self>,
     ) {
         self.open_menu(MenuKind::Insert { track, slot }, at, cx);
+    }
+
+    /// Öffnet die Auswahl eines Effekts für den freien Platz (Plugin Reihe).
+    pub(super) fn open_slot_menu(
+        &mut self,
+        owner: InsertOwner,
+        slot: usize,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu(SlotOwner::from(owner).menu(slot), at, cx);
+    }
+
+    /// Der Platz, für den die Auswahl eines Effekts offen ist.
+    #[cfg(test)]
+    pub(crate) fn open_insert_slot(&self) -> Option<(InsertOwner, usize)> {
+        match self.menu?.kind {
+            MenuKind::Insert { track, slot } => Some((InsertOwner::Track(track), slot)),
+            MenuKind::MasterInsert { slot } => Some((InsertOwner::Master, slot)),
+            _ => None,
+        }
+    }
+
+    /// Rechtsklick auf den belegten Platz in der Plugin Reihe, derselbe Aufruf wie auf den
+    /// Insert Plätzen. `_at` braucht ein Menü an der Klickstelle.
+    pub(super) fn insert_right_click(
+        &mut self,
+        owner: InsertOwner,
+        slot: usize,
+        _at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = None;
+        self.emit_mixer(SlotOwner::from(owner).remove(slot), cx);
+        cx.notify();
+    }
+
+    /// Der Ring eines Platzes: Bypass umlegen.
+    pub(super) fn bypass_insert(
+        &mut self,
+        owner: InsertOwner,
+        slot: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.emit_mixer(SlotOwner::from(owner).bypass(slot), cx);
     }
 
     /// Öffnet das Menü eines Sends (Entfernen) an der Stelle `at` (Inspektor).
@@ -1690,7 +1757,7 @@ impl FullMixerView {
     }
 
     /// Macht ein Element zum Ziel für gezogene Effekte.
-    fn fx_zone<E: InteractiveElement>(
+    pub(super) fn fx_zone<E: InteractiveElement>(
         &self,
         el: E,
         target: FxTarget,
@@ -2033,7 +2100,10 @@ impl Render for FullMixerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_rename_focus(window, cx);
         let t = self.theme;
-        let area = area_height(f32::from(window.viewport_size().height));
+        let viewport = window.viewport_size();
+        // Die Plugin Reihe unten nimmt ihre Höhe von den Kanalzügen.
+        let (chain_h, chain) = self.chain_area(viewport, cx);
+        let area = area_height(f32::from(viewport.height)) - chain_h;
         self.fader_h = fader_height(area, sections(self.tab));
         let project = self.project.clone();
         let visible = visible_strips(&project, self.filter);
@@ -2048,6 +2118,8 @@ impl Render for FullMixerView {
         let inspector = inspector::view(self, cx);
         let inspector_w = inspector::column_width(&self.inspector);
         let strip_h = fixed_height(sections(self.tab)) + self.fader_h;
+        // Die Reihe reicht so weit wie die Kanalzüge, nicht unter Master und Inspektor.
+        let beside = AREA_PAD + STRIP_W + 3.0 * STRIP_GAP + inspector_w;
         div()
             .flex()
             .flex_col()
@@ -2084,7 +2156,18 @@ impl Render for FullMixerView {
                                     .track_scroll(&self.scroll)
                                     .children(strips),
                             )
-                            .child(self.master_strip(cx))
+                            .child(
+                                div()
+                                    .debug_selector(|| "chain-master-strip".into())
+                                    .flex_none()
+                                    .h(px(strip_h))
+                                    // Ein Klick zeigt die Effekte des Masters in der Reihe.
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| this.chain_select_master(cx)),
+                                    )
+                                    .child(self.master_strip(cx)),
+                            )
                             .children(inspector.map(|el| {
                                 div()
                                     .flex_none()
@@ -2096,6 +2179,14 @@ impl Render for FullMixerView {
                                     .child(el)
                             })),
                     ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .w_full()
+                    .child(div().flex_1().min_w_0().child(chain))
+                    .child(div().flex_none().w(px(beside))),
             )
     }
 }

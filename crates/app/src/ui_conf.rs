@@ -155,6 +155,10 @@ pub struct UiConf {
     pub track_mode: Option<TrackModeSetting>,
     /// Inspektor im Vollbild Mixer aufgeklappt (`mixer_inspector=on` oder `off`), `None` heißt an.
     pub mixer_inspector: Option<bool>,
+    /// Plugin Reihe im Vollbild Mixer aufgeklappt (`mixer_chain=on` oder `off`), `None` heißt an.
+    pub mixer_chain: Option<bool>,
+    /// Höhe der Plugin Reihe in Pixeln (`mixer_chain_height=250`), `None` heißt 250.
+    pub mixer_chain_height: Option<u32>,
     /// Lautstärke des Metronoms in dB (`click_db=`, eine Stufe von `ClickSettings::VOLUMES`), `None` heißt 0.
     pub click_db: Option<i8>,
     /// Akzent des Metronoms (`click_accent=on` oder `off`), `None` heißt an.
@@ -263,6 +267,17 @@ pub fn parse(text: &str) -> Loaded {
                     &mut c.mixer_inspector
                 });
             }
+            "mixer_chain" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| &mut c.mixer_chain);
+            }
+            "mixer_chain_height" => match (value, value.parse::<u32>()) {
+                ("", _) => loaded.conf.mixer_chain_height = None,
+                (_, Ok(height)) => loaded.conf.mixer_chain_height = Some(height),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf Zeile {line_no}: \"mixer_chain_height\" ist eine Zahl oder leer, \
+                     übergangen"
+                )),
+            },
             "advanced_effects" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| {
                     &mut c.advanced_effects
@@ -447,6 +462,12 @@ pub fn render(conf: &UiConf) -> String {
     }
     if let Some(on) = conf.mixer_inspector {
         text.push_str(&format!("mixer_inspector={}\n", switch(on)));
+    }
+    if let Some(on) = conf.mixer_chain {
+        text.push_str(&format!("mixer_chain={}\n", switch(on)));
+    }
+    if let Some(height) = conf.mixer_chain_height {
+        text.push_str(&format!("mixer_chain_height={height}\n"));
     }
     if let Some(on) = conf.advanced_effects {
         text.push_str(&format!("advanced_effects={}\n", switch(on)));
@@ -732,6 +753,22 @@ mod file_prefs {
             self.update(|conf| conf.mixer_inspector = Some(open));
         }
 
+        fn mixer_chain_open(&self) -> bool {
+            self.conf.borrow().mixer_chain.unwrap_or(true)
+        }
+
+        fn set_mixer_chain_open(&self, open: bool) {
+            self.update(|conf| conf.mixer_chain = Some(open));
+        }
+
+        fn mixer_chain_height(&self) -> u32 {
+            self.conf.borrow().mixer_chain_height.unwrap_or(250)
+        }
+
+        fn set_mixer_chain_height(&self, height: u32) {
+            self.update(|conf| conf.mixer_chain_height = Some(height));
+        }
+
         fn click_settings(&self) -> ClickSettings {
             let conf = self.conf.borrow();
             let default = ClickSettings::default();
@@ -969,6 +1006,20 @@ mod file_prefs {
             assert!(!again.auto_bpm());
             again.set_mixer_inspector(true);
             assert!(FilePreferences::open(Some(path)).mixer_inspector());
+        }
+
+        #[test]
+        fn the_plugin_row_of_the_mixer_persists_across_a_restart() {
+            let dir = TempDir::new("prefs-chain");
+            let path = dir.0.join("ui.conf");
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert!(prefs.mixer_chain_open());
+            assert_eq!(prefs.mixer_chain_height(), 250);
+            prefs.set_mixer_chain_open(false);
+            prefs.set_mixer_chain_height(310);
+            let again = FilePreferences::open(Some(path));
+            assert!(!again.mixer_chain_open());
+            assert_eq!(again.mixer_chain_height(), 310);
         }
 
         #[test]

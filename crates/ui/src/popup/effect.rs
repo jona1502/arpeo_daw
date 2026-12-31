@@ -279,6 +279,12 @@ impl EffectLayer {
         self.set_param(key, kind, index, value, cx)
     }
 
+    /// Was der Regler zum Engine Index `index` im Fenster `key` zeigt.
+    #[cfg(test)]
+    pub(crate) fn knob_value(&self, key: Key, index: usize, cx: &App) -> Option<f32> {
+        self.knobs.get(&key)?.knob_value(index, cx)
+    }
+
     /// Die Reglerwerte aller Plätze, für den Inspektor.
     pub fn values(&self) -> &FxValues {
         &self.values
