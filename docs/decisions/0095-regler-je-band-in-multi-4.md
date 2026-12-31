@@ -6,11 +6,27 @@ Multi 4 hatte je Band nur Schwelle und Gain, Ratio und Tempo galten für alle. J
 
 * Die Regler 0 bis 13 bleiben mit Name, Bereich, Vorgabe und Kurve. Dahinter kommen je Band ab 14 + 7 × Band: Bereich, Attack, Release, Ratio, Knie, Solo, Bypass. Zuletzt Output (42).
 * Die Vorgaben lassen den Klang bitgleich: Bereich -60 dB heißt offen, die Zeiten sind die bisher festen, die Band Ratio 2 ergibt mal der gemeinsamen durch 2 wieder die gemeinsame (begrenzt auf 1 bis 20), Knie 6 dB, Output 0 dB.
-* Zeit eines Bandes geteilt durch Tempo. Der Detektor fällt wie bisher je Band fest ab, bei kürzerem Release so schnell wie dieser, sonst bliebe der Regler unten wirkungslos.
-* Der Bereich deckelt die Änderung: negativ senkt laute Stellen, positiv hebt sie um denselben Betrag der Kennlinie an. Attack gilt, wenn die Änderung wächst.
+* Zeit eines Bandes geteilt durch Tempo. Der Detektor fällt je Band fest ab (40/15/8/5 ms) und das Release folgt ihm. Liegt das Release unter einem Viertel der Vorgabe (62,5/45/30/20 ms), fällt der Detektor quadratisch schneller und hält dafür die Spitze bis zu einer halben Periode des tiefsten Tons (12,5/4,2/1,7/0,25 ms). Darüber bleibt alles wie bisher, sonst klängen die Vorgaben bei Tempo 4 anders.
+* Der Bereich deckelt die Änderung: negativ senkt laute Stellen, positiv hebt sie um denselben Betrag der Kennlinie an. Attack gilt, wenn die Änderung wächst. Ein kleiner gestellter Bereich gilt sofort, nicht erst nach dem Release.
+* Anheben darf über 0 dBFS führen (bei 0 dBFS am Eingang und allen Bändern auf +24 dB rund +10 dBFS). Kein Schutz im Effekt, er würde hart kappen und verzerren: intern ist Platz nach oben, das Anheben hat der Nutzer so eingestellt, am Ausgang schützt der Begrenzer.
 * Bypass nimmt dem Band Dynamik und Gain, Solo lässt nur die gewählten Bänder hören, auch mehrere. Beide blenden wie jeder Regler.
 * Kennlinie, Detektor und Weichenbaum stehen in `dsp/rack/band_dynamics.rs`, damit ein Effekt mit mehr Bändern sie ohne Kopie nutzt.
 * Ein Effekt des Racks darf 96 statt 40 Regler haben.
+
+## Release, gemessen
+
+Bis 63 % nach einem Sprung von 24 dB über der Schwelle, in ms. Ein Ton mitten im Band (60, 350, 2500, 11000 Hz).
+
+| Soll | Band 1 | Band 2 | Band 3 | Band 4 |
+|---|---|---|---|---|
+| 5 | 19 | 9 | 7 | 6 |
+| 10 | 25 | 15 | 13 | 12 |
+| 20 | 38 | 27 | 26 | 27 |
+| 40 | 72 | 58 | 51 | 47 |
+| 100 | 160 | 121 | 111 | 107 |
+| 250 | 307 | 270 | 261 | 257 |
+
+Band 1 bleibt länger als eingestellt: bis 40 Hz hält der Detektor eine halbe Periode von 12,5 ms, ab 62,5 ms fällt er mit 40 ms ab. Ein schnellerer Abfall wellte den tiefen Bass oder änderte den Klang der Vorgaben. Die Welligkeit der Absenkung bei 40 und 60 Hz liegt auch bei 5 ms Release unter 0,25 dB, vorher bis 1,6 dB.
 
 ## Folgen
 
