@@ -1,5 +1,5 @@
 //! Das Menü eines Insert Platzes (ADR 0091): Rechtsklick in Spurliste, Master Zeile, beiden
-//! Mixern, Inspektor und Spur Einstellungen. Die Ansichten melden nur Platz und Stelle, das Menü
+//! Mixern, Plugin Reihe und Spur Einstellungen. Die Ansichten melden nur Platz und Stelle, das Menü
 //! und die Zwischenablage gehören der Shell, damit es überall dasselbe ist.
 
 use std::time::Instant;

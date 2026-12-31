@@ -220,6 +220,11 @@ pub enum MixerEvent {
         /// Neue Farbe.
         color: rustdaw_model::Rgb,
     },
+    /// Das Fenster "Spur Einstellungen" öffnen. Kein Edit.
+    OpenSettings {
+        /// Die Spur.
+        track: TrackId,
+    },
     /// Die Spur duplizieren, die Shell nutzt den Befehl der Song Seite.
     Duplicate {
         /// Die Spur.
@@ -257,6 +262,15 @@ pub enum MixerEvent {
         slot: usize,
         /// Neuer Pegel.
         to: f32,
+    },
+    /// Ein Send bekommt ein anderes Ziel (Send Fenster).
+    SendTarget {
+        /// Die Spur.
+        track: TrackId,
+        /// Platz des Sends, 0 bis 9.
+        slot: usize,
+        /// Die neue Send Spur.
+        target: TrackId,
     },
     /// Einen Send entfernen.
     RemoveSend {

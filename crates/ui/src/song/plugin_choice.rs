@@ -107,6 +107,16 @@ struct Known {
     installed: bool,
 }
 
+/// Der Hersteller des Plugins, `None`, wenn der Scan es nicht kennt.
+pub fn vendor_of(plugin: &PluginRef) -> Option<String> {
+    KNOWN.with_borrow(|known| {
+        known
+            .iter()
+            .find(|k| k.choice.entry.id == plugin.id && k.choice.entry.path == plugin.path)
+            .map(|k| k.choice.entry.vendor.clone())
+    })
+}
+
 /// Eine Kopie: die alte Instanz und die neue, die ihren Zustand bekommt.
 pub type Copied = (u64, PluginRef);
 

@@ -32,6 +32,8 @@ pub enum StripAction {
     ResetFader,
     /// Pan in die Mitte.
     ResetPan,
+    /// Das Fenster "Spur Einstellungen" (Freeze, Sends, Eingang), nur im Vollbild Mixer.
+    Settings,
     /// Spur duplizieren, nur im Vollbild Mixer.
     Duplicate,
     /// Spur löschen, nur im Vollbild Mixer.
@@ -60,6 +62,7 @@ pub fn full_strip_menu(kind: StripKind) -> &'static [StripAction] {
         StripKind::Track => &[
             StripAction::Rename,
             StripAction::Colors,
+            StripAction::Settings,
             StripAction::Duplicate,
             StripAction::Delete,
         ],
@@ -83,6 +86,7 @@ pub fn action_label(action: StripAction, track: &Track) -> String {
         StripAction::ToggleSolo => checked(track.solo, "Solo"),
         StripAction::ResetFader => "Fader zurücksetzen".to_string(),
         StripAction::ResetPan => "Pan zurücksetzen".to_string(),
+        StripAction::Settings => "Spur Einstellungen …".to_string(),
         StripAction::Duplicate => "Duplizieren".to_string(),
         StripAction::Delete => "Löschen".to_string(),
     }
@@ -111,6 +115,7 @@ pub fn action_event(track: &Track, action: StripAction) -> Option<MixerEvent> {
                 to: FADER_RESET_DB,
             })
         }
+        StripAction::Settings => Some(MixerEvent::OpenSettings { track: id }),
         StripAction::Duplicate => Some(MixerEvent::Duplicate { track: id }),
         StripAction::Delete => Some(MixerEvent::Delete { track: id }),
         StripAction::ResetPan => (track.pan != PAN_RESET).then_some(MixerEvent::Pan {
@@ -167,6 +172,7 @@ mod tests {
             [
                 StripAction::Rename,
                 StripAction::Colors,
+                StripAction::Settings,
                 StripAction::Duplicate,
                 StripAction::Delete,
             ]

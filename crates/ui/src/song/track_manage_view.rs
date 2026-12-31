@@ -200,6 +200,7 @@ pub fn name(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>) ->
             .into_any_element(),
         _ => base
             .id(format!("track-name-{}", id.0))
+            .debug_selector(move || format!("track-name-{}", id.0))
             .truncate()
             .cursor_grab()
             .child(track.name.clone())
@@ -242,13 +243,15 @@ pub fn context_menu(
     takes: Option<bool>,
     bounce: bool,
     audio: bool,
+    custom_height: bool,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> AnyElement {
     let t = *t;
     let items = TrackMenuItem::with_bounce(TrackMenuItem::for_track(frozen, automation), bounce);
     let items = TrackMenuItem::with_input(items, audio);
-    let items = TrackMenuItem::with_takes(items, takes)
+    let items = TrackMenuItem::with_takes(items, takes);
+    let items = TrackMenuItem::with_reset_height(items, custom_height)
         .into_iter()
         .enumerate()
         .map(|(i, item)| {

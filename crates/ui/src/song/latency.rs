@@ -1,5 +1,5 @@
 //! Die kleine Zeile mit der Latenz aller Effekte einer Spur unter Vol und Pan (ADR 0086),
-//! auch im Inspektor des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
+//! auch im Kopf der Plugin Reihe des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
 //! ausgleicht: auch im Bypass, ohne Effekte in Ausblendung.
 
 use std::collections::{HashMap, HashSet};
@@ -117,6 +117,8 @@ pub struct LatencyLine {
     /// `latency-<Spur>` oder `latency-master`.
     selector: SharedString,
     data: ChainLatency,
+    /// Steht am Anfang der Zeile statt mittig.
+    at_start: bool,
 }
 
 impl LatencyLine {
@@ -126,7 +128,14 @@ impl LatencyLine {
             theme,
             selector,
             data: ChainLatency::default(),
+            at_start: false,
         }
+    }
+
+    /// Setzt den Text an den Anfang, für eine Zeile neben anderem Text.
+    pub fn at_start(mut self) -> Self {
+        self.at_start = true;
+        self
     }
 
     /// Was die Zeile gerade zeigt.
@@ -151,9 +160,14 @@ impl Render for LatencyLine {
         let line = div()
             .flex()
             .flex_none()
-            .justify_center()
             .w_full()
-            .h(px(LINE_H));
+            .h(px(LINE_H))
+            .line_height(px(LINE_H));
+        let line = if self.at_start {
+            line
+        } else {
+            line.justify_center()
+        };
         let Some(label) = self.data.label() else {
             return line;
         };

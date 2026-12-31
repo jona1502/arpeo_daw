@@ -1118,3 +1118,45 @@ fn only_its_own_midi_assignments_are_replaced(cx: &mut TestAppContext) {
 
 #[path = "../relink_tests.rs"]
 mod relink;
+
+/// Gezogene Zeilenhöhen gehören zum Pfad der Projektdatei (ADR 0094), nicht zum Projekt.
+#[gpui::test]
+fn row_heights_are_remembered_per_project_file(cx: &mut TestAppContext) {
+    let (shell, cx, store) = shell(cx);
+    let file = "/p/Lied/Lied.rustdaw";
+    put(&store, file, stored("/p/Lied/Audio Files/take.wav"), &[]);
+    command(&shell, cx, FileCommand::Open(Some(file.into())));
+    let track = shell.read_with(cx, |s, cx| s.song_page.read(cx).project().tracks[0].id);
+    let heights = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        shell.read_with(cx, |s, cx| s.song_page.read(cx).row_heights_spec())
+    };
+    shell.update(cx, |s, cx| {
+        s.song_page.update(cx, |page, cx| {
+            page.row_grip_down(Some(track), 0.0, 1, false, cx);
+            page.height_drag_move(72.0, false, true, cx);
+            page.height_drag_end(cx);
+        });
+    });
+    cx.run_until_parked();
+    let dragged = heights(&shell, cx);
+    assert_eq!(dragged, format!("{}:200", track.0));
+    assert!(
+        !unsaved(&shell, cx),
+        "eine Höhe ist keine Änderung am Projekt"
+    );
+
+    command(&shell, cx, FileCommand::New);
+    assert_eq!(heights(&shell, cx), "");
+    command(&shell, cx, FileCommand::Open(Some(file.into())));
+    assert_eq!(heights(&shell, cx), dragged);
+
+    // "Speichern unter" nimmt sie mit, die alte Datei behält ihre.
+    command(&shell, cx, FileCommand::SaveAs);
+    pick(cx, "/projects/Kopie");
+    let copy = Path::new("/projects/Kopie/Kopie.rustdaw");
+    shell.read_with(cx, |s, _| {
+        assert_eq!(s.project_file(), Some(copy));
+        assert_eq!(s.prefs.row_heights(copy), dragged);
+        assert_eq!(s.prefs.row_heights(Path::new(file)), dragged);
+    });
+}

@@ -311,6 +311,29 @@ pub trait EngineLink: 'static {
         None
     }
 
+    /// Schaltet Mono und Dim des Abhörens (ADR 0098). Wirkt nur auf den Live Ausgang. Wer
+    /// keinen hat, ignoriert es (Voreinstellung).
+    fn set_listen(&mut self, mono: bool, dim: bool) {
+        let _ = (mono, dim);
+    }
+
+    /// Schaltet das Spektrum des Master Ausgangs, `true` nur, solange die Master Spalte zu sehen
+    /// ist. Unabhängig von [`Self::set_analyzer`].
+    fn set_master_spectrum(&mut self, on: bool) {
+        let _ = on;
+    }
+
+    /// Das neue Spektrum des Master Ausgangs (hinter Fader und Begrenzer), `None` ohne neues
+    /// Bild. Eingang und Ausgang sind darin gleich.
+    fn poll_master_spectrum(&mut self) -> Option<SpectrumFrame> {
+        None
+    }
+
+    /// Korrelation des Master Ausgangs von -1 bis +1, `None` bei Stille oder ohne Messung.
+    fn master_correlation(&self) -> Option<f32> {
+        None
+    }
+
     /// Die Absenkung des Insert Platzes im letzten Block in dB als positive Zahl (ADR 0067). 0
     /// ohne Wiedergabe, im Bypass und bei Effekten ohne Absenkung. Wer nichts misst, ignoriert es
     /// (Voreinstellung).
@@ -539,6 +562,9 @@ mod recording {
         live_takes: VecDeque<LiveTake>,
         analyzers: Vec<Option<(InsertOwner, usize)>>,
         spectra: VecDeque<SpectrumFrame>,
+        listen: Vec<(bool, bool)>,
+        master_spectrum: Vec<bool>,
+        correlation: Option<f32>,
         reductions: Vec<((InsertOwner, usize), f32)>,
         bands: Vec<((InsertOwner, usize), BandLevels)>,
         bands_asked: Vec<(InsertOwner, usize)>,
@@ -589,6 +615,26 @@ mod recording {
         /// Die Aufrufe von `set_analyzer` in Reihenfolge.
         pub(crate) fn analyzers(&self) -> Vec<Option<(InsertOwner, usize)>> {
             self.0.borrow().analyzers.clone()
+        }
+
+        /// Die Aufrufe von `set_listen` in Reihenfolge, als (Mono, Dim).
+        pub(crate) fn listens(&self) -> Vec<(bool, bool)> {
+            self.0.borrow().listen.clone()
+        }
+
+        /// Ob das Spektrum des Master Ausgangs zuletzt angefordert war.
+        pub(crate) fn master_spectrum_on(&self) -> bool {
+            self.0
+                .borrow()
+                .master_spectrum
+                .last()
+                .copied()
+                .unwrap_or(false)
+        }
+
+        /// Stellt ein, was `master_correlation` liefert.
+        pub(crate) fn set_correlation(&self, value: Option<f32>) {
+            self.0.borrow_mut().correlation = value;
         }
 
         /// Stellt ein Spektrum für `poll_spectrum` bereit.
@@ -843,6 +889,18 @@ mod recording {
 
         fn poll_spectrum(&mut self) -> Option<SpectrumFrame> {
             self.0.borrow_mut().spectra.pop_front()
+        }
+
+        fn set_listen(&mut self, mono: bool, dim: bool) {
+            self.0.borrow_mut().listen.push((mono, dim));
+        }
+
+        fn set_master_spectrum(&mut self, on: bool) {
+            self.0.borrow_mut().master_spectrum.push(on);
+        }
+
+        fn master_correlation(&self) -> Option<f32> {
+            self.0.borrow().correlation
         }
 
         fn insert_pitch(&self, _: (InsertOwner, usize)) -> Option<PitchFrame> {
