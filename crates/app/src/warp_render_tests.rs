@@ -316,3 +316,36 @@ fn until_the_warped_file_is_there_the_clip_keeps_playing() {
     // Jetzt ohne Dehnung: die Datei von 0 an.
     assert_eq!(first_sample(&mut owner), plain);
 }
+
+#[test]
+fn a_looped_warped_clip_repeats_the_same_warped_part() {
+    let dir = tmp("loop");
+    let wav = dir.join("in.wav");
+    write(&wav, click);
+    let mut p = one_clip();
+    // Ein Durchlauf von 1,25 s: die Datei von 0 bis 1 s, um ein Viertel gedehnt.
+    warped(
+        &mut p.tracks[0].clips[0],
+        vec![marker(0.0, 0), marker(1.0, 2400)],
+        WarpQuality::Tonal,
+    );
+    p.tracks[0].clips[0].loop_len = Some(Tick(2400));
+    p.tracks[0].clips[0].length = Tick(7200);
+    let got = bounce(&dir, &p, &wav);
+    assert_eq!(got.len(), 7200 * 25);
+    // Der Klick bei 0,5 s klingt je Durchlauf bei 0,625 s.
+    assert_near(&peaks(&got, 0.4), &[30_000, 90_000, 150_000], 4);
+    // Ab der Naht (samt ihrer Entklickung) klingt jeder Durchlauf gleich.
+    let pass = 2400 * 25;
+    assert_eq!(got[pass + 480..2 * pass - 480], got[480..pass - 480]);
+    assert_eq!(got[2 * pass + 480..3 * pass - 480], got[480..pass - 480]);
+
+    // Geteilt an beliebiger Stelle klingt es genauso.
+    let (a, b) = p.tracks[0].clips[0]
+        .split_at(Tick(3000), ClipId(99))
+        .unwrap();
+    p.tracks[0].clips = vec![a, b];
+    let split = bounce(&dir, &p, &wav);
+    assert_near(&peaks(&split, 0.4), &[30_000, 90_000, 150_000], 4);
+    assert_eq!(split[..3000 * 25 - 480], got[..3000 * 25 - 480]);
+}
