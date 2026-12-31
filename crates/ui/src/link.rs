@@ -490,6 +490,8 @@ mod recording {
         analyzers: Vec<Option<(InsertOwner, usize)>>,
         spectra: VecDeque<SpectrumFrame>,
         reductions: Vec<((InsertOwner, usize), f32)>,
+        bands: Vec<((InsertOwner, usize), BandLevels)>,
+        bands_asked: Vec<(InsertOwner, usize)>,
         held: bool,
         beat: Option<u32>,
         counts_in: bool,
@@ -546,6 +548,16 @@ mod recording {
         /// Stellt ein, was `insert_reduction` für den Platz `target` liefert.
         pub(crate) fn set_reduction(&self, target: (InsertOwner, usize), db: f32) {
             self.0.borrow_mut().reductions.push((target, db));
+        }
+
+        /// Stellt ein, was `insert_bands` für den Platz `target` liefert.
+        pub(crate) fn set_bands(&self, target: (InsertOwner, usize), levels: BandLevels) {
+            self.0.borrow_mut().bands.push((target, levels));
+        }
+
+        /// Die Plätze, nach deren Bändern seit dem letzten Aufruf gefragt wurde.
+        pub(crate) fn take_bands_asked(&self) -> Vec<(InsertOwner, usize)> {
+            std::mem::take(&mut self.0.borrow_mut().bands_asked)
         }
 
         /// Die Aufrufe von `set_live_targets` in Reihenfolge.
@@ -806,6 +818,13 @@ mod recording {
             let inner = self.0.borrow();
             let mut set = inner.reductions.iter().rev();
             set.find(|(t, _)| *t == target).map_or(0.0, |(_, db)| *db)
+        }
+
+        fn insert_bands(&self, target: (InsertOwner, usize)) -> Option<BandLevels> {
+            let mut inner = self.0.borrow_mut();
+            inner.bands_asked.push(target);
+            let mut set = inner.bands.iter().rev();
+            set.find(|(t, _)| *t == target).map(|(_, levels)| *levels)
         }
 
         fn position_held(&self) -> bool {

@@ -492,6 +492,7 @@ impl<C: Clock> EngineLink for MockEngine<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::popup::effect_logic::InsertOwner;
     use rustdaw_model::Tick;
     use std::cell::Cell;
     use std::rc::Rc;
@@ -510,6 +511,29 @@ mod tests {
         fn now(&self) -> Duration {
             self.0.get()
         }
+    }
+
+    #[test]
+    fn band_levels_move_while_playing_and_end_with_stop() {
+        let (mut m, clock) = setup();
+        let target = (InsertOwner::Master, 0);
+        assert_eq!(m.insert_bands(target), None, "gestoppt");
+        m.send(Command::Play);
+        let mut seen = Vec::new();
+        for _ in 0..50 {
+            clock.advance_ms(40);
+            let levels = m.insert_bands(target).unwrap();
+            assert_eq!(levels.bands().len(), 6);
+            for band in levels.bands() {
+                assert!((-24.0..=0.0).contains(&band.change_db), "{band:?}");
+                assert!((-60.0..=0.0).contains(&band.level_db), "{band:?}");
+            }
+            seen.push(levels);
+        }
+        assert!(seen.windows(2).all(|w| w[0] != w[1]), "sie bewegen sich");
+        assert_ne!(seen[0].bands[0], seen[0].bands[1], "je Band verschieden");
+        m.send(Command::Stop);
+        assert_eq!(m.insert_bands(target), None);
     }
 
     #[test]
