@@ -80,6 +80,7 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0077 | Eingebaute Instrumente einstellen | [0077-eingebaute-instrumente.md](0077-eingebaute-instrumente.md) |
 | 0078 | Testbau für Windows und macOS (Vorschlag) | [0078-windows-und-mac-testbau.md](0078-windows-und-mac-testbau.md) |
 | 0079 | Adlibs: Telefon, Boxig, Stimmfeld und Ketten | [0079-adlibs.md](0079-adlibs.md) |
+| 0083 | Fehlende Dateien neu verbinden | [0083-fehlende-dateien.md](0083-fehlende-dateien.md) |
 
 ## Vorlage
 
