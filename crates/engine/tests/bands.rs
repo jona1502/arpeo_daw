@@ -140,3 +140,25 @@ fn a_sleeping_chain_reports_no_bands() {
     assert!(!engine.insert_running(CHAIN));
     assert_eq!(reader.read_bands(CHAIN, 0), None);
 }
+
+#[test]
+fn multi_6_reports_all_six_bands() {
+    let (mut engine, mut tx) = playing(100_000);
+    let reader = engine.reductions();
+    put(&mut tx, CHAIN, 2, Some(InsertKind::Rack(RackKind::Multi6)));
+    // Band 6 auf 3 kHz mit Bereich -12 dB.
+    for (param, value) in [(54, 3_000.0), (57, -12.0)] {
+        tx.send(Command::SetInsertParam {
+            target: CHAIN,
+            slot: 2,
+            param,
+            value,
+        })
+        .unwrap();
+    }
+    run(&mut engine, 48_000);
+    let got = reader.read_bands(CHAIN, 2).unwrap();
+    assert_eq!(got.len, 6, "{got:?}");
+    assert!(got.bands[5].change_db < -5.0, "{got:?}");
+    assert!((got.bands[5].level_db + 6.0).abs() < 1.5, "{got:?}");
+}

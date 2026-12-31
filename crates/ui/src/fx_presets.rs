@@ -450,6 +450,7 @@ mod tests {
             "Telefon",
             "Boxig",
             "Bandecho",
+            "Multi 6",
         ] {
             let kind = match effect {
                 "Synth" => FxKind::Synth,

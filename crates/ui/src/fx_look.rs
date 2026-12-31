@@ -1420,7 +1420,7 @@ mod tests {
                 assert!(known(n) || band, "{name}: {n}");
             }
             let simple = look.simple.map_or(&[][..], |s| s.knobs);
-            assert!(simple.len() <= 4);
+            assert!(simple.len() <= 6);
             for (n, _) in simple {
                 assert!(known(n), "{name}: {n}");
             }
@@ -1491,6 +1491,33 @@ mod tests {
             [band(0), band(1), band(2), band(3)].map(|(t, _)| (t, 1))
         );
         assert_eq!(titles("Kanal E")[0].len(), 4);
+    }
+
+    #[test]
+    fn multi_6_has_a_knob_per_band_in_the_simple_view() {
+        let kind = FxKind::from_name("Multi 6").unwrap();
+        let simple = Plan::of(kind).simple.unwrap();
+        let shown: Vec<_> = simple
+            .knobs
+            .iter()
+            .map(|&(i, label)| (kind.param(i).unwrap().name, label))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+                ("5 Bereich", "Frei 5"),
+                ("6 Bereich", "Frei 6"),
+            ]
+        );
+        assert!(simple.size().1 < 400.0, "{:?}", simple.size());
+        let cards: Vec<_> = titles("Multi 6").concat().iter().map(|c| c.0).collect();
+        for band in ["Band 1", "Band 4", "Band 5", "Band 6"] {
+            assert!(cards.contains(&band), "{cards:?}");
+        }
     }
 
     #[test]

@@ -59,6 +59,8 @@ pub mod linear_eq;
 pub mod loudness;
 /// Lautheit mit fester Obergrenze.
 pub mod maximizer;
+/// Kompressor mit sechs Baendern, zwei davon frei.
+pub mod multi6;
 /// Kompressor mit vier Baendern.
 pub mod multiband;
 /// Rauschen einer Stimme mit einem Regler senken, ohne Verzoegerung.
@@ -567,6 +569,7 @@ mod tests {
             | RackKind::VocalComp
             | RackKind::Rider
             | RackKind::Multiband
+            | RackKind::Multi6
             | RackKind::LevelLift
             | RackKind::Maximizer
             | RackKind::SoftClip => Some(0.9),

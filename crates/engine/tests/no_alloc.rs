@@ -2812,14 +2812,13 @@ fn built_in_effects_with_a_plan_key_neither_allocate_nor_free() {
     unmeasured(|| tx.reclaim());
 }
 
-#[test]
-fn turning_every_multiband_knob_neither_allocates_nor_frees() {
-    use rustdaw_dsp::rack::RackKind;
+/// Stellt jeden Regler der Art im laufenden Ton auf beide Grenzen, auf NaN und zurueck.
+fn turn_every_knob_of(rack: rustdaw_dsp::rack::RackKind) {
     use rustdaw_engine::{InsertKind, InsertTarget};
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (mut engine, mut tx) = demo_engine(48_000.0);
     let target = InsertTarget::Track(0);
-    let kind = Some(InsertKind::Rack(RackKind::Multiband));
+    let kind = Some(InsertKind::Rack(rack));
     tx.send(Command::SetInsertKind {
         target,
         slot: 0,
@@ -2838,7 +2837,7 @@ fn turning_every_multiband_knob_neither_allocates_nor_frees() {
     let mut block = vec![0.0f32; 2 * 700];
     engine.render(&mut block);
     let (before, freed) = (allocs(), frees());
-    let params = RackKind::Multiband.params();
+    let params = rack.params();
     for round in 0..4 {
         for (param, p) in (0u8..).zip(params) {
             let value = [p.max, p.min, f32::NAN, p.default][round];
@@ -2855,4 +2854,14 @@ fn turning_every_multiband_knob_neither_allocates_nor_frees() {
     assert_eq!(allocs(), before);
     assert_eq!(frees(), freed);
     assert!(block.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn turning_every_multiband_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multiband);
+}
+
+#[test]
+fn turning_every_multi6_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
 }
