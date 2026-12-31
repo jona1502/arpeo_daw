@@ -49,6 +49,7 @@ pub mod mock;
 pub mod monitor;
 pub mod pages;
 pub mod palette;
+pub mod param_undo;
 pub mod persist;
 pub mod piano_roll;
 pub mod plugin_instances;

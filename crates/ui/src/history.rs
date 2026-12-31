@@ -17,6 +17,7 @@ use rustdaw_protocol::Command;
 use crate::fx_params::FxKind;
 use crate::history_size as size;
 use crate::mixer::full::insert_move::SlotOrder;
+use crate::param_undo::Outside;
 use crate::popup::effect_logic::Key;
 use crate::transport::bpm_label;
 
@@ -128,6 +129,8 @@ pub struct InsertChanges {
     pub lost: Vec<InsertState>,
     /// Werte, die der Edit selbst nennt (siehe [`Edit::insert_values`]).
     pub values: Vec<InsertState>,
+    /// Master und Plugins (siehe [`Edit::outside`]).
+    pub outside: Outside,
 }
 
 /// Eine rückgängig zu machende Änderung des Nutzers.
@@ -149,6 +152,12 @@ pub trait Edit: fmt::Debug {
     /// liegen außerhalb des Projekts (ADR 0017), die Shell setzt sie. Standard: keine.
     fn insert_values(&self, _redo: bool) -> Vec<InsertState> {
         Vec::new()
+    }
+
+    /// Master Lautstärke und Parameter von Plugins, die nach dem Wiederholen (`redo`) oder
+    /// Zurücknehmen gelten. Standard: keine.
+    fn outside(&self, _redo: bool) -> Outside {
+        Outside::default()
     }
 
     /// Wie der Edit Insert Plätze umsortiert, beim (erneuten) Anwenden (`redo`) oder Zurücknehmen.
@@ -527,6 +536,7 @@ impl Step {
             order: self.edit.slot_order(redo),
             lost: std::mem::take(&mut self.lost),
             values: self.edit.insert_values(redo),
+            outside: self.edit.outside(redo),
         }
     }
 }

@@ -192,6 +192,8 @@ fn occupied_slots_ask_first_and_undo_restores_effects_and_knobs(cx: &mut TestApp
     });
     let old = (t.values(0, FxKind::Compressor), t.values(1, EQ));
     t.open();
+    t.act(|s, _| s.state.finish_gestures());
+    let turned = t.undo_label();
     t.click("preset-factory-0");
     let text = "Ersetzt Comp und EQ.".to_owned();
     let choice = Choice::Factory(0);
@@ -201,7 +203,7 @@ fn occupied_slots_ask_first_and_undo_restores_effects_and_knobs(cx: &mut TestApp
     );
     t.click("preset-no");
     assert_eq!(t.slots(), ["Comp", "EQ"], "Nein ändert nichts");
-    assert_eq!(t.undo_label(), None);
+    assert_eq!(t.undo_label(), turned);
     t.click("preset-factory-0");
     t.click("preset-yes");
     assert!(!t.is_open());

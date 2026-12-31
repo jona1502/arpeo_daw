@@ -213,6 +213,26 @@ fn a_drag_is_one_step_and_undo_reaches_engine_and_window(cx: &mut TestAppContext
     assert_eq!(s.value(key), turned);
 }
 
+/// Wie ein Knoten des EQ: ein Zug führt zwei Werte.
+#[gpui::test]
+fn a_drag_that_moves_two_values_is_one_step(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let key = s.key;
+    s.insert_comp();
+    let start = s.value(key);
+    let at = s.knob();
+    s.press(at);
+    s.shell.update(s.cx, |shell, cx| {
+        shell.set_inspector_param(key, COMP, THRESHOLD, -30.0, cx);
+        shell.set_inspector_param(key, COMP, 1, 8.0, cx);
+        shell.set_inspector_param(key, COMP, THRESHOLD, -36.0, cx);
+    });
+    s.release(at);
+    assert_eq!(s.labels().len(), 2, "{:?}", s.labels());
+    s.undo();
+    assert_eq!(s.value(key), start);
+}
+
 #[gpui::test]
 fn two_drags_are_two_steps(cx: &mut TestAppContext) {
     let mut s = setup(cx);
@@ -367,6 +387,12 @@ fn a_recorded_drag_is_one_step_with_its_automation(cx: &mut TestAppContext) {
     let at = s.knob();
     s.press(at);
     s.drag(at - point(px(0.0), px(20.0)));
+    // Die Wiedergabe läuft weiter, sonst hat die Strecke keine Länge.
+    s.shell.update(s.cx, |shell, cx| {
+        shell
+            .song_page
+            .update(cx, |page, cx| page.set_playhead(Tick(1920), cx));
+    });
     s.drag(at - point(px(0.0), px(40.0)));
     s.release(at - point(px(0.0), px(40.0)));
     s.tick(Duration::from_secs(1));
@@ -410,4 +436,34 @@ fn a_plugin_parameter_is_one_step(cx: &mut TestAppContext) {
     assert_eq!(plugin.0.borrow().last(), Some(&(700, 5.0)));
     s.redo();
     assert_eq!(plugin.0.borrow().last(), Some(&(700, -4.0)));
+}
+
+#[gpui::test]
+fn a_recording_without_a_stroke_still_leaves_a_step(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let key = s.key;
+    s.insert_comp();
+    let start = s.value(key);
+    s.shell.update(s.cx, |shell, cx| {
+        shell.state.transport.playing = true;
+        shell.state.values.ride(
+            AutoTarget::MasterVolume,
+            crate::param_undo::ValueChange {
+                target: ControlTarget::Effect {
+                    key,
+                    kind: COMP,
+                    index: THRESHOLD,
+                },
+                from: f64::from(start),
+                to: -30.0,
+            },
+            crate::param_undo::Names {
+                param: "Schwelle".to_owned(),
+                window: "Comp".to_owned(),
+            },
+        );
+        shell.settle_values(cx);
+    });
+    s.cx.run_until_parked();
+    assert_eq!(s.labels().len(), 2);
 }
