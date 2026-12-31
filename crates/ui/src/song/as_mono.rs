@@ -23,6 +23,9 @@ pub struct MonoSwap {
     pub from: Option<InputChannels>,
     /// Eingang der Spur nachher.
     pub to: Option<InputChannels>,
+    /// Die scharfe Spur, von der die Aufnahme auf `track` auswich, mit ihrem Eingang vorher:
+    /// sie nimmt danach ebenfalls `to` auf.
+    pub also: Option<(TrackId, Option<InputChannels>)>,
 }
 
 impl MonoSwap {
@@ -66,12 +69,20 @@ impl Edit for AsMonoEdit {
     fn apply_project(&self, project: &mut Project) {
         for s in &self.swaps {
             s.swap(project, (s.stereo, s.mono), s.to);
+            if let Some(armed) = s.also.and_then(|(id, _)| project.track_mut(id)) {
+                armed.input = s.to;
+            }
         }
     }
 
     fn revert_project(&self, project: &mut Project) {
         for s in self.swaps.iter().rev() {
             s.swap(project, (s.mono, s.stereo), s.from);
+            if let Some((id, input)) = s.also
+                && let Some(armed) = project.track_mut(id)
+            {
+                armed.input = input;
+            }
         }
     }
 
@@ -169,6 +180,7 @@ mod tests {
                 mono: AssetId(9),
                 from: None,
                 to: Some(InputChannels::Mono(0)),
+                also: None,
             }],
         };
         edit.apply_project(&mut p);

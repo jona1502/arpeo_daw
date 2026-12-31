@@ -6,11 +6,12 @@
 use gpui::{
     AnyElement, Context, Div, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Point, Stateful, StatefulInteractiveElement, Styled, anchored, deferred, div,
-    px,
+    prelude::FluentBuilder, px,
 };
 use rustdaw_model::{Track, TrackId};
 
 use crate::design::{CHIP_RADIUS, FONT_CHIP, FONT_TRACK, TRACK_NAME_GAP, TRACK_SWATCH};
+use crate::mixer::layer_strip::layer_name;
 use crate::pages::song::SongPage;
 use crate::palette::OpenCommandPalette;
 use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
@@ -38,6 +39,8 @@ gpui::actions!(
 const MENU_ITEM_H: f32 = 28.0;
 /// Breite des Kontextmenüs.
 const MENU_W: f32 = 150.0;
+/// Breite des Menüs einer Familie aus Haupt- und Unterspuren mit ihren längeren Einträgen.
+const FAMILY_MENU_W: f32 = 220.0;
 /// Dicke der Einfügemarke.
 const DROP_LINE_H: f32 = 2.0;
 /// Anteil der Steuerfarbe an der Hinterlegung der gewählten Spur.
@@ -144,6 +147,7 @@ pub fn swatch(track: &Track, cx: &mut Context<SongPage>) -> Stateful<Div> {
     let id = track.id;
     div()
         .id(format!("track-swatch-{}", id.0))
+        .debug_selector(move || format!("track-swatch-{}", id.0))
         .flex_none()
         .size(px(TRACK_SWATCH))
         .rounded(px(CHIP_RADIUS))
@@ -203,7 +207,12 @@ pub fn name(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>) ->
             .debug_selector(move || format!("track-name-{}", id.0))
             .truncate()
             .cursor_grab()
-            .child(track.name.clone())
+            .child(if track.parent.is_some() {
+                let selector = format!("track-name-number-{}", id.0);
+                layer_name(&track.name, selector).into_any_element()
+            } else {
+                track.name.clone().into_any_element()
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |page, event: &gpui::MouseDownEvent, _, cx| {
@@ -230,6 +239,15 @@ pub fn drop_marker(line: usize, rows: &RowLayout, offset: f32, width: f32, t: &T
         .bg(Hsla::from(t.accent))
 }
 
+/// Wie die Spur des Menüs zu einer Familie aus Haupt- und Unterspuren gehört.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MenuFamily {
+    /// Sie ist eine Unterspur.
+    pub layer: bool,
+    /// So viele Unterspuren hat sie selbst.
+    pub layers: usize,
+}
+
 /// Das Kontextmenü an der Stelle `at` (Fensterkoordinaten).
 ///
 /// `frozen` wählt zwischen "Spur einfrieren" und "Auftauen", `blocked` dämpft "Spur einfrieren"
@@ -244,11 +262,20 @@ pub fn context_menu(
     bounce: bool,
     audio: bool,
     custom_height: bool,
+    family: MenuFamily,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> AnyElement {
     let t = *t;
-    let items = TrackMenuItem::with_bounce(TrackMenuItem::for_track(frozen, automation), bounce);
+    let items = if family.layer {
+        let mut items = TrackMenuItem::for_layer(automation);
+        if bounce {
+            items.push(TrackMenuItem::Bounce);
+        }
+        items
+    } else {
+        TrackMenuItem::with_bounce(TrackMenuItem::for_track(frozen, automation), bounce)
+    };
     let items = TrackMenuItem::with_input(items, audio);
     let items = TrackMenuItem::with_takes(items, takes);
     let items = TrackMenuItem::with_reset_height(items, custom_height)
@@ -256,8 +283,11 @@ pub fn context_menu(
         .enumerate()
         .map(|(i, item)| {
             let dim = blocked && item == TrackMenuItem::Freeze;
+            let layers = family.layers;
+            let named = item == TrackMenuItem::Delete && layers > 0;
             div()
                 .id(("track-menu-item", i))
+                .debug_selector(move || format!("track-menu-item-{item:?}"))
                 .flex()
                 .items_center()
                 .h(px(MENU_ITEM_H))
@@ -266,11 +296,24 @@ pub fn context_menu(
                 .text_size(px(FONT_CHIP + 1.0))
                 .text_color(Hsla::from(if dim { t.text_dim } else { t.text }))
                 .hover(|s| s.bg(Hsla::from(t.control)))
-                .child(item.label())
+                .child(item.text(layers))
+                .when(named, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(move || format!("track-menu-delete-with-{layers}"))
+                            .size_0(),
+                    )
+                })
                 // Beim Drücken, nicht beim Loslassen: das Menü schließt sich schon beim Drücken.
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |page, _, _, cx| page.pick_menu_item(item, cx)),
+                    cx.listener(move |page, _, window, cx| {
+                        if item == TrackMenuItem::Color {
+                            page.pick_menu_color(window, cx);
+                        } else {
+                            page.pick_menu_item(item, cx);
+                        }
+                    }),
                 )
         });
     deferred(
@@ -278,7 +321,11 @@ pub fn context_menu(
             div()
                 .id("track-menu")
                 .debug_selector(|| "track-menu".into())
-                .w(px(MENU_W))
+                .w(px(if family.layer || family.layers > 0 {
+                    FAMILY_MENU_W
+                } else {
+                    MENU_W
+                }))
                 .py_1()
                 .occlude()
                 .rounded(px(CHIP_RADIUS))

@@ -1,6 +1,7 @@
 //! Kanalzüge des Mixers: Edits für Lautstärke und Panorama, Hörbarkeit und Reihenfolge.
 
 use std::any::Any;
+use std::collections::HashSet;
 
 use rustdaw_model::{Project, TrackId, TrackKind};
 
@@ -155,6 +156,19 @@ fn feeds(from: &rustdaw_model::Track, bus: TrackId) -> bool {
 /// der Spurliste, dann die Bus Spuren.
 pub fn strip_order(project: &Project) -> Vec<TrackId> {
     display_order(project)
+}
+
+/// Die Züge `order` ohne die eingeklappten Unterspuren der Hauptspuren in `folded`.
+pub fn shown_strips(
+    project: &Project,
+    mut order: Vec<TrackId>,
+    folded: &HashSet<TrackId>,
+) -> Vec<TrackId> {
+    order.retain(|id| {
+        let main = project.track(*id).and_then(|t| t.parent);
+        !main.is_some_and(|main| folded.contains(&main))
+    });
+    order
 }
 
 #[cfg(test)]

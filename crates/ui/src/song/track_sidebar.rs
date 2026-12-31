@@ -20,6 +20,7 @@ use crate::pages::song::SongEvent;
 use crate::pages::song::SongPage;
 use crate::popup::effect_logic::InsertOwner;
 use crate::song::inserts::{self, ChipAction};
+use crate::song::layer_row;
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::Rect;
 use crate::song::slot_widgets::{self, SlotHost};
@@ -285,13 +286,19 @@ pub fn sidebar(
 ) -> Option<AnyElement> {
     let t = page.theme;
     let tr = page.project.track(track)?;
+    // Eine Unterspur klingt durch die Kette ihrer Hauptspur, sie hat weder Plätze noch Sends.
+    let layer = tr.parent.is_some();
     let mut inserts = div().flex().flex_col();
-    for row in insert_rows(tr) {
-        inserts = inserts.child(slot_widgets::insert_slot_row(track, &row, &t, cx));
+    if layer {
+        inserts = inserts.child(layer_row::hint(&page.project, track, &t));
+    } else {
+        for row in insert_rows(tr) {
+            inserts = inserts.child(slot_widgets::insert_slot_row(track, &row, &t, cx));
+        }
     }
     let sends = send_rows(&page.project, tr);
     let mut send_list = div().flex().flex_col();
-    if sends.is_empty() {
+    if sends.is_empty() && !layer {
         send_list = send_list.child(
             div()
                 .text_size(px(FONT_CHIP))
@@ -299,7 +306,7 @@ pub fn sidebar(
                 .child("Send Spuren haben keine Sends"),
         );
     }
-    for (slot, chip) in &sends {
+    for (slot, chip) in sends.iter().filter(|_| !layer) {
         let selected = send_ui.open == Some((track, *slot));
         send_list = send_list.child(slot_widgets::send_slot_row(
             track,
@@ -381,8 +388,9 @@ pub fn sidebar(
                     .pb(px(SIDEBAR_PAD))
                     .child(section_title("INSERTS", &t))
                     .child(inserts)
-                    .child(section_title("SENDS", &t))
-                    .child(send_list),
+                    .when(!layer, |d| {
+                        d.child(section_title("SENDS", &t)).child(send_list)
+                    }),
             )
             .into_any_element(),
     )

@@ -105,6 +105,9 @@ pub struct TrackSettingsInfo {
     pub instrument: Option<String>,
     /// Die Spur ist eingefroren.
     pub frozen: bool,
+    /// Name der Hauptspur einer Unterspur (ADR 0096): sie hat weder Ausgang noch Plätze noch
+    /// Sends und lässt sich nicht einfrieren.
+    pub layer_of: Option<String>,
 }
 
 /// Buchstabe eines Platzes, A bis J, darüber "?".
@@ -125,13 +128,26 @@ pub fn info(
 ) -> Option<TrackSettingsInfo> {
     let t: &Track = project.track(track)?;
     let all = output_options(project, track);
-    let output_label = all
-        .iter()
-        .find(|o| o.current)
-        .map_or_else(|| "?".to_string(), |o| o.label.clone());
-    let outputs: Vec<OutputOption> = all.into_iter().filter(|o| o.blocked.is_none()).collect();
+    let layer_of = crate::song::layer_view::main_name(project, track).map(str::to_owned);
+    let output_label = match &layer_of {
+        Some(main) => format!("über {main}"),
+        None => all
+            .iter()
+            .find(|o| o.current)
+            .map_or_else(|| "?".to_string(), |o| o.label.clone()),
+    };
+    // Eine Unterspur hat keinen eigenen Ausgang.
+    let outputs: Vec<OutputOption> = all
+        .into_iter()
+        .filter(|o| o.blocked.is_none() && layer_of.is_none())
+        .collect();
     let output_selected = outputs.iter().position(|o| o.current);
-    let inserts = (0..t.inserts.len())
+    let slots = if layer_of.is_some() {
+        0
+    } else {
+        t.inserts.len()
+    };
+    let inserts = (0..slots)
         .map(|slot| {
             let (name, bypass) = match &t.inserts[slot] {
                 Slot::Plugin { name, bypass, .. } => (Some(name.clone()), *bypass),
@@ -185,6 +201,7 @@ pub fn info(
         inserts,
         sends,
         can_send: can_have_sends(t),
+        layer_of,
         instrument: crate::instrument::name(t).map(str::to_owned),
         frozen,
     })

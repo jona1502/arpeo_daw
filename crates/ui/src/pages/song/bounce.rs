@@ -9,10 +9,11 @@ use std::time::Duration;
 use super::*;
 use crate::design::{CHIP_RADIUS, FONT_LABEL};
 use crate::song::bounce::{
-    JoinPlan, RenderJoin, bounced_track, mixer_lanes, plan_join, render_project,
+    JoinPlan, RenderJoin, bounced_track, layer_state, mixer_lanes, plan_join, render_project,
+    render_start,
 };
 use crate::song::freeze::{
-    BounceRequest, FreezeProgress, FreezeRequest, FrozenFile, SlotValues, freeze_blocker,
+    BounceRequest, FreezeProgress, FreezeRequest, FrozenFile, SlotValues, render_blocker,
 };
 use crate::song::import::{AssetInfo, AudioInfo, name_from_path, probe_files};
 use crate::timeline::edit::placement_of;
@@ -109,7 +110,7 @@ impl SongPage {
         }
         let project = render_project(&self.project, track, clips, false);
         let assets = self.assets.borrow();
-        freeze_blocker(&project, track, |a| assets.get(a).is_some()).map(|why| {
+        render_blocker(&project, track, |a| assets.get(a).is_some()).map(|why| {
             why.replace("einfrieren", "rendern")
                 .replace("einfrierbar", "renderbar")
         })
@@ -118,21 +119,22 @@ impl SongPage {
     /// Menü "In neue Spur rendern" für Clips: prüft, ob es geht, und fragt die Shell nach den
     /// Reglerwerten der Inserts (`SongEvent::BounceRequest`).
     pub(super) fn request_bounce(&mut self, clips: &[ClipId], cx: &mut Context<Self>) {
-        let why = match self.track_of(clips) {
-            None => Some("Nur Clips einer Spur".to_owned()),
-            Some(track) => match self.bounce_blocker(track, clips) {
-                None => {
-                    cx.emit(SongEvent::BounceRequest {
-                        track,
-                        clips: clips.to_vec(),
-                    });
-                    None
-                }
-                why => why,
-            },
-        };
-        if let Some(why) = why {
-            cx.emit(SongEvent::Status(format!("Rendern nicht möglich: {why}")));
+        match self.track_of(clips) {
+            None => cx.emit(SongEvent::Status(
+                "Rendern nicht möglich: Nur Clips einer Spur".to_owned(),
+            )),
+            Some(track) => self.ask_bounce(track, clips, cx),
+        }
+    }
+
+    /// Fragt die Shell nach den Reglerwerten, wenn sich die Clips der Spur rendern lassen.
+    fn ask_bounce(&mut self, track: TrackId, clips: &[ClipId], cx: &mut Context<Self>) {
+        match self.bounce_blocker(track, clips) {
+            None => cx.emit(SongEvent::BounceRequest {
+                track,
+                clips: clips.to_vec(),
+            }),
+            Some(why) => cx.emit(SongEvent::Status(format!("Rendern nicht möglich: {why}"))),
         }
     }
 
@@ -142,13 +144,8 @@ impl SongPage {
             .project
             .track(track)
             .map_or_else(Vec::new, |t| t.clips.iter().map(|c| c.id).collect());
-        if clips.is_empty() {
-            cx.emit(SongEvent::Status(
-                "Rendern nicht möglich: Spur ohne Clips".to_owned(),
-            ));
-            return;
-        }
-        self.request_bounce(&clips, cx);
+        // Auch ohne eigene Clips zählen die der Unterspuren.
+        self.ask_bounce(track, &clips, cx);
     }
 
     /// Rendert die Clips mit den Effekten der Spur. `params` sind die Reglerwerte der Inserts,
@@ -167,16 +164,14 @@ impl SongPage {
         }
         self.tempo_bpm = bpm;
         let project = render_project(&self.project, track, clips, false);
-        let Some(from) = project
-            .track(track)
-            .and_then(|t| t.clips.iter().map(|c| c.start).min())
-        else {
+        let Some(from) = render_start(&project, track) else {
             return;
         };
         // Alles, was in die Datei geht, ohne die Regler des Mixers.
         let Some(hash) = self.frozen.hash_of(&self.project, track) else {
             return;
         };
+        let layers = layer_state(&self.project, track);
         let tempo = self.project.tempo_map.clone();
         let request =
             self.bounce_request(&project, track, "gerendert", (from, true), params.clone());
@@ -187,6 +182,7 @@ impl SongPage {
             Some((track, params)),
             move |page, file, info, cx| {
                 if page.frozen.hash_of(&page.project, track) != Some(hash)
+                    || layer_state(&page.project, track) != layers
                     || page.project.tempo_map != tempo
                 {
                     return Err(CHANGED.to_owned());

@@ -12,7 +12,7 @@ use std::time::Duration;
 use super::*;
 use crate::song::freeze::{
     FreezeProgress, FreezeRequest, FrozenFile, FrozenTrack, SlotValues, TrackFreezer,
-    freeze_blocker, frozen_file_name, progress_text,
+    freeze_blocker, frozen_file_name, lost_text, progress_text,
 };
 use crate::tune_melody::Leads;
 
@@ -236,15 +236,7 @@ impl SongPage {
         self.timeline
             .update(cx, |timeline, cx| timeline.set_frozen(ids, cx));
         if !lost.is_empty() {
-            let names: Vec<String> = lost
-                .iter()
-                .filter_map(|id| self.project.track(*id))
-                .map(|t| t.name.clone())
-                .collect();
-            cx.emit(SongEvent::Status(format!(
-                "Spur {} bearbeitet: läuft wieder live (zum Einfrieren erneut einfrieren)",
-                names.join(", ")
-            )));
+            cx.emit(SongEvent::Status(lost_text(&self.project, &lost)));
         }
         cx.notify();
     }

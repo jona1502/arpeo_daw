@@ -147,6 +147,8 @@ pub struct TimelineInput {
     pub time_range: Vec<Rect>,
     /// Flächen am Ziel, während der Zeitbereich verschoben wird.
     pub time_range_ghost: Vec<Rect>,
+    /// Striche für eingeklappte Unterspuren in der Zeile ihrer Hauptspur, mit ihrer Farbe.
+    pub layer_marks: Vec<(Rect, Rgb)>,
     /// Clips, die der laufende Radierzug berührt hat, sie werden rot hervorgehoben.
     pub erasing: Vec<ClipId>,
     /// Schnittlinie der Schere unter dem Zeiger.
@@ -360,6 +362,7 @@ fn paint_timeline(
         }),
         |window| {
             paint_rows(input, &viewport, peaks, &frame, window, cx);
+            paint_layer_marks(input, &frame, window);
             paint_loop_shade(input, &viewport, &frame, window);
             paint_time_range(input, &frame, window);
             paint_tool_overlays(input, &frame, window);
@@ -1726,6 +1729,22 @@ fn paint_tool_overlays(input: &TimelineInput, frame: &Frame, window: &mut Window
 /// Deckkraft der Füllung des Zeitbereichs und Breite seiner Ränder.
 const RANGE_FILL_ALPHA: f32 = 0.24;
 const RANGE_EDGE_W: f32 = 2.0;
+
+/// Die Striche eingeklappter Unterspuren, mit einem schmalen Grund, damit sie auch auf Clips
+/// ihrer Farbe zu sehen sind.
+fn paint_layer_marks(input: &TimelineInput, frame: &Frame, window: &mut Window) {
+    let back = hsla(input.theme.background);
+    for &(r, Rgb(red, green, blue)) in &input.layer_marks {
+        let color = Color {
+            r: red,
+            g: green,
+            b: blue,
+        };
+        let under = Rect::new(r.x, r.y - 1.0, r.w, r.h + 2.0);
+        window.paint_quad(fill(frame.bounds(under), back));
+        window.paint_quad(fill(frame.bounds(r), hsla(color)));
+    }
+}
 
 /// Der Zeitbereich (Füllung und Ränder in der Akzentfarbe) und beim Verschieben sein Ziel als
 /// Umriss.

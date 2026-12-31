@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use rustdaw_engine::{ClipAudio, Command, Engine, InsertKind, InsertTarget, Plan, command_queue};
 use rustdaw_io::AudioBuffer;
-use rustdaw_model::{AssetId, ClipContent, FadeCurve, Fades, PPQ, Project, Tick, TrackId};
+use rustdaw_model::{
+    AssetId, ClipContent, FadeCurve, Fades, PPQ, Project, Rgb, Tick, Track, TrackId, TrackKind,
+};
 
 use super::*;
 use crate::clip_loader::Source;
@@ -350,4 +352,74 @@ mod port {
         assert_eq!(files(&out), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Die Familie (ADR 0096): [`song`] mit dem dritten Clip auf einer Unterspur.
+fn family() -> Project {
+    let mut p = song();
+    let clip = p.tracks[0].clips.pop();
+    let id = p.next_track_id();
+    let mut layer = Track::new(id, "lage", Rgb(1, 2, 3), TrackKind::Audio);
+    layer.parent = Some(TrackId(0));
+    layer.clips.extend(clip);
+    p.tracks.push(layer);
+    p
+}
+
+#[test]
+fn bouncing_a_main_track_renders_the_whole_family_through_its_inserts() {
+    let from = Tick(1_234);
+    let file = bounce(&family(), &delay(), from, true);
+    // Bei 0 dB und Mitte klingt die Lage wie der Clip auf der Spur.
+    assert!(file == bounce(&song(), &delay(), from, true));
+    let mut main = family();
+    main.tracks.truncate(1);
+    let diff = max_diff(
+        &live(&family(), &delay()),
+        &replaced(&main, &file, from, &[]),
+    );
+    assert!(diff < SILENT, "die neue Spur weicht um {diff} ab");
+}
+
+#[test]
+fn a_family_render_takes_volume_and_mute_of_the_layers_but_no_solo() {
+    let from = Tick(1_234);
+    let mut quiet = song();
+    if let ClipContent::Audio { gain_db, .. } = &mut quiet.tracks[0].clips[2].content {
+        *gain_db = -6.0;
+    }
+    let mut p = family();
+    p.tracks[1].volume_db = -6.0;
+    p.tracks[1].solo = true;
+    let diff = |a: &AudioBuffer, b: &AudioBuffer| max_diff(&a.left, &b.left);
+    assert!(
+        diff(
+            &bounce(&p, &[], from, false),
+            &bounce(&quiet, &[], from, false)
+        ) < SILENT
+    );
+    p.tracks[1].mute = true;
+    let file = bounce(&p, &[], from, false);
+    assert!(peak(&file.left[samples(4_800 - 1_234)..]) == 0.0);
+    assert!(peak(&file.left) > 0.05);
+}
+
+#[test]
+fn a_layer_renders_alone_and_before_its_fader() {
+    let mut p = family();
+    p.tracks[1].volume_db = -6.0;
+    let layer = render_span(
+        &p,
+        p.tracks[1].id,
+        SR,
+        &timing(),
+        (&[], None),
+        source,
+        (Tick(4_800), false),
+        &|_| true,
+    )
+    .expect("Render");
+    let mut only = song();
+    only.tracks[0].clips.drain(..2);
+    assert!(layer == bounce(&only, &[], Tick(4_800), false));
 }

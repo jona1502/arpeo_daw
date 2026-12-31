@@ -35,6 +35,9 @@ struct Entry {
     track: TrackId,
     /// Platz der Spur in der Spurliste beim Kopieren, ohne Platzhalter Zeilen.
     row: usize,
+    /// Die Nummer der verdeckten Unterspur, von der der Clip stammt. `track` und `row` nennen
+    /// dann ihre Hauptspur (ADR 0096).
+    lane: Option<usize>,
     kind: TrackKind,
     clip: Clip,
 }
@@ -57,13 +60,14 @@ struct Frame {
     row: usize,
 }
 
-/// Die Spuren ohne Platzhalter Zeilen: in ihnen wird der Spurabstand gezählt.
+/// Die Spuren ohne Platzhalter Zeilen und verdeckte Unterspuren (siehe
+/// [`super::family::edit_project`]): in ihnen wird der Spurabstand gezählt.
 fn rows(project: &Project) -> Vec<TrackId> {
     project
         .tracks
         .iter()
+        .filter(|t| t.parent.is_none() && !is_placeholder(t.id))
         .map(|t| t.id)
-        .filter(|id| !is_placeholder(*id))
         .collect()
 }
 
@@ -74,6 +78,8 @@ pub struct Paste {
     pub edit: Option<GroupClipEdit>,
     /// Zahl der Clips, die nicht gepasst haben.
     pub skipped: usize,
+    /// Davon die, deren Unterspur die Zielspur nicht hat.
+    pub unlayered: usize,
 }
 
 /// Meldung für die Statuszeile, wenn `skipped` Clips nicht eingefügt wurden, sonst `None`.
@@ -95,16 +101,22 @@ impl Clipboard {
             .iter()
             .filter_map(|id| {
                 let place = placement_of(project, *id)?;
-                let row = rows.iter().position(|t| *t == place.track)?;
+                let source = project.track(place.track)?;
+                let track = source.parent.unwrap_or(source.id);
+                let lane = source
+                    .parent
+                    .and_then(|main| project.layers(main).position(|t| t.id == source.id));
+                let row = rows.iter().position(|t| *t == track)?;
                 Some(Entry {
-                    track: place.track,
+                    track,
                     row,
-                    kind: project.track(place.track)?.kind,
+                    lane,
+                    kind: source.kind,
                     clip: place.clip,
                 })
             })
             .collect();
-        entries.sort_by_key(|e| (e.row, e.clip.start, e.clip.id.0));
+        entries.sort_by_key(|e| (e.row, e.lane, e.clip.start, e.clip.id.0));
         Self {
             entries,
             frame: None,
@@ -120,14 +132,21 @@ impl Clipboard {
         length: Tick,
         tracks: &[TrackId],
     ) -> Self {
+        // Verdeckte Unterspuren gehören zu ihrer Hauptspur, nicht zum Rahmen.
+        let shown = rows(project);
+        let tracks: Vec<TrackId> = tracks
+            .iter()
+            .copied()
+            .filter(|id| shown.contains(id))
+            .collect();
         let row = tracks
             .first()
-            .and_then(|first| rows(project).iter().position(|t| t == first));
+            .and_then(|first| shown.iter().position(|t| t == first));
         Self {
             frame: row.map(|row| Frame {
                 start: start.0,
                 length: length.0,
-                tracks: tracks.to_vec(),
+                tracks: tracks.clone(),
                 row,
             }),
             ..Self::copy(project, ids)
@@ -190,6 +209,20 @@ impl Clipboard {
         playhead: Tick,
         snap: Snap,
         track: Option<TrackId>,
+        new_id: impl FnMut() -> ClipId,
+    ) -> Paste {
+        self.paste_in(project, project, playhead, snap, track, new_id)
+    }
+
+    /// Wie [`Clipboard::paste`] mit verdeckten Unterspuren: `project` ist von
+    /// [`super::family::edit_project`], `family` nennt alle Unterspuren der Zielspuren.
+    pub fn paste_in(
+        &self,
+        project: &Project,
+        family: &Project,
+        playhead: Tick,
+        snap: Snap,
+        track: Option<TrackId>,
         mut new_id: impl FnMut() -> ClipId,
     ) -> Paste {
         // Ein Bereich beginnt an seinem Rand und seiner obersten Spur, sonst am ersten Clip.
@@ -205,6 +238,7 @@ impl Clipboard {
             return Paste {
                 edit: None,
                 skipped: 0,
+                unlayered: 0,
             };
         };
         let at = snap_at(project, snap, playhead).0;
@@ -213,6 +247,7 @@ impl Clipboard {
         let mut scratch = project.clone();
         let mut edits = Vec::new();
         let mut skipped = 0;
+        let mut unlayered = 0;
         for entry in &self.entries {
             let target = match base {
                 // Die Einträge sind nach Spur sortiert, keiner liegt über der ersten.
@@ -221,10 +256,19 @@ impl Clipboard {
                     .and_then(|id| scratch.track(*id)),
                 None => scratch.track(entry.track),
             };
-            let Some(target) = target.filter(|t| compatible(entry.kind, t.kind)) else {
+            let Some(mut target) = target.filter(|t| compatible(entry.kind, t.kind)) else {
                 skipped += 1;
                 continue;
             };
+            if let Some(lane) = entry.lane {
+                let layer = family.layers(target.id).nth(lane);
+                let Some(layer) = layer.and_then(|t| scratch.track(t.id).or(Some(t))) else {
+                    skipped += 1;
+                    unlayered += 1;
+                    continue;
+                };
+                target = layer;
+            }
             let edit = ReplaceClipEdit {
                 kind: ClipEditKind::Paste,
                 before: None,
@@ -248,6 +292,7 @@ impl Clipboard {
                 edits,
             }),
             skipped,
+            unlayered,
         }
     }
 }

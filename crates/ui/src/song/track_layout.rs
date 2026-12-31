@@ -17,6 +17,9 @@ use crate::design::{
 };
 use crate::timeline::rows::RowLayout;
 
+/// Übliche Höhe der Zeile einer Unterspur (ADR 0096): niedriger als die einer Hauptspur, mit
+/// Name, Knöpfen und Regler.
+pub const LAYER_ROW_H: f32 = 72.0;
 /// Höhe einer eingeklappten Spurzeile: Pfeil, Farbe, Name und M, S, Rec bleiben sichtbar.
 pub const COLLAPSED_ROW_H: f32 = 28.0;
 /// Kleinste Breite der Spalte TRACK: Pfeil, Farbe, ein Rest Name und die Knöpfe M, S, Rec.
@@ -40,6 +43,9 @@ pub struct Collapsed {
     tall: bool,
     /// Frei gezogene Höhen (ADR 0094), eingeklappte Spuren behalten ihre.
     sizes: RowSizes,
+    /// Die Unterspuren des Projekts, ihre übliche Höhe ist niedriger (siehe
+    /// [`Collapsed::follow_layers`]).
+    layers: HashSet<TrackId>,
 }
 
 impl Collapsed {
@@ -75,6 +81,21 @@ impl Collapsed {
         }
     }
 
+    /// Merkt sich, welche Spuren des Projekts Unterspuren sind.
+    pub fn follow_layers(&mut self, project: &Project) {
+        self.layers.clear();
+        let layers = project.tracks.iter().filter(|t| t.parent.is_some());
+        self.layers.extend(layers.map(|t| t.id));
+    }
+
+    /// Die übliche Höhe der großen Zeile der Spur, `None` ist der Master.
+    pub fn default_row_h(&self, track: Option<TrackId>) -> f32 {
+        match track {
+            Some(id) if self.layers.contains(&id) => LAYER_ROW_H,
+            _ => self.big_row_h(),
+        }
+    }
+
     /// Höhe einer offenen Spurzeile.
     pub fn open_row_h(&self) -> f32 {
         if self.low {
@@ -91,7 +112,9 @@ impl Collapsed {
         } else if self.low {
             TRACK_ROW_H
         } else {
-            self.sizes.track(track).unwrap_or_else(|| self.big_row_h())
+            self.sizes
+                .track(track)
+                .unwrap_or_else(|| self.default_row_h(Some(track)))
         }
     }
 
@@ -126,14 +149,14 @@ impl Collapsed {
     }
 
     /// Die übliche Höhe bekommt keinen Eintrag, die Zeile folgt dann weiter A-E und A-J.
-    fn own_height(&self, height: f32) -> Option<f32> {
-        (height != self.big_row_h()).then_some(height)
+    fn own_height(&self, track: Option<TrackId>, height: f32) -> Option<f32> {
+        (height != self.default_row_h(track)).then_some(height)
     }
 
     /// Zieht die Spur (`None` ist der Master) auf `height`, `None` setzt die übliche Höhe. Eine
     /// eingeklappte Spur klappt dabei auf.
     pub fn set_height(&mut self, track: Option<TrackId>, height: Option<f32>) {
-        let height = height.and_then(|h| self.own_height(h));
+        let height = height.and_then(|h| self.own_height(track, h));
         match track {
             Some(id) => {
                 self.tracks.remove(&id);

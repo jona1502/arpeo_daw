@@ -26,7 +26,7 @@ use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS, LoadState};
 use crate::clip_variant::resolve::materialize;
 use crate::freeze::InsertSetting;
 use crate::insert_model::insert_kind;
-use crate::plan_build::AssetTiming;
+use crate::plan_build::{AssetTiming, layer_parent};
 use crate::plugin_rack::{NamedPlugin, PluginRack, REFRESH};
 use crate::project_dirs::{self, CurrentProject, timestamp_name};
 use crate::stretch_file::engine_rate;
@@ -153,7 +153,7 @@ impl Exporter for FileExporter {
     fn stem_choices(&self, request: &ExportRequest) -> Vec<StemChoice> {
         let timings = timings(request);
         // Für die Auswahl zählt nur, was wohin läuft, nicht wie es klingt.
-        stem_choices(&ExportJob {
+        let job = ExportJob {
             project: &request.project,
             assets: &timings,
             sample_rate: request.settings.rate(),
@@ -161,7 +161,8 @@ impl Exporter for FileExporter {
             master_inserts: &[],
             master_gain: 1.0,
             rack: None,
-        })
+        };
+        stem_choices(&job).into_iter().map(|(_, c)| c).collect()
     }
 
     fn export(
@@ -526,17 +527,20 @@ fn items(job: &ExportJob, settings: &ExportSettings) -> Result<Vec<Item>, String
         return Ok(items);
     }
     let choices = stem_choices(job);
-    let chosen: Vec<(usize, &StemChoice)> = choices
+    // Eine gewählte Unterspur meint ihre Familie (ADR 0096).
+    let wanted: Vec<TrackId> = (settings.stem_tracks.iter())
+        .map(|&id| job.project.family_root(id))
+        .collect();
+    let chosen: Vec<&(usize, StemChoice)> = choices
         .iter()
-        .enumerate()
-        .filter(|(_, c)| settings.stem_tracks.contains(&c.track) && c.possible(settings.dry))
+        .filter(|(_, c)| wanted.contains(&c.track) && c.possible(settings.dry))
         .collect();
     if chosen.is_empty() {
         return Err("Keine Spur für die Stems gewählt".to_owned());
     }
     let count = chosen.len();
     let digits = count.to_string().len().max(2);
-    for (k, (track, choice)) in chosen.into_iter().enumerate() {
+    for (k, &(track, ref choice)) in chosen.into_iter().enumerate() {
         let number = k + 1;
         let name = sanitize_name(&choice.name, TRACK_BYTES);
         let stem = Stem {
@@ -551,23 +555,28 @@ fn items(job: &ExportJob, settings: &ExportSettings) -> Result<Vec<Item>, String
     Ok(items)
 }
 
-/// Alle Spuren mit dem, was die Auswahl im Fenster zeigt.
-fn stem_choices(job: &ExportJob) -> Vec<StemChoice> {
-    let tracks = job.project.tracks.iter().zip(stem_infos(job));
+/// Alle Spuren mit dem, was die Auswahl im Fenster zeigt, je mit ihrem Platz im Projekt. Eine
+/// Unterspur fehlt, sie steckt im Stem ihrer Hauptspur.
+fn stem_choices(job: &ExportJob) -> Vec<(usize, StemChoice)> {
+    let tracks = job.project.tracks.iter().zip(stem_infos(job)).enumerate();
     tracks
-        .map(|(track, info)| StemChoice {
-            track: track.id,
-            name: track.name.clone(),
-            state: match info {
-                StemInfo { content: false, .. } => StemState::Empty,
-                StemInfo { audible: true, .. } => StemState::Heard,
-                _ if track.mute => StemState::Muted,
-                _ => StemState::NotSolo,
-            },
-            own: info.own,
-            frozen: false,
-            in_song: info.in_song,
-            in_loop: info.in_loop,
+        .filter(|(_, (track, _))| layer_parent(job.project, track).is_none())
+        .map(|(index, (track, info))| {
+            let choice = StemChoice {
+                track: track.id,
+                name: track.name.clone(),
+                state: match info {
+                    StemInfo { content: false, .. } => StemState::Empty,
+                    StemInfo { audible: true, .. } => StemState::Heard,
+                    _ if track.mute => StemState::Muted,
+                    _ => StemState::NotSolo,
+                },
+                own: info.own,
+                frozen: false,
+                in_song: info.in_song,
+                in_loop: info.in_loop,
+            };
+            (index, choice)
         })
         .collect()
 }
