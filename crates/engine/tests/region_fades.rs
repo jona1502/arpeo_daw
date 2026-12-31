@@ -63,6 +63,7 @@ fn check(shape: FadeShape, block: usize) {
         out_len: 2000,
         out_from: 8000,
         shape,
+        ..RegionFade::NONE
     };
     assert!(u64::from(PLAN_FADE_FRAMES) < START);
     let out = render_left(fade, (START + LEN) as usize + 100, block);
@@ -106,6 +107,7 @@ fn a_fade_out_follows_the_clip_end_even_if_the_material_ends_early() {
         out_len: 2000,
         out_from: 8000,
         shape: FadeShape::Linear,
+        ..RegionFade::NONE
     };
     let mut p = plan(fade);
     p.regions[0].len_samples = 6000;
