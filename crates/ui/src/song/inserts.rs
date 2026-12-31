@@ -313,17 +313,6 @@ pub enum ChipAction {
     Remove,
 }
 
-/// Ein Eintrag des Chip Menüs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MenuEntry {
-    /// Die Aktion.
-    pub action: ChipAction,
-    /// Beschriftung.
-    pub label: String,
-    /// Ob die Aktion im Moment möglich ist.
-    pub enabled: bool,
-}
-
 /// Platz in der Spur zur Position `cell` (0 bis 4) im Fenster, `None` außerhalb.
 pub fn slot_of_cell(window: SlotWindow, cell: usize) -> Option<usize> {
     (cell < VISIBLE_SLOTS).then(|| window.range().start + cell)
@@ -549,33 +538,7 @@ pub fn move_edit(
     })
 }
 
-/// Die Einträge des Menüs für das Plugin im Platz `slot`, leer bei freiem Platz.
-pub fn chip_menu(track: &Track, slot: usize) -> Vec<MenuEntry> {
-    let Some(Slot::Plugin { bypass, .. }) = track.inserts.get(slot) else {
-        return Vec::new();
-    };
-    let entry = |action, label: &str, enabled| MenuEntry {
-        action,
-        label: label.to_string(),
-        enabled,
-    };
-    vec![
-        entry(
-            ChipAction::ToggleBypass,
-            if *bypass { "Bypass aus" } else { "Bypass an" },
-            true,
-        ),
-        entry(ChipAction::MoveLeft, "Nach links", slot > 0),
-        entry(
-            ChipAction::MoveRight,
-            "Nach rechts",
-            slot + 1 < INSERT_SLOTS,
-        ),
-        entry(ChipAction::Remove, "Entfernen", true),
-    ]
-}
-
-/// Der Edit zur Aktion des Chip Menüs, `None` wenn sie nicht möglich ist.
+/// Der Edit zur Aktion am Platz (Knöpfe einer Zeile), `None` wenn sie nicht möglich ist.
 pub fn action_edit(
     project: &Project,
     track: TrackId,
@@ -862,33 +825,6 @@ mod tests {
         e.apply_project(&mut p);
         assert_eq!(slots(&p)[5], plugin("Sat", false));
         assert_eq!(slots(&p)[4], Slot::Empty);
-    }
-
-    #[test]
-    fn chip_menu_lists_four_actions_and_disables_moves_at_the_borders() {
-        let p = project_with(
-            TrackKind::Audio,
-            &[(0, plugin("EQ", false)), (2, plugin("Comp", true))],
-        );
-        let Some(t) = p.track(T) else {
-            panic!("Spur fehlt")
-        };
-        assert!(chip_menu(t, 1).is_empty());
-        let first = chip_menu(t, 0);
-        let actions: Vec<ChipAction> = first.iter().map(|m| m.action).collect();
-        assert_eq!(
-            actions,
-            [
-                ChipAction::ToggleBypass,
-                ChipAction::MoveLeft,
-                ChipAction::MoveRight,
-                ChipAction::Remove
-            ]
-        );
-        assert!(!first[1].enabled);
-        assert!(first[2].enabled && first[3].enabled && first[0].enabled);
-        // Der Bypass Eintrag sagt, was als Nächstes passiert.
-        assert_ne!(first[0].label, chip_menu(t, 2)[0].label);
     }
 
     #[test]

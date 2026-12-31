@@ -22,6 +22,14 @@ Ein Zug verhält sich überall gleich (Spurliste, Seitenleiste, beide Mixer, Ins
 * Mit dem ersetzten Effekt entfällt seine Automation, Undo bringt sie samt seinen Werten zurück.
 * Jeder Zug ist ein Undo Schritt. Was nicht geht, nennt die Statuszeile.
 
+Ein Rechtsklick auf einen Insert Platz öffnet überall dasselbe Menü an der Mausstelle: Öffnen,
+Bypass, Kopieren, Einfügen, Ersetzen…, Entfernen. Das Menü gehört der Shell, die Ansichten melden
+nur Platz und Stelle. Ein freier Platz öffnet es nur mit etwas Kopiertem. Kopieren und Einfügen
+gehen den Weg der Kopie per Ziehen (Werte, Bypass, eigene Instanz mit demselben Zustand,
+Instrumente nur auf MIDI Spuren), Automation kommt nicht mit. Die Zwischenablage gilt für die
+Sitzung und hält den Stand beim Kopieren: ein Plugin bekommt dafür eine nie gestartete Instanz,
+die auch ein Projektwechsel nicht vergisst. Dabei entfallen ihre Kabel auf Spuren.
+
 Der Browser ist unverändert: ein belegter Zielplatz weicht auf den ersten freien aus.
 
 ## Folgen

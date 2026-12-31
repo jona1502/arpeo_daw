@@ -147,7 +147,37 @@ impl ThemeMode {
     }
 }
 
+/// Akzentfarbe der Oberfläche, unabhängig vom [`ThemeMode`] wählbar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    /// Orange, der Standard.
+    #[default]
+    Orange,
+    /// Grün, dunkel `#549893`, hell dunkler.
+    Green,
+}
+
 impl Theme {
+    /// Das Theme zu Modus und Akzent. Der Akzent bestimmt nur `accent`, `on_accent` und
+    /// `playhead`, Bedeutungsfarben und Spurpalette bleiben gleich.
+    pub const fn new(mode: ThemeMode, accent: Accent) -> Self {
+        let mut theme = Self::for_mode(mode);
+        if matches!(accent, Accent::Green) {
+            let green = match mode {
+                ThemeMode::Dark => Color::hex(0x549893),
+                ThemeMode::Light => Color::hex(0x2f7a74),
+            };
+            theme.accent = green;
+            theme.on_accent = Color::hex(0xffffff);
+            // Im dunklen Theme heller: die erste Spurfarbe ist dasselbe Grün.
+            theme.playhead = match mode {
+                ThemeMode::Dark => green.mix(Color::hex(0xffffff), 60),
+                ThemeMode::Light => green,
+            };
+        }
+        theme
+    }
+
     /// Das helle Theme.
     pub const fn light() -> Self {
         Self {
@@ -199,7 +229,7 @@ impl Theme {
         }
     }
 
-    /// Das Theme zum Modus.
+    /// Das Theme zum Modus mit dem Standard Akzent, siehe [`Theme::new`].
     pub const fn for_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::Dark => Self::dark(),
@@ -552,6 +582,100 @@ mod tests {
         let (black, white) = (Color::hex(0x000000), Color::hex(0xffffff));
         assert_eq!(delta_e(black, black), 0.0);
         assert!((delta_e(black, white) - 100.0).abs() < 0.5);
+    }
+
+    const ACCENTS: [Accent; 2] = [Accent::Orange, Accent::Green];
+
+    #[test]
+    fn default_accent_is_orange() {
+        assert_eq!(Accent::default(), Accent::Orange);
+    }
+
+    #[test]
+    fn orange_is_the_theme_as_it_was() {
+        for mode in MODES {
+            assert_eq!(Theme::new(mode, Accent::Orange), Theme::for_mode(mode));
+        }
+        assert_eq!(Theme::dark().accent, Color::hex(0xfa9b4b));
+        assert_eq!(Theme::dark().playhead, Color::hex(0xfa9b4b));
+        assert_eq!(Theme::light().accent, Color::hex(0xc2570a));
+        assert_eq!(Theme::light().playhead, Color::hex(0xc2570a));
+    }
+
+    #[test]
+    fn green_is_the_fixed_value_and_darker_when_light() {
+        let dark = Theme::new(ThemeMode::Dark, Accent::Green);
+        let light = Theme::new(ThemeMode::Light, Accent::Green);
+        assert_eq!(dark.accent, Color::hex(0x549893));
+        assert_eq!(light.accent, Color::hex(0x2f7a74));
+        assert_eq!(light.playhead, light.accent);
+    }
+
+    #[test]
+    fn the_accent_changes_only_accent_on_accent_and_playhead() {
+        for mode in MODES {
+            let base = Theme::for_mode(mode);
+            let green = Theme::new(mode, Accent::Green);
+            let restored = Theme {
+                accent: base.accent,
+                on_accent: base.on_accent,
+                playhead: base.playhead,
+                ..green
+            };
+            assert_eq!(restored, base, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn both_accents_keep_the_contrast_of_adr_0009() {
+        for mode in MODES {
+            let orange = Theme::for_mode(mode);
+            let on_orange = Theme::contrast_ratio(orange.on_accent, orange.accent);
+            for accent in ACCENTS {
+                let t = Theme::new(mode, accent);
+                let c = Theme::contrast_ratio;
+                assert!(c(t.accent, t.background) >= 3.0, "{mode:?} {accent:?}");
+                assert!(c(t.playhead, t.background) >= 3.0, "{mode:?} {accent:?}");
+                assert!(c(t.on_accent, t.accent) >= on_orange, "{mode:?} {accent:?}");
+            }
+        }
+    }
+
+    /// Ein gewählter Clip trägt den Rand in der Akzentfarbe. Er muss sich vom Rand eines nicht
+    /// gewählten Clips durch die Helligkeit abheben, auch auf der Spur in der Akzentfarbe.
+    #[test]
+    fn the_selection_border_stands_out_on_every_track_colour() {
+        for mode in MODES {
+            for accent in ACCENTS {
+                let t = Theme::new(mode, accent);
+                for track in t.track_palette {
+                    let c = Theme::contrast_ratio(t.accent, t.clip_border(track));
+                    assert!(c >= 2.0, "{mode:?} {accent:?} {track:?}: {c:.2}");
+                }
+            }
+        }
+    }
+
+    /// Der Abspielkopf läuft über die Wellenform jeder Spur, auch der in der Akzentfarbe.
+    #[test]
+    fn the_green_playhead_stands_out_on_the_waveform_of_a_green_track() {
+        for mode in MODES {
+            let t = Theme::new(mode, Accent::Green);
+            // Wellenformen zeichnen auch im hellen Theme mit der dunklen Palette.
+            let c = Theme::contrast_ratio(t.playhead, Theme::dark().track_palette[0]);
+            assert!(c >= 1.5, "{mode:?}: {c:.2}");
+        }
+    }
+
+    #[test]
+    fn green_is_not_mistaken_for_level_status_or_solo() {
+        for mode in MODES {
+            let t = Theme::new(mode, Accent::Green);
+            for other in [t.meter_ok, t.status_ok, t.solo] {
+                let d = delta_e(t.accent, other);
+                assert!(d >= MIN_PALETTE_DELTA_E, "{mode:?} {other:?}: {d:.1}");
+            }
+        }
     }
 
     #[test]

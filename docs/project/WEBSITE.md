@@ -1,6 +1,6 @@
 # Website und Accounts
 
-Analyse und Plan für die Website von rustdaw. Stand Dezember 2026. Die Technik ist entschieden: Next.js, TypeScript, Tailwind, React. Alles andere ist ein Vorschlag. Offene Punkte stehen am Ende und brauchen die Zustimmung beider Personen.
+Analyse und Plan für die Website von rustdaw. Stand Dezember 2026. Die Technik ist entschieden: Next.js, TypeScript, Tailwind, React. Alles andere ist ein Vorschlag. Offene Punkte stehen am Ende.
 
 Aufwand wird wie in der [ROADMAP.md](ROADMAP.md) in S, M und L angegeben. S ist ein Abend bis ein Wochenende, M ist ein bis zwei Wochen, L ist mehrere Wochen.
 
@@ -8,7 +8,7 @@ Hinweis zu Zahlen: Versionen, Preise und Lizenzen der genannten Werkzeuge stamme
 
 ## Ausgangslage
 
-* rustdaw ist eine DAW für Linux (Arch, CachyOS), in Rust, gebaut von zwei Personen. Stand: Pre Alpha, M1 bis M7 laufen noch
+* rustdaw ist eine DAW für Linux (Arch, CachyOS), in Rust, gebaut von einer Person. Stand: Pre Alpha, M1 bis M7 laufen noch
 * Lizenz von rustdaw ist offen. Keine GPL Abhängigkeiten, solange das so bleibt
 * Produktname: Arpeo (Arbeitsname, entschieden am 18.12.2026). Code, Crates und Repository heißen weiter rustdaw
 * Leitbild: lokal, ohne Anmeldung, ohne Cloud Zwang. BESTOF.md lehnt Anmeldung bei jedem Start und Abo Zwang ausdrücklich ab
@@ -18,7 +18,7 @@ Hinweis zu Zahlen: Versionen, Preise und Lizenzen der genannten Werkzeuge stamme
 
 ## Grundsatz
 
-**Die DAW braucht nie einen Account.** Installieren, starten, Projekte bauen, speichern und exportieren gehen offline und ohne Anmeldung. Ein Account schaltet nur Zusätze frei, nie Grundfunktionen. Das ist eine Entscheidung für beide Personen (siehe Offene Entscheidungen) und gilt für alles Folgende.
+**Die DAW braucht nie einen Account.** Installieren, starten, Projekte bauen, speichern und exportieren gehen offline und ohne Anmeldung. Ein Account schaltet nur Zusätze frei, nie Grundfunktionen. Das ist noch zu entscheiden (siehe Offene Entscheidungen) und gilt für alles Folgende.
 
 ## 1. Ziele und Zielgruppen
 
@@ -112,7 +112,7 @@ Erweitert (Phase 1 bis 2):
 * Kurzlebige Access Tokens, Refresh Token widerrufbar im Account Bereich
 * Netzwerk nie im Audio Thread, nie im UI Thread blockierend. Anmeldung und Abgleich laufen in einem eigenen Thread, Ergebnis kommt als Ereignis
 * Ist der Server nicht erreichbar, läuft die DAW ohne Meldungsflut weiter. Lizenzprüfung, falls es sie gibt, hat eine großzügige Offline Frist
-* Berührt `protocol` und `model` nur, wenn Account Zustand ins Projekt soll. Das vermeiden. Account Zustand gehört in `app`, nicht in das Projekt. Falls doch nötig: Zustimmung beider
+* Berührt `protocol` und `model` nur, wenn Account Zustand ins Projekt soll. Das vermeiden. Account Zustand gehört in `app`, nicht in das Projekt.
 
 ## 4. Technik
 
@@ -194,7 +194,7 @@ Entschieden: Die Website wird mit Next.js, TypeScript, Tailwind und React gebaut
 * Next.js, React, Tailwind CSS, shadcn/ui, Radix, Zod, Better Auth: MIT. Drizzle: Apache 2.0. Alles vor der Aufnahme prüfen
 * Die Website wird nicht ausgeliefert, sondern betrieben. Die GPL Regel aus CLAUDE.md gilt für den DAW Code. Trotzdem nur permissive Lizenzen (MIT, Apache 2.0, BSD, ISC) wählen. Ein `license-checker` Lauf in der CI hält das fest
 * Bekannte Ausnahme: `@img/sharp-libvips-*` (LGPL-3.0-or-later, dynamisch gelinkt, nur im Server-Image, Bildoptimierung von `next/image`). Begründung in `web/THIRD-PARTY.md`
-* TECHSTACK.md regelt nur Rust. Der Web Stack braucht einen eigenen Abschnitt dort (oder eine eigene Datei), vorher von beiden Personen bestätigt. Bis dahin ist dieses Dokument nur ein Vorschlag
+* TECHSTACK.md regelt nur Rust. Der Web Stack braucht einen eigenen Abschnitt dort (oder eine eigene Datei). Bis dahin ist dieses Dokument nur ein Vorschlag
 
 ### Repository: `web/` im Monorepo
 
@@ -274,18 +274,18 @@ Ziel: Verkauf, falls gewünscht, und optionale Anbindung der DAW.
 * In der App: Anmelden, Abmelden, Token im Secret Service, Statusanzeige im Einstellungsfenster
 * Inhalte (Presets, Sounds) oder Cloud Sicherung nur nach eigener Entscheidung und eigenem Entwurf
 * Aufwand: L für Web, App Teil zusätzlich M in Spur B (`app`, Einstellungen). Berührt weder `engine` noch `dsp`
-* Braucht: Geschäftsmodell, Lizenz, Zustimmung beider zum Offline Grundsatz
+* Braucht: Geschäftsmodell, Lizenz, Entscheidung zum Offline Grundsatz
 
-## 8. Offene Entscheidungen für beide Personen
+## 8. Offene Entscheidungen
 
-1. **Account Pflicht**: nein (Vorschlag, passt zu ROADMAP und BESTOF.md) oder ja für bestimmte Zusätze. Gilt als Grundsatz, wenn beide zustimmen
+1. **Account Pflicht**: nein (Vorschlag, passt zu ROADMAP und BESTOF.md) oder ja für bestimmte Zusätze.
 2. **Lizenz und Geschäftsmodell**: offen, frei, kommerziell oder gemischt. Bestimmt, ob Shop, Lizenzschlüssel und Aktivierungen überhaupt nötig sind
 3. **Name und Domain**: Domain registrieren, Projektname final?
 4. **Hosting Budget**: Rahmen pro Monat, EU Anbieter, Selbst Hosting auf VPS (Vorschlag) oder Vercel EU
 5. **Wer betreibt**: wer trägt Server, Updates, Backups und Datenschutzanfragen, wer ist im Impressum
 6. **Paddle oder Lemon Squeezy**: Gebühren, Lizenzschlüssel, Zugang für Privatpersonen, Lage vor der Wahl prüfen
 7. **Drizzle oder Prisma**: Vorschlag Drizzle
-8. **Eigenes Repo oder `web/` Ordner**: entschieden, `web/` im Monorepo (18.12.2026). Offen bleibt noch der Web Abschnitt in TECHSTACK.md, von beiden bestätigt
+8. **Eigenes Repo oder `web/` Ordner**: entschieden, `web/` im Monorepo (18.12.2026). Offen bleibt noch der Web Abschnitt in TECHSTACK.md
 9. **Download Wege**: nur AUR oder auch AppImage und Flatpak
 10. **Community Kanal**: GitHub Discussions, Forum oder Chat
 11. **Statistik**: keine oder Plausible oder Umami

@@ -3,6 +3,7 @@
 //! `Track::output` ist `None` für den Master oder die Kennung einer Bus Spur. Erlaubt ist nur
 //! ein Bus als Ziel, nie die Spur selbst und nie ein Ziel, das über seine eigenen Ausgänge
 //! wieder bei der Spur ankommt (Kreis). [`Project::check_output`] prüft das vor einer Änderung.
+//! Eine Unterspur (ADR 0096) hat keinen eigenen Ausgang, sie geht in ihre Hauptspur.
 
 use std::fmt;
 
@@ -25,6 +26,8 @@ pub enum RouteError {
     NoAudio,
     /// Das Ziel führt über seine Ausgänge zurück zur Spur.
     Cycle,
+    /// Die Spur ist eine Unterspur und geht in ihre Hauptspur.
+    SubTrack,
 }
 
 impl fmt::Display for RouteError {
@@ -37,6 +40,7 @@ impl fmt::Display for RouteError {
             RouteError::NotBus => "kein Bus",
             RouteError::NoAudio => "nimmt kein Audio",
             RouteError::Cycle => "Kreis",
+            RouteError::SubTrack => "Unterspur",
         })
     }
 }
@@ -47,12 +51,13 @@ impl Project {
     /// Prüft, ob `track` auf `target` ausgeben darf. `None` (Master) ist für jede vorhandene
     /// Spur erlaubt.
     pub fn check_output(&self, track: TrackId, target: Option<TrackId>) -> Result<(), RouteError> {
-        if self.track(track).is_none() {
-            return Err(RouteError::UnknownTrack);
-        }
+        let source = self.track(track).ok_or(RouteError::UnknownTrack)?;
         let Some(target) = target else {
             return Ok(());
         };
+        if source.parent.is_some() {
+            return Err(RouteError::SubTrack);
+        }
         if target == track {
             return Err(RouteError::SelfRoute);
         }

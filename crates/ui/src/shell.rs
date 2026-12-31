@@ -130,7 +130,7 @@ use crate::tempo_detect::{
     ClipBeats, NoDetector, TempoDetector, beats_for_clips, detected_message, file_names,
     missing_message,
 };
-use crate::theme::{Theme, ThemeMode};
+use crate::theme::{Accent, Theme, ThemeMode};
 use crate::timeline::autorec::Recorder;
 use crate::timeline::edit::resize_edit;
 use crate::timeline::edit::{ClipEditKind, ReplaceClipEdit};
@@ -860,6 +860,8 @@ impl ShellState {
 }
 
 #[cfg(test)]
+mod accent_tests;
+#[cfg(test)]
 mod bandwindow_tests;
 #[cfg(test)]
 mod beat_timeline_tests;
@@ -888,11 +890,11 @@ mod font_tests;
 mod full_mixer_tests;
 #[cfg(test)]
 mod insert_drag_tests;
+mod insert_menu;
+#[cfg(test)]
+mod insert_menu_tests;
 mod insert_move;
 mod insert_open;
-mod insert_remove;
-#[cfg(test)]
-mod insert_remove_tests;
 mod instrument;
 mod latency;
 #[cfg(test)]
@@ -973,6 +975,7 @@ pub struct Shell {
     /// Proben der gehörten Position, um live Noten an ihrer Ankunftszeit einzuordnen.
     trail: Trail,
     mode: ThemeMode,
+    accent: Accent,
     theme: Theme,
     state: ShellState,
     focus: FocusHandle,
@@ -1039,6 +1042,8 @@ pub struct Shell {
     monitor: crate::monitor::MonitorState,
     /// Eingänge der scharfen und mitgehörten Spuren, siehe [`track_input`].
     inputs: track_input::InputHost,
+    /// Menü und Zwischenablage der Insert Plätze.
+    inserts: insert_menu::InsertMenuHost,
     /// Hält das Abo auf die Ereignisse des Vollbild Mixers am Leben.
     _full_mixer_events: Subscription,
     /// Lautheit des Masters für den Vollbild Mixer, gelesen nur, solange er offen ist.
@@ -1267,7 +1272,9 @@ impl Shell {
                     },
                     cx,
                 ),
-                SongEvent::RemoveInsert { owner, slot } => shell.remove_insert((*owner, *slot), cx),
+                SongEvent::InsertContext { owner, slot, at } => {
+                    shell.open_insert_context((*owner, *slot), *at, cx)
+                }
                 SongEvent::MasterBypass { slot } => {
                     shell.apply_mixer(&MixerEvent::MasterBypass { slot: *slot }, cx)
                 }
@@ -1418,6 +1425,7 @@ impl Shell {
             punch_take: None,
             loop_take: None,
             mode: ThemeMode::default(),
+            accent: Accent::default(),
             theme,
             state: ShellState::new(link),
             focus: cx.focus_handle(),
@@ -1455,6 +1463,7 @@ impl Shell {
             full_mixer_open: false,
             monitor: crate::monitor::MonitorState::default(),
             inputs: Default::default(),
+            inserts: Default::default(),
             _full_mixer_events: full_mixer_events,
             loudness: LoudnessPoll::default(),
             load: LoadPoll::default(),
@@ -1879,6 +1888,7 @@ impl Shell {
         let settings = Settings::load(&*self.prefs);
         self.chrome.apply_settings(&settings);
         self.chrome.click = self.prefs.click_settings();
+        self.accent = settings.accent;
         self.set_theme_mode(settings.theme, cx);
         let snap = settings.startup_snap();
         let view = self.prefs.track_view();
@@ -2605,7 +2615,7 @@ impl Shell {
     /// Setzt das Theme und gibt es an Step Grid, Browser und die übrigen Ansichten weiter.
     fn set_theme_mode(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         self.mode = mode;
-        self.theme = Theme::for_mode(self.mode);
+        self.theme = Theme::new(self.mode, self.accent);
         let theme = self.theme;
         self.grid.update(cx, |grid, cx| grid.set_theme(theme, cx));
         self.browser
@@ -2867,6 +2877,10 @@ impl Shell {
     fn on_setting_changed(&mut self, change: &Change, cx: &mut Context<Self>) {
         match change {
             Change::Theme(mode) => self.set_theme_mode(*mode, cx),
+            Change::Accent(accent) => {
+                self.accent = *accent;
+                self.set_theme_mode(self.mode, cx);
+            }
             Change::AutoBpm(on) => self.chrome.auto_bpm = *on,
             // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher.
             Change::BpmAnswer(_) | Change::WarpImport(_) => {}
@@ -3281,8 +3295,8 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let MixerEvent::RemoveInsert { owner, slot } = *event {
-            self.remove_insert((owner, slot), cx);
+        if let MixerEvent::InsertContext { owner, slot, at } = *event {
+            self.open_insert_context((owner, slot), at, cx);
             return;
         }
         if let MixerEvent::OpenChains { owner, at } = *event {
@@ -4555,6 +4569,7 @@ impl Render for Shell {
         let midi_menu = self.midi_menu(cx);
         let midi_banner = self.midi_banner(cx);
         let input_menu = self.input_menu(cx);
+        let insert_menu = self.insert_menu(cx);
         let mono_offer = self.mono_offer(cx);
         let frame_overlay = frame::overlay(window, &t, cx);
         let page_view = match self.page {
@@ -4793,6 +4808,7 @@ impl Render for Shell {
             .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)
             .children(input_menu)
+            .children(insert_menu)
             .children(midi_banner)
             .children(frame_overlay)
     }

@@ -101,6 +101,9 @@ pub trait PluginInstances {
     fn replace(&self, project: &Project, states: &[PluginState]);
     /// Die neue Instanz `to` beginnt mit dem Zustand von `from`.
     fn copy_state(&self, from: u64, to: &PluginRef);
+    /// Die nie gestartete Instanz `instance` behält ihren Zustand auch über ein anderes Projekt,
+    /// für die Zwischenablage. Nur die zuletzt genannte.
+    fn hold(&self, _instance: u64) {}
 }
 
 /// Ohne Anbindung: keine Instanz läuft.

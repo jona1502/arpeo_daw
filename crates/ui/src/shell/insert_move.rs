@@ -117,7 +117,7 @@ impl Shell {
     }
 
     /// Die Reglerwerte des eingebauten Effekts im Platz `key`.
-    fn values_of(&self, key: Key, cx: &App) -> Option<InsertState> {
+    pub(super) fn values_of(&self, key: Key, cx: &App) -> Option<InsertState> {
         let (_, kind) = self.effect_at(key, cx)?;
         let values = self.effects.values().values(key, kind);
         Some(InsertState { key, kind, values })
