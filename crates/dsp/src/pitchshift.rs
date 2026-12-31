@@ -68,7 +68,7 @@ pub fn shift(
 }
 
 /// Rechnet `input` auf `out_frames` Frames um (gefensterter Sinc, beim Verkürzen mit Tiefpass).
-fn resample(input: &[f32], ch: usize, out_frames: usize) -> Vec<f32> {
+pub(crate) fn resample(input: &[f32], ch: usize, out_frames: usize) -> Vec<f32> {
     let frames = input.len() / ch;
     let mut out = vec![0.0f32; out_frames * ch];
     if frames == 0 || out_frames == 0 {
