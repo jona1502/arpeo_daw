@@ -3,11 +3,12 @@
 
 use super::*;
 use crate::timeline::edit::EDGE_GRAB_PX;
+use crate::timeline::family;
 use crate::timeline::group::GroupClipEdit;
 use crate::timeline::looprange::LoopRange;
 use crate::timeline::timerange::{
     Change, Edge, RangeOp, Refusal, TimeRange, copy_range, delete_range, duplicate_range,
-    move_range, paste_range, range_tracks, split_range,
+    move_range_in, paste_range_in, range_tracks, split_range,
 };
 
 /// Wie weit der Zeiger sich bewegen muss, bevor ein Bereich aufgezogen oder verschoben wird.
@@ -245,9 +246,17 @@ impl TimelineView {
                     return;
                 };
                 let mut counter = (*self.project).clone();
-                let change = move_range(&self.project, &range, start, shift, copy, &mut || {
-                    counter.next_clip_id()
-                });
+                let range = family::with_layers(&self.ops, &range);
+                let families = self.families();
+                let change = move_range_in(
+                    &self.ops,
+                    &families,
+                    &range,
+                    start,
+                    shift,
+                    copy,
+                    &mut || counter.next_clip_id(),
+                );
                 self.apply_range_change(change, cx);
             }
             Some(RangeDrag::Select { active: false, .. }) => self.time_range = None,
@@ -302,7 +311,7 @@ impl TimelineView {
     ) {
         match change {
             Ok(Some(change)) => {
-                self.time_range = Some(change.range);
+                self.time_range = Some(family::visible(&self.ops, change.range));
                 self.emit_group_edit(change.edit, cx);
             }
             Ok(None) => {}
@@ -318,8 +327,8 @@ impl TimelineView {
     ) -> Result<Option<GroupClipEdit>, Refusal> {
         let mut counter = (*self.project).clone();
         delete_range(
-            &self.project,
-            range,
+            &self.ops,
+            &family::with_layers(&self.ops, range),
             op,
             self.edit_mode.ripples(),
             &mut || counter.next_clip_id(),
@@ -343,7 +352,8 @@ impl TimelineView {
         let Some(range) = self.range_for_action() else {
             return false;
         };
-        if let Some(board) = copy_range(&self.project, &range) {
+        let range = family::with_layers(&self.ops, &range);
+        if let Some(board) = copy_range(&self.ops, &range) {
             self.clipboard = board;
         }
         true
@@ -370,7 +380,8 @@ impl TimelineView {
             return false;
         };
         let mut counter = (*self.project).clone();
-        let change = duplicate_range(&self.project, &range, &mut || counter.next_clip_id());
+        let range = family::with_layers(&self.ops, &range);
+        let change = duplicate_range(&self.ops, &range, &mut || counter.next_clip_id());
         self.apply_range_change(change, cx);
         true
     }
@@ -381,7 +392,8 @@ impl TimelineView {
             return false;
         };
         let mut counter = (*self.project).clone();
-        let edit = split_range(&self.project, &range, &mut || counter.next_clip_id());
+        let range = family::with_layers(&self.ops, &range);
+        let edit = split_range(&self.ops, &range, &mut || counter.next_clip_id());
         self.apply_range_edit(edit, cx);
         cx.notify();
         true
@@ -404,8 +416,9 @@ impl TimelineView {
     /// Fügt einen kopierten Bereich am Abspielkopf ein.
     pub(super) fn paste_time_range(&mut self, track: Option<TrackId>, cx: &mut Context<Self>) {
         let mut counter = (*self.project).clone();
-        let change = paste_range(
-            &self.project,
+        let change = paste_range_in(
+            &self.ops,
+            &self.families(),
             &self.clipboard,
             self.playhead,
             self.snap,
@@ -415,7 +428,8 @@ impl TimelineView {
         match change {
             Ok(Some(change)) => {
                 let ids = change.edit.new_clip_ids();
-                let range = (self.tool == Tool::TimeRange).then_some(change.range);
+                let range = (self.tool == Tool::TimeRange)
+                    .then(|| family::visible(&self.ops, change.range));
                 self.emit_group_edit(change.edit, cx);
                 // Mit dem Werkzeug Zeitbereich liegt er auf dem Eingefügten, sonst sind die
                 // neuen Clips gewählt.

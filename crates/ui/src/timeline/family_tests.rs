@@ -317,8 +317,7 @@ fn a_folded_main_track_shows_one_line_per_hidden_lane() {
     third.id = TrackId(9);
     third.color = Rgb(9, 9, 9);
     hidden.push(third);
-    let mut viewport = Viewport::default();
-    viewport.set_width_px(1000.0);
+    let viewport = Viewport::new(1000.0, 0.05);
     let marks = layer_marks(&hidden, VOCAL, &viewport, 100.0, 80.0);
     // Zwei Lagen mit je zwei Clips.
     assert_eq!(marks.len(), 4);

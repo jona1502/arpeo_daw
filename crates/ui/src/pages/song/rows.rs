@@ -93,6 +93,10 @@ impl SongPage {
         } else {
             song_length(&self.project)
         };
+        let hidden: Vec<_> = (self.project.tracks.iter())
+            .filter(|t| self.lanes_shown.hides(t))
+            .cloned()
+            .collect();
         let inline = inline_lanes(&self.project, &self.lanes_shown);
         let snapshot = Arc::new(ordered_project(&self.project, &self.lanes_shown));
         let master = self.master_height();
@@ -100,6 +104,7 @@ impl SongPage {
             timeline.set_inline_lanes(inline);
             timeline.set_master_lane_h(master, cx);
             timeline.set_song_floor(floor);
+            timeline.set_folded(hidden);
             timeline.set_project(snapshot, cx);
         });
     }

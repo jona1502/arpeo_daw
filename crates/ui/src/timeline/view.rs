@@ -45,7 +45,7 @@ use gpui::{
 };
 use rustdaw_model::{
     AssetId, AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup,
-    TakeGroupId, TakeId, Tick, TrackId,
+    TakeGroupId, TakeId, Tick, Track, TrackId,
 };
 use rustdaw_protocol::Event;
 
@@ -74,6 +74,7 @@ use super::edit::{
 use super::editmode::{EditMode, is_content_slip};
 use super::eraser::Eraser;
 use super::fade::FadeEdge;
+use super::family;
 use super::fit::{fit_all, fit_selection};
 use super::follow::Follow;
 use super::geometry::{
@@ -453,6 +454,10 @@ pub struct TimelineView {
     full: Arc<Project>,
     /// Mindestlänge des Lieds, siehe [`TimelineView::set_song_floor`].
     song_floor: Tick,
+    /// Die eingeklappten Unterspuren: ohne Zeile, aber die Werkzeuge nehmen sie mit.
+    hidden: Vec<Track>,
+    /// Worauf die Werkzeuge rechnen, siehe [`family::edit_project`].
+    ops: Arc<Project>,
     /// Die Kurven in Spurzeilen (ADR 0086).
     inline: std::collections::HashMap<TrackId, AutoLane>,
     viewport: Viewport,
@@ -669,6 +674,8 @@ impl TimelineView {
         Self {
             full: project.clone(),
             song_floor: Tick::ZERO,
+            hidden: Vec::new(),
+            ops: family::edit_project(&project, &[]),
             inline: Default::default(),
             project,
             viewport: Viewport::new(0.0, DEFAULT_PX_PER_TICK),
@@ -836,6 +843,41 @@ impl TimelineView {
         self.song_floor = floor;
     }
 
+    /// Die eingeklappten Unterspuren des Projekts (ADR 0096). Gilt ab dem nächsten
+    /// [`TimelineView::set_project`].
+    pub fn set_folded(&mut self, hidden: Vec<Track>) {
+        self.hidden = hidden;
+    }
+
+    /// Alle Familien samt verdeckter Unterspuren, für Ziele beim Verschieben und Einfügen.
+    fn families(&self) -> Project {
+        family::family_project(&self.full, &self.hidden)
+    }
+
+    /// Die Striche der verdeckten Unterspuren in den Zeilen ihrer Hauptspuren.
+    fn layer_marks(&self) -> Vec<(Rect, Rgb)> {
+        if self.hidden.is_empty() {
+            return Vec::new();
+        }
+        let header = self.header_h();
+        let rows = self.project.tracks.iter().enumerate();
+        rows.flat_map(|(index, track)| {
+            let top = header + row_top(index, &*self.rows, self.scroll_y);
+            let height = (&*self.rows).height(index);
+            family::layer_marks(&self.hidden, track.id, &self.viewport, top, height)
+        })
+        .collect()
+    }
+
+    /// Die Flächen der Striche, für Tests.
+    #[cfg(test)]
+    pub(crate) fn layer_mark_rects(&self) -> Vec<Rect> {
+        self.layer_marks()
+            .into_iter()
+            .map(|(rect, _)| rect)
+            .collect()
+    }
+
     /// Länge des Lieds: bis hinter den letzten Clip, mindestens der Wert von
     /// [`TimelineView::set_song_floor`].
     pub fn song_len(&self) -> Tick {
@@ -873,6 +915,7 @@ impl TimelineView {
             self.time_range = None;
         }
         self.retain_chord_selection(&project);
+        self.ops = family::edit_project(&project, &self.hidden);
         self.project = project;
         self.full = full;
         // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
@@ -1321,12 +1364,13 @@ impl TimelineView {
     /// Überblendungen nach sich, gehen sie im selben Schritt mit.
     fn emit_edit(&mut self, edit: ReplaceClipEdit, cx: &mut Context<Self>) {
         if self.auto_crossfade && triggers(edit.kind) {
-            let group = with_autofade(&self.project, edit.clone());
+            let group = with_autofade(&self.ops, edit.clone());
             if group.edits.len() > 1 {
                 self.send_group_edit(group, cx);
                 return;
             }
         }
+        edit.apply_project(Arc::make_mut(&mut self.ops));
         edit.apply_project(Arc::make_mut(&mut self.project));
         cx.emit(TimelineEvent::Edit(Box::new(edit)));
     }
@@ -1349,7 +1393,7 @@ impl TimelineView {
     /// Wie [`Self::emit_edit`] für mehrere Clips.
     fn emit_group_edit(&mut self, mut edit: GroupClipEdit, cx: &mut Context<Self>) {
         if self.auto_crossfade {
-            edit = with_autofade_group(&self.project, edit);
+            edit = with_autofade_group(&self.ops, edit);
         }
         self.send_group_edit(edit, cx);
     }
@@ -1359,6 +1403,7 @@ impl TimelineView {
         let project = Arc::make_mut(&mut self.project);
         edit.reserve_ids(project);
         edit.apply_project(project);
+        edit.apply_project(Arc::make_mut(&mut self.ops));
         cx.emit(TimelineEvent::GroupEdit(Box::new(edit)));
     }
 
@@ -1610,7 +1655,7 @@ impl TimelineView {
             [one] => self.delete_clip(*one, cx),
             many => {
                 let edit = if self.edit_mode.ripples() {
-                    shuffle_delete_edit(&self.project, many)
+                    shuffle_delete_edit(&self.ops, many)
                 } else {
                     group_delete_edit(&self.project, many)
                 };
@@ -1631,7 +1676,7 @@ impl TimelineView {
             return;
         }
         if self.edit_mode.ripples() {
-            let Some(edit) = shuffle_delete_edit(&self.project, &[clip]) else {
+            let Some(edit) = shuffle_delete_edit(&self.ops, &[clip]) else {
                 return;
             };
             self.emit_group_edit(edit, cx);
@@ -1687,7 +1732,7 @@ impl TimelineView {
         }
         let new_id = Arc::make_mut(&mut self.project).next_clip_id();
         let target = if self.edit_mode.ripples() {
-            let Some(edit) = shuffle_duplicate_edit(&self.project, id, new_id) else {
+            let Some(edit) = shuffle_duplicate_edit(&self.ops, id, new_id) else {
                 return;
             };
             let target = placement_of(&self.project, id).map(|p| p.track);
@@ -2235,8 +2280,8 @@ impl TimelineView {
             let Some(primary) = spot_preview(&self.project, clip, start) else {
                 return;
             };
-            let previews = shuffle_move_previews(&self.project, primary);
-            if let Some(edit) = shuffle_edit(&self.project, &previews, false, || clip) {
+            let previews = shuffle_move_previews(&self.ops, primary);
+            if let Some(edit) = shuffle_edit(&self.ops, &previews, false, || clip) {
                 self.emit_group_edit(edit, cx);
             }
         } else if let Some(edit) = spot_edit(&self.project, clip, start) {
@@ -2493,6 +2538,7 @@ impl Render for TimelineView {
             marquee: self.marquee_rect(),
             time_range: self.range_rects(),
             time_range_ghost: self.range_ghost_rects(),
+            layer_marks: self.layer_marks(),
             erasing: self.erasing(),
             cut: self.cut,
             hover: self.hover_clip,

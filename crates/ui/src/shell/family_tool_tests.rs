@@ -1,7 +1,10 @@
 //! Werkzeuge der Zeitleiste bei Familien aus Haupt- und Unterspuren (ADR 0096), mit echter Maus
 //! und echten Tasten: eingeklappt gehören die Lagen zur Hauptspur, ausgeklappt nicht.
 
-use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{
+    Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
+    size,
+};
 use rustdaw_model::{
     AssetId, Clip, ClipContent, ClipId, Fades, Project, Rgb, Tick, Track, TrackId, TrackKind,
 };
@@ -9,8 +12,9 @@ use rustdaw_model::{
 use super::*;
 use crate::layout_tests::bounds;
 use crate::mock::{MockEngine, demo_rows};
-use crate::timeline::arrange::{ArrangeRequest, MoveMode};
+use crate::timeline::arrange::ArrangeRequest;
 use crate::timeline::view::TimelineEvent;
+use rustdaw_model::MoveMode;
 
 const VOCAL: TrackId = TrackId(0);
 const TWO: TrackId = TrackId(1);
