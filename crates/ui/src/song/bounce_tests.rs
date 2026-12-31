@@ -12,6 +12,10 @@ use crate::song::import::{AssetInfo, AssetTable};
 fn audio(id: u32, start: u64, length: u64, offset: u64) -> Clip {
     Clip {
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
         id: ClipId(id),
         start: Tick(start),
         length: Tick(length),
@@ -20,6 +24,9 @@ fn audio(id: u32, start: u64, length: u64, offset: u64) -> Clip {
         color: None,
         content: ClipContent::Audio {
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
             asset: AssetId(0),
             gain_db: -3.0,
             fades: Fades::NONE,
@@ -75,7 +82,8 @@ fn set_fades(clip: &mut Clip, fade_in: u64, fade_out: u64) {
         *fades = Fades {
             fade_in: Tick(fade_in),
             fade_out: Tick(fade_out),
-            curve: FadeCurve::EqualPower,
+            curve_in: FadeCurve::EqualPower,
+            curve_out: FadeCurve::EqualPower,
         };
     }
 }
@@ -231,6 +239,9 @@ fn the_rendered_clip_replaces_the_parts_in_one_step() {
         new.content,
         ClipContent::Audio {
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
             asset: AssetId(9),
             gain_db: 0.0,
             fades: Fades::NONE,
@@ -340,4 +351,39 @@ fn the_new_track_takes_over_the_mixer_and_mutes_the_source() {
 
     edit.revert_project(&mut p);
     assert_eq!(p.tracks, before.tracks);
+}
+
+#[test]
+fn clip_fields_decide_whether_parts_merge() {
+    let mut p = project(
+        TrackKind::Audio,
+        vec![audio(1, 0, 1_000, 0), audio(2, 1_000, 1_000, 1_000)],
+    );
+    let ids = [ClipId(1), ClipId(2)];
+    let plan = |p: &Project| plan_join(p, &assets(), &ids);
+    assert!(matches!(plan(&p), Ok(JoinPlan::Merge(_))));
+    p.tracks[0].clips[1].muted = true;
+    assert!(matches!(plan(&p), Ok(JoinPlan::Render(_))));
+    p.tracks[0].clips[0].muted = true;
+    assert!(matches!(plan(&p), Ok(JoinPlan::Merge(_))));
+    p.tracks[0].clips[0].loop_len = Some(Tick(500));
+    assert!(matches!(plan(&p), Ok(JoinPlan::Render(_))));
+}
+
+#[test]
+fn muted_midi_clips_stay_silent_and_loops_are_rolled_out() {
+    let mut looped = midi(1, 0, 1_000, &[(0, 100, 60)]);
+    looped.loop_len = Some(Tick(500));
+    let mut muted = midi(2, 1_000, 1_000, &[(0, 100, 62)]);
+    muted.muted = true;
+    let p = project(TrackKind::Midi, vec![looped, muted]);
+    let plan = plan_join(&p, &assets(), &[ClipId(1), ClipId(2)]).expect("Plan");
+    let after = merged(&p, plan);
+    let clip = &after.tracks[0].clips[0];
+    assert!(!clip.muted && clip.loop_len.is_none());
+    let ClipContent::Midi { notes } = &clip.content else {
+        panic!("MIDI");
+    };
+    let starts: Vec<_> = notes.iter().map(|n| (n.start.0, n.pitch)).collect();
+    assert_eq!(starts, [(0, 60), (500, 60)]);
 }

@@ -11,6 +11,10 @@ use rustdaw_model::{
 fn clip(n: u32, start: u64, length: u64, content: ClipContent) -> Clip {
     Clip {
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
         id: ClipId(n),
         start: Tick(start),
         length: Tick(length),
@@ -28,6 +32,9 @@ fn audio(n: u32, start: u64, length: u64) -> Clip {
         length,
         ClipContent::Audio {
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
             asset: AssetId(7),
             gain_db: -3.0,
             fades: Fades::NONE,

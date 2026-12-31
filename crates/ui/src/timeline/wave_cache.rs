@@ -175,7 +175,14 @@ mod tests {
                 asset: AssetId(1),
                 gain_db: 0.0,
                 fades: Default::default(),
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 
@@ -224,6 +231,9 @@ mod tests {
             asset: AssetId(2),
             gain_db: 0.0,
             fades: Default::default(),
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         };
         assert_ne!(base, key(&other), "Datei");
         let moved = |rect| WaveKey::new(&c, rect, (5.0, 6.0), 1000.0, -5, 1.0);

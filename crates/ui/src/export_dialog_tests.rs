@@ -19,6 +19,10 @@ fn project() -> Arc<Project> {
         color: None,
         content: ClipContent::Midi { notes: Vec::new() },
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     });
     p.tracks.push(track);
     Arc::new(p)

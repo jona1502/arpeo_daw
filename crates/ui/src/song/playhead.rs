@@ -1017,7 +1017,14 @@ mod tests {
                     asset: AssetId(clip_id.0),
                     gain_db: 0.0,
                     fades: rustdaw_model::Fades::NONE,
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 },
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
             p.tracks.push(track);
         }

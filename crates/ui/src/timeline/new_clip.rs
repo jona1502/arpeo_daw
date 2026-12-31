@@ -66,6 +66,10 @@ pub fn create_clip_edit(
                 name: t.name.clone(),
                 color: None,
                 content: ClipContent::Midi { notes: Vec::new() },
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             },
         }),
         also: None,
@@ -96,6 +100,10 @@ mod tests {
             name: format!("C{id}"),
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 
@@ -206,6 +214,9 @@ mod tests {
             asset: rustdaw_model::AssetId(1),
             gain_db: 0.0,
             fades: rustdaw_model::Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         };
         p.tracks[1].clips.push(audio);
         assert!(!is_midi_clip(&p, TrackId(2), ClipId(20)));

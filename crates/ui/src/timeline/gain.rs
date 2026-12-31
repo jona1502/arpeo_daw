@@ -17,7 +17,7 @@
 
 use rustdaw_model::{Clip, ClipContent, ClipId, Project};
 
-use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
+use super::edit::{ClipEditKind, ReplaceClipEdit, placement_of};
 use super::geometry::Rect;
 use super::group::GroupClipEdit;
 
@@ -219,31 +219,15 @@ pub fn scale_range(range: (f32, f32), linear: f32) -> ((f32, f32), bool) {
 /// Edit, der `clip` auf `db` setzt. `None` bei MIDI, unbekanntem Clip oder gleichem Wert.
 pub fn gain_edit(project: &Project, clip: ClipId, db: f32) -> Option<ReplaceClipEdit> {
     let before = placement_of(project, clip)?;
-    let ClipContent::Audio {
-        asset,
-        gain_db,
-        fades,
-        warp,
-    } = before.clip.content
-    else {
+    let db = clamp_gain_db(db);
+    let mut after = before.clone();
+    let ClipContent::Audio { gain_db, .. } = &mut after.clip.content else {
         return None;
     };
-    let db = clamp_gain_db(db);
-    if db == gain_db {
+    if db == *gain_db {
         return None;
     }
-    let after = ClipPlacement {
-        clip: Clip {
-            content: ClipContent::Audio {
-                warp,
-                asset,
-                gain_db: db,
-                fades,
-            },
-            ..before.clip.clone()
-        },
-        ..before.clone()
-    };
+    *gain_db = db;
     Some(ReplaceClipEdit {
         kind: ClipEditKind::Gain,
         before: Some(before),
@@ -335,7 +319,14 @@ mod tests {
                 asset: AssetId(1),
                 gain_db,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 

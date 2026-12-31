@@ -87,6 +87,10 @@ mod tests {
                     velocity: 100,
                 }],
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         p.tracks.push(track);
         p
@@ -127,6 +131,10 @@ mod tests {
             name: "C".into(),
             color: None,
             content: ClipContent::Midi { notes },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 
@@ -218,6 +226,9 @@ mod tests {
             asset: rustdaw_model::AssetId(1),
             gain_db: 0.0,
             fades: rustdaw_model::Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         };
         p.tracks[1].clips.push(audio);
         assert!(ghost_notes(&p, TrackId(0), ClipId(7)).is_empty());

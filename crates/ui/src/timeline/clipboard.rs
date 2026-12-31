@@ -278,6 +278,10 @@ mod tests {
                     velocity: 90,
                 }],
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 
@@ -292,6 +296,9 @@ mod tests {
                     fade_out: Tick(30),
                     ..Fades::NONE
                 },
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
             ..midi(n, start)
         }

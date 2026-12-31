@@ -34,7 +34,14 @@ fn clip(id: u32, asset: u32, start_bar: u64, bars: u64) -> Clip {
             gain_db: 0.0,
             fades: Default::default(),
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 

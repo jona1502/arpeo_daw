@@ -336,6 +336,10 @@ mod tests {
             name: String::new(),
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         assert_eq!(mix_changes(&old, &new), None, "Klang geändert");
     }
@@ -354,6 +358,10 @@ mod tests {
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
             comp_of: None,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         let mut new = old.clone();
         let group = new.next_take_group_id();
@@ -454,8 +462,15 @@ mod tests {
                 gain_db: 0.0,
                 fades: rustdaw_model::Fades::default(),
                 warp: None,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
             comp_of: None,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         let mut new = old.clone();
         if let ClipContent::Audio { warp, .. } = &mut new.tracks[0].clips[0].content {
@@ -501,6 +516,10 @@ mod tests {
             name: "c".into(),
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         let mut added = old.clone();
         added

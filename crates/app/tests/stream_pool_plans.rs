@@ -65,7 +65,14 @@ fn project(n: usize) -> Project {
                 asset: AssetId(1),
                 gain_db: -30.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
     }
     p

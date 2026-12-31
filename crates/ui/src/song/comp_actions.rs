@@ -106,8 +106,15 @@ pub fn take_to_track(
             gain_db: found.gain_db,
             fades,
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }];
     Some(CompEdit {
         kind: CompKind::TakeToTrack,

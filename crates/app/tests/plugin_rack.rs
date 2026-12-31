@@ -110,6 +110,10 @@ fn project(slots: Vec<Slot>) -> Project {
         offset: Tick::ZERO,
         color: None,
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     });
     p.tracks.push(t);
     p

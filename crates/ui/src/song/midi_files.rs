@@ -440,6 +440,10 @@ pub fn plan_midi_import(
                     name: part.name,
                     color: None,
                     content: ClipContent::Midi { notes: part.notes },
+                    muted: false,
+                    loop_len: None,
+                    loop_phase: Tick::ZERO,
+                    lanes: Vec::new(),
                 },
             });
         }

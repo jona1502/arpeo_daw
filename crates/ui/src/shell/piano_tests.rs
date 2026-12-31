@@ -30,6 +30,10 @@ fn clip(id: u32, start: u64, length: u64, notes: Vec<Note>) -> Clip {
         name: "C".into(),
         color: None,
         content: ClipContent::Midi { notes },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 

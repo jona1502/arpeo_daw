@@ -160,6 +160,10 @@ mod tests {
             name: "Clip".to_string(),
             color: None,
             content,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         project.tracks.push(track);
         project
@@ -209,6 +213,9 @@ mod tests {
             asset: AssetId(1),
             gain_db: 0.0,
             fades: rustdaw_model::Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         });
         let before = p.clone();
         edit(1, 7).apply_project(&mut p);

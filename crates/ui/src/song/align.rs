@@ -5,7 +5,7 @@
 //! Taktlinie liegen. Rechnung siehe
 //! [0048-takt-ausrichtung.md](../../../../docs/decisions/0048-takt-ausrichtung.md).
 
-use rustdaw_model::{Clip, ClipContent, ClipId, PPQ, Project, TempoMap, Tick, TimeSig};
+use rustdaw_model::{ClipContent, ClipId, PPQ, Project, TempoMap, Tick, TimeSig};
 
 use crate::history::{Commands, Edit, SetTempoEdit};
 use crate::song::import::AssetInfo;
@@ -202,13 +202,7 @@ pub fn align_edit(
     let new_start_s = map.tick_to_seconds(new_start);
     let end = map.seconds_to_tick(new_start_s + (content_end - from));
     let length = Tick(end.0.saturating_sub(new_start.0).max(1));
-    let new = Clip {
-        start: new_start,
-        offset: seconds_to_offset(asset, from),
-        length,
-        ..old.clone()
-    }
-    .clamp_fades();
+    let new = old.with_span(new_start, length, seconds_to_offset(asset, from));
     if new == *old {
         return None;
     }
@@ -270,7 +264,7 @@ impl Edit for TempoAlignEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustdaw_model::{AssetId, Fades, Rgb, Track, TrackId, TrackKind};
+    use rustdaw_model::{AssetId, Clip, Fades, Rgb, Track, TrackId, TrackKind};
     use rustdaw_protocol::Command;
     use std::path::PathBuf;
 
@@ -303,7 +297,14 @@ mod tests {
                 asset: AssetId(1),
                 gain_db: 0.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }];
         p.tracks = vec![t];
         p

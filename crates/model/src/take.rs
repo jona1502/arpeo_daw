@@ -252,7 +252,8 @@ impl TakeGroup {
             let fades = Fades {
                 fade_in: segment.fade_in,
                 fade_out: segment.fade_out,
-                curve: FadeCurve::EqualPower,
+                curve_in: FadeCurve::EqualPower,
+                curve_out: FadeCurve::EqualPower,
             };
             clips.push(Clip {
                 id: new_clip_id(),
@@ -268,8 +269,15 @@ impl TakeGroup {
                     asset: take.asset,
                     gain_db: take.gain_db,
                     fades: fades.clamped(length),
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 },
                 comp_of: Some(self.id),
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
         }
         clips

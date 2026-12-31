@@ -136,8 +136,15 @@ fn named_clip(p: &mut Project, name: &str) -> Clip {
             gain_db: 0.0,
             fades: Fades::NONE,
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 

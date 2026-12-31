@@ -45,7 +45,8 @@ fn set_fades(p: &mut Project, clip: usize, fade_in: u64, fade_out: u64) {
     *fades = Fades {
         fade_in: Tick(fade_in),
         fade_out: Tick(fade_out),
-        curve: FadeCurve::EqualPower,
+        curve_in: FadeCurve::EqualPower,
+        curve_out: FadeCurve::EqualPower,
     };
 }
 

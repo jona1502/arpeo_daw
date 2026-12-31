@@ -14,6 +14,7 @@ use rustdaw_model::{
 };
 
 use crate::history::{Commands, Edit};
+use crate::song::clip_notes::sounding_notes;
 use crate::song::wiring::is_placeholder;
 
 /// So kurz vor dem Start der Position darf eine im Vorzähler losgelassene Note noch gespielt
@@ -335,7 +336,8 @@ fn merge(
     loop {
         let before = under.len();
         for (i, c) in clips.iter().enumerate() {
-            let midi = matches!(c.content, ClipContent::Midi { .. });
+            // Ein stummer Clip bleibt, wie er ist, sonst wäre die Aufnahme stumm.
+            let midi = matches!(c.content, ClipContent::Midi { .. }) && !c.muted;
             if midi && c.start.0 < end && start < c.end().0 && under.insert(i) {
                 start = start.min(c.start.0);
                 end = end.max(c.end().0);
@@ -367,6 +369,10 @@ fn merge(
         Some(i) => clips[i].clone(),
         None => Clip {
             comp_of: None,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
             // Vorläufig, je Spur verschieden, siehe `MidiTakeEdit::new`.
             id: ClipId(u32::MAX - u32::try_from(index).unwrap_or(0)),
             start: Tick(start),
@@ -380,6 +386,15 @@ fn merge(
     added.start = Tick(start);
     added.length = Tick(end - start);
     added.content = ClipContent::Midi { notes: all };
+    // Schleifen sind ausgerollt, siehe `carried`.
+    added.loop_len = None;
+    added.loop_phase = Tick::ZERO;
+    if let Some(i) = base {
+        let shift = clips[i].start.0.saturating_sub(start);
+        for point in added.lanes.iter_mut().flat_map(|l| &mut l.points) {
+            point.tick = Tick(point.tick.0.saturating_add(shift));
+        }
+    }
     TrackChange {
         track,
         removed: under.iter().map(|&i| (i, clips[i].clone())).collect(),
@@ -395,6 +410,15 @@ fn carried(clip: &Clip, start: u64, end: u64) -> Vec<Note> {
         return Vec::new();
     };
     let shift = clip.start.0.saturating_sub(start);
+    if clip.loop_len.is_some() {
+        return sounding_notes(clip)
+            .into_iter()
+            .map(|n| Note {
+                start: Tick(n.start.0.saturating_add(shift)),
+                ..n
+            })
+            .collect();
+    }
     let grows = clip.end().0 < end;
     notes
         .iter()

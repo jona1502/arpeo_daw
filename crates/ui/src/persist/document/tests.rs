@@ -47,7 +47,14 @@ fn project(assets: &mut AssetTable) -> (Project, TrackId) {
             gain_db: 0.0,
             fades: Fades::NONE,
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     });
     p.tracks.push(t);
     p.master_inserts[1] = eq();

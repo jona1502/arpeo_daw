@@ -955,6 +955,10 @@ mod tests {
             content: ClipContent::Midi {
                 notes: notes.clone(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         project.tracks.push(track);
         let edit = NotesEdit {

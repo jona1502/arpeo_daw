@@ -208,7 +208,14 @@ mod tests {
                 asset: AssetId(7),
                 gain_db: -3.0,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 
@@ -432,6 +439,9 @@ mod tests {
             asset: AssetId(7),
             gain_db: 0.0,
             fades: rustdaw_model::Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         };
         assert!(!at(&p, 11).contains(&ClipMenuItem::ResetGain), "0 dB");
         assert_eq!(ClipMenuItem::ResetGain.label(), "Clip Gain zurücksetzen");
