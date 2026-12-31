@@ -18,9 +18,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 #[cfg(feature = "audio")]
 use rustdaw_engine::enable_ftz_daz;
 use rustdaw_engine::{
-    AnalysisTap, Command as EngineCommand, CommandSender, Engine, InsertKind, InsertTarget,
-    LatencyReader, LiveNote, LiveNoteInput, MasterTap, MeterReader, MeterReading, MonitorControl,
-    MonitorInput, Motion, PitchReading, PositionReader, ReductionReader, SongPosition, demo_engine,
+    AnalysisTap, BandReadings, Command as EngineCommand, CommandSender, Engine, InsertKind,
+    InsertTarget, LatencyReader, LiveNote, LiveNoteInput, MasterTap, MeterReader, MeterReading,
+    MonitorControl, MonitorInput, Motion, PitchReading, PositionReader, ReductionReader,
+    SongPosition, demo_engine,
 };
 use rustdaw_model::{ParamId, TrackId};
 use rustdaw_protocol::{Command, Event, Level, MeterTarget};
@@ -1713,6 +1714,12 @@ impl BridgeCore {
             .map_or(0.0, |target| self.reductions.read(target, slot))
     }
 
+    /// Pegel und Änderung je Band des Effekts im Platz `slot` der Spur (`None` ist der Master),
+    /// `None` ohne Kette, im Bypass, bei gestoppter Wiedergabe und ohne Bänder (ADR 0067).
+    pub fn insert_bands(&self, track: Option<TrackId>, slot: usize) -> Option<BandReadings> {
+        self.reductions.read_bands(self.insert_target(track)?, slot)
+    }
+
     /// Was die Tonhöhen Korrektur im Platz `slot` der Spur (`None` ist der Master) gerade hört
     /// (ADR 0070).
     pub fn insert_pitch(&self, track: Option<TrackId>, slot: usize) -> Option<PitchReading> {
@@ -2504,6 +2511,20 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
             InsertOwner::Master => None,
         };
         self.core.borrow().insert_reduction(track, slot)
+    }
+
+    fn insert_bands(
+        &self,
+        (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
+    ) -> Option<rustdaw_ui::link::BandLevels> {
+        let readings = self.core.borrow().insert_bands(owner.track(), slot)?;
+        Some(rustdaw_ui::link::BandLevels {
+            len: readings.len,
+            bands: readings.bands.map(|b| rustdaw_ui::link::BandLevel {
+                change_db: b.change_db,
+                level_db: b.level_db,
+            }),
+        })
     }
 
     fn insert_pitch(
