@@ -66,6 +66,7 @@ use super::canvas::{LaneTip, TimelineInput, timeline_canvas};
 use super::chordlane::header_height;
 use super::chordtrack::{ChordDrag, Draft, Hit as ChordHit};
 use super::clipboard::Clipboard;
+use super::fade::FadeEdge;
 use super::edit::{
     DragState, GrabZone, Pointer, ReplaceClipEdit, clip_zone_in, delete_edit, duplicate_edit,
     placement_of, recolor_edit, rename_edit, snap_at,
@@ -121,6 +122,7 @@ mod chordedit;
 mod chordlane;
 mod clipboard;
 mod fade;
+mod fadecurve;
 #[cfg(test)]
 mod fadecurve_tests;
 mod gain;
@@ -373,6 +375,8 @@ enum MenuTarget {
         playhead: Tick,
         split: Tick,
     },
+    /// Wahl der Form einer Blende.
+    FadeCurve { clip: ClipId, edge: FadeEdge },
 }
 
 /// Das offene Kontextmenü, Position in Fensterkoordinaten (der Klickpunkt).
@@ -1939,7 +1943,7 @@ impl TimelineView {
                     self.emit_primary(cx);
                 }
                 let tick = self.viewport.x_to_tick(f64::from(x));
-                Some(MenuTarget::Clip {
+                let clip_menu = MenuTarget::Clip {
                     track,
                     clip,
                     playhead: self.playhead,
@@ -1949,7 +1953,8 @@ impl TimelineView {
                         self.edit_mode.free(event.modifiers.alt),
                         tick,
                     ),
-                })
+                };
+                Some(self.fade_menu_at(clip, x, y).unwrap_or(clip_menu))
             }
             Hit::Header => match self.header_hit(x, y) {
                 HeaderHit::Section { id, .. } => Some(MenuTarget::Section(id)),
@@ -2155,7 +2160,7 @@ impl TimelineView {
                     playhead,
                     split,
                 },
-            ..
+            at,
         }) = self.menu.take()
         else {
             return;
@@ -2200,6 +2205,8 @@ impl TimelineView {
                 cx.emit(TimelineEvent::NormalizeClips { clips });
             }
             ClipMenuItem::Crossfade => self.crossfade_clip(clip, cx),
+            ClipMenuItem::FadeInCurve => self.open_fade_menu(at, clip, FadeEdge::In),
+            ClipMenuItem::FadeOutCurve => self.open_fade_menu(at, clip, FadeEdge::Out),
             ClipMenuItem::ToggleTransients => self.toggle_transients(cx),
             ClipMenuItem::SplitAtTransients => {
                 let clips = self.targets_of(clip);
@@ -2538,6 +2545,9 @@ impl Render for TimelineView {
                     root.child(self.render_section_lane_menu(menu.at, tick, cx))
                 }
                 MenuTarget::Marker(_) => root.child(self.render_marker_menu(menu.at, cx)),
+                MenuTarget::FadeCurve { clip, edge } => {
+                    root.child(self.render_fade_menu(menu.at, clip, edge, cx))
+                }
                 MenuTarget::Clip {
                     clip,
                     playhead,

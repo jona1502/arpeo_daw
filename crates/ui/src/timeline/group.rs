@@ -99,6 +99,7 @@ impl Edit for GroupClipEdit {
             ClipEditKind::Quantize => "quantisieren",
             ClipEditKind::Align => "auf Takt ausrichten",
             ClipEditKind::Paste => "einfügen",
+            ClipEditKind::Fade => "Blende ändern",
             _ => "verschieben",
         };
         // Im Modus Shuffle zählen nur die bearbeiteten Clips, nicht die nachrückenden, und

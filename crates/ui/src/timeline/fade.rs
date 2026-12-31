@@ -32,15 +32,35 @@ pub enum FadeEdge {
     Out,
 }
 
-/// Gain der Kurve bei `x` (0 bis 1 entlang der Einblendung). Wie in der Engine
-/// (`RegionFade::gain`), damit Zeichnung und Klang übereinstimmen.
+/// Gain der Kurve bei `x` (0 bis 1 entlang der Einblendung), nach der Referenz des Modells.
+/// Die Engine klingt genauso, damit Zeichnung und Klang übereinstimmen.
 pub fn curve_gain(curve: FadeCurve, x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
+    curve.gain(x)
+}
+
+/// Die Formen in der Reihenfolge, in der sie zur Wahl stehen.
+pub const CURVES: [FadeCurve; 4] = [
+    FadeCurve::Linear,
+    FadeCurve::EqualPower,
+    FadeCurve::Exponential,
+    FadeCurve::SCurve,
+];
+
+/// Name einer Form in der Oberfläche.
+pub fn curve_label(curve: FadeCurve) -> &'static str {
     match curve {
-        FadeCurve::Linear => x,
-        FadeCurve::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
-        // Die Engine kennt sie noch nicht (ADR 0080), gezeichnet wird die Form des Modells.
-        FadeCurve::Exponential | FadeCurve::SCurve => curve.gain(x),
+        FadeCurve::Linear => "Linear",
+        FadeCurve::EqualPower => "Gleiche Leistung",
+        FadeCurve::Exponential => "Exponentiell",
+        FadeCurve::SCurve => "S Kurve",
+    }
+}
+
+/// Länge der Blende auf der Seite `edge`.
+fn fade_len(fades: Fades, edge: FadeEdge) -> Tick {
+    match edge {
+        FadeEdge::In => fades.fade_in,
+        FadeEdge::Out => fades.fade_out,
     }
 }
 
@@ -75,6 +95,66 @@ pub fn hit_handle(rect: Rect, fades: Fades, px_per_tick: f64, x: f32, y: f32) ->
         .filter(|&(_, d)| d <= HANDLE_SIZE / 2.0)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(edge, _)| edge)
+}
+
+/// Spielraum unter der Kurve, in dem ein Rechtsklick noch der Blende gilt.
+const CURVE_SLOP: f32 = 6.0;
+
+/// Welche Blende ein Rechtsklick bei `(x, y)` meint: ihr Griff oder die Fläche über ihrer Kurve.
+/// `None` daneben und bei einer Seite ohne Blende.
+pub fn hit_fade(rect: Rect, fades: Fades, px_per_tick: f64, x: f32, y: f32) -> Option<FadeEdge> {
+    if let Some(edge) = hit_handle(rect, fades, px_per_tick, x, y)
+        && fade_len(fades, edge) > Tick::ZERO
+    {
+        return Some(edge);
+    }
+    if y < rect.y || y >= rect.y + rect.h {
+        return None;
+    }
+    [FadeEdge::In, FadeEdge::Out].into_iter().find(|&edge| {
+        let w = ((fade_len(fades, edge).0 as f64 * px_per_tick) as f32).clamp(0.0, rect.w);
+        let x0 = match edge {
+            FadeEdge::In => rect.x,
+            FadeEdge::Out => rect.x + rect.w - w,
+        };
+        if w < 1.0 || x < x0 || x > x0 + w {
+            return false;
+        }
+        let u = (x - x0) / w;
+        let gain = match edge {
+            FadeEdge::In => curve_gain(fades.curve_in, u),
+            FadeEdge::Out => curve_gain(fades.curve_out, 1.0 - u),
+        };
+        y <= rect.y + (1.0 - gain) * rect.h + CURVE_SLOP
+    })
+}
+
+/// Edit, der die Seite `edge` aller Clips aus `clips`, die dort eine Blende haben, auf die Form
+/// `curve` setzt, als ein Undo Schritt. `None`, wenn sich nichts ändert.
+pub fn curve_edit(
+    project: &Project,
+    clips: &[ClipId],
+    edge: FadeEdge,
+    curve: FadeCurve,
+) -> Option<GroupClipEdit> {
+    let edits: Vec<ReplaceClipEdit> = clips
+        .iter()
+        .filter_map(|&id| {
+            let mut fades = placement_of(project, id)?.clip.fades()?;
+            if fade_len(fades, edge) == Tick::ZERO {
+                return None;
+            }
+            match edge {
+                FadeEdge::In => fades.curve_in = curve,
+                FadeEdge::Out => fades.curve_out = curve,
+            }
+            fades_edit(project, id, fades)
+        })
+        .collect();
+    (!edits.is_empty()).then_some(GroupClipEdit {
+        kind: ClipEditKind::Fade,
+        edits,
+    })
 }
 
 /// Der Partner für eine Überblendung mit `clip`: der Audio Clip derselben Spur, der am längsten

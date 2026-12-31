@@ -77,7 +77,7 @@ fn a_right_click_on_a_fade_offers_the_shapes_and_writes_one_step(cx: &mut TestAp
         (FadeCurve::SCurve, FadeCurve::Linear)
     );
     assert_eq!(events.borrow().len(), 1);
-    let mut after = view.read_with(cx, |view, _| view.project().clone());
+    let mut after = view.read_with(cx, |view, _| Project::clone(view.project()));
     events.borrow()[0].revert_project(&mut after);
     assert_eq!(after.tracks, before.tracks);
 }
