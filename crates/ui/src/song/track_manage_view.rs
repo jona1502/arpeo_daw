@@ -11,6 +11,7 @@ use gpui::{
 use rustdaw_model::{Track, TrackId};
 
 use crate::design::{CHIP_RADIUS, FONT_CHIP, FONT_TRACK, TRACK_NAME_GAP, TRACK_SWATCH};
+use crate::mixer::layer_strip::layer_name;
 use crate::pages::song::SongPage;
 use crate::palette::OpenCommandPalette;
 use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
@@ -206,7 +207,12 @@ pub fn name(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>) ->
             .debug_selector(move || format!("track-name-{}", id.0))
             .truncate()
             .cursor_grab()
-            .child(track.name.clone())
+            .child(if track.parent.is_some() {
+                let selector = format!("track-name-number-{}", id.0);
+                layer_name(&track.name, selector).into_any_element()
+            } else {
+                track.name.clone().into_any_element()
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |page, event: &gpui::MouseDownEvent, _, cx| {

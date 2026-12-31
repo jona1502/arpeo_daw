@@ -27,7 +27,9 @@ use crate::design::{
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::history::TrackFlag;
 use crate::midi_learn::ControlTarget;
-use crate::mixer::layer_strip::{DOCK_LAYER_W, family_bar, family_color, fold_mark};
+use crate::mixer::layer_strip::{
+    DOCK_LAYER_W, family_bar, family_color, fold_mark, layer_name, over_line,
+};
 use crate::mixer::layout::{
     FADER_H, SLOT_H, STRIP_W, fader_pixel, slot_rows_of, strip_opacity, thumb_top,
 };
@@ -906,9 +908,14 @@ impl MixerView {
             _ => {
                 let full = SharedString::from(strip_title(StripKind::Track, Some(track)));
                 let theme = self.theme;
+                let shown = if track.parent.is_some() {
+                    layer_name(&full, format!("name-number-{}", id.0)).into_any_element()
+                } else {
+                    full.clone().into_any_element()
+                };
                 base.id(format!("mixer-name-{}", id.0))
                     .truncate()
-                    .child(full.clone())
+                    .child(shown)
                     .hint(move || NameTip(full.clone(), theme))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1512,15 +1519,17 @@ impl MixerView {
     fn layer_slots(&self, project: &Project, id: TrackId) -> (AnyElement, AnyElement) {
         let t = self.theme;
         let head = div().text_size(px(FONT_SMALL)).child(" ");
+        let text = over_hint(project, id)
+            .map(|text| over_line(text, format!("mixer-layer-hint-text-{}", id.0), &t));
         let hint = div()
             .debug_selector(move || format!("mixer-layer-hint-{}", id.0))
+            .flex()
+            .flex_col()
             .w(px(DOCK_LAYER_W - 8.0))
             .h(px(5.0 * SLOT_H + 4.0 * 2.0))
             .flex_none()
             .overflow_hidden()
-            .text_size(px(FONT_SMALL))
-            .text_color(Hsla::from(t.text_dim))
-            .children(over_hint(project, id));
+            .children(text);
         (head.into_any_element(), hint.into_any_element())
     }
 

@@ -54,7 +54,7 @@ use crate::mixer::full::rows::{
     InsertRow, SendLine, db_label, first_free_send, insert_rows_of, pan_label, send_lines,
 };
 use crate::mixer::full::send_panel::SendPanel;
-use crate::mixer::layer_strip::{FULL_LAYER_W, family_bar, family_color, fold_mark};
+use crate::mixer::layer_strip::{FULL_LAYER_W, family_bar, family_color, fold_mark, over_line};
 use crate::mixer::layout::{fader_pixel, strip_opacity, thumb_top};
 use crate::mixer::meter_view::MeterBars;
 use crate::mixer::meters::MixerMeters;
@@ -1399,16 +1399,18 @@ impl FullMixerView {
         color: Option<Hsla>,
         name: AnyElement,
         fold: Option<gpui::Stateful<gpui::Div>>,
+        // Im Zug einer Unterspur rückt alles zusammen, damit der Name Platz hat.
+        narrow: bool,
     ) -> impl IntoElement {
         let t = self.theme;
         div()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(if narrow { 5.0 } else { 8.0 }))
             .w_full()
             .h(px(HEADER_H))
-            .px(px(10.0))
+            .px(px(if narrow { 6.0 } else { 10.0 }))
             .child(
                 div()
                     .flex_none()
@@ -1423,6 +1425,8 @@ impl FullMixerView {
     /// Statt des Ausgangs einer Unterspur: "über <Hauptspur>".
     fn layer_output(&self, id: TrackId) -> gpui::Div {
         let t = self.theme;
+        let text = over_hint(&self.project, id)
+            .map(|text| over_line(text, format!("full-mixer-hint-text-{}", id.0), &t));
         div()
             .debug_selector(move || format!("full-mixer-hint-{}", id.0))
             .flex()
@@ -1432,10 +1436,7 @@ impl FullMixerView {
             .w(px(LAYER_FIELD_W))
             .h(px(IO_H))
             .overflow_hidden()
-            .whitespace_nowrap()
-            .text_size(px(FONT_SMALL))
-            .text_color(Hsla::from(t.text_dim))
-            .children(over_hint(&self.project, id))
+            .children(text)
     }
 
     /// Rahmen der Felder für Eingang und Ausgang: Kürzel, Wert und Pfeil.
@@ -2021,6 +2022,7 @@ impl FullMixerView {
                 Some(rgb_hsla(track.color)),
                 self.strip_name(track, cx),
                 fold,
+                layer,
             ))
             .child(
                 div()

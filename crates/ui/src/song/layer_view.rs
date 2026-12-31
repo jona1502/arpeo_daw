@@ -45,6 +45,18 @@ pub fn fold_label(count: usize, folded: bool) -> String {
     }
 }
 
+/// Teilt "Lead Vocal 2" in "Lead Vocal" und " 2": wird der Platz knapp, kürzt nur der erste
+/// Teil, sonst sähen Haupt- und Unterspur gleich aus. Ohne Nummer am Ende ist der zweite leer.
+#[must_use]
+pub fn split_number(name: &str) -> (&str, &str) {
+    let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    let stem = base.trim_end();
+    if base.len() == name.len() || stem.len() == base.len() || stem.is_empty() {
+        return (name, "");
+    }
+    name.split_at(stem.len())
+}
+
 /// Aufzählung wie "a, b und c".
 fn list(names: &[&str]) -> String {
     match names {

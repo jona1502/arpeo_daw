@@ -196,3 +196,12 @@ fn the_menu_of_a_layer_offers_only_what_works() {
     assert_eq!(TrackMenuItem::Delete.text(2), "Löschen (mit 2 Unterspuren)");
     assert_eq!(TrackMenuItem::Rename.text(2), "Umbenennen");
 }
+
+#[test]
+fn the_number_of_a_layer_survives_a_short_name() {
+    assert_eq!(split_number("Lead Vocal 2"), ("Lead Vocal", " 2"));
+    assert_eq!(split_number("Vocal 12"), ("Vocal", " 12"));
+    for name in ["Lead Vocal", "808", "Take2", ""] {
+        assert_eq!(split_number(name), (name, ""));
+    }
+}

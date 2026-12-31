@@ -14,6 +14,7 @@ use super::view::FullMixerView;
 use crate::design::{
     CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X,
 };
+use crate::mixer::layer_strip::layer_name;
 use crate::mixer::menu::{
     StripAction, StripKind, action_event, action_label, color_event, for_strip, full_strip_menu,
 };
@@ -270,9 +271,14 @@ impl FullMixerView {
                 };
                 let tip = SharedString::from(format!("{full} \u{b7} {kind}"));
                 let theme = t;
+                let shown = if track.parent.is_some() {
+                    layer_name(&full, format!("name-number-{}", id.0)).into_any_element()
+                } else {
+                    full.into_any_element()
+                };
                 base.id(format!("full-mixer-name-{}", id.0))
                     .truncate()
-                    .child(full)
+                    .child(shown)
                     .hint(move || NameTip(tip.clone(), theme))
                     .on_mouse_down(
                         MouseButton::Left,

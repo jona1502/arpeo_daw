@@ -10,7 +10,7 @@ use rustdaw_model::{Project, TrackId};
 use crate::assets::{Icon, icon};
 use crate::design::{CHIP_RADIUS, FONT_SMALL, ICON_S};
 use crate::mixer::view::NameTip;
-use crate::song::layer_view::{fold_label, layer_count};
+use crate::song::layer_view::{fold_label, layer_count, split_number};
 use crate::song::track_list::rgb_hsla;
 use crate::theme::Theme;
 use crate::widgets::floating::Floating;
@@ -40,6 +40,40 @@ pub fn family_bar(color: Hsla) -> Div {
         .right_0()
         .h(px(FAMILY_BAR_H))
         .bg(color)
+}
+
+/// Der Name einer Unterspur im schmalen Zug: gekürzt wird vor der Nummer. `selector` kennzeichnet
+/// die Nummer für Tests.
+pub fn layer_name(name: &str, selector: String) -> Div {
+    let (stem, number) = split_number(name);
+    div()
+        .flex()
+        .min_w_0()
+        .child(div().min_w_0().truncate().child(stem.to_owned()))
+        .when(!number.is_empty(), |d| {
+            d.child(
+                div()
+                    .debug_selector(move || selector.clone())
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .child(number.to_owned()),
+            )
+        })
+}
+
+/// "über <Hauptspur>" in einer Zeile, rechts gekürzt, voll im Hinweis.
+pub fn over_line(text: String, selector: String, t: &Theme) -> Stateful<Div> {
+    let tc = *t;
+    let tip = SharedString::from(text.clone());
+    div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector.clone())
+        .min_w_0()
+        .truncate()
+        .text_size(px(FONT_SMALL))
+        .text_color(Hsla::from(t.text_dim))
+        .hint(move || NameTip(tip.clone(), tc))
+        .child(text)
 }
 
 /// Der Pfeil am Zug der Hauptspur, eingeklappt mit der Zahl ihrer Unterspuren. Den Klick hängt
