@@ -1185,7 +1185,11 @@ impl Shell {
                         shell.take_join = None;
                     }
                 }
-                SongEvent::LayerTakeCancelled(step) => shell.state.cancel_step(*step),
+                SongEvent::LayerTakeCancelled(step) => {
+                    shell.state.cancel_step(*step);
+                    // Kein neuer Schritt: die MIDI Aufnahme bleibt für sich.
+                    shell.take_join = None;
+                }
                 SongEvent::LayersDropped(moves) => {
                     for &(from, to) in moves {
                         shell.monitor.unfollow(from, to);
