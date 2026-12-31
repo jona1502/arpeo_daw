@@ -67,9 +67,24 @@ pub fn recording_status(punch: bool) -> String {
     if punch {
         "Kein Clip: die Aufnahme erreicht den Punch Bereich nicht, die Datei bleibt"
     } else {
-        "Kein Clip: die Spur ist nicht mehr da oder scharf, oder die Datei ist unlesbar"
+        "Kein Clip: die Spur ist nicht mehr da oder scharf, oder die Datei ist unlesbar, die \
+         Datei bleibt"
     }
     .to_owned()
+}
+
+/// Meldung zu Dateien einer Aufnahme, aus denen kein Clip wurde: `why` und die Pfade, jeder
+/// einmal. Ohne sie wüsste niemand, wo die Aufnahme liegt.
+#[must_use]
+pub fn recording_lost_status(why: &str, paths: &[std::path::PathBuf]) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for path in paths {
+        let path = path.display().to_string();
+        if !seen.contains(&path) {
+            seen.push(path);
+        }
+    }
+    format!("{why}: {}", seen.join(", "))
 }
 
 /// Meldung nach einer Aufnahme, während der die Songposition nie lief (Stopp im Vorzähler oder

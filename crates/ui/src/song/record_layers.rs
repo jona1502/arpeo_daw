@@ -226,6 +226,46 @@ impl LayerTake {
         self.moves.push((from, to));
     }
 
+    /// Eine Aufnahme auf die scharfen Spuren, wie sie sind: für sie geschieht vorher nichts.
+    pub fn unchanged(project: &Project) -> Self {
+        Self {
+            targets: armed_audio_tracks(project),
+            ..Self::default()
+        }
+    }
+
+    /// Ob die Aufnahme auf eine der Spuren aus `lanes` geht.
+    pub fn records_on(&self, lanes: &BTreeSet<TrackId>) -> bool {
+        self.targets.iter().any(|id| lanes.contains(id))
+    }
+
+    /// Die Spuren, an denen diese Aufnahme hängt: die angelegten, die umgeschalteten und die
+    /// aufnehmenden. Solange sie aussteht, räumt keine andere dort etwas weg.
+    pub fn involved(&self) -> BTreeSet<TrackId> {
+        let added = self.added.iter().map(|layer| layer.id);
+        let arms = self.arms.iter().map(|(id, ..)| *id);
+        added
+            .chain(arms)
+            .chain(self.targets.iter().copied())
+            .collect()
+    }
+
+    /// Legt die neuen Unterspuren wieder an, die es nicht mehr gibt (Undo oder Löschen, während
+    /// die Datei noch gelesen wurde), damit die Aufnahme ihr Ziel hat. Sie kommen nicht scharf
+    /// wieder: die Scharfschaltung bleibt, wie der Nutzer sie zuletzt hatte.
+    pub fn restore(&self, project: &mut Project) -> Vec<TrackId> {
+        let mut restored = Vec::new();
+        for layer in &self.added {
+            if project.track(layer.id).is_none() {
+                let mut layer = layer.clone();
+                layer.rec_arm = false;
+                restored.push(layer.id);
+                insert_layer(project, layer);
+            }
+        }
+        restored
+    }
+
     /// Ob sich vor dem Start nichts geändert hat.
     pub fn is_empty(&self) -> bool {
         self.added.is_empty() && self.arms.is_empty()
@@ -263,8 +303,7 @@ impl LayerTake {
         let layers: Vec<Track> = self
             .added
             .iter()
-            .filter(|layer| project.track(layer.id).is_some())
-            .cloned()
+            .filter_map(|layer| as_armed_in(project, layer))
             .collect();
         (!layers.is_empty()).then(|| LayerTakeEdit {
             layers,
@@ -286,8 +325,14 @@ impl LayerTake {
 
     /// Die Aufnahme liegt als `take` vor, noch nicht angewendet: Clips, die in späteres Material
     /// ragen, weichen aus (siehe [`dodge`]), Lagen ohne Clip werden zurückgenommen, und alles
-    /// zusammen wird ein Schritt.
-    pub fn finish(&self, project: &mut Project, mut take: TakeEdit) -> Finished {
+    /// zusammen wird ein Schritt. `keep` sind die Spuren anderer ausstehender Aufnahmen (siehe
+    /// [`LayerTake::involved`]), an ihnen bleibt alles.
+    pub fn finish(
+        &self,
+        project: &mut Project,
+        mut take: TakeEdit,
+        keep: &BTreeSet<TrackId>,
+    ) -> Finished {
         let recorded = take.tracks();
         let dodged = match &mut take {
             TakeEdit::Clips(edit) => dodge(project, edit),
@@ -299,9 +344,13 @@ impl LayerTake {
             .filter(|(_, to)| !recorded.contains(to))
             .copied()
             .collect();
+        // Nach dem Ausweichen: es kann eine neue Lage gewählt haben, die selbst leer blieb.
+        let placed = take.tracks();
         let unused_layer = |t: &Track| {
             self.added.iter().any(|layer| layer.id == t.id)
                 && !recorded.contains(&t.id)
+                && !placed.contains(&t.id)
+                && !keep.contains(&t.id)
                 && is_empty(t)
         };
         let removed: BTreeSet<TrackId> = project
@@ -318,13 +367,17 @@ impl LayerTake {
                     .iter()
                     .any(|&(from, to)| from == id && recorded.contains(&to))
         };
-        self.disarm(project, |id| !used(id));
+        self.disarm(project, |id| !used(id) && !keep.contains(&id));
         let step = LayerTakeEdit {
             layers: self
                 .added
                 .iter()
                 .filter(|layer| !removed.contains(&layer.id))
-                .cloned()
+                .map(|layer| match as_armed_in(project, layer) {
+                    // Ohne Aufnahme gilt, was jetzt eingestellt ist.
+                    Some(now) if !used(layer.id) => now,
+                    _ => layer.clone(),
+                })
                 .collect(),
             arms: self
                 .arms
@@ -340,6 +393,16 @@ impl LayerTake {
             dropped,
         }
     }
+}
+
+/// Die angelegte Unterspur mit der Scharfschaltung und dem Eingang, die sie in `project` hat,
+/// `None`, wenn es sie nicht gibt. Sonst schaltete Wiederholen sie wieder scharf.
+fn as_armed_in(project: &Project, layer: &Track) -> Option<Track> {
+    let now = ArmState::of(project.track(layer.id)?);
+    let mut layer = layer.clone();
+    layer.rec_arm = now.rec_arm;
+    layer.input = now.input;
+    Some(layer)
 }
 
 /// Merkt sich den Stand der Spur vor der ersten Änderung.
@@ -420,8 +483,15 @@ impl TakeEdit {
         }
     }
 
+    /// Die Audio Dateien, die er auf die Zeitleiste legt.
+    pub fn assets(&self) -> BTreeSet<AssetId> {
+        let mut out = BTreeSet::new();
+        self.edit().assets(&mut out);
+        out
+    }
+
     /// Die Spuren, die etwas bekommen.
-    fn tracks(&self) -> BTreeSet<TrackId> {
+    pub fn tracks(&self) -> BTreeSet<TrackId> {
         match self {
             Self::Clips(edit) => edit.entries.iter().map(|e| e.track).collect(),
             Self::Takes(edit) => edit.changes.iter().map(|c| c.track).collect(),

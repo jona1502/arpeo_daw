@@ -536,7 +536,7 @@ fn random_edit_sequences_leave_a_valid_project() {
                                 history.push_at(edit.clone(), now);
                             }
                         } else {
-                            let done = take.finish(&mut p, clips).step;
+                            let done = take.finish(&mut p, clips, &Default::default()).step;
                             done.apply_project(&mut p);
                             if !step.is_some_and(|step| history.amend(step, done.clone())) {
                                 history.push_at(done, now);

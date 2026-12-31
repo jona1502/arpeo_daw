@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui::{App, Context};
 use rustdaw_model::{AssetId, ProjectDocument};
 
+use super::SongEvent;
 use super::*;
 use crate::fx_values::FxValues;
 use crate::history::Edit;
@@ -18,6 +19,7 @@ use crate::persist::document::{Parts, build};
 use crate::relink::{MissingFile, RelinkEdit, nominal};
 use crate::song::freeze::FrozenTracks;
 use crate::song::import::{AssetInfo, AudioInfo};
+use crate::song::page_logic::recording_lost_status;
 use crate::tune_melody::Leads;
 
 impl SongPage {
@@ -55,6 +57,41 @@ impl SongPage {
             .ok();
         })
         .detach();
+    }
+
+    /// Wie [`SongPage::background_job`] für die Dateien einer Aufnahme: gilt das Ergebnis nicht
+    /// mehr, weil inzwischen ein anderes Projekt offen ist, nennt die Meldung die Dateien.
+    pub(super) fn recording_job<T: Send + 'static>(
+        &mut self,
+        paths: Vec<PathBuf>,
+        work: impl Future<Output = T> + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.jobs += 1;
+        self.recordings_reading += 1;
+        let epoch = self.epoch;
+        let work = cx.background_spawn(work);
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |page, cx| {
+                page.jobs = page.jobs.saturating_sub(1);
+                page.recordings_reading = page.recordings_reading.saturating_sub(1);
+                if page.epoch == epoch {
+                    done(page, result, cx);
+                } else {
+                    let why = "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt";
+                    cx.emit(SongEvent::Status(recording_lost_status(why, &paths)));
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Ob die Datei einer Aufnahme noch gelesen wird: so lange bleibt das Fenster offen.
+    pub fn is_reading_recording(&self) -> bool {
+        self.recordings_reading > 0
     }
 
     /// Die Leseschicht für Audio Dateien.
@@ -147,6 +184,7 @@ impl SongPage {
     ) {
         self.cancel_rename(cx);
         self.epoch += 1;
+        self.open_takes.clear();
         // Gedehnte Dateien des alten Projekts darf kein Aufräumen mehr anfassen.
         self.stretcher.forget_all();
         self.menu.take_color();

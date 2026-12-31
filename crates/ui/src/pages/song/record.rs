@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui::Context;
 use rustdaw_model::{Tick, TrackId};
 
-use super::{Landing as LayerLanding, SongEvent, SongPage};
+use super::{SongEvent, SongPage};
 use crate::history::Edit;
 use crate::link::{Heard, TrackFile};
 use crate::song::as_mono::{AsMonoEdit, MonoSwap};
@@ -14,7 +14,7 @@ use crate::song::import::{
     AssetInfo, AudioInfo, Probed, RecordedFile, plan_recordings, probe_files,
 };
 use crate::song::loop_takes::LoopTiming;
-use crate::song::page_logic::recording_status;
+use crate::song::page_logic::{recording_lost_status, recording_status};
 use crate::song::record_layers::TakeEdit;
 use crate::song::record_place::{TakeTiming, place};
 use crate::song::record_status::{Landed, OneSided, landed_status, one_sided, uses};
@@ -42,9 +42,9 @@ pub struct TakeJob {
     pub punch: Option<(Tick, Tick)>,
     /// Schleifenbereich beim Start der Aufnahme.
     pub looped: Option<(Tick, Tick)>,
-    /// Was für Unterspuren vor dem Start geschah (ADR 0096), `None` mit ausgeschalteter
-    /// Einstellung.
-    pub layers: Option<LayerLanding>,
+    /// Kennung aus [`SongPage::open_take`], sie nennt die Ziele und was vor dem Start geschah
+    /// (ADR 0096). `None` ohne Anmeldung.
+    pub take: Option<u64>,
     /// Hinweis zu den Dateien (verlorene Samples, Fehler des Eingangs).
     pub note: Option<String>,
 }
@@ -58,7 +58,8 @@ impl SongPage {
             TakeFiles::Armed(path) => vec![path.clone()],
             TakeFiles::Tracks(files) => files.iter().map(|f| f.path.clone()).collect(),
         };
-        self.background_job(
+        self.recording_job(
+            paths.clone(),
             async move { probe_files(probe.as_ref(), &paths) },
             move |page, probed, cx| page.finish_recording(probed, job, cx),
             cx,
@@ -72,20 +73,23 @@ impl SongPage {
         job: TakeJob,
         cx: &mut Context<Self>,
     ) {
+        let open = job.take.and_then(|key| self.take_open(key));
         // Was die Aufnahme angelegt hat, gehört auch dann zu ihr, wenn es inzwischen
-        // zurückgenommen ist: sonst ginge sie verloren.
-        if let Some(layers) = &job.layers
-            && layers.undone
-        {
-            layers.take.step().apply_project(&mut self.project);
-        }
+        // zurückgenommen oder gelöscht ist: sonst ginge sie verloren. Ob das so ist, zeigt erst
+        // der Stand jetzt, nach dem Lesen der Datei.
+        let restored = match &open {
+            Some(open) if open.layers => open.take.restore(&mut self.project),
+            _ => Vec::new(),
+        };
+        let paths: Vec<PathBuf> = probed.iter().map(|p| p.path.clone()).collect();
         let (files, heard): (Vec<RecordedFile>, Vec<Heard>) = match &job.files {
             TakeFiles::Armed(_) => probed
                 .into_iter()
                 .map(|p| {
                     let mut file = RecordedFile::for_armed(&self.project, p);
-                    if let Some(layers) = job.layers.as_ref().filter(|l| !l.take.is_empty()) {
-                        file.tracks = layers.take.targets(&self.project);
+                    // Die Spuren vom Start, auch wenn seither anders scharf geschaltet ist.
+                    if let Some(open) = open.as_ref().filter(|open| open.layers) {
+                        file.tracks = open.take.targets(&self.project);
                     }
                     (file, Heard::Signal)
                 })
@@ -118,24 +122,23 @@ impl SongPage {
         let (edit, extra) = match self.take_recording(files, &job) {
             Ok(made) => made,
             Err(why) => {
-                if let Some(LayerLanding {
-                    take,
-                    step: Some(step),
-                    ..
-                }) = &job.layers
-                {
-                    self.abort_layer_take(take, *step, cx);
+                if let Some(open) = open {
+                    self.abort_open(open, cx);
                 }
                 self.clear_live_take(cx);
                 cx.emit(SongEvent::RecordingPlaced);
-                let text = [Some(why), job.note].into_iter().flatten();
+                let lost = recording_lost_status(&why, &paths);
+                let text = [Some(lost), job.note].into_iter().flatten();
                 let text = text.collect::<Vec<_>>().join(". ");
                 cx.emit(SongEvent::Status(text));
                 self.project_edited(cx);
                 return;
             }
         };
-        let dodged = self.land_edit(edit, job.layers.as_ref(), cx);
+        // Dateien, aus denen nichts wird: unlesbar, oder ihre Spur gibt es nicht mehr.
+        let lost = self.unplaced(&paths, &edit);
+        let recorded = edit.tracks();
+        let dodged = self.land_edit(edit, open.as_ref(), &restored, cx);
         let mut landed = landed;
         for &(from, to) in &dodged {
             for (l, _) in landed.iter_mut().filter(|(l, _)| l.track == from) {
@@ -145,6 +148,8 @@ impl SongPage {
         // Der echte Clip steht jetzt am selben Platz: die wachsende Anzeige geht.
         self.clear_live_take(cx);
         cx.emit(SongEvent::RecordingPlaced);
+        // Erst danach: ein entfernter Schritt zählte sonst für die MIDI Aufnahme wie ein neuer.
+        self.abort_waiting(open, &recorded, cx);
         let mut sided = {
             let assets = self.assets.borrow();
             let list: Vec<Landed> = landed.iter().map(|(l, _)| l.clone()).collect();
@@ -161,7 +166,11 @@ impl SongPage {
                 .map(|&(from, _)| from);
         }
         let list: Vec<Landed> = landed.into_iter().map(|(l, _)| l).collect();
-        let text = landed_status(&list, extra.as_deref(), job.note.as_deref());
+        let mut text = landed_status(&list, extra.as_deref(), job.note.as_deref());
+        if !lost.is_empty() {
+            let why = "Ohne Clip, die Datei bleibt";
+            text = format!("{text}. {}", recording_lost_status(why, &lost));
+        }
         cx.emit(SongEvent::Status(text));
         if !sided.is_empty() {
             cx.emit(SongEvent::OneSided(sided));
@@ -170,6 +179,21 @@ impl SongPage {
         // Ausgewichene Aufnahmen liegen auf einer Unterspur, sie soll zu sehen sein.
         let moved: Vec<TrackId> = dodged.iter().map(|&(_, to)| to).collect();
         self.show_layers(&moved, cx);
+    }
+
+    /// Die Dateien, aus denen `edit` keinen Clip und keinen Take macht.
+    fn unplaced(&self, paths: &[PathBuf], edit: &TakeEdit) -> Vec<PathBuf> {
+        let assets = self.assets.borrow();
+        let used = edit.assets();
+        let placed: Vec<&PathBuf> = used
+            .iter()
+            .filter_map(|&id| assets.get(id).map(|a| &a.path))
+            .collect();
+        paths
+            .iter()
+            .filter(|path| !placed.contains(path))
+            .cloned()
+            .collect()
     }
 
     /// Macht aus den Dateien Takes (Loop Aufnahme, ADR 0038) oder Clips. `Ok` mit dem noch nicht

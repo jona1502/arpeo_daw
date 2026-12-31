@@ -2,18 +2,20 @@
 //! Schritt aufzeichnen, "I" mitnehmen und je Aufnahme merken, was geschah, bis ihre Datei da ist.
 
 use super::*;
-use crate::pages::song::Landing as LayerLanding;
 use crate::song::layer_view::recording_status;
 use crate::song::record_layers::{LayerTake, Spot};
 
-/// Eine Aufnahme, deren Datei noch aussteht.
+/// Punch und Schleifenbereich einer Aufnahme.
+pub(super) type TakeRanges = (Option<(Tick, Tick)>, Option<(Tick, Tick)>);
+
+/// Eine Aufnahme vom Eingang, deren Datei noch aussteht.
 pub(super) struct Pending {
     /// Das Projekt, zu dem sie gehört.
-    epoch: u64,
-    /// Was vor dem Start geschah.
-    take: LayerTake,
-    /// Der offene Schritt dazu.
-    step: Option<u64>,
+    pub(super) epoch: u64,
+    /// Kennung aus [`SongPage::open_take`].
+    pub(super) key: u64,
+    /// Ihre Bereiche, sobald eine neuere Aufnahme die der Shell überschreibt.
+    pub(super) ranges: Option<TakeRanges>,
 }
 
 impl Shell {
@@ -45,14 +47,22 @@ impl Shell {
         Some(take)
     }
 
-    /// Zeichnet auf, was vor dem Start geschah, und merkt es sich, bis die Datei da ist.
+    /// Zeichnet auf, was vor dem Start geschah, und merkt sich die Aufnahme, bis die Datei da
+    /// ist. `take` ist `None` mit ausgeschalteter Einstellung.
     pub(super) fn keep_layers(&mut self, take: Option<LayerTake>, cx: &mut Context<Self>) {
+        let layers = take.is_some();
+        let take = take.unwrap_or_else(|| LayerTake::unchanged(self.song_page.read(cx).project()));
+        let step = (!take.is_empty()).then(|| self.state.record_open(take.step()));
         let epoch = self.song_page.read(cx).epoch();
-        if let Some(take) = take {
-            self.show_layers(&take, cx);
-            let step = (!take.is_empty()).then(|| self.state.record_open(take.step()));
-            self.layer_takes.push_back(Pending { epoch, take, step });
-        }
+        self.show_layers(&take, cx);
+        let key = self
+            .song_page
+            .update(cx, |page, _| page.open_take(take, layers, step));
+        self.layer_takes.push_back(Pending {
+            epoch,
+            key,
+            ranges: None,
+        });
     }
 
     /// Nimmt die Aufnahme auf Unterspuren auf, liegen ihre Zeilen gleich sichtbar da und die
@@ -68,26 +78,20 @@ impl Shell {
         self.status = Some((text.into(), Instant::now()));
     }
 
-    /// Die älteste Aufnahme, deren Datei noch ausstand. `None` auch nach einem anderen Projekt.
-    pub(super) fn next_layers(&mut self, cx: &App) -> Option<LayerLanding> {
-        let Pending { epoch, take, step } = self.layer_takes.pop_front()?;
-        if epoch != self.song_page.read(cx).epoch() {
-            return None;
+    /// Bevor eine neue Aufnahme ihre Bereiche festhält: die der ausstehenden bleiben bei ihr.
+    pub(super) fn keep_ranges(&mut self) {
+        if let Some(pending) = self.layer_takes.back_mut()
+            && pending.ranges.is_none()
+        {
+            pending.ranges = Some((self.punch_take.take(), self.loop_take.take()));
         }
-        let undone = step.is_some_and(|step| !self.state.history().can_amend(step));
-        Some(LayerLanding { take, step, undone })
     }
 
     /// Es gibt keine Datei: nimmt zurück, was vor dem Start geschah.
-    pub(super) fn drop_layers(&mut self, layers: Option<LayerLanding>, cx: &mut Context<Self>) {
-        if let Some(LayerLanding {
-            take,
-            step: Some(step),
-            ..
-        }) = layers
-        {
+    pub(super) fn drop_layers(&mut self, key: Option<u64>, cx: &mut Context<Self>) {
+        if let Some(key) = key {
             self.song_page
-                .update(cx, |page, cx| page.abort_layer_take(&take, step, cx));
+                .update(cx, |page, cx| page.drop_take(key, cx));
         }
     }
 }
