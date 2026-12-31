@@ -12,8 +12,6 @@
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
-use crate::input_channels::InputChannels;
-
 /// Ein Bereich unterstützter Stream Konfigurationen eines Geräts, ohne cpal Typen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConfigRange {
@@ -633,20 +631,44 @@ pub fn open_output<T>(
     Ok((stream, opened, extra))
 }
 
+/// Die Eingänge der Auswahl `input`: wie viele PipeWire für das Gerät nennt (`None` ohne
+/// Angabe oder bei einem ALSA Gerät) und wie viele Kanäle der Stream öffnen lässt. Fragt das
+/// Gerät ab, nur im Thread des Hosts.
+pub fn input_channel_counts(input: Option<&str>) -> Result<(Option<u16>, u16), String> {
+    use cpal::traits::DeviceTrait;
+
+    let host = cpal::default_host();
+    let route = route_of(input);
+    set_target(target_value(&route));
+    let (node, device) = match &route {
+        Route::System => (crate::system_audio::query_source_channels(None), None),
+        Route::Node(node) => (crate::system_audio::query_source_channels(Some(node)), None),
+        Route::Alsa(name) => (None, Some(name.as_str())),
+    };
+    let device = find_input(&host, device)?;
+    let ranges = ranges_of(
+        device
+            .supported_input_configs()
+            .map_err(|e| format!("Konfigurationen nicht abrufbar: {e}"))?,
+    );
+    let max = ranges.iter().map(|r| r.channels).max();
+    Ok((node, max.ok_or_else(|| "keine Eingänge".to_owned())?))
+}
+
 /// Öffnet und startet einen Eingabestream für die Auswahl `input` (`None` ist das
-/// Standardgerät), bevorzugt mit `rate`. `wanted` ist die Kanalwahl: das Gerät wird mit
-/// genug Kanälen geöffnet, und eine Wahl, die es nicht hat, fällt auf die Voreinstellung.
-/// `make` bekommt Rate, Kanalzahl des Geräts und die gültige Wahl und liefert den
-/// Callback, der interleaved f32 Blöcke (alle Gerätekanäle) bekommt, und einen Wert, der mit
-/// dem Ergebnis zurückkommt.
+/// Standardgerät), bevorzugt mit `rate`. `need` bekommt die höchste Kanalzahl des Geräts und
+/// liefert, wie viele Kanäle gebraucht werden: so weit wird es mindestens geöffnet, wenn es kann.
+/// `make` bekommt Rate, Kanalzahl des Streams und die höchste Kanalzahl und liefert den
+/// Callback, der interleaved f32 Blöcke (alle Kanäle des Streams) bekommt, und einen Wert, der
+/// mit dem Ergebnis zurückkommt.
 ///
 /// Der Callback läuft im Audio Thread von cpal: er darf nur in den Ring der Aufnahme schreiben
 /// (siehe [`crate::record::InputSink`]). Nur im Thread des Hosts aufrufen.
 pub fn open_input<T>(
     input: Option<&str>,
     rate: Option<u32>,
-    wanted: Option<InputChannels>,
-    make: impl FnOnce(u32, u16, InputChannels) -> (InputCallback, T),
+    need: impl FnOnce(u16) -> u16,
+    make: impl FnOnce(u32, u16, u16) -> (InputCallback, T),
     on_error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<(cpal::Stream, T), String> {
     use cpal::traits::{DeviceTrait, StreamTrait};
@@ -675,14 +697,13 @@ pub fn open_input<T>(
     let format = pick_format(&ranges, default, &plan(rate))
         .or_else(|_| pick_format(&ranges, default, &plan(None)))?;
     let device_max = max_channels(&ranges, format.sample_rate).max(format.channels);
-    let sel = InputChannels::resolve(wanted, device_max);
-    let format = widen_format(&ranges, format, sel.needed());
+    let format = widen_format(&ranges, format, need(device_max));
     let config = cpal::StreamConfig {
         channels: format.channels,
         sample_rate: format.sample_rate,
         buffer_size: cpal::BufferSize::Default,
     };
-    let (mut callback, extra) = make(format.sample_rate, format.channels, sel);
+    let (mut callback, extra) = make(format.sample_rate, format.channels, device_max);
     let stream = device
         .build_input_stream(
             config,
