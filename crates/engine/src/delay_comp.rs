@@ -19,7 +19,9 @@
 //! Stelle des Songs: kommt die Quelle spaeter, wartet die Spur, sonst der Schluessel. Eine geloeschte Spur spielt aus, was in ihren Leitungen steckt (`delay_removed`).
 //!
 //! **Ohne latente Effekte** sind alle Verzoegerungen 0, [`Compensation::begin`] liefert `false`
-//! und die Mischung geht den Weg ohne Leitungen: bitgleich und ohne messbare Kosten.
+//! und die Mischung geht den Weg ohne Leitungen: bitgleich und ohne messbare Kosten. Hat der Plan
+//! Unterspuren oder wird eine geloescht, folgen die Werte je Spur trotzdem ihren Plaetzen
+//! (`plan_layers`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -329,7 +331,11 @@ impl Compensation {
             });
         self.goal_direct = clamp(longest);
         self.saturated = saturated;
-        self.wanted = wanted;
+        // Ohne Latenz folgen Fader, Tore und der ausblendende alte Plan dem Index. Mit
+        // Unterspuren und beim Ausspielen geloeschter Spuren folgen sie der Spur.
+        let layered = plan.tracks.iter().take(mixed).any(|t| t.layer);
+        let draining = (mixed..PLAN_MIX_TRACKS).any(|i| self.is_removed(i));
+        self.wanted = wanted || layered || draining;
         self.follow_chains(mixed, &latency);
         self.start_new(plan, mixed);
     }
@@ -541,7 +547,7 @@ impl Compensation {
                 && (self.used_was.get(s).copied().unwrap_or(false) || self.removed.draining(s))
         };
         let mut gone: [bool; PLAN_MIX_TRACKS] =
-            std::array::from_fn(|s| vanished(s) && self.holds(s));
+            std::array::from_fn(|s| vanished(s) && (self.holds(s) || self.removed.was_layer(s)));
         let depth = self.removed.keep_targets(&mut gone, vanished);
         for (s, &gone) in gone.iter().enumerate() {
             self.removed.set_draining(s, gone);

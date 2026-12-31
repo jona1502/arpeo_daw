@@ -130,6 +130,7 @@ pub fn build_live_plan(
             // Die Kette vergibt die Brücke je `TrackId` (`insert_sync`).
             inserts: None,
             output: plan_output(project, t),
+            layer: false,
             sends: plan_sends(project, t),
             instrument: plan_instrument(t),
         })

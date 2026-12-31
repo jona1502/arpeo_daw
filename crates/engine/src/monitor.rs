@@ -51,17 +51,17 @@ pub(crate) fn mask_tracks(mask: MonitorMask) -> impl Iterator<Item = usize> {
     (0..PLAN_MIX_TRACKS).filter(move |&t| mask_has(&mask, t))
 }
 
-/// Setzt die Spur in die Maske.
-pub(crate) fn mask_set(mask: &mut MonitorMask, track: usize) {
-    if let Some(word) = mask.get_mut(track / WORD_BITS) {
-        *word |= 1u64 << (track % WORD_BITS);
-    }
-}
-
 /// Nimmt die Spur aus der Maske.
 pub(crate) fn mask_clear(mask: &mut MonitorMask, track: usize) {
     if let Some(word) = mask.get_mut(track / WORD_BITS) {
         *word &= !(1u64 << (track % WORD_BITS));
+    }
+}
+
+/// Setzt die Spur in die Maske.
+pub(crate) fn mask_set(mask: &mut MonitorMask, track: usize) {
+    if let Some(word) = mask.get_mut(track / WORD_BITS) {
+        *word |= 1u64 << (track % WORD_BITS);
     }
 }
 
