@@ -267,6 +267,12 @@ pub const VOLUME_HIT_H: f32 = 24.0;
 pub const VOLUME_VALUE_W: f32 = 52.0;
 /// Fenster schmaler als dieser Wert zeigen die Dock Knöpfe nur mit Icon.
 pub const COMPACT_BELOW: f32 = 1450.0;
+/// Darunter rückt die Transportleiste noch enger zusammen, sonst stoßen die Knöpfe an den Rand.
+pub const TIGHT_BELOW: f32 = 1360.0;
+/// Bahn des Lautstärkereglers in der engen Transportleiste.
+pub const VOLUME_TRACK_W_TIGHT: f32 = 70.0;
+/// Segment SONG oder BEAT in der engen Transportleiste.
+pub const SEGMENT_W_TIGHT: f32 = 76.0;
 
 // Feinmaße der Spurliste, im Entwurf gemessen (Zeile Drums, y 281 bis 338, und Kopfzeile).
 

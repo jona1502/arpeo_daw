@@ -42,7 +42,7 @@ use crate::commands::{
     VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK,
     VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
 };
-use crate::design::{COMPACT_BELOW, FONT_LABEL, TITLEBAR_H, TRANSPORT_H};
+use crate::design::{COMPACT_BELOW, FONT_LABEL, TIGHT_BELOW, TITLEBAR_H, TRANSPORT_H};
 use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target, timeline_shown};
 use crate::midi_learn::{ControlMove, ControlTarget, Gesture, Gestures, MidiControl};
 use crate::mixer::strip::{SetPanEdit, SetVolumeEdit};
@@ -4201,6 +4201,7 @@ impl Render for Shell {
                 bpm_answer: self.prefs.bpm_answer(),
                 bpm_entry: self.bpm_entry.as_ref(),
                 compact: f32::from(window.viewport_size().width) < COMPACT_BELOW,
+                tight: f32::from(window.viewport_size().width) < TIGHT_BELOW,
                 full_mixer: self.full_mixer_open,
             },
             cx,
