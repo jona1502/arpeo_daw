@@ -545,4 +545,264 @@ mod tests {
         }
         println!("Multi 4: {best:.2} ns je Sample");
     }
+
+    /// Index des Reglers `knob` je Band: Bereich, Attack, Release, Ratio, Knie, Solo, Bypass.
+    fn at(band: usize, knob: usize) -> usize {
+        14 + 7 * band + knob
+    }
+    const BEREICH: usize = 0;
+    const ATTACK_MS: usize = 1;
+    const RELEASE_MS: usize = 2;
+    const BAND_RATIO: usize = 3;
+    const KNIE: usize = 4;
+    const SOLO: usize = 5;
+    const BYPASS: usize = 6;
+    const OUTPUT_DB: usize = 42;
+    /// Je Band ein Ton mitten darin, bei den Trennfrequenzen der Vorgabe.
+    const CENTRES: [f32; 4] = [60.0, 350.0, 2_500.0, 11_000.0];
+
+    #[test]
+    fn the_band_knobs_have_their_ranges_and_defaults() {
+        assert_eq!(PARAMS.len(), 43);
+        let times = [(30.0, 250.0), (15.0, 180.0), (8.0, 120.0), (4.0, 80.0)];
+        for (band, (attack, release)) in times.into_iter().enumerate() {
+            let want = [
+                ("Bereich", -60.0, 24.0, -60.0, Map::Linear),
+                ("Attack", 0.5, 500.0, attack, Map::Log),
+                ("Release", 5.0, 5_000.0, release, Map::Log),
+                ("Ratio", 1.0, 20.0, 2.0, Map::Log),
+                ("Knie", 0.0, 24.0, 6.0, Map::Linear),
+                ("Solo", 0.0, 1.0, 0.0, Map::Toggle),
+                ("Bypass", 0.0, 1.0, 0.0, Map::Toggle),
+            ];
+            for (knob, (name, min, max, default, map)) in want.into_iter().enumerate() {
+                let p = PARAMS.iter().nth(at(band, knob)).unwrap();
+                assert_eq!(p.name, format!("{} {name}", band + 1));
+                assert_eq!((p.min, p.max, p.default, p.map), (min, max, default, map));
+            }
+        }
+        let out = PARAMS.iter().nth(OUTPUT_DB).unwrap();
+        assert_eq!(
+            (out.name, out.min, out.max, out.default),
+            ("Output", -12.0, 12.0, 0.0)
+        );
+    }
+
+    /// Alle Baender ausser `band` im Bypass.
+    fn only(band: usize) -> Multiband {
+        let mut m = Multiband::new(SR);
+        for other in 0..4 {
+            m.set_param(GAIN + other, 0.0);
+            if other != band {
+                m.set_param(at(other, BYPASS), 1.0);
+            }
+        }
+        m.set_param(THRESHOLD + band, -30.0);
+        m.set_param(at(band, KNIE), 0.0);
+        m
+    }
+
+    /// Sekunden, bis die Absenkung von `from` aus 63 % des Wegs nach `to` geschafft hat.
+    fn time_to(m: &mut Multiband, input: &[f32], from: f32, to: f32) -> f32 {
+        let goal = from + (to - from) * (1.0 - (-1.0f32).exp());
+        for (i, chunk) in input.chunks(16).enumerate() {
+            m.process(&mut chunk.to_vec(), &mut chunk.to_vec());
+            let now = m.reduction_db().unwrap();
+            if (now - goal) * (to - from) >= 0.0 {
+                return (i * 16) as f32 / SR;
+            }
+        }
+        panic!("Ziel {goal} nicht erreicht: {:?}", m.reduction_db());
+    }
+
+    /// Attack und Release in Sekunden eines Sprungs von 30 dB an der Schwelle und zurueck.
+    fn times(band: usize, attack_ms: f32, release_ms: f32, speed: f32) -> (f32, f32) {
+        let mut m = only(band);
+        m.set_param(at(band, ATTACK_MS), attack_ms);
+        m.set_param(at(band, RELEASE_MS), release_ms);
+        m.set_param(SPEED, speed);
+        let freq = CENTRES[band];
+        let quiet = tone(freq, -60.0, secs(0.5));
+        run(&mut m, &quiet);
+        let loud = tone(freq, -6.0, secs(3.0));
+        let mut settled = only(band);
+        settled.set_param(at(band, ATTACK_MS), 5.0);
+        run(&mut settled, &loud);
+        let full = settled.reduction_db().unwrap();
+        assert!(full > 9.0, "{full}");
+        let attack = time_to(&mut m, &loud, 0.0, full);
+        run(&mut m, &loud);
+        let from = m.reduction_db().unwrap();
+        let release = time_to(&mut m, &tone(freq, -80.0, secs(3.0)), from, 0.0);
+        (attack, release)
+    }
+
+    #[test]
+    fn attack_and_release_of_every_band_take_their_time() {
+        for band in 0..4 {
+            for (attack, release) in [(40.0, 300.0), (160.0, 900.0)] {
+                let (a, r) = times(band, attack, release, 1.0);
+                let (attack, release) = (attack / 1_000.0, release / 1_000.0);
+                assert!(
+                    (a - attack).abs() < 0.2 * attack + 0.004,
+                    "Band {band}: Attack {a} statt {attack}"
+                );
+                // Dazu kommt, bis der Detektor unter die Schwelle gefallen ist.
+                assert!(
+                    r > 0.9 * release && r < 1.1 * release + 0.15,
+                    "Band {band}: Release {r} statt {release}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_release_is_not_held_back_by_the_detector() {
+        for band in 0..4 {
+            let (_, release) = times(band, 5.0, 5.0, 1.0);
+            assert!(release < 0.045, "Band {band}: {release}");
+        }
+    }
+
+    #[test]
+    fn the_common_speed_divides_the_band_times() {
+        let (a, r) = times(1, 100.0, 800.0, 1.0);
+        let (fast_a, fast_r) = times(1, 100.0, 800.0, 4.0);
+        assert!((a / fast_a - 4.0).abs() < 0.8, "{a} {fast_a}");
+        assert!(r / fast_r > 2.5, "{r} {fast_r}");
+    }
+
+    /// Verstaerkung in dB eines Tons mit `level` dB in Band 2, Schwelle -30.
+    fn settled_gain(level: f32, edits: &[(usize, f32)]) -> f32 {
+        let mut m = only(1);
+        m.set_param(0, 40.0);
+        m.set_param(1, 4_000.0);
+        m.set_param(2, 16_000.0);
+        m.set_param(at(1, RELEASE_MS), 2_000.0);
+        m.set_param(at(1, ATTACK_MS), 5.0);
+        for &(index, value) in edits {
+            m.set_param(index, value);
+        }
+        let input = tone(400.0, level, secs(1.0));
+        tail_gain(&input, &run(&mut m, &input))
+    }
+
+    #[test]
+    fn the_curve_follows_knee_range_and_ratio_in_both_directions() {
+        let knee = |k| (at(1, KNIE), k);
+        let range = |r| (at(1, BEREICH), r);
+        let ratio = |r| (at(1, BAND_RATIO), r);
+        // Name, Pegel, Regler, erwartete Aenderung in dB.
+        let cases: [(&str, f32, Vec<(usize, f32)>, f32); 14] = [
+            ("unter der Schwelle", -45.0, vec![], 0.0),
+            ("2:1", -10.0, vec![], -10.0),
+            ("Band 4:1", -10.0, vec![ratio(4.0)], -15.0),
+            ("gemeinsam 4:1", -10.0, vec![(RATIO, 4.0)], -15.0),
+            (
+                "beide ergeben 8:1",
+                -10.0,
+                vec![(RATIO, 4.0), ratio(4.0)],
+                -17.5,
+            ),
+            ("Ratio 1", -10.0, vec![ratio(1.0)], 0.0),
+            ("im Knie", -30.0, vec![knee(24.0)], -1.5),
+            ("ohne Knie", -30.0, vec![], 0.0),
+            ("Bereich deckelt", -10.0, vec![range(-6.0)], -6.0),
+            ("Bereich 0 ruht", -10.0, vec![range(0.0)], 0.0),
+            ("hebt an", -10.0, vec![range(24.0)], 10.0),
+            ("hebt bis zum Bereich", -10.0, vec![range(4.0)], 4.0),
+            ("hebt nur Lautes", -45.0, vec![range(24.0)], 0.0),
+            ("hebt im Knie", -30.0, vec![range(24.0), knee(24.0)], 1.5),
+        ];
+        for (name, level, edits, want) in cases {
+            let got = settled_gain(level, &edits);
+            assert!((got - want).abs() < 0.7, "{name}: {got} statt {want}");
+        }
+    }
+
+    #[test]
+    fn a_raised_band_reports_no_reduction() {
+        let mut m = only(1);
+        m.set_param(at(1, BEREICH), 12.0);
+        run(&mut m, &tone(350.0, -10.0, secs(0.3)));
+        assert_eq!(m.reduction_db(), Some(0.0));
+    }
+
+    #[test]
+    fn solo_lets_only_the_chosen_bands_through() {
+        let level = |solo: &[usize], freq| {
+            let mut m = neutral();
+            for &band in solo {
+                m.set_param(at(band, SOLO), 1.0);
+            }
+            gain_db_at(&mut m, freq)
+        };
+        assert!(level(&[1], CENTRES[1]).abs() < 0.5);
+        assert!(level(&[1], CENTRES[2]) < -20.0);
+        assert!(level(&[1, 2], CENTRES[2]).abs() < 0.5);
+        assert!(level(&[1, 2], CENTRES[0]) < -20.0);
+        assert!(level(&[0, 1, 2, 3], 1_000.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_bypassed_band_has_neither_dynamics_nor_gain() {
+        let mut m = Multiband::new(SR);
+        for band in 0..4 {
+            m.set_param(THRESHOLD + band, -60.0);
+            m.set_param(GAIN + band, 6.0);
+            m.set_param(at(band, BYPASS), 1.0);
+        }
+        // Die Summe aller Baender im Bypass ist flach, auch an den Weichen.
+        for freq in [60.0, 120.0, 350.0, 1_000.0, 2_500.0, 5_000.0, 11_000.0] {
+            let db = gain_db_at(&mut m, freq);
+            assert!(db.abs() < 0.05, "{freq}: {db}");
+        }
+        assert_eq!(m.reduction_db(), Some(0.0));
+    }
+
+    #[test]
+    fn the_output_knob_turns_the_whole_signal() {
+        let mut m = neutral();
+        m.set_param(OUTPUT_DB, 6.0);
+        m.set_param(MIX, 0.0);
+        assert!((gain_db_at(&mut m, 350.0) - 6.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn switching_solo_and_bypass_back_and_forth_does_not_click() {
+        let mut m = Multiband::new(SR);
+        let mut l = tone(350.0, -10.0, secs(0.6));
+        let calm = crate::testutil::max_step(&l) * 2.0;
+        let mut r = l.clone();
+        for (i, (l, r)) in l.chunks_mut(331).zip(r.chunks_mut(331)).enumerate() {
+            let on = |k: usize| f32::from(u8::from(i / k % 2 == 1));
+            m.set_param(at(1, SOLO), on(3));
+            m.set_param(at(2, SOLO), on(5));
+            m.set_param(at(1, BYPASS), on(7));
+            m.set_param(at(1, BEREICH), if on(4) > 0.5 { 24.0 } else { -60.0 });
+            m.process(l, r);
+        }
+        let step = crate::testutil::max_step(&l);
+        assert!(step < calm, "{step} {calm}");
+    }
+
+    #[test]
+    fn extreme_knobs_survive_a_change_of_the_sample_rate() {
+        let mut m = Multiband::new(SR);
+        for band in 0..4 {
+            m.set_param(at(band, BEREICH), 24.0);
+            m.set_param(at(band, ATTACK_MS), 0.0);
+            m.set_param(at(band, RELEASE_MS), f32::NAN);
+            m.set_param(at(band, BAND_RATIO), 1e9);
+            m.set_param(at(band, KNIE), -1e9);
+        }
+        for sr in [8_000.0, 768_000.0, f32::NAN, 44_100.0] {
+            m.set_sample_rate(sr);
+            let mut l = crate::testutil::noise(4_000, 5);
+            (l[10], l[20]) = (f32::NAN, 1e30);
+            let mut r = l.clone();
+            m.process(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|v| v.is_finite()), "{sr}");
+        }
+    }
 }
