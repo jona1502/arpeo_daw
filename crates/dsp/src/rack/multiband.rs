@@ -298,6 +298,7 @@ mod tests {
     }
 
     /// Signale fuer die Goldwerte, je zwei ungleiche Kanaele.
+    #[cfg(target_os = "linux")]
     fn golden_signals(sr: f32) -> [(Vec<f32>, Vec<f32>); 3] {
         let n = (sr * 0.4) as usize;
         let at = |i: usize| i as f32 / sr;
@@ -325,6 +326,7 @@ mod tests {
 
     /// FNV-1a ueber die Bits von Ausgang und Absenkung fuer alle Raten und Signale. `edits` je
     /// Zeitpunkt (Drittel des Signals): Regler und Werte.
+    #[cfg(target_os = "linux")]
     fn golden_hash(edits: &[&[(usize, f32)]; 3], rate_change: bool) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         let mut add = |v: f32| {
@@ -394,6 +396,7 @@ mod tests {
         assert_eq!(got, GOLDEN, "{got:#018x?}");
     }
 
+    #[cfg(target_os = "linux")]
     const GOLDEN: [u64; 6] = [
         0x0447_4a60_1552_4910,
         0x4fa9_5616_09ab_9ba1,

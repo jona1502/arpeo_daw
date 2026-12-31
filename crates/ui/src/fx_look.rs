@@ -559,8 +559,8 @@ const LOOKS: &[(&str, Look)] = &[
         "Multi 6",
         Look {
             width: Some(Width::Large),
-            // Ersatz, bis das Bandfenster auch Multi 6 zeigt: nur in einer Karte passen die 71
-            // Regler auf kleine Bildschirme.
+            // Die erweiterte Ansicht ist das Bandfenster (ADR 0095). Diese eine Karte hält nur den
+            // allgemeinen Aufbau klein.
             groups: &[(
                 "Regler",
                 &[

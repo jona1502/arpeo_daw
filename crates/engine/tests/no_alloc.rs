@@ -2868,16 +2868,6 @@ fn turn_every_knob_of(rack: rustdaw_dsp::rack::RackKind) {
 }
 
 #[test]
-fn turning_every_multiband_knob_neither_allocates_nor_frees() {
-    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multiband);
-}
-
-#[test]
-fn turning_every_multi6_knob_neither_allocates_nor_frees() {
-    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
-}
-
-#[test]
 fn render_with_listen_stage_and_output_tap_does_not_allocate() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (mut engine, mut tx) = demo_engine(48_000.0);
@@ -2983,4 +2973,14 @@ fn layers_with_solo_monitoring_and_plan_swaps_neither_allocate_nor_free() {
     assert_eq!((allocated, freed), (0, 0));
     assert!(sum > 0.0 && sum.is_finite(), "es klingt: {sum}");
     unmeasured(|| tx.reclaim());
+}
+
+#[test]
+fn turning_every_multiband_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multiband);
+}
+
+#[test]
+fn turning_every_multi6_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
 }
