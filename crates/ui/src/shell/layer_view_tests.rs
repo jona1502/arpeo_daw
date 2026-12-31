@@ -179,7 +179,43 @@ fn nothing_overlaps_in_a_layer_row_at_1280(cx: &mut TestAppContext) {
     // Auch die Hauptspur mit Pfeil bleibt sortiert.
     let main = ["track-name-0", "layer-fold-0", "track-menu-button-0"].map(str::to_owned);
     assert_apart(cx, &main);
-    let _ = shell;
+    // Eingeklappt, also niedrig, mit Pfeil, Zahl und Einrückung.
+    cx.simulate_resize(size(px(1280.0), px(720.0)));
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.toggle_collapsed(VOCAL, cx);
+            page.toggle_collapsed(TWO, cx);
+        });
+    });
+    cx.run_until_parked();
+    for folded in [false, true] {
+        let mut ids: Vec<String> = [
+            "track-swatch-0",
+            "layer-fold-0",
+            "track-mute-0",
+            "track-monitor-0",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_apart(cx, &ids);
+        let row = bounds(cx, "track-row-0");
+        for id in &ids {
+            assert_inside(cx, id, row);
+        }
+        if folded {
+            break;
+        }
+        ids = [
+            "track-swatch-1",
+            "track-name-1",
+            "track-mute-1",
+            "track-monitor-1",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_apart(cx, &ids);
+        click(cx, "layer-fold-0");
+    }
 }
 
 #[gpui::test]
