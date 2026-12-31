@@ -121,6 +121,8 @@ mod chordedit;
 mod chordlane;
 mod clipboard;
 mod fade;
+#[cfg(test)]
+mod fadecurve_tests;
 mod gain;
 mod looping;
 mod markers;

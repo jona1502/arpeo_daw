@@ -529,4 +529,56 @@ mod tests {
         assert_eq!(fades_at(&p, 1).fade_out, Tick(250));
         assert_eq!(fades_at(&p, 0).fade_out, Tick(100));
     }
+
+    #[test]
+    fn the_shape_applies_to_every_selected_clip_with_that_fade_in_one_step() {
+        let mut p = project(audio());
+        let clip = p.tracks[0].clips[0].clone();
+        for (id, fade_in) in [(2u32, 100u64), (3, 0)] {
+            let mut c = clip.clone();
+            c.id = ClipId(id);
+            c.start = Tick(u64::from(id) * 2000);
+            if let ClipContent::Audio { fades, .. } = &mut c.content {
+                fades.fade_in = Tick(fade_in);
+            }
+            p.tracks[0].clips.push(c);
+        }
+        if let ClipContent::Audio { fades, .. } = &mut p.tracks[0].clips[0].content {
+            fades.fade_in = Tick(200);
+        }
+        let before = p.clone();
+        let all = [ClipId(1), ClipId(2), ClipId(3)];
+        let edit = curve_edit(&p, &all, FadeEdge::In, FadeCurve::SCurve).expect("Edit");
+        assert_eq!(edit.edits.len(), 2, "der Clip ohne Einblendung bleibt");
+        edit.apply_project(&mut p);
+        let curves: Vec<_> = (p.tracks[0].clips.iter())
+            .map(|c| c.fades().expect("audio").curve_in)
+            .collect();
+        assert_eq!(
+            curves,
+            [FadeCurve::SCurve, FadeCurve::SCurve, FadeCurve::Linear]
+        );
+        assert_eq!(fades_of(&p).curve_out, FadeCurve::Linear);
+        assert!(curve_edit(&p, &all, FadeEdge::In, FadeCurve::SCurve).is_none());
+        assert!(curve_edit(&p, &all, FadeEdge::Out, FadeCurve::SCurve).is_none());
+        edit.revert_project(&mut p);
+        assert_eq!(p, before);
+    }
+
+    #[test]
+    fn a_fade_is_hit_on_its_handle_and_above_its_curve_only() {
+        let rect = Rect::new(100.0, 10.0, 200.0, 40.0);
+        let fades = Fades {
+            fade_in: Tick(100),
+            ..Fades::NONE
+        };
+        let hit = |x, y| hit_fade(rect, fades, 1.0, x, y);
+        // Griff und Fläche über der Kurve.
+        assert_eq!(hit(200.0, 12.0), Some(FadeEdge::In));
+        assert_eq!(hit(110.0, 20.0), Some(FadeEdge::In));
+        // Unter der Linie, hinter der Blende, ohne Blende am Griff: das Clip Menü.
+        assert_eq!(hit(190.0, 45.0), None);
+        assert_eq!(hit(230.0, 20.0), None);
+        assert_eq!(hit(300.0, 12.0), None);
+    }
 }
