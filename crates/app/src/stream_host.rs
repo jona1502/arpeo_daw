@@ -1011,6 +1011,25 @@ mod tests {
         assert_eq!(kind_of(Some("dmix")), Other);
     }
 
+    /// Mit dem Standard holte sich der Eingang 512 Frames und mehr, egal was eingestellt war: so
+    /// spät kam beim Mithören die eigene Stimme.
+    #[test]
+    fn the_input_asks_for_the_buffer_of_the_output() {
+        let takes = |min, max| {
+            let mut r = range(2, 48_000, 48_000);
+            r.buffer = Some((min, max));
+            vec![r]
+        };
+        let any = takes(16, 8_192);
+        assert_eq!(input_buffer(64, &any), Some(64));
+        assert_eq!(input_buffer(1024, &any), Some(1024));
+        // Darunter könnte der Eingang verstummen, ohne dass es jemand merkt.
+        assert_eq!(input_buffer(16, &any), Some(SAFE_BUFFER));
+        // Ohne Wahl des Ausgangs und ohne passenden Bereich bleibt es beim Standard.
+        assert_eq!(input_buffer(0, &any), None);
+        assert_eq!(input_buffer(64, &takes(256, 8_192)), None);
+    }
+
     #[test]
     fn the_latency_value_is_frames_over_rate() {
         assert_eq!(latency_value(32, 48_000), "32/48000");
