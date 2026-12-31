@@ -27,7 +27,7 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) -> Option<String> {
         let (edit, text) = self.plan_loop_take(files, timing, punch)?;
-        self.land_edit(edit, None, cx);
+        self.land_edit(edit, None, &[], cx);
         Some(text)
     }
 

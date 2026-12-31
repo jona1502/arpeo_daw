@@ -61,7 +61,9 @@ use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
 use crate::song::pads::{PadRequest, READ_ONLY_NOTE, engine_tick};
-use crate::song::page_logic::{RenameKey, clip_name, hover_next, rename_key};
+use crate::song::page_logic::{
+    RenameKey, clip_name, hover_next, recording_lost_status, rename_key,
+};
 use crate::song::plugin_choice;
 use crate::song::publish::{ClickSettings, SongSnapshot, build_snapshot};
 use crate::song::retime::{Retimed, Retimer};
@@ -141,7 +143,7 @@ mod warp;
 mod warp_tests;
 
 pub use align::ClipPlace;
-pub use layers::Landing;
+use layers::OpenTakes;
 pub use record::{TakeFiles, TakeJob};
 pub use sample::SampleRead;
 
@@ -199,7 +201,8 @@ pub enum SongEvent {
     ImportAudio(Box<ImportAudioEdit>),
     /// Eine Aufnahme samt Unterspur und gewanderter Scharfschaltung (ADR 0096). Schon
     /// angewendet, ein Schritt.
-    LayerTake(Box<crate::song::record_layers::LayerTakeEdit>, u64),
+    /// Mit der Kennung des offenen Schritts, den sie ersetzt, `None` für einen eigenen.
+    LayerTake(Box<crate::song::record_layers::LayerTakeEdit>, Option<u64>),
     /// Zu einer Aufnahme kam nichts: ihr offener Schritt fällt weg.
     LayerTakeCancelled(u64),
     /// Diese Wechsel auf eine andere Lage sind zurückgenommen, "I" geht zurück.
@@ -412,6 +415,10 @@ pub struct SongPage {
     pub(crate) theme: Theme,
     /// Zählt die Projektwechsel (siehe [`SongPage::epoch`]).
     epoch: u64,
+    /// Die Aufnahmen, deren Clips noch ausstehen (ADR 0096).
+    open_takes: OpenTakes,
+    /// So viele Aufnahmen werden gerade gelesen.
+    recordings_reading: usize,
     /// Laufende Aufträge im Hintergrund (siehe [`SongPage::is_busy`]).
     jobs: usize,
     pub(crate) project: Project,
@@ -606,6 +613,8 @@ impl SongPage {
         let mut page = Self {
             theme,
             epoch: 0,
+            open_takes: OpenTakes::default(),
+            recordings_reading: 0,
             jobs: 0,
             assets,
             probe: Arc::new(NoProbe),
@@ -978,7 +987,8 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         let probe = self.probe.clone();
-        self.background_job(
+        self.recording_job(
+            vec![path.clone()],
             async move { probe_files(probe.as_ref(), &[path]) },
             move |page, probed, cx| page.finish_on_new_track(probed, anchor, &name, cx),
             cx,
@@ -996,6 +1006,7 @@ impl SongPage {
         let Some(file) = probed.into_iter().next() else {
             return;
         };
+        let path = file.path.clone();
         let plan = plan_new_track_clip(
             &mut self.project,
             &mut self.assets.borrow_mut(),
@@ -1010,7 +1021,7 @@ impl SongPage {
                 cx.emit(SongEvent::ImportAudio(Box::new(edit)));
                 format!("Clip auf neuer Spur {name} angelegt")
             }
-            None => "Datei nicht lesbar, kein Clip angelegt".to_owned(),
+            None => recording_lost_status("Datei nicht lesbar, kein Clip angelegt", &[path]),
         };
         cx.emit(SongEvent::RecordingPlaced);
         cx.emit(SongEvent::Status(text));

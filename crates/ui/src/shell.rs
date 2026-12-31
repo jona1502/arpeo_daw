@@ -119,7 +119,7 @@ use crate::song::inserts::{self, InsertEdit, SetSlotEdit};
 use crate::song::midi_files::ImportMidiEdit;
 use crate::song::midi_take::Moment;
 use crate::song::midi_take::{MidiTake, armed_midi_tracks};
-use crate::song::page_logic::recording_not_played_status;
+use crate::song::page_logic::{recording_lost_status, recording_not_played_status};
 use crate::song::plugin_choice;
 use crate::song::position_trail::{Sample, Trail};
 use crate::song::publish::{PlayPoint, SongFeed, SongKey, SongSink, SongSnapshot};
@@ -460,15 +460,10 @@ impl ShellState {
         self.history.push_open(edit)
     }
 
-    /// Ergänzt den offenen Schritt `step`, siehe [`History::amend`]. Liegt er nicht mehr bereit,
-    /// wird `edit` ein eigener Schritt und die Antwort ist `false`.
-    pub fn amend_step(&mut self, step: u64, edit: impl Edit + Clone + 'static) -> bool {
+    /// Ergänzt den offenen Schritt `step`, siehe [`History::amend`].
+    pub fn amend_step(&mut self, step: u64, edit: impl Edit + 'static) -> bool {
         self.finish_gestures();
-        let merged = self.history.amend(step, edit.clone());
-        if !merged {
-            self.history.push(edit);
-        }
-        merged
+        self.history.amend(step, edit)
     }
 
     /// Entfernt den offenen Schritt `step`, siehe [`History::cancel`].
@@ -1179,10 +1174,23 @@ impl Shell {
                 SongEvent::ToggleLoop => shell.toggle_looping(cx),
                 SongEvent::ImportAudio(edit) => shell.state.record((**edit).clone()),
                 SongEvent::LayerTake(edit, step) => {
-                    let merged = shell.state.amend_step(*step, (**edit).clone());
-                    // Zur MIDI Aufnahme (siehe `join_take`) gehört er nur direkt darunter.
-                    if merged && !shell.state.history().open_is_below_top(*step) {
-                        shell.take_join = None;
+                    let merged =
+                        step.filter(|&step| shell.state.amend_step(step, (**edit).clone()));
+                    match merged {
+                        // Zur MIDI Aufnahme (siehe `join_take`) gehört er nur direkt darunter.
+                        Some(step) if !shell.state.history().open_is_below_top(step) => {
+                            shell.take_join = None;
+                        }
+                        Some(_) => {}
+                        None => {
+                            let mut edit = (**edit).clone();
+                            // Der offene Schritt ist zurückgenommen: die Scharfschaltung
+                            // bleibt, wie sie jetzt ist.
+                            if step.is_some() {
+                                edit.arms.clear();
+                            }
+                            shell.state.record(edit);
+                        }
                     }
                 }
                 SongEvent::LayerTakeCancelled(step) => {
@@ -4067,6 +4075,7 @@ impl Shell {
     /// Die Aufnahme vom Eingang auf die scharfen Audio Spuren.
     fn start_input_take(&mut self, cx: &mut Context<Self>) {
         self.capturing = true;
+        self.keep_ranges();
         // Ein Rest der letzten Aufnahme würde sonst mit der neuen verwachsen.
         self.song_page
             .update(cx, |page, cx| page.clear_live_take(cx));
@@ -4137,18 +4146,27 @@ impl Shell {
     fn collect_recordings(&mut self, cx: &mut Context<Self>) {
         for take in self.state.take_recordings() {
             let from_input = matches!(take.landing, Landing::Armed | Landing::Tracks(_));
-            let layers = if from_input {
-                self.next_layers(cx)
-            } else {
-                None
+            let pending = from_input.then(|| self.layer_takes.pop_front()).flatten();
+            let ranges = match pending.as_ref().and_then(|p| p.ranges) {
+                Some(ranges) => ranges,
+                None if from_input => (self.punch_take.take(), self.loop_take.take()),
+                None => (None, None),
             };
-            if from_input && (take.path.is_none() || take.wait_micros.is_none()) {
-                (self.punch_take, self.loop_take) = (None, None);
+            let epoch = self.song_page.read(cx).epoch();
+            if pending.as_ref().is_some_and(|p| p.epoch != epoch) {
+                let why = "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt";
+                let paths = match (&take.landing, &take.path) {
+                    (Landing::Tracks(files), _) => files.iter().map(|f| f.path.clone()).collect(),
+                    (_, path) => path.clone().into_iter().collect::<Vec<_>>(),
+                };
+                self.say(recording_lost_status(why, &paths), cx);
+                continue;
             }
+            let key = pending.map(|p| p.key);
             match take.path {
                 Some(path) => {
                     let Some(wait_micros) = take.wait_micros else {
-                        self.drop_layers(layers, cx);
+                        self.drop_layers(key, cx);
                         self.song_page
                             .update(cx, |page, cx| page.clear_live_take(cx));
                         let text = recording_not_played_status(&path, take.note.as_deref());
@@ -4164,12 +4182,12 @@ impl Shell {
                         // Ihr Hinweis steht mit in der Meldung zu den Clips.
                         Landing::Armed => {
                             let files = TakeFiles::Armed(path);
-                            self.land_take(files, timing, layers, take.note, cx);
+                            self.land_take(files, timing, key, ranges, take.note, cx);
                             continue;
                         }
                         Landing::Tracks(files) => {
                             let files = TakeFiles::Tracks(files);
-                            self.land_take(files, timing, layers, take.note, cx);
+                            self.land_take(files, timing, key, ranges, take.note, cx);
                             continue;
                         }
                         Landing::NewTrackStarting(name) => self.song_page.update(cx, |page, cx| {
@@ -4190,7 +4208,7 @@ impl Shell {
                 }
                 None => {
                     // Ohne Datei kommt kein Clip, der wachsende bliebe sonst stehen.
-                    self.drop_layers(layers, cx);
+                    self.drop_layers(key, cx);
                     self.song_page
                         .update(cx, |page, cx| page.clear_live_take(cx));
                     let why = take.note.unwrap_or_default();

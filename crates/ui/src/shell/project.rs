@@ -236,9 +236,14 @@ impl Shell {
     }
 
     /// Ob das Fenster jetzt zugehen darf. Sonst läuft der Ablauf "Schließen" an.
-    fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
         if self.files.busy {
             self.say("Bitte warten, ein Dateivorgang läuft noch", cx);
+            return false;
+        }
+        // Sonst wäre das Fenster zu, bevor der Clip da ist oder eine Meldung die Datei nennt.
+        if self.song_page.read(cx).is_reading_recording() {
+            self.say("Bitte warten, die Aufnahme wird noch eingelesen", cx);
             return false;
         }
         let waits = self.capturing || self.is_rendering_export() || self.files.release.is_some();
@@ -263,6 +268,9 @@ impl Shell {
         }
         if self.capturing {
             return Some("Erst die Aufnahme stoppen");
+        }
+        if self.song_page.read(cx).is_reading_recording() {
+            return Some("Erst wird noch die Aufnahme eingelesen");
         }
         if *command != FileCommand::Close && self.song_page.read(cx).is_busy() {
             return Some("Erst läuft noch ein Import, Dehnen oder Einfrieren");

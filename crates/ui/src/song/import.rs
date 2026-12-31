@@ -603,7 +603,10 @@ impl Edit for ImportAudioEdit {
             if let Some(track) = &entry.new_track
                 && project.track(track.id).is_none()
             {
-                insert_behind_family(project, entry.insert_after, track.clone());
+                // Eine Unterspur gehört zu ihrer Hauptspur, auch wenn die Spur, hinter der sie
+                // geplant war, inzwischen fehlt.
+                let main = track.parent.filter(|&main| project.track(main).is_some());
+                insert_behind_family(project, main.or(entry.insert_after), track.clone());
             }
             if let Some(rename) = &entry.rename
                 && let Some(track) = project.track_mut(entry.track)
