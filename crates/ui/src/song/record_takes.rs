@@ -232,6 +232,39 @@ mod tests {
     }
 
     #[test]
+    fn a_file_per_input_gives_every_track_takes_of_its_own_file_at_the_same_places() {
+        let mut p = project(2);
+        let own = |p: &Project, i: usize, name: &str| {
+            let mut probed = file(10.0);
+            probed.path = PathBuf::from(format!("/r/{name}.wav"));
+            RecordedFile {
+                probed,
+                tracks: vec![p.tracks[i].id],
+                name: Some(name.to_owned()),
+            }
+        };
+        let files = [own(&p, 0, "Stimme 01"), own(&p, 1, "Gitarre 01")];
+        let mut assets = AssetTable::new();
+        let found = plan_loop_recordings(&mut p, &mut assets, &files, timing(1920), None);
+        let Some(LoopRecording::Takes(edit)) = found else {
+            panic!("keine Takes: {found:?}");
+        };
+        edit.apply_project(&mut p);
+        assert_eq!(assets.len(), 2);
+        let groups: Vec<&TakeGroup> = p.tracks.iter().map(|t| &t.take_groups[0]).collect();
+        assert_ne!(groups[0].takes[0].asset, groups[1].takes[0].asset);
+        let places = |g: &TakeGroup| -> Vec<(Tick, Tick, Tick)> {
+            g.takes
+                .iter()
+                .map(|t| (t.offset, t.lead, t.length))
+                .collect()
+        };
+        assert_eq!(places(groups[0]), places(groups[1]));
+        assert_eq!(groups[0].takes[1].name, "Stimme 01 Take 2");
+        assert_eq!(groups[1].takes[1].name, "Gitarre 01 Take 2");
+    }
+
+    #[test]
     fn two_passes_from_a_stop_with_a_late_first_pass_make_a_group() {
         // Die Position beim ersten Callback liegt 0,3 s hinter dem Schleifenanfang.
         let mut p = project(1);
