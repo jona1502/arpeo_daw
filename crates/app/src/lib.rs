@@ -8,6 +8,7 @@ pub mod audio_probe;
 #[cfg(all(test, feature = "gui"))]
 mod autofade_render_tests;
 pub mod backup;
+pub mod bounce;
 pub mod bridge;
 #[cfg(feature = "gui")]
 pub mod buffer_watch;

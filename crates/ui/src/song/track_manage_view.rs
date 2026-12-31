@@ -227,17 +227,20 @@ pub fn drop_marker(line: usize, rows: &RowLayout, offset: f32, width: f32, t: &T
 ///
 /// `frozen` wählt zwischen "Spur einfrieren" und "Auftauen", `blocked` dämpft "Spur einfrieren"
 /// (ein Klick nennt den Grund in der Statuszeile).
+#[allow(clippy::too_many_arguments)]
 pub fn context_menu(
     at: Point<gpui::Pixels>,
     frozen: bool,
     blocked: bool,
     automation: bool,
     takes: Option<bool>,
+    bounce: bool,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> AnyElement {
     let t = *t;
-    let items = TrackMenuItem::with_takes(TrackMenuItem::for_track(frozen, automation), takes)
+    let items = TrackMenuItem::with_bounce(TrackMenuItem::for_track(frozen, automation), bounce);
+    let items = TrackMenuItem::with_takes(items, takes)
         .into_iter()
         .enumerate()
         .map(|(i, item)| {

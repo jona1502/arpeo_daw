@@ -437,7 +437,7 @@ fn push_notes(plan: &mut Plan, track: usize, clip: &Clip, notes: &[Note]) {
 }
 
 /// Tempo Tabelle aus allen Tempo Punkten des Projekts.
-fn tempo_table(sample_rate: u32, project: &Project) -> TempoTable {
+pub(crate) fn tempo_table(sample_rate: u32, project: &Project) -> TempoTable {
     // Rampen werden in konstante Stücke zerlegt (ADR 0041, Schritt 4).
     let changes = crate::tempo_ramp::tempo_changes(&project.tempo_map, PPQ);
     TempoTable::from_bpm(sample_rate, u32::try_from(PPQ).unwrap_or(960), &changes)

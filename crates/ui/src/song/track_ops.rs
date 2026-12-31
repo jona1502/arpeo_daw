@@ -517,6 +517,8 @@ pub enum TrackMenuItem {
     Freeze,
     /// Die eingefrorene Spur wieder live spielen.
     Unfreeze,
+    /// Die Clips mit den Effekten auf eine neue Spur rendern (ADR 0085).
+    Bounce,
     /// Die Automation Zeilen unter der Spur zeigen (ADR 0040).
     ShowAutomation,
     /// Die Automation Zeilen unter der Spur verbergen.
@@ -540,6 +542,7 @@ impl TrackMenuItem {
             Self::Settings => "Spur Einstellungen\u{2026}",
             Self::Freeze => "Spur einfrieren",
             Self::Unfreeze => "Auftauen",
+            Self::Bounce => "In neue Spur rendern",
             Self::ShowAutomation => "Automation zeigen",
             Self::HideAutomation => "Automation verbergen",
             Self::ShowTakes => "Takes zeigen",
@@ -556,6 +559,16 @@ impl TrackMenuItem {
             } else {
                 Self::ShowTakes
             });
+        }
+        items
+    }
+
+    /// Hängt für eine Spur mit Clips "In neue Spur rendern" hinter "Spur einfrieren" oder
+    /// "Auftauen".
+    pub fn with_bounce(mut items: Vec<TrackMenuItem>, clips: bool) -> Vec<TrackMenuItem> {
+        let freeze = |i: &TrackMenuItem| matches!(i, Self::Freeze | Self::Unfreeze);
+        if clips && let Some(at) = items.iter().position(freeze) {
+            items.insert(at + 1, Self::Bounce);
         }
         items
     }
