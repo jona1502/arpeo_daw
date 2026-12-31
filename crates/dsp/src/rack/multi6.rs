@@ -274,6 +274,8 @@ pub struct Multi6 {
     listening: bool,
     /// Ob der Sidechain gerade durch die Filter laeuft.
     keyed: bool,
+    /// Ob ein freies Band im Solo ist.
+    soloing: bool,
     /// Je Band der Weichen, was ihm ein Solo nimmt.
     muted: [Ramp; BANDS],
 }
@@ -300,6 +302,7 @@ impl Multi6 {
             share: [0.0; ALL_BANDS],
             listening: false,
             keyed: false,
+            soloing: false,
             muted: [steps.ramp(0.0); BANDS],
         }
     }
@@ -315,12 +318,15 @@ impl Multi6 {
         let turned = self.knobs.advance();
         let (moved, jump) = turned;
         let rate = self.steps.rate(self.sr);
-        let knobs = &self.knobs;
-        let of = |band: usize, knob: usize| knobs.get(FREE_AT + PER_FREE * band + knob);
         for (i, share) in self.share.iter_mut().enumerate() {
-            *share = knobs.get(EXTERN_AT + i);
+            *share = self.knobs.get(EXTERN_AT + i);
         }
         self.listening = self.share.iter().any(|&share| share > 0.0);
+        if !self.listening {
+            self.drop_key();
+        }
+        let knobs = &self.knobs;
+        let of = |band: usize, knob: usize| knobs.get(FREE_AT + PER_FREE * band + knob);
         if moved {
             let freqs = crossovers(knobs);
             for tree in &mut self.key_trees {
@@ -330,7 +336,7 @@ impl Multi6 {
         let solo = (0..FREE).fold(0.0f32, |most, i| most.max(of(i, SOLO)));
         let muted = self.core.step(knobs, rate, turned, solo);
         for (ramp, muted) in self.muted.iter_mut().zip(muted) {
-            aim(ramp, muted, jump);
+            aim(ramp, muted, jump || !self.soloing);
         }
         let (common, speed) = (knobs.get(RATIO), knobs.get(SPEED).max(0.1));
         let mix = knobs.get(MIX);
@@ -354,17 +360,22 @@ impl Multi6 {
             aim(&mut band.gain, gain, jump);
             aim(&mut band.solo, of(i, SOLO), jump);
         }
+        self.soloing =
+            (self.free.iter()).any(|band| band.solo.get() > 0.0 || band.solo.target() > 0.0);
+    }
+
+    /// Vergisst, was vom Sidechain in den Filtern steht, sie fangen beim naechsten Mal leer an.
+    fn drop_key(&mut self) {
+        if std::mem::take(&mut self.keyed) {
+            self.key_trees.iter_mut().for_each(Tree::reset);
+            self.free.iter_mut().for_each(|band| band.key.reset());
+        }
     }
 
     /// Der Pegel des Sidechains je Band, `None` ohne Kabel oder ohne Schalter.
     fn key_levels(&mut self, key: Option<[f32; 2]>) -> Option<[f32; ALL_BANDS]> {
         let Some(key) = key.filter(|_| self.listening) else {
-            // Beim naechsten Mal fangen die Filter leer an.
-            if self.keyed {
-                self.keyed = false;
-                self.key_trees.iter_mut().for_each(Tree::reset);
-                self.free.iter_mut().for_each(|band| band.key.reset());
-            }
+            self.drop_key();
             return None;
         };
         self.keyed = true;
@@ -386,31 +397,46 @@ impl Multi6 {
             if self.steps.tick() {
                 self.step();
             }
-            // Ein zu kurzer Schluessel ist am Ende still.
-            let at = |k: &[f32]| k.get(n).copied().unwrap_or(0.0);
-            let levels = self.key_levels(key.map(|(kl, kr)| [at(kl), at(kr)]));
-            let level = |band: usize| levels.and_then(|all| all.get(band).copied());
-            let mut x = [*l, *r];
-            for (i, band) in self.free.iter_mut().enumerate() {
-                let share = self.share.get(BANDS + i).copied().unwrap_or(0.0);
-                band.run(&mut x, level(BANDS + i), share);
-            }
-            let mut rest = [0.0f32; 2];
-            let (muted, share) = (&mut self.muted, &self.share);
-            let mut sum = self.core.sum(x[0], x[1], |i, bl, br| {
-                if let (Some(muted), Some(&share)) = (muted.get_mut(i), share.get(i)) {
-                    let gain = muted.tick();
-                    rest = [rest[0] + bl * gain, rest[1] + br * gain];
-                    detected(linked_peak(bl, br), level(i), share)
-                } else {
-                    linked_peak(bl, br)
+            if self.listening || self.soloing {
+                // Ein zu kurzer Schluessel ist am Ende still.
+                let at = |k: &[f32]| k.get(n).copied().unwrap_or(0.0);
+                let key = key.map(|(kl, kr)| [at(kl), at(kr)]);
+                (*l, *r) = self.tick_wired([*l, *r], key);
+            } else {
+                // Der gewoehnliche Weg, ohne Sidechain und ohne freies Solo.
+                let mut x = [*l, *r];
+                for band in &mut self.free {
+                    band.run(&mut x, None, 0.0);
                 }
-            });
-            for band in &mut self.free {
-                band.take_solo(&mut rest, &mut sum);
+                let sum = self.core.sum(x[0], x[1], |_, bl, br| linked_peak(bl, br));
+                (*l, *r) = self.core.finish(sum);
             }
-            (*l, *r) = self.core.finish(sum);
         }
+    }
+
+    /// Ein Sample mit Sidechain oder freiem Solo.
+    fn tick_wired(&mut self, mut x: [f32; 2], key: Option<[f32; 2]>) -> (f32, f32) {
+        let levels = self.key_levels(key);
+        let level = |band: usize| levels.and_then(|all| all.get(band).copied());
+        for (i, band) in self.free.iter_mut().enumerate() {
+            let share = self.share.get(BANDS + i).copied().unwrap_or(0.0);
+            band.run(&mut x, level(BANDS + i), share);
+        }
+        let mut rest = [0.0f32; 2];
+        let (muted, share) = (&mut self.muted, &self.share);
+        let mut sum = self.core.sum(x[0], x[1], |i, bl, br| {
+            let own = linked_peak(bl, br);
+            let (Some(muted), Some(&share)) = (muted.get_mut(i), share.get(i)) else {
+                return own;
+            };
+            let gain = muted.tick();
+            rest = [rest[0] + bl * gain, rest[1] + br * gain];
+            detected(own, level(i), share)
+        });
+        for band in &mut self.free {
+            band.take_solo(&mut rest, &mut sum);
+        }
+        self.core.finish(sum)
     }
 }
 
