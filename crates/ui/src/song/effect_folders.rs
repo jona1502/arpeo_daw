@@ -514,6 +514,18 @@ mod tests {
     }
 
     #[test]
+    fn the_search_finds_multi_6_by_name_and_by_its_bands() {
+        for query in ["multi 6", "sechs"] {
+            let rows = Folders::default().rows(true, query);
+            assert!(
+                labels(&rows).contains(&"Multi 6"),
+                "{query}: {:?}",
+                labels(&rows)
+            );
+        }
+    }
+
+    #[test]
     fn a_few_plugins_stay_flat_and_many_are_grouped_by_vendor() {
         set_plugins(&many()[..12]);
         let rows = opened(OWN_PLUGINS).rows(true, "");

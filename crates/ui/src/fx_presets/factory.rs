@@ -65,11 +65,81 @@ pub fn factory(kind: FxKind) -> &'static [FactoryPreset] {
             Some("Telefon") => &PHONE,
             Some("Boxig") => &BOXY,
             Some("Bandecho") => &TAPE_ECHO,
+            Some("Multi 6") => &MULTI_6,
             _ => &[],
         },
         _ => &[],
     }
 }
+
+/// Sechs Baender: die freien arbeiten als gezielte Dynamik neben den vier der Weichen.
+const MULTI_6: [FactoryPreset; 4] = [
+    preset(
+        "Summe sanft zusammenhalten",
+        &[
+            ("Ratio", 1.6),
+            ("1 Schwelle", -24.0),
+            ("2 Schwelle", -24.0),
+            ("3 Schwelle", -26.0),
+            ("4 Schwelle", -30.0),
+            ("1 Knie", 12.0),
+            ("2 Knie", 12.0),
+            ("3 Knie", 12.0),
+            ("4 Knie", 12.0),
+            ("Tempo", 0.7),
+        ],
+    ),
+    preset(
+        "Stimme ohne Wummern und Zischen",
+        &[
+            ("1 Gain", 0.0),
+            ("2 Gain", 0.0),
+            ("3 Gain", 0.0),
+            ("4 Gain", 0.0),
+            ("Ratio", 1.5),
+            ("5 Freq", 220.0),
+            ("5 Schwelle", -30.0),
+            ("5 Bereich", -6.0),
+            ("6 Freq", 7_000.0),
+            ("6 Q", 2.0),
+            ("6 Schwelle", -34.0),
+            ("6 Bereich", -9.0),
+            ("6 Attack", 1.0),
+            ("6 Release", 60.0),
+            ("6 Ratio", 4.0),
+        ],
+    ),
+    preset(
+        "Bass straffen",
+        &[
+            ("1 Schwelle", -28.0),
+            ("1 Ratio", 4.0),
+            ("1 Attack", 40.0),
+            ("1 Release", 150.0),
+            ("5 Freq", 60.0),
+            ("5 Q", 1.2),
+            ("5 Gain", 2.0),
+            ("5 Bereich", -4.0),
+        ],
+    ),
+    preset(
+        "Härte weg, Luft dazu",
+        &[
+            ("1 Gain", 0.0),
+            ("2 Gain", 0.0),
+            ("3 Gain", 0.0),
+            ("4 Gain", 0.0),
+            ("Ratio", 1.3),
+            ("5 Freq", 3_200.0),
+            ("5 Q", 1.6),
+            ("5 Schwelle", -32.0),
+            ("5 Bereich", -7.0),
+            ("6 Freq", 12_000.0),
+            ("6 Q", 0.7),
+            ("6 Gain", 3.0),
+        ],
+    ),
+];
 
 /// Spielweisen des Samplers. Datei, Grundton und Bereich bleiben stehen.
 const SAMPLER: [FactoryPreset; 6] = [

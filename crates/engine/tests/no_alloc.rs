@@ -2812,6 +2812,50 @@ fn built_in_effects_with_a_plan_key_neither_allocate_nor_free() {
     unmeasured(|| tx.reclaim());
 }
 
+/// Stellt jeden Regler der Art im laufenden Ton auf beide Grenzen, auf NaN und zurueck.
+fn turn_every_knob_of(rack: rustdaw_dsp::rack::RackKind) {
+    use rustdaw_engine::{InsertKind, InsertTarget};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    let target = InsertTarget::Track(0);
+    let kind = Some(InsertKind::Rack(rack));
+    tx.send(Command::SetInsertKind {
+        target,
+        slot: 0,
+        kind,
+    })
+    .unwrap();
+    for step in 0..16 {
+        tx.send(Command::SetStep {
+            track: 0,
+            step,
+            on: true,
+        })
+        .unwrap();
+    }
+    tx.send(Command::Play).unwrap();
+    let mut block = vec![0.0f32; 2 * 700];
+    engine.render(&mut block);
+    let (before, freed) = (allocs(), frees());
+    let params = rack.params();
+    for round in 0..4 {
+        for (param, p) in (0u8..).zip(params) {
+            let value = [p.max, p.min, f32::NAN, p.default][round];
+            tx.send(Command::SetInsertParam {
+                target,
+                slot: 0,
+                param,
+                value,
+            })
+            .unwrap();
+            engine.render(&mut block);
+        }
+    }
+    assert_eq!(allocs(), before);
+    assert_eq!(frees(), freed);
+    assert!(block.iter().all(|v| v.is_finite()));
+}
+
 #[test]
 fn render_with_listen_stage_and_output_tap_does_not_allocate() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2918,4 +2962,14 @@ fn layers_with_solo_monitoring_and_plan_swaps_neither_allocate_nor_free() {
     assert_eq!((allocated, freed), (0, 0));
     assert!(sum > 0.0 && sum.is_finite(), "es klingt: {sum}");
     unmeasured(|| tx.reclaim());
+}
+
+#[test]
+fn turning_every_multiband_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multiband);
+}
+
+#[test]
+fn turning_every_multi6_knob_neither_allocates_nor_frees() {
+    turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
 }
