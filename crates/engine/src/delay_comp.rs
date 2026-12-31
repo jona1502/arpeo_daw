@@ -801,7 +801,7 @@ impl Compensation {
     /// dessen Wege sich dabei aendern. Waehrend eines Tons ginge das nur mit einem doppelten oder
     /// fehlenden Stueck. `busy` sagt, ob eine Spur im Stueck klang oder ihre Kette noch ausklingt.
     pub(crate) fn release(
-        &self,
+        &mut self,
         held: &mut [bool],
         monitored: impl Fn(usize) -> bool,
         busy: impl Fn(usize) -> bool,
@@ -817,6 +817,42 @@ impl Compensation {
         for (i, held) in held.iter_mut().enumerate() {
             *held &= monitored(i);
         }
+        // Alles ist still: die Abgriffe springen zurueck. Blendeten sie erst im naechsten Stueck,
+        // kaeme ein Clip, der dort einsetzt, noch um die Verschiebung versetzt.
+        self.snap_back();
+    }
+
+    /// Stellt alle Abgriffe, die eine Verschiebung betraf, sofort auf ihr Ziel ohne sie.
+    fn snap_back(&mut self) {
+        for i in 0..self.mixed {
+            if !self.push.touches(i) {
+                continue;
+            }
+            let s = self.slot_of(i);
+            if let (Some(tap), Some(&goal)) =
+                (self.content_taps.get_mut(s), self.goal_content.get(i))
+            {
+                tap.snap(goal);
+            }
+            if let (Some(tap), Some(&goal)) = (self.out_taps.get_mut(s), self.goal_out.get(i)) {
+                tap.snap(goal);
+            }
+            for k in 0..MAX_SENDS {
+                if let (Some(tap), Some(&goal)) = (
+                    self.send_taps.get_mut(s * MAX_SENDS + k),
+                    self.goal_send.get(i * MAX_SENDS + k),
+                ) {
+                    tap.snap(goal);
+                }
+            }
+        }
+        for k in 0..self.push.keys() {
+            self.keys.snap(k, self.push.key_base(k));
+        }
+        for k in 0..self.push.taps() {
+            self.cables.snap(k, self.push.tap_base(k));
+        }
+        self.push.clear();
     }
 
     /// Ob in der Leitung des Abgriffs `k` im Plan noch etwas steckt, siehe [`TapDelays::holds`].

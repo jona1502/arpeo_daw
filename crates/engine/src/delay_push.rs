@@ -137,6 +137,22 @@ impl Push {
         })
     }
 
+    /// Verzoegerung des Schluessels `k` ohne Mithoeren.
+    pub(crate) fn key_base(&self, k: usize) -> usize {
+        self.keys.get(k).map_or(0, |l| l.frames)
+    }
+
+    /// Wie [`Push::key_base`] fuer den weiteren Ausgang `k`.
+    pub(crate) fn tap_base(&self, k: usize) -> usize {
+        self.taps.get(k).map_or(0, |l| l.frames)
+    }
+
+    /// Vergisst alle Verschiebungen.
+    pub(crate) fn clear(&mut self) {
+        self.no_wait.fill(false);
+        self.shift.fill(0);
+    }
+
     /// Ein Weg von `source` zu einem Ziel mit der Verschiebung `to`.
     fn moved(&self, frames: usize, source: usize, to: usize) -> usize {
         (frames + to)

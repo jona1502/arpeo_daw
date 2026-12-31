@@ -110,6 +110,15 @@ impl TapDelays {
         }
     }
 
+    /// Der Abgriff `k` im Plan springt auf `goal`.
+    pub(crate) fn snap(&mut self, k: usize, goal: usize) {
+        self.aim(k, goal);
+        let at = self.line_of.get(k).copied().unwrap_or(0);
+        if let Some(tap) = self.taps.get_mut(at) {
+            tap.snap(goal);
+        }
+    }
+
     /// Stellt die Abgriffe auf ihre Ziele ein: `set(k, tap, ziel, vorgeschichte)` je Abgriff `k`
     /// im Plan, wie in `Compensation::begin`. Ob einer verzoegert.
     pub(crate) fn begin(&mut self, mut set: impl FnMut(usize, &mut Tap, usize, usize)) -> bool {
