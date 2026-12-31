@@ -32,7 +32,7 @@ use crate::fx_params::FxKind;
 use crate::fx_values::FxValues;
 use crate::history::InsertState;
 use crate::instrument::{BUILTIN, BUILTIN_NAMES, is_instrument};
-use crate::link::{PitchFrame, SpectrumFrame};
+use crate::link::{BandLevels, PitchFrame, SpectrumFrame};
 use crate::mixer::full::insert_move::SlotOrder;
 use crate::plugin_instances::{PluginInstances, PluginView};
 use crate::popup::effect_cables::PluginList;
@@ -81,6 +81,8 @@ pub struct EffectLayer {
     values: FxValues,
     /// Die Regler der Fenster mit eingebautem Effekt.
     knobs: HashMap<Key, KnobSet>,
+    /// Die zuletzt gelesenen Bänder der offenen Fenster (ADR 0067).
+    bands: HashMap<Key, BandLevels>,
     /// Alle Regler statt der einfachen Ansicht, für alle Fenster (ADR 0070).
     advanced: bool,
     /// Die offene Liste "Presets", höchstens eine (ADR 0068).
@@ -187,6 +189,20 @@ impl EffectLayer {
                 meter.update(cx, |m, cx| m.tick(read(key), dt, cx));
             }
         }
+    }
+
+    /// Liest für jedes offene Fenster die Bänder, die `read` für seinen Platz liefert. Hier
+    /// wird nichts gezeichnet: wer die Werte zeigt, meldet seine Änderung selbst.
+    pub fn tick_bands(&mut self, read: impl Fn(Key) -> Option<BandLevels>) {
+        self.bands.clear();
+        let open = self.windows.keys().iter();
+        self.bands
+            .extend(open.filter_map(|&key| Some((key, read(key)?))));
+    }
+
+    /// Die Bänder im Fenster `key` vom letzten Takt, `None` ohne offenes Fenster oder Werte.
+    pub fn band_levels(&self, key: Key) -> Option<BandLevels> {
+        self.bands.get(&key).copied()
     }
 
     /// Ob ein Tune Fenster offen ist.
