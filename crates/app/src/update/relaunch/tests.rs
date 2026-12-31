@@ -1,5 +1,6 @@
 //! Die "neuen Versionen" sind Skripte, nichts davon öffnet ein Fenster.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use super::super::install::tests::{Tmp, bundle, installed, v, write};
@@ -84,14 +85,13 @@ fn without_a_switch_nothing_is_watched() {
 }
 
 #[test]
-fn a_restart_can_be_taken_back() {
+fn a_restart_is_asked_for_once_and_carries_the_project() {
     let restart = Restart::default();
-    let ui = restart.clone();
-    assert!(!restart.requested());
-    ui.request();
-    assert!(restart.requested());
-    ui.cancel();
-    assert!(!restart.requested());
+    let updater = restart.clone();
+    assert_eq!(restart.take(), None);
+    updater.request(Some(Path::new("/m/x.arpeo")));
+    assert_eq!(restart.take(), Some(Some(PathBuf::from("/m/x.arpeo"))));
+    assert_eq!(restart.take(), None);
 }
 
 #[test]

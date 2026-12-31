@@ -396,19 +396,3 @@ fn a_frozen_track_keeps_its_file_or_thaws() {
     assert_eq!(path(&opened.document), None);
     assert_eq!(opened.repairs.len(), 1, "{:?}", opened.repairs);
 }
-
-#[test]
-fn the_open_file_stays_known_after_closing() {
-    let t = Tmp::new("openfile");
-    let (store, _, take) = session(&t);
-    assert_eq!(store.open_file(), None);
-    let target = store.target(&t.path("Lied"), None).unwrap();
-    store.save(&request(&target.file, None, &[&take])).unwrap();
-    // Nach einem Update öffnet sich genau dieses Projekt wieder.
-    store.closed();
-    assert_eq!(store.open_file(), Some(target.file.clone()));
-    store.start_new();
-    assert_eq!(store.open_file(), None);
-    store.adopt(&target.file);
-    assert_eq!(store.open_file(), Some(target.file));
-}
