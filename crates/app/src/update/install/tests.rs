@@ -494,6 +494,20 @@ fn every_file_of_the_bundle_arrives_and_leaves_again() {
 }
 
 #[test]
+fn going_back_to_a_version_without_share_leaves_no_dead_links() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    installed(&t, "0.2.0");
+    installed(&t, "0.3.0");
+    std::fs::remove_dir_all(layout.version_dir(&v("0.2.0")).join("share")).unwrap();
+
+    rollback(&layout).unwrap();
+
+    let entry = layout.prefix.join(DESKTOP);
+    assert!(entry.symlink_metadata().is_err());
+}
+
+#[test]
 fn an_upgrade_never_goes_back() {
     let t = Tmp::new();
     let layout = t.layout();
