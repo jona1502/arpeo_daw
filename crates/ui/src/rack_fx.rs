@@ -25,7 +25,7 @@ pub(crate) fn params(index: u8) -> &'static [FxParam] {
 }
 
 /// Kurzname und Regler je Effekt.
-const RACK: [(&str, &[FxParam]); 35] = [
+const RACK: [(&str, &[FxParam]); 38] = [
     (
         "Pre 73",
         &[
@@ -1293,6 +1293,106 @@ const RACK: [(&str, &[FxParam]); 35] = [
                 "Ausgang",
                 KnobSpec::new(-24.0, 12.0, 0.0, Mapping::Linear, Unit::Db),
             ),
+        ],
+    ),
+    (
+        "Telefon",
+        &[
+            choice(
+                "Gerät",
+                &["Telefon", "Handy", "Funk", "Megafon"],
+                &[0.0, 1.0, 2.0, 3.0],
+                0,
+            ),
+            knob(
+                "Hochpass",
+                KnobSpec::new(80.0, 1200.0, 300.0, Mapping::Log, Unit::Hz),
+            ),
+            knob(
+                "Tiefpass",
+                KnobSpec::new(1500.0, 10000.0, 3400.0, Mapping::Log, Unit::Hz),
+            ),
+            knob(
+                "Nasal",
+                KnobSpec::new(0.0, 1.0, 0.4, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Zerre",
+                KnobSpec::new(0.0, 1.0, 0.25, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Körnung",
+                KnobSpec::new(0.0, 1.0, 0.2, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Rauschen",
+                KnobSpec::new(0.0, 1.0, 0.0, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Ausgang",
+                KnobSpec::new(-24.0, 12.0, 0.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "Mix",
+                KnobSpec::new(0.0, 1.0, 1.0, Mapping::Linear, Unit::Percent),
+            ),
+        ],
+    ),
+    (
+        "Boxig",
+        &[
+            knob(
+                "Boxig",
+                KnobSpec::new(-1.0, 1.0, 0.5, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Frequenz",
+                KnobSpec::new(200.0, 1200.0, 450.0, Mapping::Log, Unit::Hz),
+            ),
+            knob(
+                "Breite",
+                KnobSpec::new(0.0, 1.0, 0.5, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Wände",
+                KnobSpec::new(0.0, 1.0, 0.3, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Größe",
+                KnobSpec::new(0.0, 1.0, 0.4, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Dämpfung",
+                KnobSpec::new(0.0, 1.0, 0.5, Mapping::Linear, Unit::Percent),
+            ),
+            knob(
+                "Ausgang",
+                KnobSpec::new(-24.0, 12.0, 0.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "Mix",
+                KnobSpec::new(0.0, 1.0, 1.0, Mapping::Linear, Unit::Percent),
+            ),
+        ],
+    ),
+    (
+        "Loudness",
+        &[
+            choice(
+                "Vorgabe",
+                &["Streaming", "Streaming laut", "Rundfunk", "Eigene"],
+                &[0.0, 1.0, 2.0, 3.0],
+                0,
+            ),
+            knob(
+                "Lautheit",
+                KnobSpec::new(-36.0, -5.0, -14.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "Grenze",
+                KnobSpec::new(-9.0, 0.0, -1.0, Mapping::Linear, Unit::Db),
+            ),
+            toggle("Werte behalten", false),
         ],
     ),
 ];

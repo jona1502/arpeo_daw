@@ -6,9 +6,9 @@
 use std::ops::Range;
 
 use gpui::{
-    Anchor, AnyElement, Context, Div, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Stateful, StatefulInteractiveElement,
-    Styled, anchored, deferred, div, point, prelude::FluentBuilder, px,
+    Anchor, AnyElement, Context, Div, ExternalPaths, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, anchored, deferred, div, point, prelude::FluentBuilder, px,
 };
 use rustdaw_model::{AutoLane, Project, Rgb, Slot, Take, TakeGroup, Track, TrackId, TrackKind};
 
@@ -21,8 +21,10 @@ use crate::design::{
     REC_RING, SENDS_PAD_L, TRACK_BUTTON, TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP,
     TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
 };
+use crate::dnd::DragPayload;
 use crate::fx_chains::CHAINS_ENTRY;
 use crate::history::{TrackFlag, TrackFlagEdit};
+use crate::instrument;
 use crate::mixer::view::NameTip;
 use crate::mixer::{SlotMenu, slot_menu};
 use crate::monitor::has_monitor_button;
@@ -30,6 +32,7 @@ use crate::pages::song::{InsertMenu, SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
+use crate::song::insert_fit;
 use crate::song::inserts::{self, chip_menu, is_bypassed};
 use crate::song::lane_rows::{LanesShown, has_add_row, visible_lanes, visible_master_lanes};
 use crate::song::lane_rows_view;
@@ -769,6 +772,8 @@ fn row(
                 })
                 .child(if has_monitor_button(track) {
                     monitor_button(track, ui, &t, cx).into_any_element()
+                } else if let Some(name) = instrument::name(track) {
+                    instrument_button(track, name, &t, cx).into_any_element()
                 } else {
                     div().size(px(TRACK_BUTTON)).into_any_element()
                 }),
@@ -782,7 +787,8 @@ fn row(
         .w(px(cols.inserts))
         .h_full()
         .pl(px(INSERTS_PAD_L))
-        .overflow_hidden();
+        .overflow_hidden()
+        .debug_selector(move || format!("insert-cell-{}", id.0));
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
     } else if collapsed {
@@ -794,17 +800,33 @@ fn row(
             .count();
         insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
     } else {
-        for (cell, name) in insert_cells(track, inserts).into_iter().enumerate() {
+        let names = insert_cells(track, inserts);
+        let fit = insert_fit::fit(&names, cols.inserts);
+        if let Some(fit) = fit {
+            insert_cell = insert_cell.pl(px(fit.pad_l)).gap(px(fit.gap));
+        }
+        for (cell, name) in names.into_iter().enumerate() {
             let Some(slot) = inserts::slot_of_cell(inserts, cell) else {
                 continue;
             };
             insert_cell = match name {
                 // Eingefroren wirken die Inserts nicht (ADR 0043), die Chips liegen gedämpft.
                 Some(name) => insert_cell.child(
-                    slot_widgets::insert_chip(id, slot, name, is_bypassed(track, slot), &t, cx)
-                        .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY)),
+                    slot_widgets::insert_chip(
+                        id,
+                        slot,
+                        name,
+                        is_bypassed(track, slot),
+                        fit,
+                        &t,
+                        cx,
+                    )
+                    .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY)),
                 ),
-                None => insert_cell.child(slot_widgets::insert_plus(id, slot, &t, cx)),
+                None => insert_cell.child(slot_widgets::size_plus(
+                    slot_widgets::insert_plus(id, slot, &t, cx),
+                    fit,
+                )),
             };
         }
     }
@@ -870,7 +892,11 @@ fn row(
         .when(ui.selected == Some(id), |d| {
             d.bg(track_manage_view::selected_bg(&t))
         })
-        .child(name_cell)
+        .child(if track.kind == TrackKind::Midi {
+            sample_drop(name_cell, id, &t, cx)
+        } else {
+            name_cell
+        })
         // Ausgeblendete Spalten fehlen ganz: ihr Innenabstand würde sonst Breite nehmen.
         .when(cols.inserts > 0.0, |d| d.child(insert_cell))
         .when(cols.sends > 0.0, |d| d.child(send_cell));
@@ -879,6 +905,28 @@ fn row(
 
 /// Abstand des Eingangspegels vom unteren Rand der Zeile.
 const INPUT_METER_GAP: f32 = 3.0;
+/// Der Kopf einer MIDI Spur nimmt eine Audio Datei als Klang ihres Samplers. Auf der Zeitleiste
+/// bleibt das Ablegen, wie es ist, dort wird sie ein Clip auf einer eigenen Spur.
+fn sample_drop(cell: Div, track: TrackId, t: &Theme, cx: &mut Context<SongPage>) -> Div {
+    let accent = Hsla::from(t.accent);
+    let over = move |s: gpui::StyleRefinement| s.bg(accent.opacity(0.18));
+    cell.drag_over::<ExternalPaths>(move |s, _, _, _| over(s))
+        .drag_over::<DragPayload>(move |s, payload, _, _| match payload {
+            DragPayload::Files(_) => over(s),
+            _ => s,
+        })
+        .on_drop(cx.listener(move |_, paths: &ExternalPaths, _, cx| {
+            let paths = paths.paths().to_vec();
+            cx.emit(SongEvent::DropSample { track, paths });
+        }))
+        .on_drop(cx.listener(move |_, payload: &DragPayload, _, cx| {
+            if let DragPayload::Files(paths) = payload {
+                let paths = paths.clone();
+                cx.emit(SongEvent::DropSample { track, paths });
+            }
+        }))
+}
+
 /// Deckkraft der Tönung einer eingefrorenen Zeile.
 const FROZEN_ROW_TINT: f32 = 0.10;
 /// Deckkraft der Insert Chips einer eingefrorenen Spur.
@@ -1052,7 +1100,7 @@ fn monitor_button(
     let id = track.id;
     let on = ui.is_monitored(id);
     let inputs = ui.inputs.cloned().unwrap_or_default();
-    let tip = SharedString::from(inputs.tip(track));
+    let tip = gpui::SharedString::from(inputs.tip(track));
     let button = div()
         .id(format!("track-monitor-{}", id.0))
         .flex()
@@ -1095,6 +1143,45 @@ fn monitor_button(
             cx.listener(|page, _, _, _| page.mark_row_control()),
         )
         .on_click(cx.listener(move |_, _, _window, cx| cx.emit(SongEvent::ToggleMonitor(id))))
+}
+
+/// Der Knopf einer MIDI Spur an der Stelle von "I": er öffnet das Fenster ihres Instruments.
+/// Spielt sie einen eigenen Klang, ist er in der Akzentfarbe.
+fn instrument_button(
+    track: &Track,
+    name: &str,
+    t: &Theme,
+    cx: &mut Context<SongPage>,
+) -> Stateful<Div> {
+    let t = *t;
+    let id = track.id;
+    let own = track.instrument.is_some();
+    let tip = gpui::SharedString::from(format!("Instrument: {name}"));
+    div()
+        .id(format!("track-instrument-{}", id.0))
+        .debug_selector(move || format!("track-instrument-{}", id.0))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(TRACK_BUTTON))
+        .rounded(px(CHIP_RADIUS))
+        .border_1()
+        .border_color(Hsla::from(t.border))
+        .bg(Hsla::from(t.control))
+        .cursor_pointer()
+        .hover(|s| s.border_color(Hsla::from(t.border_strong)))
+        .hint(move || NameTip(tip.clone(), t))
+        .child(
+            icon(Icon::Piano)
+                .size(px(ICON_S))
+                .text_color(Hsla::from(if own { t.accent } else { t.text })),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|page, _, _, _| page.mark_row_control()),
+        )
+        .on_click(cx.listener(move |_, _, _window, cx| cx.emit(SongEvent::OpenInstrument(id))))
 }
 
 /// Das kleine Menü am Insert Platz: bei freiem Platz die Liste der Effekte, bei belegtem das
@@ -1249,6 +1336,7 @@ mod tests {
                     name: (*plugin).to_string(),
                     bypass: false,
                     external: None,
+                    sidechain: None,
                 };
             }
             for (slot, (target, level_db)) in t.sends.iter_mut().zip(sends) {
@@ -1414,11 +1502,13 @@ mod tests {
             name: "Limiter".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         t.inserts[4] = Slot::Plugin {
             name: "Sat".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         assert_eq!(
             insert_cells(&t, SlotWindow::AE),

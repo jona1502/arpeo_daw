@@ -9,7 +9,9 @@ use crate::fx_params::FxKind;
 use crate::popup::effect_cables::Wiring;
 use std::collections::HashMap;
 
-use rustdaw_model::{Project, Slot, TrackId};
+use rustdaw_model::{Project, Slot, Track, TrackId};
+
+use crate::instrument::{self, is_instrument};
 
 use crate::mixer::full::insert_move::SlotOrder;
 
@@ -42,7 +44,8 @@ impl std::fmt::Display for InsertOwner {
     }
 }
 
-/// Ein Effektfenster gehört zu Besitzer und Insert Platz (0 bis 9).
+/// Ein Effektfenster gehört zu Besitzer und Insert Platz (0 bis 9). Dahinter liegt das eingebaute
+/// Instrument der Spur ([`instrument::INSTRUMENT_SLOT`]).
 pub type Key = (InsertOwner, usize);
 
 /// Versatz neuer Fenster gegeneinander in Pixeln.
@@ -59,10 +62,10 @@ pub const EQ_WINDOW_W: f32 = Width::Large.window();
 /// Höhe des EQ Fensters in Pixeln, geschätzt, damit es ganz auf den Bildschirm passt.
 pub const EQ_WINDOW_H: f32 = 650.0;
 
-/// Breite und Höhe des Fensters für den Effekt `effect`, bei eingebauten nach ihrem Aufbau
+/// Breite und Höhe des Fensters für die Art `kind`, bei eingebauten nach ihrem Aufbau
 /// ([`Plan`]). Andere Fenster zählen nur mit ihrer Titelleiste, ihr Rumpf darf unten herausragen.
-pub fn window_size(effect: &str) -> (f32, f32) {
-    match FxKind::from_name(effect) {
+pub fn window_size(kind: Option<FxKind>) -> (f32, f32) {
+    match kind {
         Some(FxKind::Eq) => (EQ_WINDOW_W, EQ_WINDOW_H),
         Some(kind) => Plan::of(kind).size(),
         None => (EFFECT_W, EFFECT_TITLE_H),
@@ -74,14 +77,19 @@ pub fn window_size(effect: &str) -> (f32, f32) {
 pub struct EffectInfo {
     /// Titel samt Spur und Platz, siehe [`effect_title`].
     pub title: String,
-    /// Spur und Platz, in der Titelleiste blass hinter dem Namen, siehe [`effect_place`].
-    pub place: String,
+    /// Spur, in der Titelleiste blass hinter dem Namen und bei Platzmangel gekürzt.
+    pub track: String,
+    /// Platz als Buchstabe, siehe [`slot_letter`], `None` beim Instrument der Spur. Er bleibt
+    /// immer sichtbar.
+    pub slot: Option<char>,
     /// Name des Effekts, etwa "EQ".
     pub effect: String,
     /// Ob der Effekt umgangen wird.
     pub bypass: bool,
     /// Die Instanz, wenn es ein Plugin des Systems ist.
     pub instance: Option<u64>,
+    /// Art mit eigener Reglertabelle, `None` bei Plugins und unbekannten Namen.
+    pub kind: Option<FxKind>,
     /// Seine Kabel. [`info`] lässt sie leer, die Shell füllt sie zum Zeichnen.
     pub wiring: Option<Wiring>,
 }
@@ -92,13 +100,17 @@ pub fn effect_title(track_name: &str, slot: usize, effect: &str) -> String {
     format!("{} \u{b7} {effect}", effect_place(track_name, slot))
 }
 
-/// Spur und Platz: "Bass · Insert C".
+/// Spur und Platz ausgeschrieben: "Bass · Insert C".
 pub fn effect_place(track_name: &str, slot: usize) -> String {
-    let letter = u8::try_from(slot)
+    format!("{track_name} \u{b7} Insert {}", slot_letter(slot))
+}
+
+/// Der Platz allein, kurz: "C". Die Titelleiste zeigt ihn hinter dem Spurnamen.
+pub fn slot_letter(slot: usize) -> char {
+    u8::try_from(slot)
         .ok()
         .filter(|&i| i < 10)
-        .map_or('?', |i| char::from(b'A' + i));
-    format!("{track_name} \u{b7} Insert {letter}")
+        .map_or('?', |i| char::from(b'A' + i))
 }
 
 /// Beschriftungen der Regler Attrappen für den Effekt `effect`. Unbekannte Effekte bekommen
@@ -137,6 +149,9 @@ pub fn info(project: &Project, key: Key) -> Option<EffectInfo> {
     let (owner_name, slots) = match key.0 {
         InsertOwner::Track(id) => {
             let track = project.track(id)?;
+            if is_instrument(key) {
+                return instrument_info(track);
+            }
             (track.name.as_str(), &track.inserts)
         }
         InsertOwner::Master => ("Master", &project.master_inserts),
@@ -145,16 +160,35 @@ pub fn info(project: &Project, key: Key) -> Option<EffectInfo> {
         name,
         bypass,
         external,
+        ..
     } = slots.get(key.1)?
     else {
         return None;
     };
     Some(EffectInfo {
         title: effect_title(owner_name, key.1, name),
-        place: effect_place(owner_name, key.1),
+        track: owner_name.to_owned(),
+        slot: Some(slot_letter(key.1)),
         effect: name.clone(),
         bypass: *bypass,
         instance: external.as_ref().map(|p| p.instance),
+        kind: FxKind::from_name(name),
+        wiring: None,
+    })
+}
+
+/// Die Angaben zum eingebauten Instrument der Spur, `None`, wenn sie keines spielt.
+fn instrument_info(track: &Track) -> Option<EffectInfo> {
+    let kind = instrument::builtin(track)?;
+    let effect = kind.name()?.to_owned();
+    Some(EffectInfo {
+        title: format!("{} \u{b7} Instrument \u{b7} {effect}", track.name),
+        track: track.name.clone(),
+        slot: None,
+        effect,
+        bypass: false,
+        instance: None,
+        kind: Some(kind),
         wiring: None,
     })
 }
@@ -306,11 +340,13 @@ mod tests {
             name: "EQ".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks[1].inserts[0] = Slot::Plugin {
             name: "Comp".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -326,6 +362,9 @@ mod tests {
             "Drums \u{b7} Insert J \u{b7} Gate"
         );
         assert_eq!(effect_title("X", 10, "EQ"), "X \u{b7} Insert ? \u{b7} EQ");
+        assert_eq!(slot_letter(0), 'A');
+        assert_eq!(slot_letter(9), 'J');
+        assert_eq!(slot_letter(10), '?');
     }
 
     #[test]
@@ -357,7 +396,7 @@ mod tests {
         let p = project();
         let i = info(&p, A).expect("belegt");
         assert_eq!(i.title, "Bass \u{b7} Insert C \u{b7} EQ");
-        assert_eq!(i.place, "Bass \u{b7} Insert C");
+        assert_eq!((i.track.as_str(), i.slot), ("Bass", Some('C')));
         assert_eq!(i.effect, "EQ");
         assert!(!i.bypass);
         assert!(info(&p, B).expect("belegt").bypass);
@@ -373,6 +412,7 @@ mod tests {
             name: "Limiter".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         let m: Key = (InsertOwner::Master, 3);
         let i = info(&p, m).expect("belegt");
@@ -474,10 +514,13 @@ mod tests {
 
     #[test]
     fn built_in_effects_follow_their_plan_and_the_others_keep_the_small_size() {
-        assert_eq!(window_size("Fremd"), (EFFECT_W, EFFECT_TITLE_H));
+        assert_eq!(
+            window_size(FxKind::from_name("Fremd")),
+            (EFFECT_W, EFFECT_TITLE_H)
+        );
         let comp = Plan::of(FxKind::Compressor);
-        assert_eq!(window_size("Comp"), comp.size());
-        let (w, h) = window_size("EQ");
+        assert_eq!(window_size(FxKind::from_name("Comp")), comp.size());
+        let (w, h) = window_size(Some(FxKind::Eq));
         assert!(
             w >= 640.0 + 40.0,
             "Platz fuer die Kurve und ihre Beschriftung: {w}"
@@ -487,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_sized_window_stays_wholly_inside_the_view_when_it_fits() {
-        let size = window_size("EQ");
+        let size = window_size(Some(FxKind::Eq));
         let at = clamp_position_for((9999.0, 9999.0), VIEW, size);
         assert_eq!(at, (VIEW.0 - size.0, VIEW.1 - size.1));
         assert_eq!(clamp_position_for((-5.0, -5.0), VIEW, size), (0.0, 0.0));
@@ -506,13 +549,13 @@ mod tests {
         w.open(A, VIEW);
         w.move_to(A, (800.0, 300.0), VIEW);
         assert_eq!(w.position(A, VIEW), Some((800.0, 300.0)));
-        w.set_size(A, window_size("EQ"));
-        let (ew, eh) = window_size("EQ");
+        w.set_size(A, window_size(Some(FxKind::Eq)));
+        let (ew, eh) = window_size(Some(FxKind::Eq));
         assert_eq!(
             w.position(A, VIEW),
             Some((VIEW.0 - ew, 300.0f32.min(VIEW.1 - eh)))
         );
-        assert_eq!(w.size(A), window_size("EQ"));
+        assert_eq!(w.size(A), window_size(Some(FxKind::Eq)));
         assert_eq!(w.size(B), (EFFECT_W, EFFECT_TITLE_H));
         w.move_to(A, (0.0, 9999.0), VIEW);
         assert_eq!(w.position(A, VIEW), Some((0.0, VIEW.1 - eh)));

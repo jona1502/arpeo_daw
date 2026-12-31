@@ -101,6 +101,8 @@ pub struct TrackSettingsInfo {
     pub sends: Vec<SendRow>,
     /// Die Spur kann Sends haben (keine Bus Spur).
     pub can_send: bool,
+    /// Name des Instruments einer MIDI Spur, sonst `None`.
+    pub instrument: Option<String>,
     /// Die Spur ist eingefroren.
     pub frozen: bool,
 }
@@ -183,6 +185,7 @@ pub fn info(
         inserts,
         sends,
         can_send: can_have_sends(t),
+        instrument: crate::instrument::name(t).map(str::to_owned),
         frozen,
     })
 }
@@ -389,6 +392,7 @@ mod tests {
             name: "EQ".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -569,7 +573,8 @@ mod tests {
             Slot::Plugin {
                 name: EFFECTS[1].short.to_string(),
                 bypass: false,
-                external: None
+                external: None,
+                sidechain: None,
             }
         );
     }

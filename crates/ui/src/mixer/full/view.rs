@@ -324,7 +324,7 @@ impl FullMixerView {
             filter: OutputFilter::default(),
             bus: None,
             faders,
-            fader_bounds: HashMap::new(),
+            fader_bounds: HashMap::from([(FaderKey::Master, Default::default())]),
             pans: HashMap::new(),
             fader_h: crate::mixer::full::layout::FADER_MIN_H,
             menu: None,
@@ -387,6 +387,9 @@ impl FullMixerView {
                     SliderState::new(Scale::Level, track.volume_db).with_default(FADER_RESET_DB)
                 })
                 .set_value(track.volume_db);
+            self.fader_bounds
+                .entry(FaderKey::Track(track.id))
+                .or_default();
             self.pans
                 .entry(track.id)
                 .or_insert_with(|| KnobState::new(PAN_SPEC))
@@ -916,7 +919,9 @@ impl FullMixerView {
     }
 
     fn fader_up(&mut self, key: FaderKey, cx: &mut Context<Self>) {
-        if let Some(state) = self.faders.get_mut(&key) {
+        if let Some(state) = self.faders.get_mut(&key)
+            && state.is_dragging()
+        {
             state.end_drag();
             cx.notify();
         }
@@ -932,6 +937,11 @@ impl FullMixerView {
         let entity = cx.entity();
         let top = thumb_top(frac, h, FADER_THUMB_H);
         let bar_x = (FADER_THUMB_W - FADER_TRACK_W) / 2.0;
+        let name = match key {
+            FaderKey::Track(id) => id.0.to_string(),
+            FaderKey::Master => "master".to_owned(),
+        };
+        let thumb = format!("full-mixer-thumb-{name}");
         let fader = div()
             .relative()
             .flex_none()
@@ -944,8 +954,18 @@ impl FullMixerView {
                     this.fader_down(key, event, cx);
                 }),
             )
+            // Auch vor dem nächsten Bild losgelassen: erst das Bild meldet den Zug am Fenster an.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.fader_up(key, cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.fader_up(key, cx)),
+            )
             .child(
                 div()
+                    .debug_selector(move || format!("full-mixer-fader-{name}"))
                     .absolute()
                     .left(px(bar_x))
                     .top_0()
@@ -956,6 +976,7 @@ impl FullMixerView {
             )
             .child(
                 div()
+                    .debug_selector(move || thumb)
                     .absolute()
                     .top(px(top))
                     .left_0()
@@ -1088,7 +1109,9 @@ impl FullMixerView {
     }
 
     fn pan_up(&mut self, id: TrackId, cx: &mut Context<Self>) {
-        if let Some(state) = self.pans.get_mut(&id) {
+        if let Some(state) = self.pans.get_mut(&id)
+            && state.is_dragging()
+        {
             state.end_drag();
             cx.notify();
         }
@@ -1175,6 +1198,15 @@ impl FullMixerView {
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     this.pan_down(id, event, cx);
                 }),
+            )
+            // Auch vor dem nächsten Bild losgelassen: erst das Bild meldet den Zug am Fenster an.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.pan_up(id, cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.pan_up(id, cx)),
             )
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                 cx.stop_propagation();

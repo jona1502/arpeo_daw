@@ -73,7 +73,7 @@ fn insert_value(project: &Project, values: &FxValues, key: Key, param: ParamId) 
     if info.instance.is_some() {
         return None;
     }
-    let kind = FxKind::from_name(&info.effect)?;
+    let kind = info.kind?;
     let index = usize::try_from(param.0).ok()?;
     let value = *values.values(key, kind).get(index)?;
     Some(kind.param(index)?.frac_of(value))
@@ -319,12 +319,14 @@ mod tests {
             name: "Comp".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks.push(track);
         p.master_inserts[1] = Slot::Plugin {
             name: "Delay".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p
     }

@@ -335,6 +335,7 @@ mod tests {
         EFFECTS
             .iter()
             .filter_map(|e| Some((e.short, FxKind::from_name(e.short)?)))
+            .chain([("Synth", FxKind::Synth), ("Sampler", FxKind::Sampler)])
     }
 
     #[test]
@@ -436,8 +437,25 @@ mod tests {
 
     #[test]
     fn factory_presets_use_real_knobs_within_their_range() {
-        for effect in ["Comp", "EQ", "Pre 73", "Vintage", "Tune", "Soft Clip"] {
-            let kind = FxKind::from_name(effect).unwrap();
+        for effect in [
+            "Comp",
+            "EQ",
+            "Pre 73",
+            "Vintage",
+            "Tune",
+            "Soft Clip",
+            "Synth",
+            "Sampler",
+            "Pitch",
+            "Telefon",
+            "Boxig",
+            "Bandecho",
+        ] {
+            let kind = match effect {
+                "Synth" => FxKind::Synth,
+                "Sampler" => FxKind::Sampler,
+                _ => FxKind::from_name(effect).unwrap(),
+            };
             let presets = factory(kind);
             assert!(presets.len() >= 3, "{effect}");
             let mut names = std::collections::BTreeSet::new();
@@ -460,6 +478,36 @@ mod tests {
             }
         }
         assert!(factory(FxKind::Delay).is_empty());
+    }
+
+    fn loaded(effect: &str, preset: &str, knob: &str) -> f32 {
+        let kind = FxKind::from_name(effect).unwrap();
+        let p = factory(kind).iter().find(|p| p.name == preset).unwrap();
+        let index = (0..kind.param_count())
+            .find(|i| kind.param_label(*i).as_deref() == Some(knob))
+            .unwrap();
+        p.resolve(kind, &defaults(kind))[index]
+    }
+
+    #[test]
+    fn removing_boxiness_turns_the_knob_below_zero() {
+        assert!(loaded("Boxig", "Boxig entfernen", "Boxig") < 0.0);
+        assert_eq!(loaded("Boxig", "Boxig entfernen", "Wände"), 0.0);
+    }
+
+    #[test]
+    fn a_colour_only_pitch_preset_shifts_no_semitones() {
+        let kind = FxKind::from_name("Pitch").unwrap();
+        let colour: Vec<_> = factory(kind)
+            .iter()
+            .filter(|p| p.name.starts_with("Nur Klangfarbe"))
+            .collect();
+        assert_eq!(colour.len(), 2);
+        for p in colour {
+            assert_eq!(loaded("Pitch", p.name, "Halbtöne"), 0.0, "{}", p.name);
+            assert_eq!(loaded("Pitch", p.name, "Cent"), 0.0, "{}", p.name);
+            assert_ne!(loaded("Pitch", p.name, "Formant"), 0.0, "{}", p.name);
+        }
     }
 
     /// Tonart und Stimmlage gehören zum Song, ein Werkspreset verstellt sie nicht.

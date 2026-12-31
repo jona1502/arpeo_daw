@@ -24,6 +24,8 @@ use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
 use crate::guide::Guide;
 use crate::insert::{INSERT_SLOTS, InsertKind};
 use crate::plan_mix::PLAN_MIX_TRACKS;
+use rustdaw_dsp::sample_player::{PlayerParams, Sample};
+use rustdaw_dsp::synth::SynthParams;
 use rustdaw_model::{ParamDescriptor, PointCurve};
 
 /// Samples je Tick, wenn eine Tempo Tabelle ohne brauchbaren Abschnitt gebaut wird:
@@ -379,6 +381,15 @@ pub struct PlanTap {
     pub target: usize,
 }
 
+/// Klang des eingebauten Instruments einer Spur, siehe `notes`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlanInstrument {
+    /// Subtraktiver Synth.
+    Synth(SynthParams),
+    /// Sampler, sein Sample steht in [`Plan::samples`]. Ohne eines schweigt die Spur.
+    Sampler(PlayerParams),
+}
+
 /// Startwerte einer Plan Spur.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlanTrack {
@@ -400,6 +411,8 @@ pub struct PlanTrack {
     /// Sends der Spur, Platz wie im Modell (A bis J), `None` fuer einen freien Platz. Sie
     /// mischen zusaetzlich zum Ausgang in andere Busse, siehe [`PlanSend`] und `plan_mix`.
     pub sends: [Option<PlanSend>; MAX_SENDS],
+    /// Klang des eingebauten Instruments, `None` fuer die Vorgabe.
+    pub instrument: Option<PlanInstrument>,
 }
 
 impl Default for PlanTrack {
@@ -412,6 +425,7 @@ impl Default for PlanTrack {
             inserts: None,
             output: None,
             sends: [None; MAX_SENDS],
+            instrument: None,
         }
     }
 }
@@ -763,6 +777,9 @@ pub struct Plan {
     /// Noten der Spuren fuer Effekte, die ihnen folgen (ADR 0075), unabhaengig von Mute und
     /// Instrument. Nach Kennung sortiert, je Kennung einer (sorgt [`Plan::normalize`] fuer).
     pub guides: Vec<Guide>,
+    /// Samples der Sampler, Index wie [`Plan::tracks`], fehlende Eintraege sind `None`. Beim Tausch
+    /// nimmt die Engine sie heraus und legt die alten hinein, so gibt sie der Aufraeumer frei.
+    pub samples: Vec<Option<Arc<Sample>>>,
 }
 
 impl Plan {

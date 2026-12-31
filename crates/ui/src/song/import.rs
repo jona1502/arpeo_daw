@@ -271,13 +271,9 @@ pub fn clip_assets(clip: &Clip, out: &mut BTreeSet<AssetId>) {
     }
 }
 
-/// Trägt die Audio Dateien aller Clips und Takes der Spur in `out` ein.
+/// Trägt die Audio Dateien der Spur in `out` ein: Clips, Takes und die des Samplers.
 pub fn track_assets(track: &Track, out: &mut BTreeSet<AssetId>) {
-    for clip in &track.clips {
-        clip_assets(clip, out);
-    }
-    let takes = track.take_groups.iter().flat_map(|g| &g.takes);
-    out.extend(takes.map(|t| t.asset));
+    out.extend(track.assets());
 }
 
 /// Trägt die Audio Dateien aller Clips des Projekts in `out` ein.
@@ -672,7 +668,7 @@ pub fn plan_import(
     probed: Vec<Probed>,
     target: DropTarget,
 ) -> ImportPlan {
-    plan_import_at(project, assets, theme, probed, target, |_| target.tick)
+    plan_import_at(project, assets, theme, probed, target, |_, _| target.tick)
 }
 
 /// Wo eine abgelegte Datei der Dauer `seconds` beginnt: an der Maus, wenn es ein Loop ist. Ganze
@@ -686,14 +682,14 @@ pub fn drop_start(first: bool, target: DropTarget, seconds: f64) -> Tick {
     }
 }
 
-/// Wie [`plan_import`], aber `start` bestimmt aus der Dauer jeder Datei, wo ihr Clip beginnt.
+/// Wie [`plan_import`], aber `start` bestimmt aus Pfad und Dauer jeder Datei, wo ihr Clip beginnt.
 pub fn plan_import_at(
     project: &mut Project,
     assets: &mut AssetTable,
     theme: &Theme,
     probed: Vec<Probed>,
     target: DropTarget,
-    start: impl Fn(f64) -> Tick,
+    start: impl Fn(&Path, f64) -> Tick,
 ) -> ImportPlan {
     let mut report = ImportReport::default();
     if target_rejects_audio(project, target) {
@@ -728,6 +724,7 @@ pub fn plan_import_at(
                 continue;
             }
         };
+        let start = start(&item.path, info.duration_seconds);
         let name = name_from_path(&item.path);
         report.file_names.push(
             item.path
@@ -792,7 +789,6 @@ pub fn plan_import_at(
             peaks: info.peaks,
             detail: info.detail,
         });
-        let start = start(info.duration_seconds);
         let clip = Clip {
             comp_of: None,
             id: project.next_clip_id(),

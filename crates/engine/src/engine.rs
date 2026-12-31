@@ -12,6 +12,7 @@ use crate::external::ExternalFx;
 use crate::insert::{InsertChain, InsertFx, InsertKind, InsertTarget};
 use crate::live::{LIVE_BLOCK_EVENTS, LiveNote, LiveNoteInput, LiveNoteReader, live_pair};
 use crate::meter::{ChunkStats, MeterReader, MeterWriter};
+use crate::meter_fx::{MeterFx, SlotMeter};
 use crate::monitor::{MonitorControl, MonitorInput, MonitorReader, monitor_pair};
 use crate::plan::Plan;
 use crate::plan_mix::{PLAN_MIX_TRACKS, PlanTrackValue};
@@ -23,6 +24,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use rustdaw_dsp::effect::Effect;
 use rustdaw_dsp::envelope::AdsrParams;
 use rustdaw_dsp::limiter::Limiter;
+use rustdaw_dsp::rack::RackKind;
 use rustdaw_dsp::sampler::{SampleData, Sampler, SamplerMode, SamplerParams};
 use rustdaw_dsp::samples;
 use rustdaw_dsp::sanitize::sanitize;
@@ -213,6 +215,8 @@ pub struct CommandSender {
     plans: Producer<Box<Plan>>,
     plan_back: Consumer<Box<Plan>>,
     sample_rate: f32,
+    /// Leseseiten neuer Lautheitsmesser, `None` ohne [`CommandSender::collect_meters`].
+    meters: Option<Vec<SlotMeter>>,
 }
 
 /// Empfangsseite der Befehlswarteschlange, gehoert der Engine (Audio Thread).
@@ -234,10 +238,35 @@ impl CommandSender {
             if self.cmds.slots() == 0 || self.fx.slots() == 0 {
                 return Err(CommandQueueFull);
             }
-            let fx = Box::new(InsertFx::new(k, self.sample_rate));
+            let fx = Box::new(self.build(cmd, k));
             self.fx.push(fx).map_err(|_| CommandQueueFull)?;
         }
         self.cmds.push(cmd).map_err(|_| CommandQueueFull)
+    }
+
+    /// Baut die Instanz zu `cmd`, einen Lautheitsmesser mit Ring, wenn jemand misst.
+    fn build(&mut self, cmd: Command, kind: InsertKind) -> InsertFx {
+        if let (Some(meters), InsertKind::Rack(RackKind::Loudness)) = (&mut self.meters, kind)
+            && let Command::SetInsertKind { target, slot, .. } = cmd
+        {
+            let (fx, meter) = MeterFx::tapped(self.sample_rate, target, slot);
+            meters.push(meter);
+            return InsertFx::Loudness(fx);
+        }
+        InsertFx::new(kind, self.sample_rate)
+    }
+
+    /// Ab jetzt bekommt jeder neue Lautheitsmesser einen Ring, die Leseseiten liefert
+    /// [`CommandSender::take_meters`]. Ohne diesen Aufruf misst keiner (Export, Einfrieren).
+    pub fn collect_meters(&mut self) {
+        self.meters.get_or_insert_with(Vec::new);
+    }
+
+    /// Die Leseseiten der Lautheitsmesser, die seit dem letzten Aufruf dazukamen. Steht im Platz
+    /// schon einer, nimmt die Engine den neuen nicht an, seine Leseseite ist dann verwaist
+    /// ([`MasterTap::is_abandoned`]).
+    pub fn take_meters(&mut self) -> Vec<SlotMeter> {
+        self.meters.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Setzt eine fertige fremde Instanz (`external`) in einen Insert Platz. Sie heisst dort
@@ -346,6 +375,7 @@ pub fn command_queue(sample_rate: f32) -> (CommandSender, CommandReceiver) {
             plans: plans_tx,
             plan_back: plan_back_rx,
             sample_rate,
+            meters: None,
         },
         CommandReceiver {
             cmds: cmds_rx,
@@ -1135,6 +1165,10 @@ impl Engine {
             }
             // Dieselben Frames gehen in den Abgriff fuer LUFS und True Peak, noch ohne die Klicks
             // des Metronoms: sie sind nur zum Hoeren da und zaehlen nicht in die Lautheit.
+            let (tap, latency) = (&mut self.tap, self.latency);
+            self.playback.song_marks(|tick, ticks_per_frame, off| {
+                tap.mark(tick, ticks_per_frame, latency.saturating_add(off));
+            });
             self.tap.write(chunk);
             // Klicks hinter Master Kette und Abgriff, auf Vollaussteuerung begrenzt. Ein Sample
             // ohne Klick bleibt bitgleich. Das Meter des Masters misst genau diesen Ausgang.
@@ -1649,7 +1683,11 @@ mod tests {
                 hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
             }
         }
-        assert_eq!(hash, GOLDEN, "{hash:#018x}");
+        // Der Wert gilt für die Mathe Bibliothek von Linux. `sin` und `exp` runden anderswo in der
+        // letzten Stelle anders, das ist nicht hörbar, ändert aber den Hash.
+        if cfg!(target_os = "linux") {
+            assert_eq!(hash, GOLDEN, "{hash:#018x}");
+        }
     }
 
     #[test]

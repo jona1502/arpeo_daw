@@ -49,6 +49,9 @@ mod melody;
 pub(super) mod probe;
 pub(super) mod track;
 
+/// Vorschlag fuer den Grundton einer Datei.
+pub mod steady;
+
 use super::cue::Cue;
 use super::{Param, PitchKey, PitchReading, PitchTone, RackEffect, Unit};
 use crate::effect::Effect;
@@ -167,6 +170,14 @@ const LATENCY_SECS: f32 = 0.02;
 /// So viele Halbtoene darf der Ausgang bei "Natuerlich" vom Weg zur Note der Melodie abweichen.
 /// Vibrato passt hinein, ein Sprung der Stimme neben der Melodie nicht.
 const ROAM: f32 = 0.45;
+/// Zu Beginn einer Note bleibt so viel davon, voll wird es nach dieser Zeit. Vibrato beginnt spaeter.
+const ROAM_YOUNG: (f32, f32) = (0.1, 0.1);
+/// In dieser Zeit wird er zur naechsten Note wieder eng.
+const NARROW_SECS: f32 = 0.02;
+/// Kennt "Natuerlich" die Note aus der Melodie, dauert der Wechsel diesen Teil von "Uebergang". Er
+/// beginnt um die Haelfte davon vor der Note, hoechstens um so viele Sekunden.
+const GUIDED_CHANGE: f32 = 0.5;
+const AHEAD_SECS: f32 = 0.03;
 /// So lange blendet "Live" zwischen verzoegertem und sofortigem Signal.
 const SWITCH_SECS: f32 = 0.01;
 /// Abtastrate, fuer die alle Puffer mindestens reichen.
@@ -358,8 +369,14 @@ pub struct Tuner {
     guide: Guide,
     /// Weg der Mitte zur Note der Melodie, `None` ohne.
     path: Option<f32>,
+    /// Wo der laufende Wechsel auf diesem Weg begann, und vor wie vielen Sekunden.
+    turned: (f32, f32),
+    /// Spielraum um den Weg in Halbtoenen.
+    roam: f32,
     /// Noten in Benutzung, Bit 0 ist C.
     notes: u16,
+    /// Seit `reset` kam schon ein Signal. Erst dann laeuft die Zeit.
+    started: bool,
     /// Die letzten Tonhoehen, der mittlere Wert zaehlt.
     heard: [f32; 3],
     /// Mitte des korrigierten Tons nach der ersten und zweiten Glaettung.
@@ -431,8 +448,11 @@ impl Tuner {
             melody: Melody::default(),
             guide: Guide::default(),
             path: None,
+            turned: (0.0, 0.0),
+            roam: 0.0,
             notes: SCALE_BITS[0],
             heard: [0.0; 3],
+            started: false,
             centre: (0.0, 0.0),
             apart: 0.0,
             lean: 0.0,
@@ -544,14 +564,20 @@ impl Tuner {
         let guided = cue.and_then(|(cue, at)| {
             // Was jetzt entschieden wird, kommt erst um die Latenz spaeter heraus.
             let latency = self.latency_samples();
-            let at = at - latency as i64;
+            let ahead = if hard {
+                0.0
+            } else {
+                (0.5 * self.guided_change()).min(AHEAD_SECS)
+            };
+            let at = at - latency as i64 + (ahead * self.sr) as i64;
             // Ohne Latenz faellt ein Einsatz erst auf, wenn er schon klingt.
-            let late = if latency == 0 { LATENCY_SECS } else { 0.0 };
+            let late = ahead + if latency == 0 { LATENCY_SECS } else { 0.0 };
             let exact = self.choice(OCTAVE) == 1;
             (self.guide).follow((cue, at, self.sr), pitch, (new, late), exact, hop)
         });
         let guided = guided.map(|note| self.within_reach(note, pitch, new));
         // Ein neuer Ton beginnt gleich auf der Note, ein laufender gleitet hin.
+        let started = self.path.is_none();
         self.path = guided.map(|note| match self.path {
             _ if new => note as f32,
             path => path.unwrap_or(sounding),
@@ -560,11 +586,15 @@ impl Tuner {
             Some(note) => self.melody.lead(note, hop),
             None => (self.melody).follow(pitch - lean, self.notes, patience, hop),
         };
+        self.turned.1 += hop;
+        if fresh || started {
+            self.turned = (self.path.unwrap_or(sounding), hop);
+        }
         if fresh {
             self.centre = (pitch + self.shift, pitch + self.shift);
         }
         if new {
-            (self.turn, self.apart) = (0.0, 0.0);
+            (self.turn, self.apart, self.roam) = (0.0, 0.0, 0.0);
         }
         self.sung = 0.0;
         let Some(note) = self.melody.note() else {
@@ -597,6 +627,16 @@ impl Tuner {
         note - 12 * self.lowered.1
     }
 
+    /// Dauer eines Wechsels bei "Natuerlich" in ms.
+    fn change(&self) -> f32 {
+        self.values[CHANGE].min(CHANGE_LIMIT * self.values[TEMPO])
+    }
+
+    /// Dauer eines Wechsels, den die Melodie vorgibt, in Sekunden.
+    fn guided_change(&self) -> f32 {
+        GUIDED_CHANGE * self.change() / 1_000.0
+    }
+
     /// Fuehrt `shift` im Modus "Natuerlich" nach.
     fn lean_towards(&mut self, note: f32, pitch: f32, hop: f32) {
         // Noch offen, ob ein neuer Ton beginnt: nicht zur alten Note zurueckziehen.
@@ -624,7 +664,7 @@ impl Tuner {
             part *= 1.0 - far * (10.0 * flex).min(1.0);
         }
         let tempo = self.values[TEMPO];
-        let change = self.values[CHANGE].min(CHANGE_LIMIT * tempo);
+        let change = self.change();
         let settled = ease(1_000.0 * age / (2.0 * change).max(1.0));
         let slower = 1.0 + HOLD * self.values[NATURAL] * held;
         let glide = (change + (tempo - change) * settled) * slower / 1_000.0;
@@ -634,18 +674,19 @@ impl Tuner {
             coef(glide, 1.0 / hop)
         };
         self.shift += (miss * part - self.shift) * k;
-        if let Some(path) = &mut self.path {
+        if self.path.is_some() {
             // Der Weg haengt nur an der Melodie. Springt die Stimme, kommt die Korrektur mit.
-            // Nach dreimal dieser Zeit ist er zu 95 % da.
-            let glide = change / 3_000.0;
-            let k = if glide < hop {
-                1.0
-            } else {
-                coef(glide, 1.0 / hop)
-            };
-            let free = ROAM + tolerance;
-            *path += (note - *path) * k;
-            self.shift = self.shift.clamp(*path - free - pitch, *path + free - pitch);
+            let (from, since) = self.turned;
+            let path = from + (note - from) * ease(since / self.guided_change().max(hop));
+            self.path = Some(path);
+            // Auch nach einem Sprung der Stimme stimmt die alte Korrektur nicht mehr.
+            let young = since.min(self.guide.tone());
+            let (least, secs) = ROAM_YOUNG;
+            let free = least + (ROAM - least) * ease(young / secs);
+            // Enger wird er in Ruhe, sonst springt die Korrektur einer Stimme mit Vibrato.
+            self.roam = free.max(self.roam - (ROAM - least) * hop / NARROW_SECS);
+            let free = self.roam + tolerance;
+            self.shift = self.shift.clamp(path - free - pitch, path + free - pitch);
         }
         // Ausschlag um die Mitte des korrigierten Tons.
         let sounding = pitch + self.shift;
@@ -902,6 +943,7 @@ impl Effect for Tuner {
         self.now = 0;
         self.live = f32::from(self.is_live());
         self.dry = Dry::On;
+        self.started = false;
         // Wie weit die Stimme danebenliegt, bleibt bekannt.
         if self.auto() {
             self.finder.reset();
@@ -950,9 +992,21 @@ impl Effect for Tuner {
 
 impl Tuner {
     fn run(&mut self, left: &mut [f32], right: &mut [f32], cue: Option<&Cue>) {
-        self.primed = true;
         for ((l, r), at) in left.iter_mut().zip(right.iter_mut()).zip(0..) {
             let x = [*l, *r].map(|v| sanitize(v).clamp(-MAX_INPUT, MAX_INPUT));
+            // Die Stille vor dem Song zaehlt nicht: Export und Wiedergabe setzen verschieden lange
+            // davor ein, Erkennung und Stimmpulse sollen trotzdem gleich liegen. Bis dahin ist
+            // alles leer, der Ausgang also still.
+            if !self.started {
+                if x == [0.0; 2] {
+                    (*l, *r) = (0.0, 0.0);
+                    continue;
+                }
+                (self.started, self.primed) = (true, true);
+                // Die Zeit beginnt ein Sample davor, ein Ton setzt oft bei null an.
+                self.tracker.push(0.0);
+                self.now += 1;
+            }
             for (line, v) in self.lines.iter_mut().zip(x) {
                 line.put(self.now, v);
             }
@@ -1573,6 +1627,33 @@ mod tests {
         for notes in [1, 3] {
             let wrong = phrases(notes, &[0.0; 6]);
             assert!(wrong.iter().all(|w| *w < 3.0), "{notes}: {wrong:.0?}");
+        }
+    }
+
+    /// Feste Tonart A-Moll, hart.
+    const FIXED: [(usize, f32); 3] = [HARD, (ROOT, 9.0), (SCALE, 1.0)];
+
+    fn off_by(off: f64, seed: u32) -> bench::Take {
+        let plain = bench::untrained()[0].1;
+        bench::sing(&bench::tune(57.0), Style { off, ..plain }, seed)
+    }
+
+    /// Export, Einfrieren und Wiedergabe setzen verschieden lange vor dem Song ein. Die Stille
+    /// davor darf am Klang nichts aendern, sonst liegen die Stimmpulse jedes Mal anders.
+    #[test]
+    fn silence_before_the_song_changes_nothing() {
+        let take = off_by(-80.0, 4);
+        let after = |lead: usize| {
+            let mut x = vec![0.0; lead];
+            x.extend_from_slice(&take.x);
+            run(&mut build(&FIXED), &x).0.split_off(lead)
+        };
+        let plain = after(0);
+        for lead in [32, 512, 1_000] {
+            let apart = (plain.iter().zip(after(lead)))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(apart < 1.0e-4, "{lead}: {apart}");
         }
     }
 

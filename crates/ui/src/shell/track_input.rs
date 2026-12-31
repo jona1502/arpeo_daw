@@ -5,10 +5,11 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Point, anchored};
+use gpui::{AnyElement, Pixels, Point, anchored};
 
 use super::*;
 use crate::design::{FIELD_RADIUS, FONT_CHIP, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, MENU_MAX_H};
+use crate::layer;
 use crate::link::InputRoute;
 use crate::pages::song::{TakeFiles, TakeJob};
 use crate::song::record_status::{OneSided, one_sided_text};

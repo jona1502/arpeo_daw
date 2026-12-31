@@ -1,5 +1,6 @@
 //! Die Plugins eines Projekts über den echten Host Prozess, bis in die Engine und in die Datei
 //! (ADR 0057). Host und Test Plugins baut der Test selbst, sie gehören zu `rustdaw-plugins`.
+#![cfg(target_os = "linux")]
 
 use std::path::PathBuf;
 use std::process::Command as Process;
@@ -81,6 +82,7 @@ fn slot(reference: PluginRef) -> Slot {
         name: "Test".to_owned(),
         bypass: false,
         external: Some(reference),
+        sidechain: None,
     }
 }
 
@@ -473,6 +475,112 @@ fn cables_reach_the_plugin_live_and_in_the_export() {
         restarted(&rack, 2, old);
         live.sounds(&rack);
     }
+}
+
+/// Lehnt das Plugin die Ausgänge ab, spielt es live ohne sie weiter, und der Export auch.
+#[test]
+fn a_refused_cable_does_not_stop_the_export() {
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    let rack = rack();
+    let mut project = with_effect(PluginCables::default(), true);
+    project.tracks[0].mute = false;
+    rack.sync(&project);
+    ready(&rack, 1);
+    ready(&rack, 2);
+    // In der höchsten Stufe gibt es keinen weiteren Ausgang.
+    rack.set_param(2, 7, 3.0);
+    wait("Stufe", || rack.look(2).is_some_and(|l| l.latency == 300));
+    rack.refresh(Duration::from_secs(5));
+    let plain = exported(Some(&rack), &project).expect("ohne Kabel");
+    assert_eq!(rack.take_refusals(), Vec::<String>::new());
+    if let Slot::Plugin {
+        external: Some(plugin),
+        ..
+    } = &mut project.tracks[0].inserts[1]
+    {
+        *plugin.cables = output;
+    }
+    let wired = exported(Some(&rack), &project).expect("mit abgelehntem Kabel");
+    assert!(peak(&plain) > 0.02);
+    assert!((peak(&wired) - peak(&plain)).abs() < 1e-3);
+    let refused = rack.take_refusals();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("Ausgänge"), "{refused:?}");
+    assert!(rack.take_refusals().is_empty(), "einmal gemeldet");
+}
+
+/// "Ganzen Song messen" meldet das abgelehnte Kabel wie der Export.
+#[cfg(feature = "gui")]
+#[test]
+fn measuring_the_song_reports_a_refused_cable() {
+    use rustdaw_app::export::FileExporter;
+    use rustdaw_ui::song::export::{ExportProgress, ExportRequest, ExportSettings, Exporter};
+
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    let rack = Arc::new(rack());
+    let mut project = with_effect(PluginCables::default(), true);
+    project.tracks[0].mute = false;
+    rack.sync(&project);
+    ready(&rack, 1);
+    ready(&rack, 2);
+    // In der höchsten Stufe gibt es keinen weiteren Ausgang.
+    rack.set_param(2, 7, 3.0);
+    wait("Stufe", || rack.look(2).is_some_and(|l| l.latency == 300));
+    rack.refresh(Duration::from_secs(5));
+    if let Slot::Plugin {
+        external: Some(plugin),
+        ..
+    } = &mut project.tracks[0].inserts[1]
+    {
+        *plugin.cables = output;
+    }
+    let request = ExportRequest {
+        project: Arc::new(project),
+        assets: Vec::new(),
+        params: Vec::new(),
+        master_params: Vec::new(),
+        master_gain: 1.0,
+        settings: ExportSettings::new(PathBuf::new(), String::new(), RATE),
+    };
+    let progress = ExportProgress::new();
+    let exporter = FileExporter::new(None).with_rack(rack.clone());
+    exporter.measure(&request, &progress).expect("Messung");
+    let notes = progress.notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("Ausgänge"), "{notes:?}");
+    assert!(rack.take_refusals().is_empty(), "nichts bleibt liegen");
+}
+
+/// "Ganzen Song messen" läuft neben einem Export auf einem eigenen Thread. Die Hinweise des
+/// Exports darf es weder verwerfen noch melden.
+#[test]
+fn another_thread_does_not_take_the_refusals_of_an_export() {
+    let mut output = PluginCables::default();
+    output.set_output(0, Some(OTHER));
+    let rack = rack();
+    let mut project = with_effect(PluginCables::default(), true);
+    project.tracks[0].mute = false;
+    rack.sync(&project);
+    ready(&rack, 1);
+    ready(&rack, 2);
+    // In der höchsten Stufe gibt es keinen weiteren Ausgang.
+    rack.set_param(2, 7, 3.0);
+    wait("Stufe", || rack.look(2).is_some_and(|l| l.latency == 300));
+    rack.refresh(Duration::from_secs(5));
+    if let Slot::Plugin {
+        external: Some(plugin),
+        ..
+    } = &mut project.tracks[0].inserts[1]
+    {
+        *plugin.cables = output;
+    }
+    exported(Some(&rack), &project).expect("mit abgelehntem Kabel");
+    let other = std::thread::scope(|s| s.spawn(|| rack.take_refusals()).join());
+    assert_eq!(other.expect("zweiter Thread"), Vec::<String>::new());
+    let refused = rack.take_refusals();
+    assert_eq!(refused.len(), 1, "{refused:?}");
 }
 
 fn exported(rack: Option<&PluginRack>, project: &Project) -> Result<Vec<f32>, String> {

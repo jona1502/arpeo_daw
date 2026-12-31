@@ -2,12 +2,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rustdaw_io::{AudioBuffer, load_audio};
-use rustdaw_model::{AssetId, Rgb, Tick, Track, TrackKind};
-use rustdaw_ui::song::export::ExportFormat;
+use rustdaw_model::{AssetId, ClipContent, Rgb, Tick, Track, TrackKind};
+use rustdaw_ui::song::export::{ExportContent, ExportFormat};
 use rustdaw_ui::song::publish::AssetSource;
 
 use super::*;
-use crate::plan_build::tests::{add_clip, project};
+use crate::plan_build::tests::{add_clip, add_midi_clip, project};
 
 const SR: u32 = 48_000;
 
@@ -67,6 +67,12 @@ fn request(dir: &Path, wave: impl Fn(u32) -> f32) -> ExportRequest {
     }
 }
 
+/// Wählt Song und Stems aller Spuren.
+fn with_stems(r: &mut ExportRequest) {
+    r.settings.content = ExportContent::SongAndStems;
+    r.settings.stem_tracks = r.project.tracks.iter().map(|t| t.id).collect();
+}
+
 fn run(request: &ExportRequest) -> Result<Vec<PathBuf>, String> {
     FileExporter::new(None).export(request, &ExportProgress::new())
 }
@@ -82,13 +88,9 @@ fn names(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Die Samples der Datei, unverändert.
+/// Die Samples einer WAV oder FLAC Datei mit 48 kHz, unverändert.
 fn read(path: &Path) -> AudioBuffer {
-    load_audio(
-        path,
-        hound::WavReader::open(path).unwrap().spec().sample_rate,
-    )
-    .unwrap()
+    load_audio(path, SR).unwrap()
 }
 
 #[test]
@@ -101,7 +103,7 @@ fn the_file_holds_the_offline_render_sample_for_sample() {
     assert_eq!(progress.get(), 1.0);
     assert_eq!(names(&dir.join("out")), ["Lied 48kHz 32float.wav"]);
 
-    let loader = load(&r, &ExportProgress::new()).unwrap();
+    let loader = load(&r, SR, &ExportProgress::new()).unwrap();
     let timings = [AssetTiming {
         id: AssetId(1),
         duration_seconds: 1.0,
@@ -134,19 +136,45 @@ fn the_file_holds_the_offline_render_sample_for_sample() {
     assert_eq!(names(&dir.join("out")).len(), 2);
 }
 
+/// Nur ein Sampler nutzt die Datei, kein Clip: sie muss trotzdem in den Export.
+#[test]
+fn a_sampler_is_heard_in_the_exported_file() {
+    use rustdaw_model::{Instrument, InstrumentKind, Note};
+    let dir = tmp("sampler");
+    let mut r = request(&dir, tone);
+    let p = Arc::make_mut(&mut r.project);
+    p.tracks.truncate(1);
+    p.tracks[0].kind = TrackKind::Midi;
+    p.tracks[0].clips[0].content = ClipContent::Midi {
+        notes: vec![Note {
+            start: Tick(0),
+            length: Tick(960),
+            pitch: 60,
+            velocity: 127,
+        }],
+    };
+    p.tracks[0].instrument = Some(Instrument {
+        kind: InstrumentKind::Sampler,
+        values: Vec::new(),
+        sample: Some(AssetId(1)),
+    });
+    let files = run(&r).unwrap();
+    assert!(read(&files[0]).left.iter().any(|s| s.abs() > 0.05));
+}
+
 #[test]
 fn stems_are_written_per_track_and_sum_to_the_mix() {
     let dir = tmp("stems");
     let mut r = request(&dir, tone);
-    r.settings.stems = true;
+    with_stems(&mut r);
     let files = run(&r).unwrap();
+    let out = dir.join("out");
+    assert_eq!(names(&out), ["Lied 48kHz 32float.wav", "Lied Stems"]);
+    let folder = out.join("Lied Stems");
+    assert_eq!(names(&folder), ["01 a.wav", "02 Bass_Sub.wav"]);
     assert_eq!(
-        names(&dir.join("out")),
-        [
-            "Lied 48kHz 32float - 01 a.wav",
-            "Lied 48kHz 32float - 02 Bass_Sub.wav",
-            "Lied 48kHz 32float.wav",
-        ]
+        files[1..],
+        [folder.join("01 a.wav"), folder.join("02 Bass_Sub.wav")]
     );
     let [mix, a, b] = [&files[0], &files[1], &files[2]].map(|p| read(p));
     assert_eq!(a.left.len(), mix.left.len());
@@ -205,13 +233,14 @@ fn rate_depth_and_range_shape_the_file() {
 fn flac_files_hold_the_samples_of_the_wav_files() {
     let dir = tmp("flac");
     let mut r = request(&dir, tone);
-    r.settings.stems = true;
+    with_stems(&mut r);
     r.settings.depth = ExportDepth::Pcm16;
     let wav = run(&r).unwrap();
     r.settings.format = ExportFormat::Flac;
     let flac = run(&r).unwrap();
     assert_eq!(flac.len(), 3);
-    assert_eq!(flac[0], dir.join("out/Lied 48kHz 16bit.flac"));
+    // Den Ordner der Stems gibt es schon, der ganze Satz bekommt dieselbe Nummer.
+    assert_eq!(flac[0], dir.join("out/Lied 48kHz 16bit (2).flac"));
     for (w, f) in wav.iter().zip(&flac) {
         assert_eq!(f.extension().unwrap(), "flac");
         // Gleicher Startwert, also auch dasselbe Dither Rauschen.
@@ -220,7 +249,8 @@ fn flac_files_hold_the_samples_of_the_wav_files() {
     r.settings.depth = ExportDepth::Float32;
     let err = run(&r).unwrap_err();
     assert!(err.contains("FLAC"), "{err}");
-    assert_eq!(names(&dir.join("out")).len(), 6);
+    let out = names(&dir.join("out"));
+    assert_eq!(out.len(), 4, "{out:?}");
 }
 
 /// Ein gestelltes `lame` schreibt, was es bekommt, in die Datei.
@@ -240,19 +270,19 @@ fn with_fake_lame(dir: &Path, script: &str) -> FileExporter {
 fn mp3_files_and_stems_appear_under_their_names_or_not_at_all() {
     let dir = tmp("mp3");
     let mut r = request(&dir, tone);
-    r.settings.stems = true;
+    with_stems(&mut r);
     r.settings.set_format(ExportFormat::Mp3);
     let progress = ExportProgress::new();
     let exporter = with_fake_lame(&dir, "cat > \"$out\"");
     assert_eq!(exporter.missing(ExportFormat::Mp3), None);
     let files = exporter.export(&r, &progress).unwrap();
     assert_eq!(progress.get(), 1.0);
-    let want = [
-        "Lied 48kHz 320kbit - 01 a.mp3",
-        "Lied 48kHz 320kbit - 02 Bass_Sub.mp3",
-        "Lied 48kHz 320kbit.mp3",
-    ];
-    assert_eq!(names(&dir.join("out")), want);
+    let out = dir.join("out");
+    assert_eq!(names(&out), ["Lied 48kHz 320kbit.mp3", "Lied Stems"]);
+    assert_eq!(
+        names(&out.join("Lied Stems")),
+        ["01 a.mp3", "02 Bass_Sub.mp3"]
+    );
     // 24 Bit Stereo, eine Sekunde.
     assert_eq!(std::fs::metadata(&files[0]).unwrap().len(), 48_000 * 6);
 
@@ -260,7 +290,7 @@ fn mp3_files_and_stems_appear_under_their_names_or_not_at_all() {
     let exporter = with_fake_lame(&dir, "echo halb > \"$out\"; echo Grund >&2; exit 1");
     let err = exporter.export(&r, &ExportProgress::new()).unwrap_err();
     assert!(err.contains("Grund"), "{err}");
-    assert!(names(&dir.join("fehler")).is_empty());
+    assert!(!dir.join("fehler").exists(), "auch der neue Ordner ist weg");
 
     // Abbruch, während das Programm läuft.
     r.settings.dir = dir.join("abbruch");
@@ -281,7 +311,34 @@ fn mp3_files_and_stems_appear_under_their_names_or_not_at_all() {
     let err = exporter.export(&r, &progress).unwrap_err();
     watch.join().unwrap();
     assert_eq!(err, "Abgebrochen");
-    assert!(names(&dir.join("abbruch")).is_empty());
+    assert!(!dir.join("abbruch").exists());
+}
+
+/// Auch in das Programm für MP3 geht nichts Übersteuertes.
+#[cfg(unix)]
+#[test]
+fn loud_stems_reach_the_mp3_program_lowered() {
+    let dir = tmp("mp3-loud");
+    let mut r = request(&dir, |i| 4.0 * tone(i));
+    with_stems(&mut r);
+    r.settings.content = ExportContent::Stems;
+    r.settings.dry = true;
+    r.settings.set_format(ExportFormat::Mp3);
+    let progress = ExportProgress::new();
+    let exporter = with_fake_lame(&dir, "cat > \"$out\"");
+    let files = exporter.export(&r, &progress).unwrap();
+    // Die Spitze von 1,2 landet bei -0,1 dBFS.
+    let ceiling = 10f32.powf(-0.1 / 20.0);
+    let want = 20.0 * (1.2 / ceiling).log10();
+    let lowered = progress.stems_lowered();
+    assert!((lowered - want).abs() < 0.01, "{lowered} statt {want}");
+    // Rohe 24 Bit Samples.
+    let raw = std::fs::read(&files[0]).unwrap();
+    let peak = raw.as_chunks::<3>().0.iter().fold(0.0f32, |m, [a, b, c]| {
+        let value = i32::from_le_bytes([0, *a, *b, *c]) >> 8;
+        m.max(value.unsigned_abs() as f32 / 8_388_608.0)
+    });
+    assert!((peak - ceiling).abs() < 1e-3, "{peak}");
 }
 
 #[test]
@@ -294,15 +351,346 @@ fn without_a_program_mp3_says_what_to_install() {
     let mut r = request(&dir, tone);
     r.settings.set_format(ExportFormat::Mp3);
     assert_eq!(exporter.export(&r, &ExportProgress::new()), Err(hint));
-    r.settings.sample_rate = 96_000;
-    assert!(exporter.export(&r, &ExportProgress::new()).is_err());
+}
+
+/// Statt still auf eine andere Rate auszuweichen.
+#[test]
+fn a_rate_that_is_not_offered_is_an_error() {
+    let dir = tmp("rate");
+    let mut r = request(&dir, tone);
+    for (format, rate) in [(ExportFormat::Wav, 8_000), (ExportFormat::Mp3, 50_000)] {
+        r.settings.set_format(format);
+        r.settings.sample_rate = rate;
+        let want = format!("Abtastrate {rate} wird nicht angeboten");
+        assert_eq!(run(&r), Err(want));
+    }
+    assert!(!dir.join("out").exists());
+}
+
+/// Mit Ausklang klingt jede Spur anders lang aus, die Dateien sind trotzdem gleich lang.
+#[test]
+fn only_stems_with_tail_have_one_length_and_no_song_beside_them() {
+    let dir = tmp("only-stems");
+    let mut r = request(&dir, tone);
+    with_stems(&mut r);
+    r.settings.content = ExportContent::Stems;
+    r.settings.tail = true;
+    let mut p = (*r.project).clone();
+    p.tracks[1].inserts[0] = Slot::built_in("Delay");
+    // Zwei Spuren mit demselben Namen und eine stumme, die niemand gewählt hat.
+    p.tracks[1].name = "a".into();
+    let id = p.next_track_id();
+    let mut third = Track::new(id, "stumm", Rgb(1, 1, 1), TrackKind::Audio);
+    third.mute = true;
+    p.tracks.insert(1, third);
+    add_clip(&mut p, 1, 1, (0, 960, 0), 0.0);
+    r.project = Arc::new(p);
+    let progress = ExportProgress::new();
+    let files = FileExporter::new(None).export(&r, &progress).unwrap();
+    assert_eq!(progress.get(), 1.0);
+    assert!(
+        progress.step().contains("Stem 2 von 2: a"),
+        "{}",
+        progress.step()
+    );
+    assert_eq!(names(&dir.join("out")), ["Lied Stems"]);
+    let folder = dir.join("out/Lied Stems");
+    assert_eq!(names(&folder), ["01 a.wav", "02 a.wav"]);
+    let [a, b] = [&files[0], &files[1]].map(|p| read(p));
+    assert_eq!(a.left.len(), b.left.len());
+    assert!(
+        a.left.len() > 60_000,
+        "Echo hinter dem Bereich: {}",
+        a.left.len()
+    );
+    assert!(a.left[..24_000].iter().any(|s| s.abs() > 0.01));
+    // Die zweite Spur beginnt nach einer halben Sekunde.
+    assert!(b.left[..24_000].iter().all(|s| *s == 0.0));
+    assert!(b.left[a.left.len() - 4_800..].iter().any(|s| *s != 0.0));
+
+    // Noch einmal: ein neuer Ordner, der alte bleibt.
+    let again = run(&r).unwrap();
+    assert_eq!(again[0], dir.join("out/Lied Stems (2)/01 a.wav"));
+    r.settings.stem_tracks.clear();
+    assert!(run(&r).unwrap_err().contains("Keine Spur"));
+}
+
+/// Übersteuert ein Stem, werden alle um dasselbe leiser: nichts wird abgeschnitten, und das
+/// Verhältnis bleibt. Der Song daneben und 32 Bit Fließkomma behalten ihren Pegel.
+#[test]
+fn one_loud_stem_lowers_all_stems_by_the_same_amount() {
+    let dir = tmp("loud");
+    let mut r = request(&dir, tone);
+    with_stems(&mut r);
+    r.settings.dry = true;
+    let mut p = (*r.project).clone();
+    // Aus 0,3 wird knapp 1,2, die zweite Spur bleibt bei 0,15.
+    if let ClipContent::Audio { gain_db, .. } = &mut p.tracks[0].clips[0].content {
+        *gain_db = 12.0;
+    }
+    r.project = Arc::new(p);
+    let export = |r: &ExportRequest| {
+        let progress = ExportProgress::new();
+        let files = FileExporter::new(None).export(r, &progress).unwrap();
+        let files: Vec<AudioBuffer> = files.iter().map(|f| read(f)).collect();
+        (files, progress.stems_lowered())
+    };
+    let peak = |b: &AudioBuffer| b.left.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    let (float, lowered) = export(&r);
+    assert_eq!(lowered, 0.0);
+    assert!(
+        (peak(&float[1]) - 1.194).abs() < 0.01,
+        "{}",
+        peak(&float[1])
+    );
+
+    let ceiling = 10f32.powf(-0.1 / 20.0);
+    let factor = ceiling / peak(&float[1]);
+    for (format, depth, tail) in [
+        (ExportFormat::Wav, ExportDepth::Pcm16, true),
+        (ExportFormat::Wav, ExportDepth::Pcm24, false),
+        (ExportFormat::Flac, ExportDepth::Pcm24, false),
+    ] {
+        r.settings.format = format;
+        r.settings.depth = depth;
+        r.settings.tail = tail;
+        let (got, lowered) = export(&r);
+        let db = -20.0 * factor.log10();
+        assert!((lowered - db).abs() < 0.01, "{lowered} statt {db}");
+        for (k, by) in [(0, 1.0), (1, factor), (2, factor)] {
+            for (a, b) in float[k].left.iter().zip(&got[k].left) {
+                assert!((a * by - b).abs() < 1e-4, "Datei {k}: {a} {b}");
+            }
+        }
+        assert!((peak(&got[1]) - ceiling).abs() < 1e-4);
+    }
+
+    // Ein einzelner Stem und ein Stem mit Effekten.
+    r.settings.content = ExportContent::Stems;
+    r.settings.stem_tracks.truncate(1);
+    let (got, _) = export(&r);
+    assert!((peak(&got[0]) - ceiling).abs() < 1e-4);
+    r.settings.dry = false;
+    r.master_gain = 2.0;
+    let (got, lowered) = export(&r);
+    assert!(lowered > 0.0);
+    assert!((peak(&got[0]) - ceiling).abs() < 1e-4);
+}
+
+/// Was gerade noch passt, bleibt, wie es ist.
+#[test]
+fn stems_that_fit_keep_their_level() {
+    let dir = tmp("fits");
+    let mut r = request(&dir, |i| if i % 100 < 50 { 1.0 } else { -1.0 });
+    with_stems(&mut r);
+    r.settings.depth = ExportDepth::Pcm24;
+    r.settings.dry = true;
+    let progress = ExportProgress::new();
+    let files = FileExporter::new(None).export(&r, &progress).unwrap();
+    assert_eq!(progress.stems_lowered(), 0.0);
+    let peak = read(&files[1]).left[1_000..40_000]
+        .iter()
+        .fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!((peak - 1.0).abs() < 1e-3, "{peak}");
+}
+
+/// Ohne Effekte steht in der Datei der Clip, wie er importiert wurde.
+#[test]
+fn dry_stems_hold_the_clip_without_fader_and_effects() {
+    let dir = tmp("dry");
+    let mut r = request(&dir, tone);
+    with_stems(&mut r);
+    r.settings.content = ExportContent::Stems;
+    r.settings.dry = true;
+    let mut p = (*r.project).clone();
+    p.tracks[0].volume_db = -24.0;
+    p.tracks[0].mute = true;
+    p.tracks[0].inserts[0] = Slot::built_in("Delay");
+    let bus = p.next_track_id();
+    p.tracks
+        .push(Track::new(bus, "Bus", Rgb(1, 1, 1), TrackKind::Bus));
+    p.tracks[1].output = Some(bus);
+    r.project = Arc::new(p);
+    r.settings.stem_tracks.push(bus);
+    let files = run(&r).unwrap();
+    assert_eq!(files.len(), 2, "der Bus hat nichts Eigenes: {files:?}");
+    let got = read(&files[0]);
+    for i in (100..47_000).step_by(37) {
+        assert!((got.left[i] - tone(i as u32)).abs() < 1e-4, "{i}");
+        assert!((got.right[i] + tone(i as u32)).abs() < 1e-4, "{i}");
+    }
+}
+
+/// Die erste Spur trägt einen Kompressor, der auf die zweite hört.
+fn keyed(r: &mut ExportRequest, sidechain: bool) {
+    let mut p = (*r.project).clone();
+    let source = sidechain.then_some(p.tracks[1].id);
+    p.tracks[0].inserts[0] = Slot::Plugin {
+        name: "Comp".into(),
+        bypass: false,
+        external: None,
+        sidechain: source,
+    };
+    let mut values = defaults(FxKind::Compressor);
+    // Schwelle, Ratio, Knie, Attack, Release.
+    values[..5].copy_from_slice(&[-40.0, 100.0, 0.0, 0.01, 50.0]);
+    let knobs = SlotValues {
+        slot: 0,
+        kind: FxKind::Compressor,
+        values,
+    };
+    r.params = vec![(p.tracks[0].id, knobs)];
+    r.project = Arc::new(p);
+}
+
+fn diff(a: &AudioBuffer, b: &AudioBuffer) -> f32 {
+    assert_eq!(a.left.len(), b.left.len(), "gleiche Länge");
+    let pairs = a.left.iter().zip(&b.left);
+    pairs.fold(0.0, |m, (a, b)| m.max((a - b).abs()))
+}
+
+/// Der Sidechain wirkt im Stem wie im Mix, auch wenn die Quelle keine Datei bekommt, stumm ist
+/// oder neben einem Solo liegt.
+#[test]
+fn a_stem_hears_its_sidechain_source_without_exporting_it() {
+    let dir = tmp("sidechain");
+    let mut r = request(&dir, tone);
+    keyed(&mut r, true);
+    with_stems(&mut r);
+    let all = run(&r).unwrap();
+    let [mix, a, b] = [&all[0], &all[1], &all[2]].map(|p| read(p));
+    for i in 0..mix.left.len() {
+        assert!((a.left[i] + b.left[i] - mix.left[i]).abs() < 1e-5, "{i}");
+    }
+    r.settings.content = ExportContent::Stems;
+    r.settings.stem_tracks.truncate(1);
+    let alone = |r: &ExportRequest| read(&run(r).unwrap()[0]);
+    assert!(diff(&alone(&r), &a) < 1e-6);
+    let project = r.project.clone();
+    let mut p = (*project).clone();
+    p.tracks[1].mute = true;
+    r.project = Arc::new(p);
+    assert!(diff(&alone(&r), &a) < 1e-6, "stumme Quelle");
+    let mut p = (*project).clone();
+    p.tracks[0].solo = true;
+    r.project = Arc::new(p);
+    assert!(diff(&alone(&r), &a) < 1e-6, "Quelle neben dem Solo");
+    r.project = project;
+    // Ohne Effekte hört niemand hin, der Clip bleibt, wie er ist.
+    r.settings.dry = true;
+    let dry = alone(&r);
+    assert!((1_000..47_000).all(|i| (dry.left[i] - tone(i as u32)).abs() < 1e-4));
+    // Der Schlüssel wirkt, sonst bewiese der Vergleich oben nichts.
+    r.settings.dry = false;
+    keyed(&mut r, false);
+    assert!(diff(&alone(&r), &a) > 0.01);
+}
+
+#[test]
+fn the_choices_name_every_track_with_its_state() {
+    let dir = tmp("choices");
+    let mut r = request(&dir, tone);
+    let mut p = (*r.project).clone();
+    let bus = p.next_track_id();
+    p.tracks
+        .push(Track::new(bus, "Bus", Rgb(1, 1, 1), TrackKind::Bus));
+    p.tracks[1].output = Some(bus);
+    let empty = p.next_track_id();
+    p.tracks
+        .push(Track::new(empty, "leer", Rgb(1, 1, 1), TrackKind::Audio));
+    p.tracks[0].mute = true;
+    r.project = Arc::new(p.clone());
+    let of = |r: &ExportRequest| -> Vec<(StemState, bool)> {
+        let found = FileExporter::new(None).stem_choices(r);
+        assert_eq!(found[2].name, "Bus");
+        found.iter().map(|c| (c.state, c.own)).collect()
+    };
+    use StemState::{Empty, Heard, Muted, NotSolo};
+    assert_eq!(
+        of(&r),
+        [(Muted, true), (Heard, true), (Heard, false), (Empty, false)]
+    );
+    p.tracks[0].mute = false;
+    p.tracks[1].solo = true;
+    r.project = Arc::new(p.clone());
+    assert_eq!(
+        of(&r)[..3],
+        [(NotSolo, true), (Heard, true), (Heard, false)]
+    );
+    // Ein Bus außerhalb des Solos ist nicht leer und lässt sich wählen.
+    p.tracks[0].solo = true;
+    p.tracks[1].solo = false;
+    r.project = Arc::new(p);
+    assert_eq!(
+        of(&r)[..3],
+        [(Heard, true), (NotSolo, true), (NotSolo, false)]
+    );
+    let bus = &FileExporter::new(None).stem_choices(&r)[2];
+    assert!(bus.possible(false));
+    assert_eq!(bus.note(false, ExportRange::Song), Some("nicht im Solo"));
+}
+
+/// Ob eine Spur im Loop Bereich und im gewählten Scratch Pad klingt, ein Bus mit ihr.
+#[test]
+fn the_choices_tell_what_sounds_in_the_loop_and_in_the_pad() {
+    use rustdaw_model::{PadId, PadItem, ScratchPad, Section, SectionId};
+    let dir = tmp("range");
+    let mut r = request(&dir, tone);
+    let mut p = (*r.project).clone();
+    // Die zweite Spur (Tick 960 bis 1920) läuft in einen Bus, die MIDI Spur hat einen langen
+    // Clip mit einer Note am Anfang.
+    let bus = p.next_track_id();
+    p.tracks
+        .push(Track::new(bus, "Bus", Rgb(1, 1, 1), TrackKind::Bus));
+    p.tracks[1].output = Some(bus);
+    let keys = p.next_track_id();
+    p.tracks
+        .push(Track::new(keys, "Keys", Rgb(1, 1, 1), TrackKind::Midi));
+    add_midi_clip(&mut p, 3, (0, 7_680, 0), &[(0, 480, 60, 100)]);
+    let of = |p: &Project, r: &mut ExportRequest| -> Vec<(bool, bool)> {
+        r.project = Arc::new(p.clone());
+        let found = FileExporter::new(None).stem_choices(r);
+        assert!(found.iter().all(|c| c.possible(false)));
+        found.iter().map(|c| (c.in_song, c.in_loop)).collect()
+    };
+    // Die Schleife endet genau, wo die zweite Spur beginnt.
+    p.loop_range = Some((Tick(480), Tick(960)));
+    assert_eq!(
+        of(&p, &mut r),
+        [(true, true), (true, false), (true, false), (true, false)]
+    );
+    p.loop_range = Some((Tick(1_440), Tick(3_840)));
+    assert_eq!(
+        of(&p, &mut r),
+        [(true, true), (true, true), (true, true), (true, false)]
+    );
+    // Ein Pad über den zweiten Takt, dort klingt nichts mehr.
+    p.sections = vec![Section {
+        id: SectionId(1),
+        name: "Leer".into(),
+        start: Tick(3_840),
+        length: Tick(3_840),
+        color: Rgb(1, 1, 1),
+    }];
+    p.pads.push(ScratchPad {
+        id: PadId(1),
+        name: "Idee".into(),
+        items: vec![PadItem {
+            section: SectionId(1),
+            repeat: 1,
+        }],
+    });
+    p.active_pad = Some(PadId(1));
+    assert!(of(&p, &mut r).iter().all(|c| !c.0));
+    p.sections[0].start = Tick(0);
+    assert!(of(&p, &mut r).iter().all(|c| c.0));
 }
 
 #[test]
 fn a_cancelled_or_refused_export_leaves_nothing() {
     let dir = tmp("nothing");
     let mut r = request(&dir, tone);
-    r.settings.stems = true;
+    with_stems(&mut r);
     let progress = ExportProgress::new();
     progress.cancel();
     assert!(FileExporter::new(None).export(&r, &progress).is_err());
@@ -313,6 +701,7 @@ fn a_cancelled_or_refused_export_leaves_nothing() {
         name: "Surge XT".into(),
         bypass: false,
         external: None,
+        sidechain: None,
     };
     let bad = ExportRequest {
         project: Arc::new(p),
@@ -355,4 +744,160 @@ fn the_suggested_folder_follows_the_project() {
         Some("/p/Song/Bounced Files".into()),
         "nach dem Speichern der neue Ordner"
     );
+}
+
+/// Leise Töne und ein Schlag bei 0,6 s, dessen Spitze zwischen den Abtastwerten liegt.
+fn hidden_peak(i: u32) -> f32 {
+    let quarter = std::f32::consts::FRAC_PI_4 + std::f32::consts::FRAC_PI_2 * i as f32;
+    let hit = (i as f32 / SR as f32 - 0.6).abs();
+    tone(i) * 0.5 + 0.9 * quarter.sin() * (1.0 - 50.0 * hit).max(0.0)
+}
+
+#[test]
+fn the_display_at_the_master_the_whole_song_and_the_file_agree() {
+    use crate::bridge::MasterGain;
+    use crate::loudness::{LoudnessCore, LoudnessReader};
+    use rustdaw_engine::{Command, InsertTarget, demo_engine};
+
+    let dir = tmp("loudness");
+    for (gain, clipped) in [(0.7, false), (1.0, true)] {
+        let mut r = request(&dir, hidden_peak);
+        r.master_gain = gain;
+        let mut p = (*r.project).clone();
+        // Sechs Sekunden: im ersten Takt ist der Schlag am lautesten.
+        for i in 1..6 {
+            add_clip(&mut p, 0, 1, (1_920 * i, 1_920, 0), -2.0);
+        }
+        let built_in = |name: &str| Slot::Plugin {
+            name: name.into(),
+            bypass: false,
+            external: None,
+            sidechain: None,
+        };
+        // Der Messer steht vor einem Effekt, zählen muss trotzdem der Ausgang.
+        p.master_inserts[0] = built_in("Loudness");
+        p.master_inserts[1] = built_in("Sat");
+        if clipped {
+            p.tracks[0].volume_db = 9.0;
+        }
+        r.project = Arc::new(p);
+
+        // Die Datei.
+        let file = read(&run(&r).unwrap()[0]);
+        let from_file = measure_buffer(&file, &|_| true).unwrap();
+        let file_peak = from_file.reading.true_peak_dbtp;
+
+        // Der ganze Song, ohne Datei.
+        let progress = ExportProgress::new();
+        let whole = FileExporter::new(None).measure(&r, &progress).unwrap();
+        assert_eq!(progress.get(), 1.0);
+
+        // Live: eine Engine mit demselben Plan, gemessen am Abgriff hinter der Lautstärke.
+        let loader = load(&r, SR, &ExportProgress::new()).unwrap();
+        let ready = FileExporter::new(None)
+            .prepare(&r, SR, &ExportProgress::new())
+            .unwrap();
+        let mut audio = |a| loader.source(a);
+        let plan = crate::plan_build::build_plan(1, SR, &r.project, &ready.timings, &mut audio);
+        let (mut engine, mut tx) = demo_engine(SR as f32);
+        tx.set_plan(Box::new(plan)).unwrap();
+        for i in &ready.master_inserts {
+            let kind = Some(i.kind);
+            let (target, slot) = (InsertTarget::Master, i.slot);
+            tx.send(Command::SetInsertKind { target, slot, kind })
+                .unwrap();
+            for (param, &value) in (0..).zip(&i.values) {
+                tx.send(Command::SetInsertParam {
+                    target,
+                    slot,
+                    param,
+                    value,
+                })
+                .unwrap();
+            }
+        }
+        let master = Arc::new(MasterGain::new());
+        master.set(gain);
+        let reader = LoudnessReader::new();
+        let mut core = LoudnessCore::new(&reader).behind(master);
+        core.attach(engine.take_master_tap().unwrap());
+        tx.send(Command::Play).unwrap();
+        // Bis kurz vor das Songende, danach begänne der Song von vorn.
+        let mut block = vec![0.0; 2 * 480];
+        for _ in 0..598 {
+            engine.render(&mut block);
+            core.step();
+        }
+        let live = reader.report();
+
+        let near = |got: f64, want: f64, off: f64, what: &str| {
+            assert!(
+                (got - want).abs() <= off,
+                "{gain} {what}: {got} statt {want}"
+            );
+        };
+        let want = from_file.reading.integrated_lufs;
+        near(live.reading.integrated_lufs, want, 0.1, "live LUFS");
+        near(live.reading.true_peak_dbtp, file_peak, 0.02, "live Peak");
+        near(whole.integrated.unwrap().into(), want, 0.01, "Song LUFS");
+        near(
+            whole.true_peak.unwrap().into(),
+            file_peak,
+            0.01,
+            "Song Peak",
+        );
+        // Der Schlag bei 0,6 s ist Tick 1152, auf 20 ms genau.
+        near(live.peak_tick.unwrap(), 1_152.0, 40.0, "live Stelle");
+        near(
+            whole.peak_tick.unwrap().0 as f64,
+            1_152.0,
+            40.0,
+            "Song Stelle",
+        );
+        // Die Abtastwerte allein zeigten zu wenig.
+        assert!(file_peak > from_file.reading.sample_peaks_dbfs[0] + 1.0);
+    }
+}
+
+#[test]
+fn measuring_the_song_writes_nothing_and_stops_when_asked() {
+    let dir = tmp("measure");
+    let mut r = request(&dir, tone);
+    let exporter = FileExporter::new(None);
+    let got = exporter.measure(&r, &ExportProgress::new()).unwrap();
+    assert!(got.integrated.is_some() && got.true_peak.is_some());
+    assert!(names(&dir.join("out")).is_empty());
+    let progress = ExportProgress::new();
+    progress.cancel();
+    assert!(exporter.measure(&r, &progress).is_err());
+    let mut p = (*r.project).clone();
+    p.tracks.iter_mut().for_each(|t| t.clips.clear());
+    r.project = Arc::new(p);
+    let err = exporter.measure(&r, &ExportProgress::new()).unwrap_err();
+    assert_eq!(err, "Der Song ist leer");
+}
+
+/// Raten, die der Export nicht anbietet, misst "Ganzen Song messen" trotzdem.
+#[test]
+fn the_song_is_measured_at_rates_no_file_offers() {
+    let dir = tmp("rates");
+    let mut r = request(&dir, hidden_peak);
+    let mut measured = |rate| {
+        r.settings.sample_rate = rate;
+        let progress = ExportProgress::new();
+        FileExporter::new(None).measure(&r, &progress).unwrap()
+    };
+    let usual = measured(SR);
+    for rate in [88_200, 176_400, 192_000] {
+        let got = measured(rate);
+        let near = |a: Option<f32>, b: Option<f32>| (a.unwrap() - b.unwrap()).abs() < 0.2;
+        assert!(near(got.integrated, usual.integrated), "{rate} {got:?}");
+        assert!(near(got.true_peak, usual.true_peak), "{rate} {got:?}");
+        let ticks = got
+            .peak_tick
+            .unwrap()
+            .0
+            .abs_diff(usual.peak_tick.unwrap().0);
+        assert!(ticks < 40, "{rate} {got:?}");
+    }
 }

@@ -1,15 +1,17 @@
 //! Spuren des Songs mit Mixer Zustand, Inserts und Sends.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutoLane;
 use crate::cable::PluginCables;
-use crate::clip::Clip;
+use crate::clip::{Clip, ClipContent};
 use crate::frozen::FrozenTrack;
-use crate::id::TrackId;
+use crate::id::{AssetId, TrackId};
 use crate::input::InputChannels;
+use crate::instrument::Instrument;
 use crate::serde_util::{db, slots};
 use crate::take::TakeGroup;
 use crate::time::Tick;
@@ -80,6 +82,10 @@ pub enum Slot {
         /// Das Plugin des Systems, `None` bei eingebauten Effekten.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         external: Option<PluginRef>,
+        /// Spur, auf die der Sidechain eines eingebauten Effekts hört. Bei Plugins ohne Wirkung,
+        /// ihre Kabel stehen in [`PluginRef::cables`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sidechain: Option<TrackId>,
     },
 }
 
@@ -91,6 +97,7 @@ impl Slot {
             name: name.into(),
             bypass: false,
             external: None,
+            sidechain: None,
         }
     }
 
@@ -101,6 +108,24 @@ impl Slot {
             Self::Plugin { external, .. } => external.as_ref(),
             Self::Empty => None,
         }
+    }
+
+    /// Die Kabel des Effekts in diesem Platz, `None` bei leer oder wenn keines liegt. Eingebaute
+    /// Effekte kennen nur den Sidechain.
+    #[must_use]
+    pub fn cables(&self) -> Option<Cow<'_, PluginCables>> {
+        let cables = match self {
+            Self::Empty => return None,
+            Self::Plugin {
+                external: Some(plugin),
+                ..
+            } => Cow::Borrowed(plugin.cables.as_ref()),
+            Self::Plugin { sidechain, .. } => Cow::Owned(PluginCables {
+                sidechain: *sidechain,
+                outputs: Vec::new(),
+            }),
+        };
+        (!cables.is_empty()).then_some(cables)
     }
 }
 
@@ -188,6 +213,10 @@ pub struct Track {
     /// Takes mit ihrem Comp (ADR 0038), Standard leer.
     #[serde(default)]
     pub take_groups: Vec<TakeGroup>,
+    /// Klang des eingebauten Instruments (ADR 0077), nur bei MIDI Spuren. `None` ist die Vorgabe,
+    /// dann fehlt das Feld in der Datei.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<Instrument>,
 }
 
 impl Track {
@@ -213,7 +242,31 @@ impl Track {
             input: None,
             frozen: None,
             take_groups: Vec::new(),
+            instrument: None,
         }
+    }
+
+    /// Alle Dateien der Datei Tabelle, die die Spur braucht: Audio Clips, Takes und die Datei des
+    /// Samplers. Doppelte kommen mehrfach.
+    pub fn assets(&self) -> impl Iterator<Item = AssetId> + '_ {
+        let takes = self.take_groups.iter().flat_map(|g| &g.takes);
+        self.played_assets().chain(takes.map(|t| t.asset))
+    }
+
+    /// Wie [`Track::assets`], aber nur, was klingen kann: ohne die Takes, von denen spielt, was als
+    /// Clip auf der Spur liegt.
+    pub fn played_assets(&self) -> impl Iterator<Item = AssetId> + '_ {
+        let clips = self.clips.iter().filter_map(|c| match c.content {
+            ClipContent::Audio { asset, .. } => Some(asset),
+            ClipContent::Midi { .. } => None,
+        });
+        clips.chain(self.sample())
+    }
+
+    /// Die Datei des Samplers, `None` ohne.
+    #[must_use]
+    pub fn sample(&self) -> Option<AssetId> {
+        self.instrument.as_ref()?.sample
     }
 
     /// Die Clips, die den Bereich `[start, end)` berühren. Clips ohne Länge werden nie
@@ -229,8 +282,7 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clip::ClipContent;
-    use crate::id::{AssetId, ClipId};
+    use crate::id::ClipId;
 
     fn clip(id: u32, start: u64, length: u64) -> Clip {
         Clip {

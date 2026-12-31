@@ -76,6 +76,10 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0073 | Effektketten | [0073-effektketten.md](0073-effektketten.md) |
 | 0074 | Latenz im Betrieb umschalten | [0074-latenz-im-betrieb.md](0074-latenz-im-betrieb.md) |
 | 0075 | Tune folgt einer Melodie | [0075-tune-melodie.md](0075-tune-melodie.md) |
+| 0076 | Lautheitsmesser | [0076-lautheitsmesser.md](0076-lautheitsmesser.md) |
+| 0077 | Eingebaute Instrumente einstellen | [0077-eingebaute-instrumente.md](0077-eingebaute-instrumente.md) |
+| 0078 | Testbau für Windows und macOS (Vorschlag) | [0078-windows-und-mac-testbau.md](0078-windows-und-mac-testbau.md) |
+| 0079 | Adlibs: Telefon, Boxig, Stimmfeld und Ketten | [0079-adlibs.md](0079-adlibs.md) |
 
 ## Vorlage
 

@@ -21,9 +21,9 @@ use gpui::{
     Anchor, AnyElement, App, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Styled, Subscription, TextOverflow, Window, anchored, deferred,
-    div, point, px,
+    div, point, prelude::FluentBuilder as _, px,
 };
-use rustdaw_model::{KeyMode, Project};
+use rustdaw_model::{KeyMode, Project, TrackId};
 
 use crate::assets::{Icon, icon};
 use crate::design::{FONT_CHIP, FONT_RULER, FONT_SMALL, POPUP_RADIUS};
@@ -31,6 +31,7 @@ use crate::fx_look;
 use crate::fx_params::FxKind;
 use crate::fx_values::FxValues;
 use crate::history::InsertState;
+use crate::instrument::{BUILTIN, BUILTIN_NAMES, is_instrument};
 use crate::link::{PitchFrame, SpectrumFrame};
 use crate::mixer::full::insert_move::SlotOrder;
 use crate::plugin_instances::{PluginInstances, PluginView};
@@ -41,12 +42,15 @@ use crate::popup::effect_logic::{
 };
 use crate::popup::effect_plugin::{ParamDrag, plugin_body};
 use crate::popup::fx_layout::{footer, small, view_switch};
+use crate::popup::loudness_view::LoudnessView;
 use crate::popup::preset_panel::PresetPanel;
+use crate::popup::sample_view::SampleView;
 use crate::popup::tune_view::TuneView;
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::tune_melody::Source;
 use crate::widgets::checkbox::checkbox;
+use crate::widgets::segmented::segmented_sized;
 
 /// Durchmesser einer Regler Attrappe in Pixeln.
 const KNOB: f32 = 40.0;
@@ -102,8 +106,8 @@ impl EffectLayer {
             panel.update(cx, |p, cx| p.set_theme(theme, cx));
         }
         for (key, info) in infos {
-            let Some(kind) = FxKind::from_name(&info.effect) else {
-                self.windows.set_size(*key, window_size(&info.effect));
+            let Some(kind) = info.kind else {
+                self.windows.set_size(*key, window_size(None));
                 self.knobs.remove(key);
                 continue;
             };
@@ -116,7 +120,21 @@ impl EffectLayer {
                     self.knobs.insert(*key, set);
                 }
             }
+            if let Some(pick) = self.knobs.get_mut(key).and_then(|s| s.sidechain.as_mut()) {
+                pick.sync(info.wiring.as_ref(), cx);
+            }
         }
+    }
+
+    /// Die Spur zum Eintrag `at` der Auswahl "Sidechain" im Fenster `key`, siehe
+    /// [`SidechainPick::choice`](crate::popup::effect_cables::SidechainPick::choice).
+    pub fn sidechain_choice(
+        &self,
+        key: Key,
+        at: usize,
+        cx: &mut Context<Shell>,
+    ) -> Option<Option<TrackId>> {
+        self.knobs.get(&key)?.sidechain.as_ref()?.choice(at, cx)
     }
 
     /// Wechselt in allen Fenstern zwischen allen Reglern und der einfachen Ansicht.
@@ -210,6 +228,14 @@ impl EffectLayer {
         }
     }
 
+    /// Die offenen Fenster des Lautheitsmessers.
+    pub(crate) fn open_loudness(&self) -> impl Iterator<Item = (Key, &Entity<LoudnessView>)> {
+        self.windows
+            .keys()
+            .iter()
+            .filter_map(|&key| Some((key, self.knobs.get(&key)?.loudness.as_ref()?)))
+    }
+
     /// Was die Anzeige der Absenkung im Fenster `key` zeigt, `None` ohne Anzeige.
     #[cfg(test)]
     pub(crate) fn shown_reduction(&self, key: Key, cx: &App) -> Option<f32> {
@@ -281,6 +307,27 @@ impl EffectLayer {
         self.knobs
             .retain(|&key, set| kind_of(key) == Some(set.kind));
         self.values.prune(&kind_of)
+    }
+
+    /// Die Ansicht der Datei im Fenster des Samplers `key`.
+    pub fn sample_view(&self, key: Key) -> Option<&Entity<SampleView>> {
+        self.knobs.get(&key)?.sample.as_ref()
+    }
+
+    /// Zeigt im Fenster des Instruments `key` die Werte des Projekts, etwa nach Undo.
+    pub fn show_instrument(
+        &mut self,
+        key: Key,
+        kind: FxKind,
+        values: &[f32],
+        cx: &mut Context<Shell>,
+    ) {
+        if self.values.values(key, kind) == values {
+            return;
+        }
+        for (index, value) in values.iter().enumerate() {
+            self.set_param_from_inspector(key, kind, index, *value, cx);
+        }
     }
 
     /// Zieht Werte und Fenster mit ihren Effekten um, samt Fokus und offener Liste "Presets".
@@ -575,20 +622,34 @@ fn effect_window(
         };
         view_switch(set.simple().is_none(), &noted, &t, switch)
     });
+    let shell = cx.entity();
+    let kinds = info.kind.filter(|_| is_instrument(key)).map(|kind| {
+        let at = BUILTIN.iter().position(|k| *k == kind).unwrap_or(0);
+        segmented_sized(
+            "instrument-kind",
+            &BUILTIN_NAMES,
+            at,
+            132.0,
+            &t,
+            move |at, _, cx| {
+                let kind = BUILTIN.get(at).copied().unwrap_or(FxKind::Synth);
+                shell.update(cx, |shell, cx| shell.switch_instrument(key, kind, cx));
+            },
+        )
+    });
     let mut header_actions = div()
         .flex()
         .flex_none()
         .items_center()
         .gap(px(10.0))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(kinds)
         .children(view)
-        .child(checkbox(
-            "effect-bypass",
-            "Bypass",
-            info.bypass,
-            &t,
-            on_bypass,
-        ));
+        // Das Instrument der Spur lässt sich weder umgehen noch entfernen.
+        .children(
+            (!is_instrument(key))
+                .then(|| checkbox("effect-bypass", "Bypass", info.bypass, &t, on_bypass)),
+        );
     if fx.is_some() {
         let button = |id: &'static str, label: &'static str, on: bool| {
             div()
@@ -616,12 +677,15 @@ fn effect_window(
                     }),
                 ),
             )
-            .child(button("effect-reset", "Zurücksetzen", false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
-                    shell.reset_effect_params(key, cx);
-                }),
-            ));
+            // Beim Lautheitsmesser hieße das die Messwerte, dafür hat er seinen eigenen Knopf.
+            .when(fx.is_some_and(|(set, _)| set.loudness.is_none()), |d| {
+                d.child(button("effect-reset", "Zurücksetzen", false).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
+                        shell.reset_effect_params(key, cx);
+                    }),
+                ))
+            });
     }
     let title_bar = div()
         .id(format!("effect-title-{}-{}", key.0, key.1))
@@ -644,7 +708,8 @@ fn effect_window(
             }),
         )
         .child(
-            // Der Name steht immer ganz da, gekürzt werden nur Spur und Platz.
+            // Der Name steht immer ganz da, der Platz auch, gekürzt wird nur die Spur. Beim
+            // Instrument nennt ihn der Umschalter rechts, dort steht nur die Spur.
             div()
                 .flex()
                 .flex_1()
@@ -653,21 +718,33 @@ fn effect_window(
                 .gap(px(8.0))
                 .whitespace_nowrap()
                 .text_size(px(FONT_RULER))
-                .child(
+                .children(info.slot.map(|_| {
                     div()
                         .debug_selector(|| "effect-name".into())
                         .flex_none()
                         .font_weight(FontWeight::BOLD)
-                        .child(info.effect.clone()),
-                )
+                        .child(info.effect.clone())
+                }))
                 .child(
                     div()
+                        .flex()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_overflow(TextOverflow::Truncate("…".into()))
-                        .text_color(muted)
-                        .child(info.place.clone()),
+                        .gap(px(4.0))
+                        .text_color(if info.slot.is_some() { muted } else { text })
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_overflow(TextOverflow::Truncate("…".into()))
+                                .child(info.track.clone()),
+                        )
+                        .children(info.slot.map(|letter| {
+                            div()
+                                .debug_selector(|| "effect-slot".into())
+                                .flex_none()
+                                .child(format!("\u{b7} {letter}"))
+                        })),
                 ),
         )
         .child(header_actions)
@@ -689,6 +766,7 @@ fn effect_window(
         );
     let remove = div()
         .id(format!("effect-remove-{}-{}", key.0, key.1))
+        .debug_selector(|| "effect-remove".into())
         .flex()
         .flex_none()
         .items_center()
@@ -712,10 +790,11 @@ fn effect_window(
         // Die Werte erreichen den Klang, bei Spuren und Master: kein Hinweis.
         Some((set, values)) => {
             let note = set.note.clone().filter(|_| set.simple().is_some());
-            (
-                fx_body(key, set, values, &t, cx),
-                note.map(IntoElement::into_any_element),
-            )
+            let source = set.loudness.as_ref().map(|l| l.read(cx).source());
+            let hint = note.map(IntoElement::into_any_element);
+            let hint = hint.or_else(|| set.sidechain.as_ref()?.view(&t));
+            let hint = hint.or_else(|| Some(small(source?, &t).into_any_element()));
+            (fx_body(key, set, values, &t, cx), hint)
         }
         None if let Some(instance) = info.instance => (
             plugin_body(
@@ -775,7 +854,7 @@ fn effect_window(
         .gap(px(fx_look::GAP))
         .p(px(BODY_PAD))
         .child(content)
-        .child(footer(hint, remove));
+        .child(footer(hint, (!is_instrument(key)).then_some(remove)));
     // Die Liste hängt unter der Titelleiste und liegt über den Reglern.
     let presets = panel.map(|panel| {
         div()

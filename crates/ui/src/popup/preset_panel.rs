@@ -24,7 +24,7 @@ use crate::widgets::field_bg;
 /// Breite der Liste in Pixeln.
 pub const PANEL_W: f32 = 300.0;
 /// Größte Höhe des Teils, der rollt.
-const LIST_H: f32 = 340.0;
+const LIST_H: f32 = 460.0;
 /// Platz für Überschrift, Meldung, Fußzeile und Rand der Liste. In kleinen Fenstern bleibt er frei.
 const AROUND_LIST: f32 = 170.0;
 const ROW_H: f32 = 24.0;

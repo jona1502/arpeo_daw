@@ -39,6 +39,11 @@ pub enum FxKind {
     Denoise,
     /// Ein Studio Effekt, Index in [`crate::rack_fx`].
     Rack(u8),
+    /// Kein Effekt, sondern der eingebaute Synth einer MIDI Spur ([`crate::instrument`]). Er liegt
+    /// in keinem Insert Platz, [`FxKind::from_name`] kennt ihn deshalb nicht.
+    Synth,
+    /// Der Sampler einer MIDI Spur, für ihn gilt dasselbe.
+    Sampler,
 }
 
 /// Wie ein Parameter bedient wird.
@@ -126,10 +131,26 @@ impl FxKind {
 
     /// Der Effektname im Modell, die Umkehrung von [`FxKind::from_name`].
     pub fn name(self) -> Option<&'static str> {
+        if self == Self::Synth {
+            return Some(crate::instrument::SYNTH);
+        }
+        if self == Self::Sampler {
+            return Some(crate::instrument::SAMPLER);
+        }
         crate::song::inserts::EFFECTS
             .iter()
             .map(|e| e.short)
             .find(|name| Self::from_name(name) == Some(self))
+    }
+
+    /// Ob der Effekt auf eine andere Spur hören kann (Sidechain). Ein Test in `app` vergleicht das
+    /// mit der Engine.
+    pub fn takes_key(self) -> bool {
+        match self {
+            Self::Compressor | Self::Gate => true,
+            Self::Rack(i) => crate::rack_fx::name(i) == Some("Vintage"),
+            _ => false,
+        }
     }
 
     /// Voller Ausschlag der Anzeige der Absenkung in dB, `None` bei Arten, die nichts absenken.
@@ -166,6 +187,8 @@ impl FxKind {
             Self::DeEsser => DEESSER.len(),
             Self::Denoise => DENOISE.len(),
             Self::Rack(i) => crate::rack_fx::params(i).len(),
+            Self::Synth => crate::instrument::SYNTH_PARAMS.len(),
+            Self::Sampler => crate::instrument::SAMPLER_PARAMS.len(),
         }
     }
 
@@ -186,6 +209,8 @@ impl FxKind {
             Self::DeEsser => DEESSER.get(index).copied(),
             Self::Denoise => DENOISE.get(index).copied(),
             Self::Rack(i) => crate::rack_fx::params(i).get(index).copied(),
+            Self::Synth => crate::instrument::SYNTH_PARAMS.get(index).copied(),
+            Self::Sampler => crate::instrument::SAMPLER_PARAMS.get(index).copied(),
         }
     }
 }
@@ -278,9 +303,12 @@ impl FxKind {
     /// Ob der Parameter `index` automatisierbar ist, wie `ParamDescriptor::automatable` in
     /// `app` (`insert_params`): nicht die Stufenzahl des Phasers (4, 6, 8, 12 liegen nicht
     /// gleichmäßig), nicht das 2x Oversampling der Sättigung (ändert den Rechenweg) und nicht der
-    /// Hörmodus des De Essers (Abhörhilfe). Jenseits der Tabelle `false`.
+    /// Hörmodus des De Essers (Abhörhilfe). Die Instrumente haben noch kein Ziel für Lanes. Jenseits der Tabelle `false`.
     pub fn automatable(self, index: usize) -> bool {
-        if index >= self.param_count() || crate::tune::stays_put(self, index) {
+        if matches!(self, Self::Synth | Self::Sampler)
+            || index >= self.param_count()
+            || crate::tune::stays_put(self, index)
+        {
             return false;
         }
         !matches!(

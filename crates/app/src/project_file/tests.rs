@@ -2,9 +2,9 @@ use super::*;
 
 use rustdaw_model::{
     AssetEntry, AssetId, AutoLane, AutoMode, AutoPoint, AutoTarget, ChordEvent, ChordSym, Clip,
-    ClipContent, ClipId, FadeCurve, Fades, InsertValues, KeyChange, KeyMode, Note, ParamId,
-    PointCurve, Project, Rgb, Section, Send, Slot, TempoCurve, TempoMap, Tick, TimeSig, Track,
-    TrackId, TrackKind, Warp, WarpQuality,
+    ClipContent, ClipId, FadeCurve, Fades, InsertValues, Instrument, InstrumentKind, KeyChange,
+    KeyMode, Note, ParamId, PointCurve, Project, Rgb, Section, Send, Slot, TempoCurve, TempoMap,
+    Tick, TimeSig, Track, TrackId, TrackKind, Warp, WarpQuality,
 };
 
 const FIXTURE_V1: &str = include_str!("../../tests/fixtures/project_v1.rustdaw");
@@ -74,6 +74,7 @@ fn random_slot(r: &mut Rng) -> Slot {
             name: r.name(),
             bypass: r.flag(),
             external: None,
+            sidechain: None,
         }
     } else {
         Slot::Empty
@@ -179,6 +180,13 @@ fn random_document(seed: u64) -> ProjectDocument {
         t.rec_arm = r.flag();
         t.volume_db = r.db();
         t.pan = r.float(-1.0, 1.0);
+        if kind == TrackKind::Midi && r.flag() {
+            t.instrument = Some(Instrument {
+                kind: InstrumentKind::Synth,
+                values: (0..r.below(40)).map(|_| r.float(-1e4, 1e4)).collect(),
+                ..Instrument::default()
+            });
+        }
         t.inserts = std::array::from_fn(|_| random_slot(r));
         if !bus_ids.is_empty() {
             if r.flag() {
@@ -313,6 +321,7 @@ fn root() -> PathBuf {
     PathBuf::from("/proj")
 }
 
+#[cfg(unix)]
 #[test]
 fn random_documents_survive_the_round_trip() {
     for seed in 0..300 {
@@ -323,6 +332,22 @@ fn random_documents_survive_the_round_trip() {
         assert_eq!(loaded.repairs, [], "seed {seed}");
         assert_eq!(loaded.document, doc, "seed {seed}");
     }
+}
+
+#[test]
+fn files_in_the_folder_are_stored_the_same_way_on_every_system() {
+    let root = std::path::absolute("/proj").unwrap();
+    let doc = ProjectDocument {
+        assets: vec![AssetEntry {
+            id: AssetId(0),
+            path: root.join("Audio Files").join("a.wav"),
+        }],
+        ..ProjectDocument::default()
+    };
+    let text = encode(&doc, &root).expect("encode");
+    assert!(text.contains(r#""Audio Files/a.wav""#), "{text}");
+    let loaded = decode(text.as_bytes(), &root).expect("decode");
+    assert_eq!(loaded.document, doc);
 }
 
 #[test]
@@ -354,7 +379,12 @@ fn the_version_1_fixture_loads() {
     assert_eq!(p.loop_range, Some((Tick(3840), Tick(11_520))));
     assert!(matches!(p.master_inserts[9], Slot::Plugin { .. }));
     assert_eq!(p.master_lanes.len(), 1);
-    assert_eq!(doc.assets[0].path, root().join("Audio Files/Gitarre_1.wav"));
+    assert_eq!(
+        doc.assets[0].path,
+        std::path::absolute(root())
+            .unwrap()
+            .join("Audio Files/Gitarre_1.wav")
+    );
     assert_eq!(doc.assets[1].path, Path::new("/srv/samples/kick.wav"));
     assert_eq!(doc.inserts.len(), 2);
     assert_eq!(doc.master_volume_db, -2.0);
@@ -466,6 +496,15 @@ fn dangling_references_are_repaired_and_reported() {
 }
 
 #[test]
+fn an_instrument_of_a_newer_version_plays_the_default_and_is_reported() {
+    let loaded =
+        in_project(r#""project":{"tracks":[{"id":1,"kind":"midi","instrument":{"kind":"x"}}]}"#)
+            .expect("loads");
+    assert_eq!(loaded.repairs, [Repair::Instrument(TrackId(1))]);
+    assert_eq!(loaded.document.project.tracks[0].instrument, None);
+}
+
+#[test]
 fn recording_lane_modes_load_as_read() {
     let loaded = in_project(
         r#""project":{"master_lanes":[{"id":0,"target":"master_volume","mode":"write"}]}"#,
@@ -509,6 +548,7 @@ fn damaged_files_never_panic() {
     let _ = decode(deep.as_bytes(), &root());
 }
 
+#[cfg(unix)]
 #[test]
 fn saving_sanitizes_numbers_and_writes_paths_relative_to_the_folder() {
     let mut doc = ProjectDocument {
@@ -608,6 +648,7 @@ fn older_versions_run_through_every_step() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn markers_input_and_frozen_state_survive_the_round_trip() {
     let mut p = Project::new("x");

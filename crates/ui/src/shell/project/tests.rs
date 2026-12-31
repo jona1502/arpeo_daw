@@ -261,6 +261,7 @@ fn stored(file: &str) -> ProjectDocument {
         name: "EQ".to_owned(),
         bypass: false,
         external: None,
+        sidechain: None,
     };
     let mut values = defaults(FxKind::Eq);
     values[2] = 3.0;
@@ -667,6 +668,31 @@ fn the_export_waits_until_a_file_command_is_done(cx: &mut TestAppContext) {
     assert!(shell.read_with(cx, |s, _| s.is_exporting()));
 }
 
+/// Schließen während eines Exports fragt nach und wartet, bis er seine Dateien weggeräumt hat.
+#[gpui::test]
+fn closing_during_an_export_asks_and_lets_it_clean_up(cx: &mut TestAppContext) {
+    let (shell, cx, store) = shell(cx);
+    let progress = crate::song::export::ExportProgress::new();
+    shell.update(cx, |s, _| s.pretend_exporting(Some(progress.clone())));
+    assert!(!shell.update(cx, |s, cx| s.may_close(cx)));
+    cx.run_until_parked();
+    assert!(prompt_text(cx).contains("Export"));
+    answer(cx, "Weiter exportieren");
+    assert!(!progress.is_cancelled());
+    assert_eq!(store.state().closed, 0);
+
+    assert!(!shell.update(cx, |s, cx| s.may_close(cx)));
+    cx.run_until_parked();
+    answer(cx, "Abbrechen und schließen");
+    assert!(progress.is_cancelled());
+    assert_eq!(store.state().closed, 0, "wartet auf das Aufräumen");
+    shell.update(cx, |s, _| s.pretend_exporting(None));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    assert_eq!(store.state().closed, 1);
+}
+
 mod autosave;
 
 /// Eine laufende Instanz, deren neuester Zustand erst nach dem Abholen bekannt ist.
@@ -731,6 +757,7 @@ fn plugin_states_open_and_save_with_the_project(cx: &mut TestAppContext) {
             instrument: false,
             cables: Default::default(),
         }),
+        sidechain: None,
     };
     document.plugins = vec![plugin_state(7, 1)];
     put(&store, file, document, &[]);
@@ -875,6 +902,7 @@ fn a_plugin_parameter_can_be_automated_and_recorded(cx: &mut TestAppContext) {
             instrument: false,
             cables: Default::default(),
         }),
+        sidechain: None,
     };
     let target = AutoTarget::Insert {
         track: track.id,
@@ -943,6 +971,7 @@ fn a_preset_is_picked_in_the_effect_window(cx: &mut TestAppContext) {
             instrument: false,
             cables: Default::default(),
         }),
+        sidechain: None,
     };
     let mut second = document.project.tracks[0].clone();
     second.id = document.project.next_track_id();

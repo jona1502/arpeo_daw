@@ -34,6 +34,8 @@ pub fn insert_kind(kind: FxKind) -> InsertKind {
         FxKind::Rack(i) => rustdaw_ui::rack_fx::name(i)
             .and_then(RackKind::from_name)
             .map_or(InsertKind::Eq, InsertKind::Rack),
+        // Kein Insert, sein Klang geht mit dem Song (ADR 0077). Danach fragt niemand.
+        FxKind::Synth | FxKind::Sampler => InsertKind::Eq,
     }
 }
 
@@ -94,16 +96,19 @@ mod tests {
             name: "EQ".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         a.inserts[9] = Slot::Plugin {
             name: "Comp".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         a.inserts[4] = Slot::Plugin {
             name: "Fremdes Plugin".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks.push(a);
         p.tracks

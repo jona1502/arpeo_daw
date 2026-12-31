@@ -39,6 +39,20 @@ pub struct InputSink {
 }
 
 impl InputSink {
+    /// Nur für Tests: Samples im Ring, die der Schreiber noch nicht geschrieben hat.
+    #[cfg(all(test, feature = "gui"))]
+    pub(crate) fn queued(&self) -> usize {
+        self.producer.buffer().capacity() - self.producer.slots()
+    }
+
+    /// Zählt `samples` als verloren, die nie in den Ring kamen, und füllt ihren Platz wie nach
+    /// einem vollen Ring mit Stille.
+    pub(crate) fn lose(&mut self, samples: usize) {
+        self.owed = self.owed.saturating_add(samples);
+        self.dropped.fetch_add(samples as u64, Ordering::Relaxed);
+        self.push(&[]);
+    }
+
     /// Legt einen Block interleaved Samples in den Ring und liefert, wie viele hineinpassten.
     /// Der Rest geht verloren und wird gezählt. Der Verlust wird später als Stille eingefügt
     /// (zuerst, vor neuen Daten), damit die Dauer der Datei der der Aufnahme entspricht.
@@ -367,6 +381,7 @@ pub fn unique_path_named(dir: &Path, prefix: &str, unix_secs: u64) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::ffi::OsStr;
 
     fn tmp(name: &str) -> PathBuf {
@@ -590,6 +605,7 @@ mod tests {
         assert!(start(bad, fmt, 64).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn recordings_dir_prefers_absolute_xdg_then_home() {
         let d = recordings_dir(Some(OsStr::new("/x/data")), Some(OsStr::new("/h"))).unwrap();

@@ -11,7 +11,9 @@
 
 use crate::design::DROPDOWN_H;
 use crate::fx_params::{Control, FxKind, FxParam};
+use crate::instrument::{SAMPLER, SYNTH};
 use crate::popup::effect_logic::EFFECT_TITLE_H;
+use crate::popup::loudness_view;
 use crate::tune::TuneMap;
 use crate::widgets::knob::{KNOB_H, KNOB_LARGE_H, KNOB_STAR_H, KnobSpec, Unit};
 
@@ -45,14 +47,20 @@ pub const SWITCH_H: f32 = 26.0;
 pub const REDUCTION_H: f32 = 76.0;
 /// Höhe der Kennlinien von Kompressor, Sättigung und Clipper samt Karte.
 pub const CURVE_H: f32 = 152.0;
+/// Höhe der Datei des Samplers samt Karte.
+pub const SAMPLE_H: f32 = 156.0;
 /// Höhe der Live Anzeige von Tune.
 pub const TUNE_LIVE_H: f32 = 176.0;
 /// Höhe der Karten mit Tonart und Klaviatur.
 pub const TUNE_KEY_H: f32 = 142.0;
+/// Höhe des XY Felds von Pitch samt Karte.
+pub const VOICE_H: f32 = 230.0;
 
 /// Platz eines Reglers in der einfachen Ansicht, so viele passen nebeneinander.
 const STAR_W: f32 = 142.0;
 const STARS: f32 = 4.0;
+/// So viele Regler stehen in der einfachen Ansicht höchstens nebeneinander.
+pub const ROW_KNOBS: usize = STARS as usize;
 /// Innere Breite der einfachen Ansicht.
 pub const SIMPLE_W: f32 = STARS * STAR_W;
 /// Luft über und unter den Reglern der einfachen Ansicht.
@@ -71,6 +79,9 @@ const SEGMENTS_MAX: f32 = COLUMN_W - 2.0 * CARD_PAD;
 const CHOICE_MAX: usize = 5;
 /// Höher sollen die Karten eines Effekts ohne feste Breite nicht werden.
 const CARDS_H: f32 = 300.0;
+
+/// Effekte mit einer Echozeit, über die Notenwerte im Tempo stehen.
+const ECHOES: [&str; 2] = ["Delay", "Bandecho"];
 
 const OUTPUT: &str = "Ausgang";
 const OTHERS: &str = "Weitere";
@@ -125,6 +136,14 @@ pub enum Display {
     Clip,
     /// Note, Verlauf, Tonart und Klaviatur.
     Tune,
+    /// Die Datei des Samplers, auch in der einfachen Ansicht.
+    Sample,
+    /// Frequenzgang von Telefon und Boxig.
+    Tone,
+    /// XY Feld für Tonhöhe und Formant.
+    Voice,
+    /// Spitze, Lautheit und Verlauf des Lautheitsmessers, in beiden Ansichten.
+    Loudness,
 }
 
 /// Beschreibung eines Fensters. Alle Namen stehen so in der Reglertabelle.
@@ -156,11 +175,13 @@ pub struct Look {
 /// Regler. Sie ändert keinen Wert.
 #[derive(Clone, Copy, Debug)]
 pub struct Simple {
-    /// Regler und wie sie dort heißen, höchstens vier.
+    /// Regler und wie sie dort heißen: bis zu [`ROW_KNOBS`] in einer Zeile, sechs in zweien.
     pub knobs: &'static [(&'static str, &'static str)],
     /// Hörbare Regler, die dort fehlen, leer heißt alle übrigen. Steht einer nicht auf seiner
     /// Vorgabe, trägt der Umschalter eine Marke.
     pub noted: &'static [&'static str],
+    /// Eine zweite Wahl rechts neben der Hauptwahl.
+    pub second: Option<&'static str>,
 }
 
 const PLAIN: Look = Look {
@@ -177,7 +198,11 @@ const PLAIN: Look = Look {
 
 /// Eine einfache Ansicht, deren Marke auf jeden übrigen Regler hinweist.
 const fn simple(knobs: &'static [(&'static str, &'static str)]) -> Option<Simple> {
-    Some(Simple { knobs, noted: &[] })
+    Some(Simple {
+        knobs,
+        noted: &[],
+        second: None,
+    })
 }
 
 /// Eine Beschreibung nur aus der einfachen Ansicht.
@@ -190,6 +215,88 @@ const fn plain(knobs: &'static [(&'static str, &'static str)]) -> Look {
 
 /// Die Beschreibungen, nach dem Kurznamen des Effekts.
 const LOOKS: &[(&str, Look)] = &[
+    (
+        SAMPLER,
+        Look {
+            width: Some(Width::Large),
+            choice: Some("Abspielen"),
+            hints: &[
+                ("One Shot", "Spielt immer bis zum Ende"),
+                ("Gehalten", "Klingt, solange die Note dauert"),
+                ("Loop", "Wiederholt den Bereich, solange die Note dauert"),
+            ],
+            display: Display::Sample,
+            idle: &[
+                ("One Shot", &["Release", "Loop Anfang", "Loop Blende"]),
+                ("Gehalten", &["Loop Anfang", "Loop Blende"]),
+            ],
+            main: &["Grundton"],
+            groups: &[
+                ("Sample", &["Grundton", "Feinstimmung", "Anfang", "Ende"]),
+                ("Loop", &["Loop Anfang", "Loop Blende"]),
+                ("Hüllkurve", &["Attack", "Decay", "Sustain", "Release"]),
+                ("Filter", &["Filtertyp", "Cutoff", "Resonanz"]),
+                ("Spielweise", &["Stimmen", "Gleiten", "Dynamik"]),
+                (OUTPUT, &["Drive", "Lautstärke"]),
+            ],
+            simple: Some(Simple {
+                knobs: &[
+                    ("Grundton", "Grundton"),
+                    ("Gleiten", "Gleiten"),
+                    ("Lautstärke", "Lautstärke"),
+                    ("Cutoff", "Helligkeit"),
+                    ("Drive", "Drive"),
+                    ("Release", "Ausklang"),
+                ],
+                noted: &["Feinstimmung", "Attack", "Sustain", "Filtertyp", "Resonanz"],
+                second: Some("Stimmen"),
+            }),
+            ..PLAIN
+        },
+    ),
+    (
+        SYNTH,
+        Look {
+            width: Some(Width::Large),
+            choice: Some("Osz 1"),
+            main: &["Cutoff"],
+            groups: &[
+                (
+                    "Oszillator 2",
+                    &["Osz 2", "Mischung", "Halbtöne", "Verstimmung", "Pulsbreite"],
+                ),
+                ("Filter", &["Filtertyp", "Cutoff", "Resonanz", "Hüllkurve"]),
+                (
+                    "Hüllkurve Lautstärke",
+                    &["Attack", "Decay", "Sustain", "Release"],
+                ),
+                (
+                    "Hüllkurve Filter",
+                    &["F Attack", "F Decay", "F Sustain", "F Release"],
+                ),
+                (
+                    "LFO",
+                    &["LFO Form", "LFO Tempo", "LFO Tonhöhe", "LFO Filter"],
+                ),
+                ("Spielweise", &["Stimmen", "Gleiten", "Dynamik"]),
+                ("Charakter", &["Punch", "Punch Zeit", "Drive"]),
+                (OUTPUT, &["Breite", "Lautstärke"]),
+            ],
+            simple: Some(Simple {
+                knobs: &[
+                    ("Cutoff", "Helligkeit"),
+                    ("Breite", "Breite"),
+                    ("Lautstärke", "Lautstärke"),
+                    ("Attack", "Anschlag"),
+                    ("Decay", "Abklingen"),
+                    ("Release", "Ausklang"),
+                ],
+                noted: &["Punch", "Drive", "Gleiten", "LFO Tonhöhe", "LFO Filter"],
+                second: Some("Stimmen"),
+            }),
+            ..PLAIN
+        },
+    ),
     (
         "Tune",
         Look {
@@ -241,6 +348,7 @@ const LOOKS: &[(&str, Look)] = &[
                     "Feinstimmung",
                     "Mix",
                 ],
+                second: None,
             }),
             narrow: false,
         },
@@ -285,6 +393,33 @@ const LOOKS: &[(&str, Look)] = &[
                 ("Clipper", &["Eingang", "Schwelle"]),
                 (OUTPUT, &["Ausgang"]),
             ],
+            ..PLAIN
+        },
+    ),
+    (
+        "Loudness",
+        Look {
+            width: Some(Width::Large),
+            choice: Some("Vorgabe"),
+            hints: &[
+                ("Streaming", "-14 LUFS, -1 dBTP"),
+                ("Streaming laut", "-9 LUFS, -1 dBTP"),
+                ("Rundfunk", "-23 LUFS, -1 dBTP"),
+                ("Eigene", "Ziel und Grenze selbst stellen"),
+            ],
+            display: Display::Loudness,
+            idle: &[
+                ("Streaming", &["Lautheit", "Grenze"]),
+                ("Streaming laut", &["Lautheit", "Grenze"]),
+                ("Rundfunk", &["Lautheit", "Grenze"]),
+            ],
+            groups: &[("Eigene Vorgabe", &["Lautheit", "Grenze"])],
+            // Die Anzeige hat keine Regler, "Werte behalten" steht in ihr.
+            simple: Some(Simple {
+                second: None,
+                knobs: &[],
+                noted: &["Lautheit", "Grenze"],
+            }),
             ..PLAIN
         },
     ),
@@ -547,6 +682,61 @@ const LOOKS: &[(&str, Look)] = &[
             ("Luft", "Luft"),
         ]),
     ),
+    (
+        "Pitch",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Voice,
+            main: &["Halbtöne", "Formant"],
+            groups: &[
+                ("Stimme", &["Halbtöne", "Formant", "Cent"]),
+                (OUTPUT, &["Mix"]),
+            ],
+            ..PLAIN
+        },
+    ),
+    (
+        "Telefon",
+        Look {
+            width: Some(Width::Medium),
+            choice: Some("Gerät"),
+            display: Display::Tone,
+            main: &["Nasal", "Zerre"],
+            groups: &[
+                ("Klang", &["Nasal", "Zerre"]),
+                ("Band", &["Hochpass", "Tiefpass"]),
+                ("Störung", &["Körnung", "Rauschen"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Nasal", "Nasal"),
+                ("Zerre", "Zerre"),
+                ("Körnung", "Körnung"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
+        "Boxig",
+        Look {
+            width: Some(Width::Medium),
+            display: Display::Tone,
+            main: &["Boxig"],
+            groups: &[
+                ("Klang", &["Boxig", "Frequenz", "Breite"]),
+                ("Kiste", &["Wände", "Größe", "Dämpfung"]),
+                (OUTPUT, &["Ausgang", "Mix"]),
+            ],
+            simple: simple(&[
+                ("Boxig", "Boxig"),
+                ("Frequenz", "Frequenz"),
+                ("Wände", "Wände"),
+                ("Mix", "Mix"),
+            ]),
+            ..PLAIN
+        },
+    ),
 ];
 
 /// Regler, deren Einheit die Tabelle der Engine nicht nennt.
@@ -567,6 +757,8 @@ pub fn shown_spec(name: &str, spec: KnobSpec) -> KnobSpec {
     let unit = match spec.unit {
         Unit::None if CENT_NAMES.contains(&name) => Unit::Cent,
         Unit::None if name == "Vibrato" && spec.min < 0.0 => Unit::Steps,
+        Unit::Db if name == "Lautheit" => Unit::Lufs,
+        Unit::Db if name == "Grenze" => Unit::Dbtp,
         Unit::None if SEMITONE_NAMES.contains(&name) => Unit::Semitones,
         unit => unit,
     };
@@ -589,6 +781,10 @@ fn short_name(title: &str, name: &'static str) -> &'static str {
     match rest {
         "Höhen -" => "Absenken",
         "Senk. Freq" => "Freq",
+        "F Attack" => "Attack",
+        "F Decay" => "Decay",
+        "F Sustain" => "Sustain",
+        "F Release" => "Release",
         "+" => "Anheben",
         "-" => "Absenken",
         "Fq" => "Freq",
@@ -704,6 +900,14 @@ pub struct SimplePlan {
     pub goal: bool,
     /// Ob dazwischen der Balken der Absenkung steht.
     pub reduction: bool,
+    /// Höhe einer eigenen Anzeige, die statt der großen Regler unter der flachen Zeile steht.
+    body: Option<f32>,
+    /// Die zweite Wahl neben der Hauptwahl.
+    pub second: Option<usize>,
+    /// Ob dazwischen die Datei des Samplers steht.
+    pub sample: bool,
+    /// Ob über den Reglern die Notenwerte stehen.
+    pub echo: bool,
 }
 
 impl SimplePlan {
@@ -717,18 +921,25 @@ impl SimplePlan {
             .iter()
             .filter_map(|(name, label)| Some((find(name)?, *label)))
             .collect();
-        let shown = |i: usize| Some(i) == head || knobs.iter().any(|(k, _)| *k == i);
+        let second = simple.second.and_then(find);
+        let shown =
+            |i: usize| Some(i) == head || Some(i) == second || knobs.iter().any(|(k, _)| *k == i);
         let noted = params.iter().enumerate().filter(|(i, param)| {
             simple.noted.contains(&param.name) || simple.noted.is_empty() && !shown(*i)
         });
         let noted = noted.map(|(i, param)| (i, param.name, param.default_value()));
         let noted = noted.collect();
-        (!knobs.is_empty()).then_some(Self {
+        let own = look.display == Display::Loudness && !params.is_empty();
+        (own || !knobs.is_empty()).then_some(Self {
             knobs,
             noted,
             head: head.is_some(),
             goal: look.display == Display::Tune,
             reduction,
+            body: own.then_some(loudness_view::SIMPLE_H),
+            second,
+            sample: look.display == Display::Sample,
+            echo: false,
         })
     }
 
@@ -741,13 +952,28 @@ impl SimplePlan {
         noted.map(|(_, name, _)| *name).collect()
     }
 
+    /// Die Regler je Zeile. Was nicht in eine passt, verteilt sich gleichmäßig auf zwei.
+    pub fn knob_rows(&self) -> impl Iterator<Item = &[(usize, &'static str)]> {
+        let count = self.knobs.len();
+        let per_row = if count > ROW_KNOBS {
+            count.div_ceil(2)
+        } else {
+            count
+        };
+        self.knobs.chunks(per_row.max(1))
+    }
+
     /// Breite und Höhe des Fensters.
     pub fn size(&self) -> (f32, f32) {
         let width = STARS * STAR_W + 2.0 * PAD + 2.0;
         let part = |on: bool, height: f32| if on { height + GAP } else { 0.0 };
-        let head = part(self.head, SIMPLE_ROW_H) + part(self.goal, SIMPLE_ROW_H);
-        let top = head + part(self.reduction, REDUCTION_H);
-        let content = top + KNOB_STAR_H + 2.0 * STAR_PAD + GAP;
+        let head = part(self.head, SIMPLE_ROW_H)
+            + part(self.goal, SIMPLE_ROW_H)
+            + part(self.echo, SIMPLE_ROW_H);
+        let top = head + part(self.reduction, REDUCTION_H) + part(self.sample, SAMPLE_H);
+        let rows = self.knob_rows().count() as f32;
+        let knobs = rows * (KNOB_STAR_H + STAR_PAD) + STAR_PAD;
+        let content = top + self.body.unwrap_or(knobs) + GAP;
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
         (width, height)
     }
@@ -771,6 +997,8 @@ pub struct Plan {
     /// Die einfache Ansicht, wenn der Effekt eine hat.
     pub simple: Option<SimplePlan>,
     reduction: bool,
+    /// Ob über den Karten die Notenwerte für die Echozeit stehen.
+    pub echo: bool,
 }
 
 impl Plan {
@@ -778,12 +1006,23 @@ impl Plan {
     pub fn of(kind: FxKind) -> Self {
         let look = LOOKS
             .iter()
-            .find(|(name, _)| FxKind::from_name(name) == Some(kind))
+            .find(|(name, _)| match kind {
+                FxKind::Synth => *name == SYNTH,
+                FxKind::Sampler => *name == SAMPLER,
+                _ => FxKind::from_name(name) == Some(kind),
+            })
             .map_or(PLAIN, |(_, look)| *look);
         let params: Vec<FxParam> = (0..kind.param_count())
             .filter_map(|i| kind.param(i))
             .collect();
-        Self::new(&look, &params, kind.reduction_range().is_some())
+        let mut plan = Self::new(&look, &params, kind.reduction_range().is_some());
+        plan.echo = ECHOES
+            .iter()
+            .any(|name| FxKind::from_name(name) == Some(kind));
+        if let Some(simple) = &mut plan.simple {
+            simple.echo = plan.echo;
+        }
+        plan
     }
 
     /// Der Aufbau nach `look` für die Regler `params`.
@@ -797,8 +1036,12 @@ impl Plan {
             });
         // Die Ansicht von Tune bedient Tonart und Noten selbst.
         let own = (look.display == Display::Tune).then(|| TuneMap::new(params.to_vec()));
+        // Den Schalter des Lautheitsmessers trägt seine Anzeige.
+        let meter = look.display == Display::Loudness;
         let groups = groups(look, params, |i| {
-            Some(i) == choice || own.as_ref().is_some_and(|map| map.claims(i))
+            Some(i) == choice
+                || meter && i == crate::loudness::KEEP
+                || own.as_ref().is_some_and(|map| map.claims(i))
         });
         let entries = choice.and_then(|i| params.get(i)).map_or(&[][..], labels);
         let idle: Vec<(usize, Vec<usize>)> = look
@@ -831,6 +1074,7 @@ impl Plan {
                 rows: arrange(cards.collect(), columns),
                 simple: simple.clone(),
                 reduction,
+                echo: false,
             }
         };
         match look.width {
@@ -871,8 +1115,11 @@ impl Plan {
         match self.display {
             Display::Auto if self.reduction => REDUCTION_H,
             Display::Auto => 0.0,
-            Display::Compressor | Display::Saturation | Display::Clip => CURVE_H,
+            Display::Compressor | Display::Saturation | Display::Clip | Display::Tone => CURVE_H,
             Display::Tune => TUNE_LIVE_H + GAP + TUNE_KEY_H,
+            Display::Sample => SAMPLE_H,
+            Display::Voice => VOICE_H,
+            Display::Loudness => loudness_view::FULL_H,
         }
     }
 
@@ -888,7 +1135,10 @@ impl Plan {
             self.display_height(),
             self.cards_height(),
         ];
-        let content: f32 = parts.iter().filter(|&&h| h > 0.0).map(|h| h + GAP).sum();
+        let mut content: f32 = parts.iter().filter(|&&h| h > 0.0).map(|h| h + GAP).sum();
+        if self.echo {
+            content += SIMPLE_ROW_H + GAP;
+        }
         let height = EFFECT_TITLE_H + 2.0 * PAD + content + FOOTER_H + 2.0;
         (self.width.window(), height)
     }
@@ -1114,7 +1364,9 @@ mod tests {
                     .flat_map(|c| c.lines.iter().flatten())
                     .filter(|item| item.index == i)
                     .count();
-                let elsewhere = plan.choice == Some(i) || own.as_ref().is_some_and(|m| m.claims(i));
+                let keep = plan.display == Display::Loudness && i == crate::loudness::KEEP;
+                let elsewhere =
+                    plan.choice == Some(i) || keep || own.as_ref().is_some_and(|m| m.claims(i));
                 assert_eq!(shown + usize::from(elsewhere), 1, "{name} {i}");
             }
         }
@@ -1176,7 +1428,9 @@ mod tests {
     #[test]
     fn effects_with_more_than_six_knobs_have_a_simple_view() {
         for (name, kind, plan) in plans() {
-            assert_eq!(plan.simple.is_some(), kind.param_count() > 6, "{name}");
+            // Der Lautheitsmesser hat wenige Regler, aber viele Werte.
+            let wanted = kind.param_count() > 6 || plan.display == Display::Loudness;
+            assert_eq!(plan.simple.is_some(), wanted, "{name}");
             if let Some(simple) = &plan.simple {
                 assert!(simple.size().1 < 400.0, "{name}");
                 // Sonst verdrängt der Umschalter den Namen aus der Titelleiste.
@@ -1264,6 +1518,14 @@ mod tests {
         assert_eq!(plan.display_height(), CURVE_H);
         let mut items = cards(&plan).flat_map(|c| c.lines.iter().flatten());
         assert!(items.all(|i| i.shape == Shape::Main));
+    }
+
+    #[test]
+    fn telephone_and_boxy_show_their_frequency_response() {
+        for name in ["Telefon", "Boxig"] {
+            let plan = Plan::of(FxKind::from_name(name).unwrap());
+            assert_eq!(plan.display_height(), CURVE_H, "{name}");
+        }
     }
 
     #[test]
@@ -1357,9 +1619,28 @@ mod tests {
     }
 
     #[test]
+    fn pitch_has_the_pad_above_two_large_knobs_and_cent() {
+        let plan = Plan::of(FxKind::from_name("Pitch").unwrap());
+        assert_eq!(plan.display, Display::Voice);
+        assert_eq!(plan.width, Width::Medium);
+        assert_eq!(plan.display_height(), VOICE_H);
+        assert!(plan.size().1 > VOICE_H && plan.size().1 <= 790.0);
+        assert_eq!(titles("Pitch"), [vec![("Stimme", 2), (OUTPUT, 1)]]);
+        let items = cards(&plan).flat_map(|c| c.lines.iter().flatten());
+        let got: Vec<_> = items.map(|i| (i.label, i.shape)).collect();
+        let want = [
+            ("Halbtöne", Shape::Main),
+            ("Formant", Shape::Main),
+            ("Cent", Shape::Knob),
+            ("Mix", Shape::Knob),
+        ];
+        assert_eq!(got, want);
+    }
+
+    #[test]
     fn an_effect_without_a_description_gets_knobs_and_output() {
-        // Drei Regler brauchen beide Spalten, der Ausgang steht darunter.
-        assert_eq!(titles("Pitch"), [vec![(ALL, 2)], vec![(OUTPUT, 2)]]);
+        // Fünf Regler brauchen beide Spalten, der Ausgang steht darunter.
+        assert_eq!(titles("Plate"), [vec![(ALL, 2)], vec![(OUTPUT, 2)]]);
     }
 
     #[test]

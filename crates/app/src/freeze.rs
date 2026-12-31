@@ -17,7 +17,7 @@
 
 use rustdaw_engine::{Command, Engine, INSERT_SLOTS, InsertKind, InsertTarget, command_queue};
 use rustdaw_io::AudioBuffer;
-use rustdaw_model::{AssetId, Project, Slot, TrackId};
+use rustdaw_model::{AssetId, AutoLane, AutoTarget, Project, Slot, TrackId};
 
 use crate::clip_loader::Source;
 use crate::plan_build::{AssetTiming, build_plan, guides};
@@ -80,6 +80,27 @@ pub fn insert_settings(
     Ok(out)
 }
 
+/// Die Automation, die in die Datei gehört, für die Kopie `track` der Spur: nur die Regler ihrer
+/// Effekte. Pegel, Pan, Stumm und Sends liegen hinter der Datei und wirken weiter live, hier
+/// ersetzten sie sonst den Render Pegel und zählten doppelt.
+fn insert_lanes(lanes: &[AutoLane], copy: TrackId) -> Vec<AutoLane> {
+    lanes
+        .iter()
+        .filter_map(|lane| {
+            let AutoTarget::Insert { slot, param, .. } = lane.target else {
+                return None;
+            };
+            let mut lane = lane.clone();
+            lane.target = AutoTarget::Insert {
+                track: copy,
+                slot,
+                param,
+            };
+            Some(lane)
+        })
+        .collect()
+}
+
 /// Rendert die Spur `track` des Projekts vor Fader und Pan, ab Tick 0 bis zum Ende der Clips und
 /// dem Ausklang der Inserts, bei der Rate `sample_rate`. `audio` liefert die Puffer der
 /// Audio Clips (im Speicher, nie als Strom), `rack` die Plugins, `progress` bekommt Werte von 0 bis 1.
@@ -102,11 +123,14 @@ pub fn render_track(
     left.sends = Default::default();
     left.mute = false;
     left.solo = false;
+    left.lanes = insert_lanes(&source.lanes, left.id);
     let mut right = left.clone();
     right.id = TrackId(left.id.0.wrapping_add(1));
+    right.lanes = insert_lanes(&source.lanes, right.id);
     let mut sub = project.clone();
     sub.tracks = vec![left, right];
     sub.master_inserts = std::array::from_fn(|_| Slot::Empty);
+    sub.master_lanes.clear();
     sub.loop_range = None;
     // Eingefroren wird die Zeitleiste, nicht die Reihenfolge eines Pads.
     sub.active_pad = None;
@@ -337,6 +361,11 @@ mod port {
                     loader.request(asset, &source.path);
                 }
             }
+            if let Some(asset) = crate::plan_build::sampler_asset(track) {
+                let source = request.assets.iter().find(|a| a.id == asset);
+                let source = source.ok_or("Der Sampler hat keine Datei")?;
+                loader.request(asset, &source.path);
+            }
             loader.wait_idle(LOAD_TIMEOUT);
             for (asset, state) in loader.states() {
                 match state {
@@ -389,6 +418,7 @@ mod tests {
     use crate::offline::render_aligned;
     use crate::plan_build::tests::{add_clip, add_midi_clip, project};
     use rustdaw_engine::{ClipAudio, Plan};
+    use rustdaw_model::{AutoLane, AutoPoint, AutoTarget, LaneId, ParamId, PointCurve, Tick};
     use std::sync::Arc;
 
     const SR: u32 = 48_000;
@@ -487,11 +517,13 @@ mod tests {
             name: "Delay".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p.tracks[0].inserts[3] = Slot::Plugin {
             name: "Chorus".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -556,6 +588,70 @@ mod tests {
         let frozen = play_live(plan, &[], frames);
         let diff = max_diff(&live, &frozen);
         assert!(diff < 1e-6, "eingefroren weicht um {diff} ab");
+    }
+
+    fn lane(id: u32, target: AutoTarget, points: &[(u64, f32)]) -> AutoLane {
+        let mut lane = AutoLane::new(LaneId(id), target);
+        for &(tick, value) in points {
+            lane.insert_point(AutoPoint {
+                tick: Tick(tick),
+                value,
+                curve: PointCurve::Linear,
+            });
+        }
+        lane
+    }
+
+    /// Fader, Pan und Stumm liegen hinter der Datei und wirken live, auch als Automation. Sie
+    /// dürfen nicht zusätzlich in der Datei stecken. Regler der Effekte stecken in der Datei, auf
+    /// beiden Kanälen.
+    #[test]
+    fn automation_sounds_the_same_frozen_and_live() {
+        let track = TrackId(0);
+        let volume = lane(1, AutoTarget::TrackVolume(track), &[(0, 0.3), (5_000, 0.8)]);
+        let pan = lane(2, AutoTarget::TrackPan(track), &[(0, 0.1), (5_000, 0.9)]);
+        let mute = lane(3, AutoTarget::TrackMute(track), &[(0, 0.0), (3_000, 1.0)]);
+        let mix = AutoTarget::Insert {
+            track,
+            slot: 0,
+            param: ParamId(2),
+        };
+        let mix = lane(4, mix, &[(0, 0.0), (5_000, 1.0)]);
+        let master = lane(5, AutoTarget::MasterVolume, &[(0, 0.4), (5_000, 0.8)]);
+        let cases = [
+            ("Pegel", vec![volume.clone()], vec![]),
+            ("Pan", vec![pan], vec![]),
+            ("Stumm", vec![mute], vec![]),
+            ("Regler", vec![mix.clone()], vec![]),
+            ("Master", vec![volume, mix], vec![master]),
+        ];
+        let frames = 4 * SR as usize;
+        for (name, lanes, master_lanes) in cases {
+            let mut p = song();
+            p.tracks[0].lanes = lanes;
+            p.master_lanes = master_lanes;
+            let ins = delay_and_eq();
+            let live = play_live(build_plan(1, SR, &p, &timing(), source), &ins, frames);
+            assert!(peak(&live) > 0.01, "{name}: der Test braucht Signal");
+            let rendered = render_track(&p, track, SR, &timing(), (&ins, None), source, &|_| {})
+                .expect("Render");
+            let file = Arc::new(ClipAudio::new(
+                rendered.left.clone(),
+                rendered.right.clone(),
+            ));
+            let q = substituted(&p, rendered.left.len());
+            let q_timing = [AssetTiming {
+                id: AssetId(99),
+                duration_seconds: rendered.left.len() as f64 / f64::from(SR),
+                nominal_ticks: Tick(20_000),
+            }];
+            let plan = build_plan(2, SR, &q, &q_timing, |a| {
+                (a == AssetId(99)).then(|| Source::Memory(file.clone()))
+            });
+            let frozen = play_live(plan, &[], frames);
+            let diff = max_diff(&live, &frozen);
+            assert!(diff < 1e-5, "{name}: eingefroren weicht um {diff} ab");
+        }
     }
 
     /// Die Rauschunterdrueckung mit Staerke 0 verzoegert nur, um 1024 Frames (ADR 0055).
@@ -650,6 +746,76 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_of_the_track_is_in_the_rendered_file() {
+        use rustdaw_model::{Instrument, InstrumentKind, TrackKind};
+        let mut p = project(120.0);
+        p.tracks[0].kind = TrackKind::Midi;
+        add_midi_clip(&mut p, 0, (0, 1_920, 0), &[(0, 960, 40, 100)]);
+        let render = |p: &Project| {
+            let ins = (&[][..], None);
+            render_track(p, TrackId(0), SR, &[], ins, |_| None, &|_| {}).unwrap()
+        };
+        let plain = render(&p);
+        p.tracks[0].instrument = Some(Instrument::default());
+        assert_eq!(render(&p).left, plain.left, "lauter Vorgaben");
+        // Sinus statt Dreieck, langer Ausklang.
+        let mut values = vec![0.0; 1];
+        values.extend(
+            rustdaw_dsp::synth_table::PARAMS[1..]
+                .iter()
+                .map(|p| p.default),
+        );
+        values[18] = 2_000.0;
+        p.tracks[0].instrument = Some(Instrument {
+            kind: InstrumentKind::Synth,
+            values,
+            ..Instrument::default()
+        });
+        let own = render(&p);
+        assert_ne!(own.left[..4_800], plain.left[..4_800]);
+        assert!(own.left.len() > plain.left.len() + SR as usize, "Ausklang");
+    }
+
+    #[test]
+    fn a_sampler_plays_its_file_into_the_rendered_track() {
+        use rustdaw_model::{Instrument, InstrumentKind, TrackKind};
+        let mut p = project(120.0);
+        p.tracks[0].kind = TrackKind::Midi;
+        add_midi_clip(
+            &mut p,
+            0,
+            (0, 3_840, 0),
+            &[(0, 960, 60, 127), (1_920, 960, 72, 127)],
+        );
+        p.tracks[0].instrument = Some(Instrument {
+            kind: InstrumentKind::Sampler,
+            values: Vec::new(),
+            sample: Some(AssetId(1)),
+        });
+        let render = |p: &Project| {
+            let ins = (&[][..], None);
+            render_track(p, TrackId(0), SR, &[], ins, source, &|_| {}).unwrap()
+        };
+        let out = render(&p);
+        let up = |x: &[f32]| x.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        // Links steht ein Ton mit 220 Hz: beim Grundton so, eine Oktave höher doppelt so schnell.
+        assert!((219..=221).contains(&up(&out.left[..SR as usize])));
+        p.tracks[0].clips[0].content = rustdaw_model::ClipContent::Midi {
+            notes: vec![rustdaw_model::Note {
+                start: rustdaw_model::Tick(0),
+                length: rustdaw_model::Tick(960),
+                pitch: 72,
+                velocity: 127,
+            }],
+        };
+        let out = render(&p);
+        assert!((438..=442).contains(&up(&out.left[..SR as usize])));
+        // Ohne Datei bleibt die Spur still, der Synth springt nicht ein.
+        p.tracks[0].instrument.as_mut().unwrap().sample = Some(AssetId(5));
+        assert!(render(&p).left.iter().all(|x| x.abs() < 1e-7));
+    }
+
+    #[test]
     fn progress_climbs_to_one_and_a_track_without_content_fails() {
         let p = song();
         let seen = std::cell::RefCell::new(Vec::new());
@@ -686,6 +852,7 @@ mod tests {
             name: "Surge".into(),
             bypass: true,
             external: None,
+            sidechain: None,
         };
         let err = insert_settings(&p, TrackId(0), resolve).unwrap_err();
         assert!(err.contains("Surge"));
@@ -730,6 +897,7 @@ mod ui_tests {
             name: "Reverb".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         p
     }
@@ -890,6 +1058,7 @@ mod ui_tests {
             name: "Delay".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         let request = FreezeRequest {
             project: Arc::new(p.clone()),
@@ -929,6 +1098,7 @@ mod ui_tests {
             name: "Surge XT".into(),
             bypass: false,
             external: None,
+            sidechain: None,
         };
         let bad = FreezeRequest {
             project: Arc::new(q),
@@ -939,6 +1109,7 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_frozen_dir_follows_xdg_then_home() {
         use std::ffi::OsStr;

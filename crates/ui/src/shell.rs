@@ -28,28 +28,32 @@ use crate::chrome::{AudioInfo, ChromeState, frame};
 use crate::commands::{
     AUDIO_SETTINGS, CommandId, EDIT_ALIGN_TO_BEAT, EDIT_CAPTURE_MIDI, EDIT_COPY, EDIT_CUT,
     EDIT_MODE_GRID, EDIT_MODE_SHUFFLE, EDIT_MODE_SLIP, EDIT_MODE_SPOT, EDIT_PASTE,
-    EDIT_QUANTIZE_AUDIO, EDIT_REDO, EDIT_SNAP_TO_SCALE, EDIT_SPLIT_TRANSIENTS, EDIT_SPOT_CLIP,
-    EDIT_TOGGLE_SCALE_LOCK, EDIT_UNDO, FILE_EXPORT, FILE_EXPORT_MIDI, FILE_IMPORT_MIDI,
-    FILE_LOAD_DEMO, FILE_NEW_PROJECT, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, HELP_SHORTCUTS,
-    MARKER_ADD, MARKER_NEXT, MARKER_PREV, MIXER_RESET_CLIPS, RECORD_MASTER_TOGGLE, SETTINGS_OPEN,
-    TOOLS_DETECT_TEMPO, TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO, TRACK_ADD_MIDI, TRACK_ADD_SEND,
-    TRACK_COLLAPSE_ALL, TRACK_DELETE, TRACK_DUPLICATE, TRACK_EXPAND_ALL, TRACK_RENAME,
-    TRACK_SETTINGS, TRANSPORT_PAUSE, TRANSPORT_PLAY, TRANSPORT_STOP, TRANSPORT_TOGGLE_LOOP,
-    TRANSPORT_TOGGLE_PLAY, TRANSPORT_TOGGLE_PUNCH, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION,
-    VIEW_HISTORY, VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG,
-    VIEW_PIANO_ROLL, VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW,
-    VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE,
-    VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS,
-    default_registry,
+    EDIT_QUANTIZE_AUDIO, EDIT_REDO, EDIT_SNAP_TO_SCALE, EDIT_SPLIT_NOTES, EDIT_SPLIT_TRANSIENTS,
+    EDIT_SPOT_CLIP, EDIT_TOGGLE_SCALE_LOCK, EDIT_UNDO, FILE_EXPORT, FILE_EXPORT_MIDI,
+    FILE_EXPORT_STEMS, FILE_IMPORT_MIDI, FILE_LOAD_DEMO, FILE_NEW_PROJECT, FILE_OPEN, FILE_SAVE,
+    FILE_SAVE_AS, HELP_SHORTCUTS, MARKER_ADD, MARKER_NEXT, MARKER_PREV, MIXER_RESET_CLIPS,
+    RECORD_MASTER_TOGGLE, SETTINGS_OPEN, TOOLS_DETECT_TEMPO, TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO,
+    TRACK_ADD_MIDI, TRACK_ADD_SEND, TRACK_COLLAPSE_ALL, TRACK_DELETE, TRACK_DUPLICATE,
+    TRACK_EXPAND_ALL, TRACK_RENAME, TRACK_SETTINGS, TRANSPORT_PAUSE, TRANSPORT_PLAY,
+    TRANSPORT_STOP, TRANSPORT_TOGGLE_LOOP, TRANSPORT_TOGGLE_PLAY, TRANSPORT_TOGGLE_PUNCH,
+    VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY, VIEW_METERING, VIEW_MIXER,
+    VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG, VIEW_PIANO_ROLL, VIEW_TOGGLE_BOTTOM_DOCK,
+    VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK,
+    VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK,
+    VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
 };
 use crate::design::{COMPACT_BELOW, FONT_LABEL, TITLEBAR_H, TRANSPORT_H};
-use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target};
+use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target, timeline_shown};
 use crate::midi_learn::{ControlMove, ControlTarget, Gesture, Gestures, MidiControl};
 use crate::mixer::strip::{SetPanEdit, SetVolumeEdit};
+use crate::song::export::ExportContent;
 use crate::song::freeze::{SlotValues, TrackFreezer};
 use crate::song::retime::{Retime, Retimed};
+use crate::song::stems::{
+    DropJob, DropPlan, StemAction, StemPlan, StemShift, plan_files, stem_message,
+};
 use crate::song::stretch::{ClipStretcher, StretchAlgo, prefill_bpm};
-use crate::song::warp::{WarpItem, WarpPlan, plan_drop, warp_message, without_stretched};
+use crate::song::warp::{WarpItem, WarpPlan, start_whole_bars_on_one, warp_message};
 use crate::stretch_dialog::{StretchDialog, StretchDialogEvent};
 use crate::timeline::editmode::EditMode;
 
@@ -63,14 +67,16 @@ const BOTTOM_TAB_H: f32 = 28.0;
 const NO_TEMPO_SOURCE: &str = "Kein Audio Clip mit Datei gewählt";
 use crate::chords::{ChordAnalyzer, ChordFlow, ChordPanel, NoAnalyzer};
 use crate::chords_view::{ChordsEvent, ChordsView};
-use crate::dnd::{DragPayload, DropZone, accepts, drop_message, is_song_file};
+use crate::dnd::{DragPayload, DropZone, accepts};
 use crate::dock::{self, DockDrag, DockLayout, DockSide};
 use crate::fx_params::FxKind;
+use crate::fx_values;
 use crate::history::{
     Commands, Edit, History, HistoryJump, HistoryListCache, HistoryNav, SetTempoEdit,
     ToggleStepEdit,
 };
 use crate::history_panel::{history_panel, reveal_current};
+use crate::instrument::{INSTRUMENT_SLOT, SoundChange, is_instrument};
 use crate::link::{EngineLink, Landing};
 use crate::live_route::{LiveRouter, target_of};
 use crate::master_loudness::{LoudnessPoll, MasterLoudness};
@@ -89,7 +95,7 @@ use crate::palette::{OpenCommandPalette, Palette, PaletteEvent};
 use crate::piano_roll::NotesEdit;
 use crate::piano_roll::ghosts;
 use crate::piano_roll::view::{PianoRollEvent, PianoRollView};
-use crate::piano_roll::wiring::{clip_meter, selected_clip};
+use crate::piano_roll::wiring::{clip_limit, clip_meter, selected_clip, track_title};
 use crate::plugin_instances::{NoInstances, PluginInstances};
 use crate::plugin_settings::{NoPlugins, PluginPort};
 use crate::popup::effect::EffectLayer;
@@ -116,12 +122,13 @@ use crate::song::track_ops::TrackManageEdit;
 use crate::step_grid::{GridEvent, StepGrid, ToggleStepsEdit, TrackRow};
 use crate::system_load::{LoadPoll, SystemLoad};
 use crate::tempo_detect::{
-    ClipBeats, Detected, NoDetector, TempoDetector, beats_for_clips, detect_with_beats,
-    detected_message, file_names, missing_message,
+    ClipBeats, NoDetector, TempoDetector, beats_for_clips, detected_message, file_names,
+    missing_message,
 };
 use crate::theme::{Theme, ThemeMode};
 use crate::timeline::autorec::Recorder;
 use crate::timeline::edit::resize_edit;
+use crate::timeline::edit::{ClipEditKind, ReplaceClipEdit};
 use crate::timeline::group::GroupClipEdit;
 use crate::timeline::loading::LOAD_FRAME;
 use crate::timeline::plugin_params::PluginParams;
@@ -772,6 +779,21 @@ impl ShellState {
         self.link.insert_delay(key)
     }
 
+    /// Die Messwerte des Lautheitsmessers im Platz, siehe [`EngineLink::insert_loudness`].
+    pub fn insert_loudness(&self, key: Key) -> Option<crate::loudness::LoudnessFrame> {
+        self.link.insert_loudness(key)
+    }
+
+    /// Verwirft sie, siehe [`EngineLink::reset_insert_loudness`].
+    pub fn reset_insert_loudness(&mut self, key: Key) {
+        self.link.reset_insert_loudness(key);
+    }
+
+    /// Siehe [`EngineLink::hold_loudness`].
+    pub fn hold_loudness(&mut self, on: bool) {
+        self.link.hold_loudness(on);
+    }
+
     /// Die neuen Spitzen der laufenden Aufnahme, siehe [`EngineLink::poll_live_takes`].
     pub fn poll_live_takes(&mut self) -> Vec<crate::link::LiveTake> {
         self.link.poll_live_takes()
@@ -797,6 +819,8 @@ impl ShellState {
     }
 }
 
+#[cfg(test)]
+mod beat_timeline_tests;
 pub(crate) mod bpm_entry;
 #[cfg(test)]
 mod bpm_entry_tests;
@@ -808,27 +832,42 @@ mod clip_tempo_tests;
 mod count_in;
 #[cfg(test)]
 mod count_in_tests;
+#[cfg(test)]
+mod echo_tests;
 mod export;
 #[cfg(test)]
+mod folder_tests;
+#[cfg(test)]
 mod font_tests;
+#[cfg(test)]
+mod full_mixer_tests;
 mod insert_move;
 mod insert_open;
+mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
+mod loudness;
 mod midi;
 pub(crate) mod midi_learn;
 mod pads;
+mod piano;
+#[cfg(test)]
+mod piano_tests;
 mod presets;
 mod project;
 mod record;
 #[cfg(test)]
 mod record_input_tests;
 #[cfg(test)]
+mod stems_tests;
+#[cfg(test)]
 mod takes_tests;
 mod track_input;
 #[cfg(test)]
 mod track_input_tests;
 mod tune;
+#[cfg(test)]
+mod voice_pad_tests;
 
 pub use project::FileCommand;
 use project::ProjectFiles;
@@ -987,6 +1026,8 @@ pub struct Shell {
     stretch_request: Option<(ClipId, String, Option<f64>)>,
     /// "Exportieren …", siehe [`export`].
     export: export::ExportHost,
+    /// Die Fenster des Lautheitsmessers und die Messung des ganzen Songs.
+    meters: loudness::LoudnessHost,
     /// Ablage der Effekt Presets (ADR 0068).
     presets: presets::PresetHost,
     chains: chains::ChainHost,
@@ -1153,6 +1194,11 @@ impl Shell {
                 SongEvent::OpenEffect { track, slot } => {
                     shell.effects.request((InsertOwner::Track(*track), *slot))
                 }
+                SongEvent::OpenInstrument(track) => shell.open_instrument(*track, cx),
+                SongEvent::DropSample { track, paths } => {
+                    shell.drop_samples((InsertOwner::Track(*track), INSTRUMENT_SLOT), paths, cx);
+                }
+                SongEvent::SampleRead(read) => shell.use_sample(read, cx),
                 SongEvent::OpenChains { owner, at } => shell.request_chains(*owner, *at, cx),
                 SongEvent::Seek(tick) => shell.seek(*tick, cx),
                 SongEvent::TrackView(view) => shell.prefs.set_track_view(*view),
@@ -1239,7 +1285,8 @@ impl Shell {
                 }
             },
         );
-        let beat_page = cx.new(|cx| BeatPage::new(grid.clone(), piano.clone(), theme, cx));
+        let beat_page =
+            cx.new(|cx| BeatPage::new(song_page.clone(), grid.clone(), piano.clone(), theme, cx));
         let browser = cx.new(|_| Browser::new());
         let browser_status = cx.subscribe(&browser, |shell, _browser, msg: &StatusMessage, cx| {
             shell.status = Some((msg.0.clone().into(), Instant::now()));
@@ -1331,6 +1378,7 @@ impl Shell {
             stretch_dialog: None,
             stretch_request: None,
             export: export::ExportHost::default(),
+            meters: loudness::LoudnessHost::default(),
             presets: presets::PresetHost::default(),
             chains: chains::ChainHost::default(),
             midi: midi::MidiHost::default(),
@@ -1398,6 +1446,7 @@ impl Shell {
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
         self.sync_tune(now, dt, cx);
+        self.sync_loudness(now, dt, cx);
         self.collect_recordings(cx);
         self.poll_audio_settings(cx);
         changed |= self.project_tick(now, cx);
@@ -1462,7 +1511,7 @@ impl Shell {
         .with_click(self.chrome.click)
     }
 
-    /// Meldet der Piano Roll Wiedergabe, scharfe Aufnahme und Abspielkopf für das Tastaturklavier.
+    /// Meldet der Piano Roll Wiedergabe, scharfe Aufnahme, Abspielkopf und Mitlaufen.
     fn sync_typing(&mut self, cx: &mut Context<Self>) {
         // Im Vorzähler spielt die Engine schon, die Position steht: Kopf und Aufnahme warten.
         let held = self.state.position_held();
@@ -1471,7 +1520,13 @@ impl Shell {
         let playing = self.state.transport.playing && !held;
         let armed = self.chrome.recording;
         let playhead = self.song_page.read(cx).playhead_at(Instant::now(), cx);
+        let follow = self.song_page.read(cx).follow_enabled(cx);
+        let shown = self.piano_shown(cx);
         self.piano.update(cx, |piano, cx| {
+            if !shown {
+                piano.stop_audition(cx);
+            }
+            piano.set_follow(follow, cx);
             piano.set_position_held(held);
             piano.set_transport(playing, armed, playhead, cx)
         });
@@ -1685,6 +1740,9 @@ impl Shell {
             .update(cx, |page, cx| page.set_overview(overview, cx));
         self.state.set_audio_log(self.prefs.audio_log_minutes());
         self.effects.set_advanced(self.prefs.advanced_effects(), cx);
+        let audition = self.prefs.note_audition();
+        self.piano
+            .update(cx, |piano, cx| piano.set_audition(audition, cx));
         let inspector = self.prefs.mixer_inspector();
         self.full_mixer
             .update(cx, |mixer, cx| mixer.set_inspector_open(inspector, cx));
@@ -1850,7 +1908,9 @@ impl Shell {
             .update(cx, |page, cx| page.set_tempo(bpm, cx));
         let key = self.song_key(cx);
         let page = self.song_page.read(cx);
-        let busy = page.is_dragging(cx);
+        // Der Tausch des Plans beendet alle Stimmen, eine angehörte Note klingt erst aus.
+        let sounding = self.piano.read(cx).is_auditioning();
+        let busy = page.is_dragging(cx) || (sounding && self.song_feed.may_wait(key, now));
         let running = self.state.transport.playing && !self.state.position_held();
         let playing = running.then_some(PlayPoint {
             tick: self.state.position,
@@ -1885,6 +1945,7 @@ impl Shell {
         if self.chrome.auto_bpm
             && let Some(message) = self.own_tempo_message(cx)
         {
+            let message = self.with_import_note(message, cx);
             self.status = Some((message.into(), Instant::now()));
             cx.notify();
             return;
@@ -1892,9 +1953,23 @@ impl Shell {
         match decide(self.chrome.auto_bpm, self.prefs.bpm_answer()) {
             Decision::Ask => self.bpm_request = Some(paths.to_vec()),
             Decision::Detect => self.detect_tempo(paths, targets, warp, cx),
-            Decision::Skip => {}
+            Decision::Skip => self.forget_import_note(cx),
         }
         cx.notify();
+    }
+
+    /// Hängt den Hinweis zu den Ordnern der Ablage an die letzte Meldung über sie.
+    fn with_import_note(&mut self, message: String, cx: &mut Context<Self>) -> String {
+        let note = self.song_page.update(cx, |page, _| page.take_import_note());
+        match note {
+            Some(note) => format!("{message}. {note}"),
+            None => message,
+        }
+    }
+
+    /// Der Hinweis steht schon in der Meldung des Imports, es folgt keine weitere.
+    fn forget_import_note(&mut self, cx: &mut Context<Self>) {
+        self.song_page.update(cx, |page, _| page.take_import_note());
     }
 
     /// Erkennt das Tempo der gerade importierten Dateien in einem Hintergrund Task (Dekodieren
@@ -1917,34 +1992,17 @@ impl Shell {
             Instant::now(),
         ));
         let detector = self.detector.clone();
-        let paths = paths.to_vec();
         let begun = self.begun(&targets, cx);
         let page = self.song_page.read(cx);
-        let (beats_per_bar, jobs) = (page.bar_beats(), page.align_targets(&targets));
-        let warp_targets = if warp {
-            page.warp_targets(&targets)
-        } else {
-            Vec::new()
+        let job = DropJob {
+            paths: paths.to_vec(),
+            targets: page.warp_targets(&targets),
+            beats_per_bar: page.bar_beats(),
+            project_bpm: None,
+            own_tempo: false,
+            warp,
         };
-        let work = cx.background_spawn(async move {
-            let found = detect_with_beats(detector.as_ref(), &paths, beats_per_bar)?;
-            let warps = plan_drop(
-                detector.as_ref(),
-                &warp_targets,
-                found.bpm,
-                beats_per_bar,
-                Some(&found.path),
-            );
-            let jobs = without_stretched(jobs, &warps);
-            let clips = beats_for_clips(
-                detector.as_ref(),
-                &jobs,
-                found.bpm,
-                beats_per_bar,
-                Some((&found.path, found.bpm, found.beats)),
-            );
-            Some((found, clips, warps))
-        });
+        let work = cx.background_spawn(async move { plan_files(detector.as_ref(), &job) });
         let epoch = self.song_page.read(cx).epoch();
         cx.spawn(async move |this, cx| {
             let found = work.await;
@@ -2047,19 +2105,20 @@ impl Shell {
 
     /// Nimmt Clips aus, die der Nutzer seit `begun` selbst verschoben hat: sie werden nicht
     /// ausgerichtet, eine Dehnung lässt sie, wo sie sind. Gibt den Text dazu zurück.
-    fn keep_moved(
-        &self,
-        begun: &Begun,
-        clips: &mut Vec<ClipBeats>,
-        warps: &mut [WarpItem],
-        cx: &App,
-    ) -> Option<String> {
-        let moved = self.song_page.read(cx).moved_since(&begun.places);
-        clips.retain(|c| !moved.contains(&c.clip));
-        for item in warps.iter_mut().filter(|w| moved.contains(&w.clip)) {
+    fn keep_moved(&self, begun: &Begun, found: &mut DropPlan, cx: &App) -> Option<String> {
+        let mut moved = self.song_page.read(cx).moved_since(&begun.places);
+        found.clips.retain(|c| !moved.contains(&c.clip));
+        for item in found.warps.iter_mut().filter(|w| moved.contains(&w.clip)) {
             if let WarpPlan::Stretch { beats, .. } = &mut item.plan {
                 *beats = None;
             }
+        }
+        // Stems bleiben beisammen: hat einer sich bewegt, rührt niemand sie mehr an.
+        if let Some(stems) = &mut found.stems
+            && stems.clips.iter().any(|c| moved.contains(c))
+        {
+            stems.action = StemAction::Moved;
+            moved.retain(|c| !stems.clips.contains(c));
         }
         match moved.len() {
             0 => None,
@@ -2072,53 +2131,96 @@ impl Shell {
     /// machbar) und meldet, oder meldet, dass keine Datei ein Tempo hatte.
     fn finish_detect(
         &mut self,
-        found: Option<(Detected, Vec<ClipBeats>, Vec<WarpItem>)>,
+        mut found: DropPlan,
         names: &[String],
         begun: &Begun,
         cx: &mut Context<Self>,
     ) {
-        let message = match found {
-            Some((detected, ..)) if self.state.transport.bpm != begun.bpm => {
+        let message = match found.detected.clone() {
+            Some(detected) if self.state.transport.bpm != begun.bpm => {
                 let own = crate::transport::bpm_label(self.state.transport.bpm);
                 let found = detected_message(detected.bpm, &detected.name);
                 format!("{found}, dein Tempo {own} BPM bleibt")
             }
-            Some((detected, mut clips, mut warps)) => {
-                let kept = self.keep_moved(begun, &mut clips, &mut warps, cx);
+            Some(detected) => {
+                let kept = self.keep_moved(begun, &mut found, cx);
                 let bpm = f64::from((detected.bpm as f32).clamp(BPM_MIN, BPM_MAX));
                 // Erst das Tempo, dann ausrichten: die Edits rechnen mit den Ticks danach.
                 let audio = self
                     .song_page
                     .update(cx, |page, cx| page.change_tempo(bpm as f32, cx));
-                let outcome = self
-                    .song_page
-                    .update(cx, |page, cx| page.apply_alignment(bpm, &clips, cx));
-                match outcome.edit.clone() {
+                let (edit, singles, stems) = self.align_drop(bpm, &found, cx);
+                match edit {
                     Some(edit) => self.state.set_bpm_and_align(bpm as f32, audio, edit),
                     None => self.state.set_bpm(bpm as f32, |_| audio),
                 }
                 self.forward_events(cx);
-                let mut message = detected_message(bpm, &detected.name);
-                if !clips.is_empty() {
-                    let differing = differing_tempi(&clips, bpm);
-                    message.push_str(". ");
-                    message.push_str(&align_status(
-                        outcome.aligned,
-                        outcome.unsure,
-                        &differing,
-                        bpm,
-                    ));
-                }
-                for text in self.start_warps(&warps, bpm, cx).into_iter().chain(kept) {
-                    message.push_str(". ");
-                    message.push_str(&text);
-                }
-                message
+                // Die Leiste kürzt hinten: was mit den Stems geschah, steht vorn.
+                let mut message: Vec<String> = stems.into_iter().collect();
+                message.push(detected_message(bpm, &detected.name));
+                message.extend(singles);
+                message.extend(self.start_warps(&found.warps, bpm, cx));
+                message.extend(kept);
+                message.join(". ")
             }
             None => missing_message(names),
         };
+        let message = self.with_import_note(message, cx);
         self.status = Some((message.into(), Instant::now()));
         cx.notify();
+    }
+
+    /// Richtet die einzelnen Clips je für sich und die Stems gemeinsam aus. Gibt den schon
+    /// angewendeten Edit für beides und je einen Text für die Statusleiste zurück.
+    fn align_drop(
+        &mut self,
+        bpm: f64,
+        found: &DropPlan,
+        cx: &mut Context<Self>,
+    ) -> (Option<GroupClipEdit>, Option<String>, Option<String>) {
+        let single = self
+            .song_page
+            .update(cx, |page, cx| page.apply_alignment(bpm, &found.clips, cx));
+        let singles = (!found.clips.is_empty()).then(|| {
+            let differing = differing_tempi(&found.clips, bpm);
+            align_status(single.aligned, single.unsure, &differing, bpm)
+        });
+        let mut edits = single.edit.map_or_else(Vec::new, |edit| edit.edits);
+        let stems = found.stems.as_ref();
+        let stems = stems.map(|stems| self.align_stems(bpm, stems, &mut edits, cx));
+        let edit = (!edits.is_empty()).then_some(GroupClipEdit {
+            kind: ClipEditKind::Align,
+            edits,
+        });
+        (edit, singles, stems)
+    }
+
+    /// Verschiebt oder dehnt die Stems gemeinsam (siehe [`crate::song::stems`]). Das Verschieben
+    /// kommt zu `edits`, die Dehnung läuft im Hintergrund und wird ein eigener Undo Schritt. Gibt
+    /// den Text für die Statusleiste zurück.
+    fn align_stems(
+        &mut self,
+        bpm: f64,
+        stems: &StemPlan,
+        edits: &mut Vec<ReplaceClipEdit>,
+        cx: &mut Context<Self>,
+    ) -> String {
+        let count = stems.clips.len();
+        if let StemAction::Stretch { source_bpm, beats } = stems.action {
+            self.song_page.update(cx, |page, cx| {
+                page.start_stem_stretch(&stems.clips, source_bpm, bpm, beats, cx);
+            });
+            let bpm = crate::transport::bpm_label(bpm as f32);
+            return format!("{count} Stems werden gemeinsam auf {bpm} BPM gedehnt…");
+        }
+        let shift = self
+            .song_page
+            .update(cx, |page, cx| page.apply_stems(bpm, stems, cx));
+        let message = stem_message(count, &stems.action, shift.as_ref(), bpm);
+        if let Some(StemShift::Moved(moved)) = shift {
+            edits.extend(moved);
+        }
+        message
     }
 
     /// Stößt die Dehnung aller Clips mit [`WarpPlan::Stretch`] an (Hintergrund, je Clip ein
@@ -2149,20 +2251,24 @@ impl Shell {
     fn warp_imported(&mut self, targets: Vec<ClipId>, cx: &mut Context<Self>) {
         let begun = self.begun(&targets, cx);
         let page = self.song_page.read(cx);
-        let (beats_per_bar, jobs) = (page.bar_beats(), page.align_targets(&targets));
-        let warp_targets = page.warp_targets(&targets);
         let bpm = f64::from(self.state.transport.bpm);
-        self.status = Some(("Loops werden ans Tempo angepasst…".into(), Instant::now()));
+        let job = DropJob {
+            paths: Vec::new(),
+            targets: page.warp_targets(&targets),
+            beats_per_bar: page.bar_beats(),
+            project_bpm: Some(bpm),
+            own_tempo: self.own_tempo_message(cx).is_some(),
+            warp: true,
+        };
+        self.status = Some((
+            "Neue Dateien werden ans Tempo angepasst…".into(),
+            Instant::now(),
+        ));
         let detector = self.detector.clone();
-        let work = cx.background_spawn(async move {
-            let warps = plan_drop(detector.as_ref(), &warp_targets, bpm, beats_per_bar, None);
-            let jobs = without_stretched(jobs, &warps);
-            let clips = beats_for_clips(detector.as_ref(), &jobs, bpm, beats_per_bar, None);
-            (clips, warps)
-        });
+        let work = cx.background_spawn(async move { plan_files(detector.as_ref(), &job) });
         let epoch = self.song_page.read(cx).epoch();
         cx.spawn(async move |this, cx| {
-            let (mut clips, mut warps) = work.await;
+            let mut found = work.await;
             this.update(cx, |shell, cx| {
                 if shell.song_page.read(cx).epoch() == epoch {
                     // Bei einem anderen Tempo passt das Ergebnis nicht mehr.
@@ -2171,8 +2277,8 @@ impl Shell {
                         cx.notify();
                         return;
                     }
-                    let kept = shell.keep_moved(&begun, &mut clips, &mut warps, cx);
-                    shell.finish_warp(bpm, &clips, &warps, kept, cx);
+                    let kept = shell.keep_moved(&begun, &mut found, cx);
+                    shell.finish_warp(bpm, &found, kept, cx);
                 }
             })
             .ok();
@@ -2185,28 +2291,23 @@ impl Shell {
     fn finish_warp(
         &mut self,
         bpm: f64,
-        clips: &[ClipBeats],
-        warps: &[WarpItem],
+        found: &DropPlan,
         kept: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let outcome = self
-            .song_page
-            .update(cx, |page, cx| page.apply_alignment(bpm, clips, cx));
-        if let Some(edit) = outcome.edit {
+        let (edit, _, stems) = self.align_drop(bpm, found, cx);
+        if let Some(edit) = edit {
             self.state.set_bpm_and_align(bpm as f32, None, edit);
             self.forward_events(cx);
         }
-        let texts: Vec<String> = self
-            .start_warps(warps, bpm, cx)
-            .into_iter()
-            .chain(kept)
-            .collect();
+        let warped = self.start_warps(&found.warps, bpm, cx);
+        let texts: Vec<String> = stems.into_iter().chain(warped).chain(kept).collect();
         let message = if texts.is_empty() {
             "Loops passen schon zum Projekt Tempo".to_owned()
         } else {
             texts.join(". ")
         };
+        let message = self.with_import_note(message, cx);
         self.status = Some((message.into(), Instant::now()));
         cx.notify();
     }
@@ -2224,10 +2325,13 @@ impl Shell {
             return;
         }
         self.status = Some(("Takt wird erkannt…".into(), Instant::now()));
+        let files = page.warp_targets(clips);
         let bpm = f64::from(self.state.transport.bpm);
         let detector = self.detector.clone();
         let work = cx.background_spawn(async move {
-            beats_for_clips(detector.as_ref(), &jobs, bpm, beats_per_bar, None)
+            let mut found = beats_for_clips(detector.as_ref(), &jobs, bpm, beats_per_bar, None);
+            start_whole_bars_on_one(&mut found, &files, bpm, beats_per_bar);
+            found
         });
         let epoch = self.song_page.read(cx).epoch();
         cx.spawn(async move |this, cx| {
@@ -2239,7 +2343,8 @@ impl Shell {
                         cx.notify();
                         return;
                     }
-                    shell.keep_moved(&begun, &mut found, &mut [], cx);
+                    let moved = shell.song_page.read(cx).moved_since(&begun.places);
+                    found.retain(|c| !moved.contains(&c.clip));
                     shell.finish_align(bpm, &found, cx);
                 }
             })
@@ -2314,6 +2419,8 @@ impl Shell {
             let targets = self.song_page.read(cx).imported_clips();
             let warp = self.prefs.warp_import();
             self.detect_tempo(paths, targets, warp, cx);
+        } else {
+            self.forget_import_note(cx);
         }
         cx.notify();
     }
@@ -2324,24 +2431,13 @@ impl Shell {
         cx.notify();
     }
 
-    /// Ablage im Arrangement. Auf der Song Seite legt sie Clips an (auf einer neuen Spur ab
-    /// Takt 1, die Zeitleiste zielt genauer, wenn sie selbst die Ablage annimmt), sonst gibt es
-    /// nur die Meldung in der Statusleiste.
+    /// Ablage neben der Zeitleiste, auf Song wie auf Beat: neue Spuren ab Takt 1. Die Zeitleiste
+    /// zielt genauer, wenn sie selbst die Ablage annimmt.
     fn drop_on_arrangement(&mut self, paths: &[std::path::PathBuf], cx: &mut Context<Self>) {
-        if self.page == Page::Song {
-            let paths = paths.to_vec();
-            self.song_page.update(cx, |page, cx| {
-                page.import_files(paths, DropTarget::new_track(Tick::ZERO), cx);
-            });
-            return;
-        }
-        eprintln!("{}", crate::song::import::drop_log_line(paths.len()));
-        let dropped = paths.iter().filter(|p| is_song_file(p)).count();
-        self.status = Some((
-            drop_message(dropped, paths.len().saturating_sub(dropped)).into(),
-            Instant::now(),
-        ));
-        cx.notify();
+        let paths = paths.to_vec();
+        self.song_page.update(cx, |page, cx| {
+            page.import_files(paths, DropTarget::new_track(Tick::ZERO), cx);
+        });
     }
 
     /// Schaltet das Theme um und merkt die Wahl für den nächsten Start.
@@ -2385,10 +2481,11 @@ impl Shell {
     pub(crate) fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.close_full_mixer(cx);
         if self.page != page {
-            if self.page == Page::Song {
-                self.song_page
-                    .update(cx, |song, cx| song.finish_timeline_input(cx));
-            }
+            // Beide Seiten zeigen dieselbe Zeitleiste, auf Beat ohne Inserts und Sends.
+            self.song_page.update(cx, |song, cx| {
+                song.finish_timeline_input(cx);
+                song.set_compact(page == Page::Beat, cx);
+            });
             self.page = page;
             cx.notify();
         }
@@ -2483,10 +2580,8 @@ impl Shell {
             self.close_full_mixer(cx);
             return;
         }
-        if self.page == Page::Song {
-            self.song_page
-                .update(cx, |song, cx| song.finish_timeline_input(cx));
-        }
+        self.song_page
+            .update(cx, |song, cx| song.finish_timeline_input(cx));
         self.full_mixer_open = true;
         // Der Mixer hat das Projekt schon (`sync_mixer`), Auswahl und Master folgen hier.
         let selected = self.song_page.read(cx).selected_track();
@@ -2713,6 +2808,12 @@ impl Shell {
         }
     }
 
+    /// Ob die Zeitleiste zu sehen ist (auf Beat verdeckt sie ein maximierter Editor). Nur dann
+    /// wirken Befehle, die Clips oder die gewählte Spur ändern.
+    fn timeline_shown(&self, cx: &App) -> bool {
+        timeline_shown(self.page, self.beat_page.read(cx).view())
+    }
+
     /// Führt den Befehl zur Kennung aus. Unbekannte Kennungen tun nichts.
     pub(crate) fn run_command(&mut self, id: CommandId, cx: &mut Context<Self>) {
         match id {
@@ -2765,16 +2866,16 @@ impl Shell {
                 self.song_page
                     .update(cx, |page, cx| page.set_edit_mode(mode, cx));
             }
-            EDIT_CUT if self.page == Page::Song => {
+            EDIT_CUT if self.timeline_shown(cx) => {
                 self.song_page.update(cx, |page, cx| page.cut_clips(cx))
             }
-            EDIT_COPY if self.page == Page::Song => {
+            EDIT_COPY if self.timeline_shown(cx) => {
                 self.song_page.update(cx, |page, cx| page.copy_clips(cx))
             }
-            EDIT_PASTE if self.page == Page::Song => {
+            EDIT_PASTE if self.timeline_shown(cx) => {
                 self.song_page.update(cx, |page, cx| page.paste_clips(cx))
             }
-            EDIT_SPOT_CLIP if self.page == Page::Song => {
+            EDIT_SPOT_CLIP if self.timeline_shown(cx) => {
                 self.song_page.update(cx, |page, cx| page.spot_selected(cx))
             }
             VIEW_TOGGLE_FOLLOW => self.song_page.update(cx, |page, cx| page.toggle_follow(cx)),
@@ -2784,19 +2885,19 @@ impl Shell {
                 self.song_page
                     .update(cx, |page, cx| page.set_overview(on, cx));
             }
-            VIEW_TOGGLE_TRANSIENTS if self.page == Page::Song => self
+            VIEW_TOGGLE_TRANSIENTS if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.toggle_transients(cx)),
-            VIEW_TOGGLE_CHORD_TRACK if self.page == Page::Song => self
+            VIEW_TOGGLE_CHORD_TRACK if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.toggle_chord_lane(cx)),
-            VIEW_TOGGLE_TEMPO_TRACK if self.page == Page::Song => self
+            VIEW_TOGGLE_TEMPO_TRACK if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.toggle_tempo_lane(cx)),
-            EDIT_SPLIT_TRANSIENTS if self.page == Page::Song => self
+            EDIT_SPLIT_TRANSIENTS if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.split_at_transients(cx)),
-            EDIT_QUANTIZE_AUDIO if self.page == Page::Song => self
+            EDIT_QUANTIZE_AUDIO if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.quantize_audio(cx)),
             VIEW_FIT_ALL => self.song_page.update(cx, |page, cx| page.zoom_fit_all(cx)),
@@ -2810,7 +2911,7 @@ impl Shell {
             MARKER_NEXT => self
                 .song_page
                 .update(cx, |page, cx| page.seek_next_marker(cx)),
-            EDIT_ALIGN_TO_BEAT if self.page == Page::Song => {
+            EDIT_ALIGN_TO_BEAT if self.timeline_shown(cx) => {
                 self.song_page.update(cx, |page, cx| page.align_to_beat(cx))
             }
             TOOLS_DETECT_TEMPO => self.detect_tempo_of_selection(cx),
@@ -2822,20 +2923,21 @@ impl Shell {
             FILE_OPEN => self.file_command(FileCommand::Open(None), cx),
             FILE_SAVE => self.file_command(FileCommand::Save, cx),
             FILE_SAVE_AS => self.file_command(FileCommand::SaveAs, cx),
-            FILE_EXPORT => self.request_export(cx),
+            FILE_EXPORT => self.request_export(ExportContent::Song, cx),
+            FILE_EXPORT_STEMS => self.request_export(ExportContent::Stems, cx),
             FILE_IMPORT_MIDI => self.request_midi_import(cx),
             FILE_EXPORT_MIDI => self.request_midi_export(cx),
-            // Die Spurbefehle wirken auf die gewählte Spur der Song Seite.
-            TRACK_RENAME if self.page == Page::Song => self
+            // Die Spurbefehle wirken auf die gewählte Spur der Zeitleiste.
+            TRACK_RENAME if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.rename_selected(cx)),
-            TRACK_DUPLICATE if self.page == Page::Song => self
+            TRACK_DUPLICATE if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.duplicate_selected(cx)),
-            TRACK_SETTINGS if self.page == Page::Song => self
+            TRACK_SETTINGS if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.open_settings_selected(cx)),
-            TRACK_DELETE if self.page == Page::Song => self
+            TRACK_DELETE if self.timeline_shown(cx) => self
                 .song_page
                 .update(cx, |page, cx| page.delete_selected(cx)),
             EDIT_UNDO => self.undo(cx),
@@ -2863,6 +2965,7 @@ impl Shell {
                     .update(cx, |piano, cx| piano.toggle_scale_lock(cx));
             }
             EDIT_SNAP_TO_SCALE => self.piano.update(cx, |piano, cx| piano.snap_to_scale(cx)),
+            EDIT_SPLIT_NOTES => self.split_notes(cx),
             _ => {}
         }
     }
@@ -2879,8 +2982,13 @@ impl Shell {
         cx.notify();
     }
 
-    /// Zeigt die Piano Roll im unteren Dock (nie ausblenden) und gibt ihr den Tastaturfokus.
+    /// Zeigt die Piano Roll und gibt ihr den Tastaturfokus: auf Beat im Editor der Seite, sonst
+    /// im unteren Dock (nie ausblenden).
     fn open_piano_roll(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Beat {
+            self.beat_page.update(cx, |beat, cx| beat.open_piano(cx));
+            return;
+        }
         ensure_tab(&mut self.docks, &mut self.bottom_tab, BottomTab::PianoRoll);
         self.piano.update(cx, |piano, cx| piano.request_focus(cx));
     }
@@ -3088,6 +3196,13 @@ impl Shell {
         }
     }
 
+    /// Übernimmt den Eintrag `at` der Auswahl "Sidechain" im Fenster `key`, ein Undo Schritt.
+    pub(crate) fn pick_sidechain(&mut self, key: Key, at: usize, cx: &mut Context<Self>) {
+        if let Some(other) = self.effects.sidechain_choice(key, at, cx) {
+            self.wire_plugin(key, PluginList::Sidechain, other, cx);
+        }
+    }
+
     /// Entfernt den Effekt im Platz `key`, ein Undo Schritt. Das Fenster schließt beim nächsten
     /// Zeichnen, weil der Platz dann leer ist.
     pub(crate) fn effect_remove(&mut self, key: Key, cx: &mut Context<Self>) {
@@ -3115,7 +3230,12 @@ impl Shell {
         value: f32,
         cx: &mut Context<Self>,
     ) {
+        if is_instrument(key) {
+            self.turn_instrument(key, kind, index, value, cx);
+            return;
+        }
         if let Some(value) = self.effects.set_param(key, kind, index, value, cx) {
+            self.meters.note_knob(kind);
             self.rec_insert(key, kind, index, value, cx);
             self.state.set_insert_param(key, kind, index, value);
         }
@@ -3153,6 +3273,7 @@ impl Shell {
             .effects
             .set_param_from_inspector(key, kind, index, value, cx);
         if let Some(value) = changed {
+            self.meters.note_knob(kind);
             self.rec_insert(key, kind, index, value, cx);
             self.state.set_insert_param(key, kind, index, value);
         }
@@ -3160,6 +3281,12 @@ impl Shell {
 
     /// Setzt die Regler eines Effektfensters zurück, auch in der Engine.
     pub(crate) fn reset_effect_params(&mut self, key: Key, cx: &mut Context<Self>) {
+        if is_instrument(key) {
+            if let Some((_, kind)) = self.effect_at(key, cx) {
+                self.set_instrument(key, SoundChange::Reset, &fx_values::defaults(kind), cx);
+            }
+            return;
+        }
         if let Some(kind) = self.effects.reset_params(key, cx) {
             self.state.reset_insert_params(key, kind);
         }
@@ -3223,6 +3350,7 @@ impl Shell {
                 self.effects.open(key, window, cx);
             }
         }
+        self.sync_instruments(cx);
         // Liegt im Platz ein anderer Effekt, passt die Liste seiner Presets nicht mehr.
         if let Some((key, kind)) = self.effects.preset_target()
             && self.effect_at(key, cx).map(|(_, k)| k) != Some(kind)
@@ -3274,6 +3402,12 @@ impl Shell {
         let ghosts = chosen.as_ref().map_or_else(Vec::new, |(track, clip, _)| {
             ghosts::collect(project, *track, clip.id)
         });
+        let limit = chosen
+            .as_ref()
+            .and_then(|(track, clip, _)| clip_limit(project, *track, clip.id));
+        let title = chosen
+            .as_ref()
+            .and_then(|(track, _, _)| track_title(project, *track));
         self.piano.update(cx, |piano, cx| {
             piano.set_tempo_map(&tempo);
             piano.set_ghost_notes(ghosts, cx);
@@ -3282,6 +3416,8 @@ impl Shell {
             }
             piano.set_track_color(chosen.as_ref().map(|(_, _, color)| *color), cx);
             piano.set_clip(chosen.map(|(track, clip, _)| (track, clip)), cx);
+            piano.set_limit(limit);
+            piano.set_title(title);
         });
     }
 
@@ -3399,11 +3535,15 @@ impl Shell {
                 .song_page
                 .update(cx, |page, cx| page.select_clip(track, clip, cx));
         }
+        if self.on_piano_view(event, cx) {
+            return;
+        }
         let PianoRollEvent::Notes {
             track,
             clip,
             before,
             after,
+            lengths,
             label,
         } = event
         else {
@@ -3412,11 +3552,16 @@ impl Shell {
         if self.refuse_while_pad_plays(cx) {
             return;
         }
+        let project = self.song_page.read(cx).project();
+        if selected_clip(project, Some((*track, *clip))).is_none() {
+            return;
+        }
         let edit = NotesEdit {
             track: *track,
             clip: *clip,
             before: before.clone(),
             after: after.clone(),
+            lengths: *lengths,
             label,
         };
         self.song_page.update(cx, |page, cx| {
@@ -3941,7 +4086,7 @@ impl Shell {
         let full = self.full_mixer_open;
         match self.prev_focus.take() {
             Some((handle, held))
-                if restore_target(self.page, bottom, self.beat_page.read(cx).tab(), held)
+                if restore_target(self.page, bottom, self.beat_page.read(cx).view(), held)
                     == Restore::Previous
                     && !(full && hidden_by_full_mixer(held)) =>
             {
@@ -3957,7 +4102,7 @@ impl Shell {
     fn rescue_orphaned_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.focus_in(window, cx);
         let bottom = self.visible_bottom_tab();
-        let beat = self.beat_page.read(cx).tab();
+        let beat = self.beat_page.read(cx).view();
         if orphaned(self.page, bottom, beat, held)
             || (self.full_mixer_open && hidden_by_full_mixer(held))
         {
@@ -4041,8 +4186,10 @@ impl Render for Shell {
             self.open_bpm_dialog(paths, window, cx);
         }
         self.run_file_requests(window, cx);
-        if std::mem::take(&mut self.export.requested) && self.export.dialog.is_none() {
-            self.open_export_dialog(window, cx);
+        if let Some(content) = self.export.requested.take()
+            && self.export.dialog.is_none()
+        {
+            self.open_export_dialog(content, window, cx);
         }
         let area = Self::dock_area(window);
         let left_w = self.docks.visible_size(DockSide::Left, area);
@@ -4101,6 +4248,7 @@ impl Render for Shell {
         self.sync_full_mixer_fx(cx);
         let effect_infos = self.effect_infos(cx);
         self.effects.prepare(&effect_infos, &t, cx);
+        self.sync_samples(cx);
         let effect_windows = {
             let plugins = self.plugin_instances.clone();
             self.effects

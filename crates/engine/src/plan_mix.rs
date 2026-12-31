@@ -111,7 +111,7 @@ use crate::monitor::{MonitorFrames, MonitorMask, mask_clear, mask_has, mask_trac
 use crate::notes::NOTE_BLOCK;
 use crate::plan::{
     LANE_MAX_DB, LANE_SILENT_DB, MAX_SENDS, MAX_TRACK_GAIN, PLAN_MAX_CABLES, PLAN_MAX_LANES, Plan,
-    PlanKey, PlanTap, PlanTarget, PlanTrack,
+    PlanInstrument, PlanKey, PlanTap, PlanTarget, PlanTrack,
 };
 use crate::playback::pan_gains;
 use rustdaw_dsp::smooth::{Ramp, ramp_len};
@@ -180,6 +180,8 @@ pub enum PlanTrackValue {
     /// Balance des Sends auf dem Platz (0 bis 9) von -1.0 links bis 1.0 rechts. Nicht endlich
     /// wird ignoriert, ebenso ein freier oder unbekannter Platz.
     SendPan(usize, f32),
+    /// Klang des eingebauten Instruments, `None` fuer die Vorgabe. Klingende Noten laufen weiter.
+    Instrument(Option<PlanInstrument>),
 }
 
 /// Ziel und Abgriff eines belegten Send Platzes im laufenden Stueck: Index des Ziel Busses und ob
@@ -1055,13 +1057,15 @@ impl PlanMixer {
                 seconds: pos as f64 / f64::from(plan.sample_rate.max(1)),
             }
         };
-        for chain in plan.tracks.iter().filter_map(|t| t.inserts) {
-            if let Some(chain) = self.chains.get_mut(chain) {
-                chain.set_transport(transport);
+        let frames = at.map_or(0, |(_, frames)| usize::try_from(frames).unwrap_or(0));
+        for (i, chain) in (0..).zip(plan.tracks.iter().map(|t| t.inserts)) {
+            if let Some(chain) = chain.and_then(|c| self.chains.get_mut(c)) {
+                chain.set_transport(transport, self.comp.arrival(i, false), frames);
             }
         }
+        // Die Kette des Masters schlaeft nie.
         if let Some(master) = master {
-            master.set_transport(transport);
+            master.set_transport(transport, self.comp.longest(), 0);
         }
     }
 
@@ -1385,7 +1389,9 @@ impl PlanMixer {
                 if is_used || cables.has_key(i, n) {
                     wake(ch, asleep, quiet, stale);
                 }
-                if !ch.is_idle() && !*asleep {
+                // Nur wegen eines Messers laeuft keine Fahne, die Spur bliebe sonst "mit
+                // Inhalt" und ihr Fader fuehre, wo er ohne Messer springt.
+                if !ch.is_idle() && !*asleep && (is_used || !ch.only_meters()) {
                     chain = Some((ch, quiet, asleep, stale));
                 }
             }
@@ -2399,6 +2405,7 @@ pub(crate) fn apply(track: &mut PlanTrack, value: PlanTrackValue) {
         | PlanTrackValue::SendPan(..) => {}
         PlanTrackValue::Mute(m) => track.mute = m,
         PlanTrackValue::Solo(s) => track.solo = s,
+        PlanTrackValue::Instrument(i) => track.instrument = i,
     }
 }
 

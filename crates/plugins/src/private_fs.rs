@@ -2,17 +2,43 @@
 //!
 //! Gemeinsam für `ui.conf`, `audio.conf`, `plugins.cache` und die Sitzungsordner, damit
 //! niemand sonst auf dem Rechner Aufnahmen oder Plugin Pfade lesen kann, egal welche Umask gilt.
+//! Windows kennt diese Rechte nicht, dort gelten die des Nutzerordners, in dem alles liegt.
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// Legt `dir` samt fehlenden Elternordnern mit 0700 an. Vorhandene Ordner bleiben unberührt,
 /// ihre Rechte werden nicht geändert.
 pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    private_dir_builder().recursive(true).create(dir)
+}
+
+/// Legt genau einen Ordner mit 0700 an, ein vorhandener ist `AlreadyExists`.
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+    private_dir_builder().create(dir)
+}
+
+fn private_dir_builder() -> DirBuilder {
+    #[cfg_attr(
+        not(unix),
+        expect(unused_mut, reason = "ohne Rechte bleibt er, wie er ist")
+    )]
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
+}
+
+/// Öffnet eine neue Datei mit 0600 zum Schreiben, eine vorhandene ist `AlreadyExists`.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
 }
 
 /// Schreibt `bytes` atomar nach `path`: erst in eine Nachbardatei mit eindeutigem Namen (PID und
@@ -33,27 +59,58 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let tmp = PathBuf::from(tmp);
-    let result = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)
+    let result = create_private_file(&tmp)
         .and_then(|mut file| {
             file.write_all(bytes)?;
             file.sync_all()
         })
-        .and_then(|()| std::fs::rename(&tmp, path));
+        .and_then(|()| patient(|| std::fs::rename(&tmp, path)));
     if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
     // Erst das Sichern des Ordners macht das `rename` nach einem Absturz dauerhaft.
-    File::open(&dir)?.sync_all()
+    sync_dir(&dir)
+}
+
+/// Liest eine Textdatei, die [`write_atomic`] gleichzeitig ersetzen darf.
+pub fn read_to_string(path: &Path) -> io::Result<String> {
+    patient(|| std::fs::read_to_string(path))
+}
+
+/// Windows lehnt den Zugriff auf eine Datei für einen Moment ab, während ein anderer sie ersetzt.
+/// Dort wartet der Aufruf bis zu 0,2 s darauf. Anderswo ist die Ablehnung endgültig.
+fn patient<T>(run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let tries = if cfg!(windows) { 100 } else { 1 };
+    while_denied(tries, run)
+}
+
+/// Führt `run` aus, höchstens `tries` Mal, solange der Zugriff verweigert ist.
+fn while_denied<T>(tries: u32, mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 1..tries {
+        match run() {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            result => return result,
+        }
+    }
+    run()
+}
+
+/// Sichert die Einträge des Ordners `dir` auf die Platte. Windows öffnet Ordner nicht als Datei
+/// und kennt diesen Schritt nicht, dort passiert nichts.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     struct TempDir(PathBuf);
@@ -73,10 +130,12 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
+    #[cfg(unix)]
     #[test]
     fn new_dirs_are_0700_and_existing_ones_stay_as_they_are() {
         let t = TempDir::new("dirs");
@@ -91,6 +150,7 @@ mod tests {
         create_private_dir_all(&deep).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn write_atomic_creates_a_0600_file_in_a_0700_dir_and_leaves_no_temp() {
         let t = TempDir::new("file");
@@ -108,6 +168,28 @@ mod tests {
     }
 
     #[test]
+    fn a_denied_access_is_tried_again_but_not_forever_and_nothing_else_is() {
+        let run = |denied: u32, kind: io::ErrorKind| {
+            let mut calls = 0;
+            let result = while_denied(3, || {
+                calls += 1;
+                if calls <= denied {
+                    Err(io::Error::from(kind))
+                } else {
+                    Ok(())
+                }
+            });
+            (calls, result.map_err(|e| e.kind()))
+        };
+        let denied = io::ErrorKind::PermissionDenied;
+        assert_eq!(run(0, denied), (1, Ok(())));
+        assert_eq!(run(2, denied), (3, Ok(())));
+        assert_eq!(run(9, denied), (3, Err(denied)));
+        let missing = io::ErrorKind::NotFound;
+        assert_eq!(run(1, missing), (1, Err(missing)));
+    }
+
+    #[test]
     fn parallel_writers_never_fail_and_never_leave_a_broken_file() {
         let t = TempDir::new("race");
         let path = t.0.join("race.conf");
@@ -119,8 +201,8 @@ mod tests {
                 s.spawn(move || {
                     for _ in 0..300 {
                         write_atomic(path, payload).unwrap();
-                        let read = std::fs::read(path).unwrap();
-                        assert!(all.contains(&read), "kaputte Datei");
+                        let read = read_to_string(path).unwrap();
+                        assert!(all.contains(&read.into_bytes()), "kaputte Datei");
                     }
                 });
             }

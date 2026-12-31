@@ -130,6 +130,8 @@ pub const VIEW_TOGGLE_GHOSTS: CommandId = CommandId("view.toggle_ghosts");
 pub const EDIT_TOGGLE_SCALE_LOCK: CommandId = CommandId("edit.toggle_scale_lock");
 /// Kennung: gewählte Noten der Piano Roll an die Skala anpassen.
 pub const EDIT_SNAP_TO_SCALE: CommandId = CommandId("edit.snap_to_scale");
+/// Gewählte Noten der Piano Roll in gleiche Teile schneiden, öffnet den Dialog dafür.
+pub const EDIT_SPLIT_NOTES: CommandId = CommandId("edit.split_notes");
 /// Kennung: Verlauf im unteren Bereich zeigen oder ausblenden.
 pub const VIEW_HISTORY: CommandId = CommandId("view.history");
 /// Metering Panel im unteren Dock öffnen.
@@ -204,6 +206,8 @@ pub const TRACK_EXPAND_ALL: CommandId = CommandId("track.expand_all");
 pub const FILE_LOAD_DEMO: CommandId = CommandId("file.load_demo");
 /// Kennung: den Song als Datei exportieren (ADR 0054).
 pub const FILE_EXPORT: CommandId = CommandId("file.export");
+/// Kennung: die Spuren einzeln als Dateien exportieren (ADR 0054).
+pub const FILE_EXPORT_STEMS: CommandId = CommandId("file.export_stems");
 /// Kennung: MIDI Dateien als Clips importieren (ADR 0069).
 pub const FILE_IMPORT_MIDI: CommandId = CommandId("file.import_midi");
 /// Kennung: die Instrumentenspuren als MIDI Datei exportieren (ADR 0069).
@@ -229,7 +233,7 @@ pub const TOOLS_SAVE_AUDIO_LOG: CommandId = CommandId("tools.save_audio_log");
 
 /// Das Register mit allen Befehlen, die es heute gibt. Ein neuer Befehl ist eine Zeile.
 pub fn default_registry() -> CommandRegistry {
-    const DEFAULTS: [CommandInfo; 71] = [
+    const DEFAULTS: [CommandInfo; 73] = [
         CommandInfo {
             id: TRANSPORT_TOGGLE_PLAY,
             title: "Wiedergabe starten oder stoppen",
@@ -329,6 +333,12 @@ pub fn default_registry() -> CommandRegistry {
         CommandInfo {
             id: EDIT_SNAP_TO_SCALE,
             title: "An Skala anpassen",
+            category: "Bearbeiten",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: EDIT_SPLIT_NOTES,
+            title: "Noten zerteilen …",
             category: "Bearbeiten",
             default_keys: &[],
         },
@@ -641,6 +651,12 @@ pub fn default_registry() -> CommandRegistry {
         CommandInfo {
             id: FILE_EXPORT,
             title: "Exportieren …",
+            category: "Datei",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: FILE_EXPORT_STEMS,
+            title: "Stems exportieren …",
             category: "Datei",
             default_keys: &[],
         },

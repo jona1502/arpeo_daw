@@ -8,7 +8,7 @@ use gpui::WeakEntity;
 use super::*;
 use crate::fx_presets::{
     EffectPresets, LoadPresetEdit, MemoryPresets, OfEffect, Preset, PresetEntry, PresetList,
-    PresetStore, SaveError, factory, named_values, values_of,
+    PresetStore, SaveError, factory, named_values, resolve, values_of,
 };
 use crate::fx_values::defaults;
 use crate::history::InsertState;
@@ -168,8 +168,7 @@ impl Shell {
     /// Kurzname und Art des eingebauten Effekts im Platz.
     pub(super) fn effect_at(&self, key: Key, cx: &App) -> Option<(String, FxKind)> {
         let info = effect_logic::info(self.song_page.read(cx).project(), key)?;
-        let kind = FxKind::from_name(&info.effect)?;
-        Some((info.effect, kind))
+        Some((info.effect, info.kind?))
     }
 
     /// Reiht `job` ein. Der Hintergrund führt ihn aus und liest danach die Liste neu.
@@ -238,6 +237,14 @@ impl Shell {
         }
         let from = self.effects.values().values(key, kind);
         let (name, mut to) = match choice {
+            // Beim Sampler bleibt stehen, was zur Datei gehört.
+            Choice::Default if kind == FxKind::Sampler => {
+                (DEFAULT_NAME, resolve(kind, &[], Some(&from)))
+            }
+            Choice::Own(preset) if kind == FxKind::Sampler => (
+                preset.name.as_str(),
+                resolve(kind, &preset.values, Some(&from)),
+            ),
             Choice::Default => (DEFAULT_NAME, defaults(kind)),
             Choice::Factory(i) => {
                 let Some(preset) = factory(kind).get(*i) else {
@@ -249,6 +256,10 @@ impl Shell {
         };
         keep_source(kind, &from, &mut to);
         if from == to {
+            return;
+        }
+        if is_instrument(key) {
+            self.set_instrument(key, SoundChange::Preset(name.to_owned()), &to, cx);
             return;
         }
         let edit = LoadPresetEdit {
@@ -277,7 +288,8 @@ impl Shell {
         InsertState { key, kind, values }: InsertState,
         cx: &mut Context<Self>,
     ) {
-        if self.effect_at(key, cx).map(|(_, k)| k) != Some(kind) {
+        // Den Klang des Instruments hält das Projekt, dort hat ihn der Schritt schon gesetzt.
+        if is_instrument(key) || self.effect_at(key, cx).map(|(_, k)| k) != Some(kind) {
             return;
         }
         for (index, value) in values.into_iter().enumerate().filter(|(_, v)| !v.is_nan()) {
