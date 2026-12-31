@@ -1420,7 +1420,7 @@ mod tests {
                 assert!(known(n) || band, "{name}: {n}");
             }
             let simple = look.simple.map_or(&[][..], |s| s.knobs);
-            assert!(simple.len() <= 6);
+            assert!(simple.len() <= 4);
             for (n, _) in simple {
                 assert!(known(n), "{name}: {n}");
             }
@@ -1494,7 +1494,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_6_has_a_knob_per_band_in_the_simple_view() {
+    fn multi_6_shows_the_split_bands_in_the_simple_view() {
         let kind = FxKind::from_name("Multi 6").unwrap();
         let simple = Plan::of(kind).simple.unwrap();
         let shown: Vec<_> = simple
@@ -1509,15 +1509,14 @@ mod tests {
                 ("2 Schwelle", "Band 2"),
                 ("3 Schwelle", "Band 3"),
                 ("4 Schwelle", "Band 4"),
-                ("5 Bereich", "Frei 5"),
-                ("6 Bereich", "Frei 6"),
             ]
         );
-        assert!(simple.size().1 < 400.0, "{:?}", simple.size());
-        let cards: Vec<_> = titles("Multi 6").concat().iter().map(|c| c.0).collect();
-        for band in ["Band 1", "Band 4", "Band 5", "Band 6"] {
-            assert!(cards.contains(&band), "{cards:?}");
-        }
+        // Ein gestelltes freies Band traegt die Marke am Umschalter.
+        let mut values: Vec<f32> = (0..kind.param_count())
+            .map(|i| kind.param(i).unwrap().default_value())
+            .collect();
+        values[46] = -6.0;
+        assert_eq!(simple.noted(&values), ["5 Bereich"]);
     }
 
     #[test]
