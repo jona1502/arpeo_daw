@@ -6,7 +6,7 @@ use gpui::{Bounds, Context, Pixels};
 use super::SongPage;
 use crate::design::IO_W;
 use crate::song::column_fit::{Fit, fit, list_budget};
-use crate::song::track_layout::{ColumnWidths, MIN_INSERTS_W, MIN_SENDS_W, Shown};
+use crate::song::track_layout::{ColumnWidths, Shown};
 use crate::song::track_view::{TrackView, TrackViewMode};
 
 const NONE: Shown = Shown {
@@ -20,7 +20,7 @@ pub(super) struct AutoColumns {
     step: Option<usize>,
     /// Fensterbreite des letzten Zeichnens, 0 vor dem ersten.
     window_w: f32,
-    /// Spalten, die ein Klick trotz Platzmangel voll zeigt.
+    /// Spalten, die ein Klick trotz Platzmangel zeigt.
     pub(super) forced: Shown,
     /// Nach dem Ziehen einer Grenze: die Spalten, die dabei zu sehen waren. Die gezogenen
     /// Breiten gelten, bis sich Fenster oder Seite ändern.
@@ -55,7 +55,7 @@ impl SongPage {
 
     /// Breite der Spalte I/O, wenn Platz ist: nur neben den Spalten großer Zeilen, nicht in
     /// der Seitenleiste und nicht auf der Beat Seite.
-    fn wanted_io(&self) -> f32 {
+    pub(super) fn wanted_io(&self) -> f32 {
         if !self.compact && self.shown_view().mode == TrackViewMode::Columns {
             IO_W
         } else {
@@ -63,8 +63,8 @@ impl SongPage {
         }
     }
 
-    /// Die Spaltenbreiten, wie sie jetzt gezeichnet werden: ausgeblendete Spalten 0 breit,
-    /// kompakte so breit wie ihre Anzahl. Die gemerkten Breiten ändert das nicht.
+    /// Die Spaltenbreiten, wie sie jetzt gezeichnet werden: ausgeblendete Spalten 0 breit.
+    /// Die gemerkten Breiten ändert das nicht.
     pub fn column_widths(&self) -> ColumnWidths {
         let wanted = self.shown_view().shown();
         let held = self.auto.dragged.filter(|_| !self.compact);
@@ -78,11 +78,14 @@ impl SongPage {
                 None => wanted,
             },
         };
-        ColumnWidths {
-            io: self.wanted_io(),
-            ..self.cols
-        }
-        .clamped_shown(shown, self.avail_w())
+        // Beim Ziehen bleibt I/O so, wie es beim Greifen war.
+        let io = if held.is_some() && self.cols.io <= 0.0 {
+            0.0
+        } else {
+            self.wanted_io()
+        };
+        ColumnWidths { io, ..self.cols }
+            .clamped_shown(shown, self.avail_w())
         .visible(shown)
     }
 
@@ -120,8 +123,8 @@ impl SongPage {
         // Reicht der Platz auch ohne Klick, ist der Klick erledigt.
         if let Some(natural) = self.auto_fit(NONE, None) {
             let forced = &mut self.auto.forced;
-            let done_i = forced.inserts && natural.widths.inserts >= MIN_INSERTS_W;
-            let done_s = forced.sends && natural.widths.sends >= MIN_SENDS_W;
+            let done_i = forced.inserts && natural.widths.inserts > 0.0;
+            let done_s = forced.sends && natural.widths.sends > 0.0;
             forced.inserts &= !done_i;
             forced.sends &= !done_s;
             if done_i || done_s {

@@ -2021,6 +2021,11 @@ impl SongPage {
             let drawn = self.column_widths();
             let mut start = self.cols;
             start.track = drawn.track;
+            start.io = if drawn.io > 0.0 {
+                self.wanted_io()
+            } else {
+                0.0
+            };
             if shown.inserts {
                 start.inserts = drawn.inserts.max(MIN_INSERTS_W);
             }

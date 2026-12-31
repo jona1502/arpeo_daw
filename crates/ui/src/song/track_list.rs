@@ -351,11 +351,7 @@ pub fn header(
                 .child(section_lane_label(&t, height, playing, cx)),
         )
         // Ausgeblendete Spalten (0 breit) bekommen keinen Kopf.
-        // Kompakt: nur der kurze Titel, ein Fenster gibt es ohne Plätze nicht.
-        .when(cols.inserts > 0.0 && cols.inserts < MIN_INSERTS_W, |d| {
-            d.child(column(cols.inserts).child(label("INS".to_string(), INSERTS_PAD_L)))
-        })
-        .when(cols.inserts >= MIN_INSERTS_W, |d| {
+        .when(cols.inserts > 0.0, |d| {
             d.child(
                 column(cols.inserts)
                     .children(
@@ -374,11 +370,7 @@ pub fn header(
                     )),
             )
         })
-        // Kompakt: nur der kurze Titel, ein Fenster gibt es ohne Plätze nicht.
-        .when(cols.sends > 0.0 && cols.sends < MIN_SENDS_W, |d| {
-            d.child(column(cols.sends).child(label("SND".to_string(), SENDS_PAD_L)))
-        })
-        .when(cols.sends >= MIN_SENDS_W, |d| {
+        .when(cols.sends > 0.0, |d| {
             d.child(
                 column(cols.sends)
                     .children(
@@ -1043,6 +1035,8 @@ const HEADER_FULL_TITLE_W: f32 = 200.0;
 const HEADER_SHORT_TITLE_W: f32 = 150.0;
 /// Ab dieser Breite steht der Titel klein neben dem Umschalter (Spalten der großen Zeile).
 const HEADER_TIGHT_TITLE_W: f32 = 112.0;
+/// Ab dieser Breite steht noch der kurze Titel klein neben dem Umschalter.
+const HEADER_NARROW_TITLE_W: f32 = 80.0;
 /// Abstand eines kleinen Titels vom linken Rand seiner Spalte.
 const CELL_TITLE_PAD_L: f32 = 5.0;
 
@@ -1056,6 +1050,8 @@ fn header_label(long: &str, short: &str, window: SlotWindow, width: f32) -> Opti
         Some(short.to_string())
     } else if width >= HEADER_TIGHT_TITLE_W {
         Some(long.to_string())
+    } else if width >= HEADER_NARROW_TITLE_W {
+        Some(short.to_string())
     } else {
         None
     }
