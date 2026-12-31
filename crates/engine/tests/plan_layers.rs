@@ -538,37 +538,201 @@ fn switching_solo_and_mute_neither_clicks_nor_flashes() {
     }
 }
 
+/// Familie mit schiefen Werten, so dass Balance, gleiche Leistung und Pegel sich unterscheiden.
+fn skewed(id: u32, solo: bool) -> Box<Plan> {
+    let mut p = plan(
+        id,
+        vec![
+            gained(0.7, panned(0.3, main_track(0))),
+            gained(0.8, panned(-0.4, layer(0, 1))),
+            gained(0.6, panned(0.5, layer(0, 2))),
+        ],
+        vec![dc(0, A), dc(1, B), dc(2, C)],
+    );
+    p.tracks[1].solo = solo;
+    p
+}
+
+/// Ausgang der Hauptspur von [`skewed`] fuer das, was links und rechts in ihrem Bus liegt.
+fn through_main(left: f32, right: f32) -> [f32; 2] {
+    let angle = 1.3 * std::f32::consts::FRAC_PI_4;
+    [0.7 * angle.cos() * left, 0.7 * angle.sin() * right]
+}
+
 #[test]
 fn a_plan_swap_keeps_the_family_without_clicks() {
-    let level = A + B + C;
-    let with = |id: u32, solo: bool| {
-        let mut p = family();
-        p.id = id;
-        p.tracks[1].solo = solo;
-        p
-    };
+    // Unterspur 1: Balance -0.4 bei 0.8, Unterspur 2: Balance 0.5 bei 0.6.
+    let first = [0.8 * B, 0.8 * 0.6 * B];
+    let second = [0.6 * 0.5 * C, 0.6 * C];
+    let all = through_main(A + first[0] + second[0], A + first[1] + second[1]);
+    let solo = through_main(first[0], first[1]);
+    let main = through_main(A, A);
     // Ohne Unterspuren, nur die Hauptspur.
-    let without = |id: u32| plan(id, vec![panned(-1.0, main_track(0))], vec![dc(0, A)]);
+    let without = |id: u32| {
+        plan(
+            id,
+            vec![gained(0.7, panned(0.3, main_track(0)))],
+            vec![dc(0, A)],
+        )
+    };
     let (mut e, mut tx) = playing(without(1));
     let mut out = render(&mut e, 2_048, 256);
-    for (next, left) in [
-        (with(2, false), level),
-        (with(3, true), B),
+    for (next, want) in [
+        (skewed(2, false), all),
+        (skewed(3, true), solo),
         // Die Unterspur mit Solo verschwindet samt den anderen.
-        (without(4), A),
-        (with(5, true), B),
-        (with(6, false), level),
+        (without(4), main),
+        (skewed(5, true), solo),
+        (skewed(6, false), all),
     ] {
         tx.set_plan(next).unwrap();
         out.extend(render(&mut e, 2_048, 256));
-        let last = out[out.len() - 1][0];
-        assert!((last - left).abs() <= TOL, "{last} statt {left}");
+        assert_frame(out[out.len() - 1], want[0], want[1], "nach dem Wechsel");
     }
     // Ein Planwechsel blendet ueber `PLAN_FADE_FRAMES` ueber, das ist die steilste Stufe.
-    let limit = 1.5 * level / PLAN_FADE_FRAMES as f32;
-    let left: Vec<_> = out.iter().map(|f| [f[0], 0.0]).collect();
-    let s = steepest(&left);
+    let limit = 1.5 * (A + B + C) / PLAN_FADE_FRAMES as f32;
+    let s = steepest(&out);
     assert!(s <= limit, "{s} ueber {limit}");
+}
+
+/// Alle Frames liegen bei `want`.
+fn assert_steady(out: &[[f32; 2]], want: [f32; 2], what: &str) {
+    for (i, f) in out.iter().enumerate() {
+        assert_frame(*f, want[0], want[1], &format!("{what}, Frame {i}"));
+    }
+}
+
+/// Die Spuren aus `tracks` mit den Kettennummern wie von der app: jede Spur behaelt ihre. `ids`
+/// sind die Kettennummern, 0 bis 2 die Familie, 3 eine stumme Spur davor, 4 eine dahinter.
+fn arranged(id: u32, ids: &[usize], solo: bool) -> Box<Plan> {
+    let main = ids.iter().position(|&c| c == 0).unwrap_or(0);
+    let tracks = ids
+        .iter()
+        .map(|&c| match c {
+            0 => panned(-1.0, main_track(0)),
+            1 => PlanTrack {
+                solo,
+                ..layer(main, 1)
+            },
+            2 => layer(main, 2),
+            c => panned(1.0, main_track(c)),
+        })
+        .collect();
+    let level = [0.35, 0.1, 0.04, 0.0, 0.3];
+    let regions = ids
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| dc(i, level[c]))
+        .collect();
+    plan(id, tracks, regions)
+}
+
+#[test]
+fn inserting_and_removing_tracks_around_a_family_moves_nothing() {
+    // Mit Latenz (auf der Spur dahinter) und ohne.
+    for latent in [false, true] {
+        for solo in [false, true] {
+            for block in [1usize, 37, 256, 1000] {
+                let left = if solo { 0.1 } else { 0.35 + 0.1 + 0.04 };
+                let right = if solo { 0.0 } else { 0.3 };
+                let (mut e, mut tx) = start(arranged(1, &[0, 1, 2, 4], solo), |tx| {
+                    if latent {
+                        insert(tx, InsertTarget::Plan(4), 0, InsertKind::Denoise);
+                    }
+                });
+                render(&mut e, 4_000, 256);
+                let what = format!("Latenz {latent}, Solo {solo}, Block {block}");
+                // Spur davor einfuegen, wieder entfernen, eine zweite Unterspur dazwischen.
+                for (k, ids) in [
+                    &[3, 0, 1, 2, 4][..],
+                    &[0, 1, 2, 4],
+                    &[3, 0, 1, 2, 4],
+                    &[0, 1, 2, 4],
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    tx.set_plan(arranged(k as u32 + 2, ids, solo)).unwrap();
+                    let out = render(&mut e, 2_048, block);
+                    assert_steady(&out, [left, right], &format!("{what}, Wechsel {k}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_layer_of_a_playing_project_moves_nothing() {
+    // Beim Aufnehmen erscheint die Unterspur hinter der Hauptspur, die Spur dahinter rueckt.
+    let (mut e, mut tx) = playing(arranged(1, &[0, 4], false));
+    render(&mut e, 2_048, 256);
+    let mut next = arranged(2, &[0, 1, 4], false);
+    next.regions.retain(|r| r.track != 1);
+    tx.set_plan(next).unwrap();
+    assert_steady(&render(&mut e, 2_048, 256), [0.35, 0.3], "erste Unterspur");
+}
+
+// Geloeschte Unterspuren.
+
+/// Hauptspur links (Kette 0, `gain`) mit Unterspur (Kette 1), bei `behind` mit einer Spur rechts
+/// (Kette 2) dahinter. `keep` sind die Ketten, die bleiben.
+fn doomed(id: u32, gain: f32, behind: bool, keep: &[usize]) -> Box<Plan> {
+    let all = [
+        (0, gained(gain, panned(-1.0, main_track(0))), 0.1),
+        (1, layer(0, 1), 0.4),
+        (2, panned(1.0, main_track(2)), 0.3),
+    ];
+    let kept: Vec<_> = all
+        .into_iter()
+        .filter(|(c, ..)| keep.contains(c) && (*c != 2 || behind))
+        .collect();
+    let regions = kept
+        .iter()
+        .enumerate()
+        .map(|(i, &(.., level))| dc(i, level))
+        .collect();
+    plan(id, kept.into_iter().map(|(_, t, _)| t).collect(), regions)
+}
+
+#[test]
+fn a_deleted_layer_never_gets_louder_than_before() {
+    // Haupt stumm, -40 dB, -20 dB und offen.
+    for gain in [0.0, 0.01, 0.1, 1.0] {
+        // Ohne Latenz, mit Latenz auf der Hauptspur, mit Latenz auf der Spur dahinter.
+        for latent in [None, Some(0), Some(2)] {
+            for (behind, keep) in [
+                (false, &[0][..]),
+                (true, &[0, 2]),
+                // Die ganze Familie.
+                (true, &[2]),
+            ] {
+                for block in [1usize, 37, 256, 1000] {
+                    let what = format!(
+                        "Pegel {gain}, Latenz {latent:?}, dahinter {behind}, bleibt {keep:?}, \
+                         Block {block}"
+                    );
+                    let (mut e, mut tx) = start(doomed(1, gain, behind, &[0, 1, 2]), |tx| {
+                        if let Some(chain) = latent {
+                            insert(tx, InsertTarget::Plan(chain), 0, InsertKind::Denoise);
+                        }
+                    });
+                    render(&mut e, 4_000, 256);
+                    let before = settled(&mut e);
+                    tx.set_plan(doomed(2, gain, behind, keep)).unwrap();
+                    let out = render(&mut e, 2_048, block);
+                    for (i, f) in out.iter().enumerate() {
+                        assert!(
+                            f[0] <= before[0] + TOL && f[1] <= before[1] + TOL,
+                            "{what}, Frame {i}: {f:?} ueber {before:?}"
+                        );
+                    }
+                    let left = if keep.contains(&0) { 0.1 * gain } else { 0.0 };
+                    let right = if behind { 0.3 } else { 0.0 };
+                    assert_frame(out[out.len() - 1], left, right, &what);
+                }
+            }
+        }
+    }
 }
 
 // Latenzausgleich.
