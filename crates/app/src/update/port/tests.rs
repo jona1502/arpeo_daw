@@ -292,7 +292,7 @@ fn from_the_search_to_the_new_version() {
     let (new, _) = w.updater(NEW);
     assert_eq!(new.remembered(), Ok(None));
     assert_eq!(w.downloads(), Vec::<String>::new());
-    assert!(!w.cache().join("offer/manifest.json").exists());
+    assert!(!w.cache().join("offer.json").exists());
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn a_foreign_signature_is_refused_and_nothing_is_kept() {
     w.publish(READY, &TestKey::new(2), |_| {});
     let (updater, _) = w.updater(OLD);
     assert_eq!(updater.check(), Err(UpdateError::Signature));
-    assert!(!w.cache().join("offer/manifest.json").exists());
+    assert!(!w.cache().join("offer.json").exists());
     assert_eq!(w.updater(OLD).0.remembered(), Ok(None));
 }
 
@@ -345,7 +345,7 @@ fn a_changed_memory_or_archive_is_refused_and_deleted() {
     updater.install(&staged).unwrap();
     assert_ne!(std::fs::read(&staged.path).unwrap(), b"falsch");
 
-    let stored = w.cache().join("offer/manifest.json");
+    let stored = w.cache().join("offer.json");
     let text = std::fs::read_to_string(&stored).unwrap();
     std::fs::write(&stored, text.replace("- neu", "- boese")).unwrap();
     let (again, _) = w.updater(OLD);
@@ -432,6 +432,34 @@ fn tidying_never_leaves_the_own_folders() {
     assert_eq!(updater.remembered(), Ok(None));
     assert!(outside.join("1/wichtig").exists());
     assert!(outside.join(archive_name(&v("0.5.0"))).exists());
+}
+
+/// Ist ein eigener Ordner ein Link anderswohin, wird dort weder geschrieben noch gelöscht.
+#[test]
+fn a_linked_folder_is_refused() {
+    for folder in ["check", "downloads", "unpacked"] {
+        let w = World::new();
+        w.publish(READY, &w.key, |_| {});
+        let outside = w.path("fremd");
+        let own = std::process::id().to_string();
+        write(&outside.join(&own).join("wichtig"), "meins", false);
+        std::fs::create_dir_all(w.cache()).unwrap();
+        symlink(&outside, w.cache().join(folder)).unwrap();
+        let (updater, _) = w.updater(OLD);
+
+        let result = updater.check().and_then(|offer| {
+            let staged = updater.download(&offer.unwrap(), &Progress::default())?;
+            updater.install(&staged)
+        });
+
+        assert!(result.is_err(), "{folder}");
+        let left: Vec<_> = std::fs::read_dir(&outside)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, std::slice::from_ref(&own), "{folder}");
+        assert!(outside.join(own).join("wichtig").exists(), "{folder}");
+    }
 }
 
 #[test]
