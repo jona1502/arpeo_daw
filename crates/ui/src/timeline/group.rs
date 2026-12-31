@@ -83,6 +83,9 @@ impl Edit for GroupClipEdit {
         if self.kind == ClipEditKind::Split {
             return "Clip an Transienten teilen".to_owned();
         }
+        if self.kind == ClipEditKind::Join {
+            return format!("{} Clips verbinden", self.edits.len());
+        }
         let what = match self.kind {
             ClipEditKind::Copy => "kopieren",
             ClipEditKind::Delete => "löschen",

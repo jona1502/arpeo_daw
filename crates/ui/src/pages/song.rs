@@ -111,6 +111,7 @@ use crate::transients::{
 use crate::widgets::slider::{Scale, SliderState};
 
 mod align;
+mod bounce;
 mod chords;
 mod clipboard;
 mod freeze;
@@ -380,6 +381,8 @@ pub struct SongPage {
     monitored: HashSet<TrackId>,
     /// Spuren, die gerade gerendert werden.
     freezing: HashSet<TrackId>,
+    /// Der laufende Render von "Clips verbinden" und "In neue Spur rendern" (ADR 0085).
+    bounce: Option<bounce::BounceJob>,
     /// Tempo der Transportleiste, wie es die Shell zuletzt gemeldet hat.
     tempo_bpm: f32,
     /// Führt Audio bei einem Tempo Wechsel nach.
@@ -524,6 +527,7 @@ impl SongPage {
             frozen_ids: HashSet::new(),
             monitored: HashSet::new(),
             freezing: HashSet::new(),
+            bounce: None,
             tempo_bpm: 120.0,
             retimer: Retimer::default(),
             import_note: None,
@@ -2256,6 +2260,7 @@ impl SongPage {
                 let path = clip_audio_path(&self.project, &self.assets.borrow(), *clip);
                 cx.emit(SongEvent::DetectTempo(path));
             }
+            TimelineEvent::JoinClips { clips } => self.join_clips(clips, cx),
             TimelineEvent::AlignClips { clips } => {
                 if !self.refuse_comp_clips(clips, cx) {
                     cx.emit(SongEvent::AlignRequest(clips.clone()));
@@ -2688,6 +2693,7 @@ impl Render for SongPage {
                             .when(self.overview_on, |d| d.child(self.overview.clone())),
                     ),
             )
+            .children(self.bounce_overlay(cx))
             .children(track_menu)
             .children(master_auto_menu)
             .children(lane_menu)

@@ -24,6 +24,8 @@ pub enum ClipMenuItem {
     SplitAtPlayhead,
     /// An der Stelle des Rechtsklicks teilen.
     SplitAtMouse,
+    /// Die gewählten Clips der Spur zu einem verbinden (ADR 0085).
+    Join,
     /// Piano Roll öffnen (nur MIDI).
     OpenPianoRoll,
     /// Clip Gain auf 0 dB zurücksetzen (nur Audio mit Gain ungleich 0 dB).
@@ -62,6 +64,7 @@ impl ClipMenuItem {
             Self::Duplicate => "Duplizieren",
             Self::SplitAtPlayhead => "Teilen am Abspielkopf",
             Self::SplitAtMouse => "Teilen an der Maus",
+            Self::Join => "Clips verbinden",
             Self::OpenPianoRoll => "In Piano Roll öffnen",
             Self::ResetGain => "Clip Gain zurücksetzen",
             Self::Crossfade => "Crossfade",

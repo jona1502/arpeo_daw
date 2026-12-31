@@ -164,6 +164,11 @@ pub enum TimelineEvent {
         /// Der Clip.
         clip: ClipId,
     },
+    /// Eintrag "Clips verbinden" im Clip Menü: die gewählten Clips einer Spur.
+    JoinClips {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+    },
     /// Eintrag "Auf Takt ausrichten" im Clip Menü oder der Befehl dazu: die Audio Clips, die
     /// ausgerichtet werden sollen. Der Besitzer fragt die Schläge und richtet aus.
     AlignClips {
@@ -2007,6 +2012,10 @@ impl TimelineView {
             ClipMenuItem::Duplicate => self.duplicate_clip(clip, cx),
             ClipMenuItem::SplitAtPlayhead => self.split_clip(clip, playhead, cx),
             ClipMenuItem::SplitAtMouse => self.split_clip(clip, split, cx),
+            ClipMenuItem::Join => {
+                let clips = self.targets_of(clip);
+                cx.emit(TimelineEvent::JoinClips { clips });
+            }
             ClipMenuItem::OpenPianoRoll => {
                 self.select_and_emit(track, clip, cx);
                 cx.emit(TimelineEvent::OpenClip { track, clip });
@@ -2364,6 +2373,18 @@ impl Render for TimelineView {
 }
 
 impl TimelineView {
+    /// "Clips verbinden", wenn mehrere Clips derselben Spur gewählt sind.
+    fn render_items(&self, clip: ClipId) -> Vec<ClipMenuItem> {
+        let targets = self.targets_of(clip);
+        let track_of = |id: &ClipId| placement_of(&self.project, *id).map(|p| p.track);
+        let first = track_of(&clip);
+        if targets.len() > 1 && targets.iter().all(|id| track_of(id) == first) {
+            vec![ClipMenuItem::Join]
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Das Kontextmenü eines Clips: die Einträge aus [`menu_items`] und eine Zeile Farbfelder.
     fn render_clip_menu(
         &self,
@@ -2392,6 +2413,13 @@ impl TimelineView {
         {
             items.insert(at + 1, ClipMenuItem::Paste);
         }
+        // Verbinden und Rendern gelten der Auswahl auf der Spur des Clips.
+        let extra = self.render_items(clip);
+        let end = items
+            .iter()
+            .position(|i| *i == ClipMenuItem::Delete)
+            .unwrap_or(items.len());
+        items.splice(end..end, extra);
         // Audio Clips (sie haben die Tempo Erkennung) bekommen die Einträge der Transienten
         // vor dem Löschen.
         let is_audio = items.contains(&ClipMenuItem::DetectTempo);

@@ -43,6 +43,7 @@ fn edits_tracks(event: &TimelineEvent) -> bool {
             | TimelineEvent::DetectTempo { .. }
             | TimelineEvent::StretchClip { .. }
             | TimelineEvent::AlignClips { .. }
+            | TimelineEvent::JoinClips { .. }
     )
 }
 

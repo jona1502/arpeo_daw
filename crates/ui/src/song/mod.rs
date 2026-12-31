@@ -3,6 +3,7 @@
 
 pub mod align;
 pub mod asset_peaks;
+pub mod bounce;
 pub mod chord_edit;
 pub mod chord_feed;
 pub mod chord_import;

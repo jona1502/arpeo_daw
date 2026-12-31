@@ -132,6 +132,7 @@ impl SongPage {
         self.imported.clear();
         self.monitored.clear();
         self.freezing.clear();
+        self.drop_bounce();
         self.frozen_ids.clear();
         self.collapsed = Collapsed::default();
         self.lanes_shown = LanesShown::default();

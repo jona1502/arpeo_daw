@@ -390,7 +390,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             (
                 "Rechtsklick auf einen Clip",
-                "Menü: Umbenennen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Teilen, Löschen, Farbe, Clip Gain zurücksetzen",
+                "Menü: Umbenennen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Teilen, Clips verbinden, Löschen, Farbe, Clip Gain zurücksetzen",
             ),
             (
                 "Audiodatei ablegen",
