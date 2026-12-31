@@ -12,6 +12,7 @@ use crate::timeline::clipboard::Clipboard;
 impl TimelineView {
     /// Wählt genau die Clips `ids` und meldet den Hauptclip.
     pub fn select_clips(&mut self, ids: &[ClipId], cx: &mut Context<Self>) {
+        self.drop_time_range();
         self.selection.apply_hits(ids, false);
         self.emit_primary(cx);
         cx.notify();
@@ -19,6 +20,9 @@ impl TimelineView {
 
     /// Kopiert die gewählten Clips. Ohne Auswahl bleibt die Zwischenablage wie sie ist.
     pub fn copy_selection(&mut self) {
+        if self.range_copy() {
+            return;
+        }
         let ids = self.selection.ids().to_vec();
         self.copy_to_clipboard(&ids);
     }
@@ -31,7 +35,7 @@ impl TimelineView {
 
     /// Schneidet die gewählten Clips aus: Kopieren und Löschen als ein Undo Schritt.
     pub fn cut_selection(&mut self, cx: &mut Context<Self>) {
-        if self.drag.is_dragging() {
+        if self.drag.is_dragging() || self.range_cut(cx) {
             return;
         }
         self.copy_selection();
@@ -50,7 +54,11 @@ impl TimelineView {
     /// Fügt die Zwischenablage am Abspielkopf ein, die oberste Quellspur auf `track`. Danach
     /// sind die neuen Clips gewählt. Gibt die Zahl der Clips zurück, die nicht gepasst haben.
     pub fn paste_clipboard(&mut self, track: Option<TrackId>, cx: &mut Context<Self>) -> usize {
-        if self.drag.is_dragging() {
+        if self.drag.is_dragging() || self.range_drag.is_some() {
+            return 0;
+        }
+        if self.clipboard.is_range() {
+            self.paste_time_range(track, cx);
             return 0;
         }
         // Die Kennungen kommen von einer Kopie des Zählers, `emit_group_edit` zieht ihn nach.

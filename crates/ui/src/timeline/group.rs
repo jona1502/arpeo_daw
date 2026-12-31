@@ -77,6 +77,9 @@ impl Edit for GroupClipEdit {
     }
 
     fn label(&self) -> String {
+        if let ClipEditKind::Range(op) = self.kind {
+            return op.label().to_owned();
+        }
         if self.kind == ClipEditKind::Crossfade {
             return "Crossfade".to_owned();
         }

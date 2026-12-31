@@ -56,7 +56,11 @@ actions!(
         /// Fragt nach der Startposition des gewählten Clips (P).
         SpotClip,
         /// Wählt den Radierer (E).
-        EraserTool
+        EraserTool,
+        /// Wählt das Werkzeug Zeitbereich (R).
+        TimeRangeTool,
+        /// Macht aus dem Zeitbereich die Schleife (Umschalt+L).
+        LoopFromRange
     ]
 );
 
@@ -82,5 +86,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("4", EditModeSpot, Some(KEY_CONTEXT)),
         KeyBinding::new("p", SpotClip, Some(KEY_CONTEXT)),
         KeyBinding::new("e", EraserTool, Some(KEY_CONTEXT)),
+        KeyBinding::new("r", TimeRangeTool, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-l", LoopFromRange, Some(KEY_CONTEXT)),
     ]);
 }

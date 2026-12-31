@@ -27,6 +27,8 @@ pub enum Icon {
     Pointer,
     /// Rahmen Auswahl.
     BoxSelect,
+    /// Zeitbereich wählen. Eigene Zeichnung im Stil der anderen.
+    TimeRange,
     /// Schneiden.
     Scissors,
     /// Radieren.
@@ -65,7 +67,7 @@ pub enum Icon {
 
 impl Icon {
     /// Alle Icons, in der Reihenfolge der Deklaration.
-    pub const ALL: [Icon; 27] = [
+    pub const ALL: [Icon; 28] = [
         Icon::SkipBack,
         Icon::Play,
         Icon::PlayFilled,
@@ -93,6 +95,7 @@ impl Icon {
         Icon::Focus,
         Icon::Piano,
         Icon::Snowflake,
+        Icon::TimeRange,
     ];
 
     /// Dateiname in Lucide ohne Endung.
@@ -108,6 +111,7 @@ impl Icon {
             Icon::Metronome => "metronome",
             Icon::Pointer => "mouse-pointer-2",
             Icon::BoxSelect => "square-dashed",
+            Icon::TimeRange => "time-range",
             Icon::Scissors => "scissors",
             Icon::Eraser => "eraser",
             Icon::ZoomOut => "zoom-out",
@@ -139,6 +143,10 @@ pub const FONT_FAMILY: &str = "Inter";
 
 /// Alle Icons mit Pfad und Inhalt.
 const ICON_FILES: &[(&str, &[u8])] = &[
+    (
+        "icons/time-range.svg",
+        include_bytes!("../assets/icons/time-range.svg"),
+    ),
     (
         "icons/snowflake.svg",
         include_bytes!("../assets/icons/snowflake.svg"),
