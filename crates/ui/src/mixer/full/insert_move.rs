@@ -11,6 +11,7 @@ use rustdaw_model::{AutoTarget, INSERT_SLOTS, Project, Slot};
 use crate::history::{Commands, Edit};
 use crate::mixer::master::MASTER_NAME;
 use crate::popup::effect_logic::{InsertOwner, Key};
+use crate::song::clip_lanes::retarget_slots;
 
 /// Eine neue Reihenfolge der Insert Plätze einer Spur oder des Masters. Reglerwerte, Fenster und Automation hängen
 /// am Platz und müssen mit ihrem Effekt umziehen, alle lesen den Umzug hier ab.
@@ -80,6 +81,14 @@ impl SlotOrder {
             if let Ok(new) = u8::try_from(self.new_slot(usize::from(*slot))) {
                 *slot = new;
             }
+        }
+        // Die Automation der Clips zieht ebenso mit.
+        if let InsertOwner::Track(id) = self.owner
+            && let Some(track) = project.track_mut(id)
+        {
+            retarget_slots(&mut track.clips, |slot| {
+                u8::try_from(self.new_slot(usize::from(slot))).ok()
+            });
         }
     }
 }

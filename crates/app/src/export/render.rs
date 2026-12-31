@@ -427,6 +427,10 @@ fn shift(plan: &mut Plan, by: u64) {
             p.sample = p.sample.saturating_add(by);
         }
     }
+    for (start, end) in plan.lane_windows.iter_mut().flat_map(|w| &mut w.spans) {
+        *start = start.saturating_add(by);
+        *end = end.saturating_add(by);
+    }
 }
 
 /// Schickt einen Befehl. Ist der Ring voll, holt ein leerer Block die Befehle ab.

@@ -677,3 +677,16 @@ fn many_tracks_with_many_parameters_do_not_overflow_the_command_ring() {
     let out = whole(&job(&p, &t, &ins, &[], 1.0));
     assert!(peak(&out) > 0.02);
 }
+
+/// Der Vorlauf des Exports schiebt den ganzen Plan, auch die Bereiche der Clip Automation.
+#[test]
+fn the_lead_in_moves_the_windows_of_clip_automation() {
+    let mut plan = Plan::new(1, 48_000);
+    plan.lane_windows = vec![rustdaw_engine::LaneWindow {
+        lane: 1,
+        spans: vec![(0, 100), (200, 300)],
+        rest: None,
+    }];
+    shift(&mut plan, 512);
+    assert_eq!(plan.lane_windows[0].spans, [(512, 612), (712, 812)]);
+}

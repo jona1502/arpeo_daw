@@ -205,7 +205,7 @@ impl Playback {
         param: u8,
         value: f32,
     ) {
-        let (Some(plan), Ok(slot)) = (self.plan.as_deref(), u8::try_from(slot)) else {
+        let (Some(plan), Ok(slot)) = (self.plan.as_deref_mut(), u8::try_from(slot)) else {
             return;
         };
         self.mixer

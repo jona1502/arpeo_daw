@@ -2,12 +2,12 @@
 //! selbst stehen ohne gpui in [`crate::timeline::fade`].
 
 use super::*;
-use crate::timeline::fade::{FadeDrag, FadeEdge, crossfade_edit, fades_edit, hit_handle};
+use crate::timeline::fade::{FadeDrag, crossfade_edit, fades_edit, hit_handle};
 use rustdaw_model::Fades;
 
 impl TimelineView {
     /// Rechteck und Blenden des Audio Clips `clip`, `None` bei MIDI.
-    fn fade_rect(&self, clip: ClipId) -> Option<(Rect, Fades)> {
+    pub(super) fn fade_rect(&self, clip: ClipId) -> Option<(Rect, Fades)> {
         let index = self
             .project
             .tracks

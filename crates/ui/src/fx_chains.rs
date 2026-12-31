@@ -12,6 +12,9 @@ use crate::fx_values::FxValues;
 use crate::history::{Commands, Edit, InsertState};
 use crate::history_size as size;
 use crate::popup::effect_logic::InsertOwner;
+use crate::song::clip_lanes::{
+    SavedLanes, restore_lanes, retarget_slots, saved_bytes, saved_lanes,
+};
 
 /// Die Zeile in den Menüs der Plätze.
 pub const CHAINS_ENTRY: &str = "Ketten \u{2026}";
@@ -152,6 +155,10 @@ pub struct LoadChainEdit {
     new: Vec<Slot>,
     /// Lanes, die entfallen, mit ihrer Stelle in der Liste.
     lanes: Vec<(usize, AutoLane)>,
+    /// Plätze, die einen anderen Effekt bekommen: ihre Clip Automation entfällt mit.
+    replaced: Vec<u8>,
+    /// Die betroffene Clip Automation, wie sie vorher war.
+    clips: SavedLanes,
     /// Reglerwerte vorher.
     from: Vec<InsertState>,
     /// Reglerwerte der Kette.
@@ -229,7 +236,17 @@ impl LoadChainEdit {
             })
             .map(|(at, lane)| (at, lane.clone()))
             .collect();
+        let replaced: Vec<u8> = (0..INSERT_SLOTS)
+            .filter_map(|s| u8::try_from(s).ok())
+            .filter(|&s| changed(s))
+            .collect();
+        let clips = match owner {
+            InsertOwner::Track(id) => saved_lanes(project, id, |s| replaced.contains(&s)),
+            InsertOwner::Master => Vec::new(),
+        };
         Ok(Self {
+            replaced,
+            clips,
             owner,
             track: track.to_owned(),
             name: chain.name.clone(),
@@ -260,7 +277,10 @@ impl LoadChainEdit {
             1 => text.push(format!("Entfernt das Plugin {}.", plugins[0])),
             _ => text.push(format!("Entfernt die Plugins {}.", listed(&plugins))),
         }
-        match self.lanes.len() {
+        let in_clips = (self.clips.iter().flat_map(|(_, l)| l))
+            .filter(|l| matches!(l.target, AutoTarget::Insert { slot, .. } if self.replaced.contains(&slot)))
+            .count();
+        match self.lanes.len() + in_clips {
             0 => {}
             1 => text.push("Eine Automation entfällt.".to_owned()),
             n => text.push(format!("{n} Automationen entfallen.")),
@@ -311,10 +331,18 @@ impl Edit for LoadChainEdit {
         if let Some(lanes) = lanes_mut(project, self.owner) {
             lanes.retain(|lane| self.lanes.iter().all(|(_, gone)| gone.id != lane.id));
         }
+        if let InsertOwner::Track(id) = self.owner
+            && let Some(track) = project.track_mut(id)
+        {
+            retarget_slots(&mut track.clips, |s| {
+                (!self.replaced.contains(&s)).then_some(s)
+            });
+        }
     }
 
     fn revert_project(&self, project: &mut Project) {
         self.set(project, &self.old);
+        restore_lanes(project, &self.clips);
         if let Some(lanes) = lanes_mut(project, self.owner) {
             for (at, lane) in &self.lanes {
                 lanes.insert((*at).min(lanes.len()), lane.clone());
@@ -335,6 +363,7 @@ impl Edit for LoadChainEdit {
         };
         let lanes: usize = self.lanes.iter().map(|(_, l)| size::lane_heap(l)).sum();
         std::mem::size_of_val(self)
+            + saved_bytes(&self.clips)
             + self.track.len()
             + self.name.len()
             + slots(&self.old)
