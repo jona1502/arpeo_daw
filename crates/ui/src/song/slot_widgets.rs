@@ -17,8 +17,7 @@ use crate::design::{
     CHIP_GAP, CHIP_H, CHIP_PAD_X, CHIP_RADIUS, FONT_CHIP, FONT_SMALL, ICON_S, PLUS_MIN_W, PLUS_W,
     SEND_CHIP_GAP, SEND_CHIP_H, SEND_CHIP_PAD_X,
 };
-use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
-use crate::mixer::view::NameTip;
+use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget, SlotTip};
 use crate::song::insert_fit::{self, Fit};
 use crate::song::inserts::ChipAction;
 use crate::song::send_overlay::ChipBounds;
@@ -97,8 +96,8 @@ pub trait SlotHost: Sized + 'static {
     );
     /// Ein Send direkt entfernen (Knopf Entfernen einer Zeile).
     fn remove_send(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>);
-    /// Ein Effekt wurde auf einen Insert Platz gezogen, `ctrl` heißt verschieben statt kopieren.
-    fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, ctrl: bool, cx: &mut Context<Self>);
+    /// Ein Effekt wurde auf einen Insert Platz gezogen, `copy` heißt kopieren statt verschieben.
+    fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, copy: bool, cx: &mut Context<Self>);
 }
 
 /// Der Buchstabe des Platzes, `?` außerhalb von A bis J.
@@ -162,7 +161,7 @@ pub fn size_plus(plus: Stateful<Div>, fit: Option<Fit>) -> Stateful<Div> {
 /// Der volle Name am Chip, er bleibt lesbar, wenn dort nur das Kürzel steht.
 pub fn name_tip(chip: Stateful<Div>, name: &str, t: Theme) -> Stateful<Div> {
     let name = name.to_string();
-    chip.hint(move || NameTip(name.clone().into(), t))
+    chip.hint(move || SlotTip(name.clone().into(), t))
 }
 
 /// Das Plus Feld für einen freien Platz. Es schrumpft, wenn die Chips den Platz brauchen.
@@ -189,16 +188,16 @@ fn slot_drop_zone<H: SlotHost>(
     el: Stateful<Div>,
     track: TrackId,
     slot: usize,
+    occupied: bool,
     t: &Theme,
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
     let this = cx.entity().downgrade();
-    fxdrop::drop_zone(el, t, move |drag, ctrl, _, cx| {
+    let target = FxTarget::Slot(track, slot);
+    fxdrop::drop_zone(el, t, target, occupied, move |drag, copy, _, cx| {
         let drag = drag.clone();
-        this.update(cx, |host, cx| {
-            host.drop_fx(FxTarget::Slot(track, slot), &drag, ctrl, cx)
-        })
-        .ok();
+        this.update(cx, |host, cx| host.drop_fx(target, &drag, copy, cx))
+            .ok();
     })
 }
 
@@ -243,7 +242,7 @@ pub fn wire_insert_chip<H: SlotHost>(
         label: name.to_string(),
     };
     let c = fxdrop::drag_source(name_tip(c, name, tc), drag, tc);
-    let c = slot_drop_zone(c, track, slot, &tc, cx);
+    let c = slot_drop_zone(c, track, slot, true, &tc, cx);
     c.on_click(cx.listener(move |host, _: &ClickEvent, window, cx| {
         host.open_insert_effect(track, slot, window, cx);
     }))
@@ -279,7 +278,7 @@ pub fn wire_insert_plus<H: SlotHost>(
         .debug_selector(move || format!("insert-plus-{}-{slot}", track.0))
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(tc.control)));
-    slot_drop_zone(zone, track, slot, &tc, cx).on_click(cx.listener(
+    slot_drop_zone(zone, track, slot, false, &tc, cx).on_click(cx.listener(
         move |host, e: &ClickEvent, window, cx| {
             host.open_insert_menu_at(track, slot, e.position(), window, cx);
         },

@@ -279,6 +279,20 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
         ],
     },
     ContextGroup {
+        title: "Insert Effekte",
+        rows: &[
+            (
+                "Ziehen am Effekt",
+                "Auf einen freien Platz verschieben, auf einem belegten tauschen (Spurliste, Mixer, Inspektor, auch auf andere Spuren und den Master)",
+            ),
+            (
+                "Umschalt beim Loslassen",
+                "Effekt kopieren statt verschieben, ein belegter Platz wird ersetzt",
+            ),
+            ("Esc beim Ziehen", "Zug abbrechen"),
+        ],
+    },
+    ContextGroup {
         title: "Mixer",
         rows: &[
             ("Klick auf einen Kanalzug", "Spur auf der Song Seite wählen"),

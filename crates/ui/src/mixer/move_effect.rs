@@ -1,14 +1,15 @@
-//! Verschieben eines Effekts auf eine andere Spur oder den Master, ohne gpui.
+//! Ziehen eines Effekts, das eine Kette allein nicht kennt, ohne gpui: auf eine andere Spur oder
+//! den Master (verschieben oder tauschen) und eine Kopie über einen belegten Platz (ADR 0091).
 //!
-//! Ein Schritt im Verlauf: der Effekt verlässt seinen Platz, belegt den neuen, und die Lanes seiner
-//! Parameter ziehen zum neuen Besitzer mit. Innerhalb einer Spur ordnet
-//! [`crate::mixer::full::insert_move`] um. Ein Oberflächen Edit über die vorhandenen Modelltypen,
-//! `model` bleibt unverändert.
+//! Ein Schritt im Verlauf: die Effekte belegen ihre neuen Plätze und die Lanes ihrer Parameter
+//! ziehen mit. Innerhalb einer Spur ordnet [`crate::mixer::full::insert_move`] um. Ein Oberflächen
+//! Edit über die vorhandenen Modelltypen, `model` bleibt unverändert.
 
 use rustdaw_model::{AutoLane, AutoTarget, LaneId, Project, Slot};
 
-use crate::history::{Commands, Edit};
+use crate::history::{Commands, Edit, InsertState};
 use crate::history_size::lane_heap;
+use crate::mixer::full::insert_move::SlotOrder;
 use crate::mixer::master::MASTER_NAME;
 use crate::popup::effect_logic::{InsertOwner, Key};
 use crate::song::clip_lanes::{
@@ -18,81 +19,114 @@ use crate::song::plugin_choice::{copy_slot, fits};
 use crate::timeline::autolane_edit::lanes_mut;
 use crate::timeline::lane_target::{LaneOwner, lanes_of};
 
-/// Verschiebt einen Effekt samt Automation zu einem anderen Besitzer.
+/// Verschiebt, tauscht oder ersetzt Effekte zweier Plätze samt Automation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MoveEffectEdit {
-    /// Besitzer und Platz vorher.
+    /// Besitzer und Platz des gezogenen Effekts.
     pub from: Key,
-    /// Besitzer und Platz danach, vorher frei.
+    /// Besitzer und Platz, auf den er fiel.
     pub to: Key,
+    /// Ob `from` seinen Effekt behält und `to` eine Kopie bekommt, die den dortigen ersetzt.
+    pub copy: bool,
     /// Name des Ziels, nur für das Label.
     name: String,
-    /// Der Inhalt des alten Platzes.
+    /// Der Inhalt von `from` vorher.
     taken: Slot,
-    /// Der Inhalt des neuen: derselbe Effekt, ein Plugin mit eigener Instanz.
+    /// Der Inhalt von `to` vorher.
+    other: Slot,
+    /// Der Inhalt von `to` danach: der gezogene Effekt, bei einer Kopie mit eigener Instanz.
     placed: Slot,
-    /// Die Lanes, die mitziehen, mit ihrer Stelle beim alten Besitzer.
-    lanes: Vec<(usize, LaneId)>,
-    /// Lanes des neuen Besitzers, die ein früherer Effekt im Platz hinterließ und die dasselbe Ziel
-    /// hätten wie eine mitziehende. Sie weichen, Zurücknehmen bringt sie wieder.
-    displaced: Vec<(usize, AutoLane)>,
-    /// Die Clip Automation, die an einem der beiden Plätze hängt, wie sie vorher war. Die Clips
+    /// Die Lanes, die mitziehen: ihr alter Platz, ihre Stelle beim alten Besitzer und sie selbst.
+    lanes: Vec<(Key, usize, LaneId)>,
+    /// Lanes, die weichen: die eines ersetzten Effekts und, auf einem freien Platz, die eines
+    /// früheren, die dasselbe Ziel hätten wie eine mitziehende. Zurücknehmen bringt sie wieder.
+    displaced: Vec<(InsertOwner, usize, AutoLane)>,
+    /// Die Clip Automation, die an einem betroffenen Platz hängt, wie sie vorher war. Die Clips
     /// bleiben auf ihren Spuren, der Effekt nimmt sie nicht mit (ADR 0089).
     clips: SavedLanes,
+    /// Reglerwerte am Ziel zum Zurücknehmen und zum Wiederholen, nur bei einer Kopie: ein
+    /// ersetzter Effekt derselben Art gäbe seine sonst an die Kopie ab.
+    values: [Option<InsertState>; 2],
 }
 
-/// Der Edit dazu. `None` bei gleichem Besitzer, leerem altem oder belegtem neuem Platz, fehlender
-/// Spur und einem Instrument, das am Ziel keine Noten bekommt.
+/// Ob der Effekt `slot` bei `owner` spielen darf: ein Instrument nur auf einer MIDI Spur.
+pub fn accepts(project: &Project, owner: InsertOwner, slot: &Slot) -> bool {
+    match owner {
+        InsertOwner::Track(id) => project.track(id).is_some_and(|t| fits(t, slot)),
+        InsertOwner::Master => !slot.external().is_some_and(|p| p.instrument),
+    }
+}
+
+/// Verschiebt den Effekt aus `from` zu einem anderen Besitzer nach `to`, liegt dort einer, kommt
+/// er zurück. `None` bei gleichem Besitzer, leerem Platz `from`, fehlender Spur und wenn einer der
+/// beiden am neuen Ort nicht spielen darf.
 pub fn move_effect_edit(project: &Project, from: Key, to: Key) -> Option<MoveEffectEdit> {
+    if from.0 == to.0 {
+        return None;
+    }
     let taken = slots(project, from.0)?.get(from.1)?;
-    let free = matches!(slots(project, to.0)?.get(to.1)?, Slot::Empty);
-    if from.0 == to.0 || !free || matches!(taken, Slot::Empty) {
+    let other = slots(project, to.0)?.get(to.1)?;
+    let swaps = *other != Slot::Empty;
+    if *taken == Slot::Empty
+        || !accepts(project, to.0, taken)
+        || (swaps && !accepts(project, from.0, other))
+    {
         return None;
     }
-    let (name, suits) = match to.0 {
-        InsertOwner::Track(id) => {
-            let track = project.track(id)?;
-            (track.name.clone(), fits(track, taken))
-        }
-        InsertOwner::Master => {
-            let instrument = taken.external().is_some_and(|p| p.instrument);
-            (MASTER_NAME.to_owned(), !instrument)
-        }
-    };
-    if !suits {
-        return None;
+    let mut lanes = moving(project, from, to);
+    if swaps {
+        lanes.extend(moving(project, to, from));
     }
-    let moving = lanes_of(project, lane_owner(from.0)).iter().enumerate();
-    let moving: Vec<(usize, &AutoLane)> = moving
-        .filter(|(_, lane)| moved_target(lane.target, from, to).is_some())
-        .collect();
-    let in_the_way = |lane: &AutoLane| {
-        let mut targets = moving.iter().map(|(_, l)| moved_target(l.target, from, to));
-        targets.any(|target| target == Some(lane.target))
+    // Auf einem freien Platz weicht, was dasselbe Ziel hätte.
+    let displaced = if swaps {
+        Vec::new()
+    } else {
+        let targets: Vec<AutoTarget> = lanes_of(project, lane_owner(from.0))
+            .iter()
+            .filter_map(|l| moved_target(l.target, from, to))
+            .collect();
+        lanes_where(project, to.0, |l| targets.contains(&l.target))
     };
-    let displaced = lanes_of(project, lane_owner(to.0)).iter().enumerate();
-    let displaced = displaced
-        .filter(|(_, lane)| in_the_way(lane))
-        .map(|(at, lane)| (at, lane.clone()))
-        .collect();
     Some(MoveEffectEdit {
         from,
         to,
-        name,
+        copy: false,
+        name: owner_name(project, to.0)?,
         taken: taken.clone(),
-        placed: copy_slot(taken),
-        lanes: moving.iter().map(|(at, lane)| (*at, lane.id)).collect(),
+        other: other.clone(),
+        placed: taken.clone(),
+        lanes,
         displaced,
-        clips: [from, to]
-            .into_iter()
-            .filter_map(|(owner, slot)| match owner {
-                InsertOwner::Track(id) => {
-                    Some(saved_lanes(project, id, |s| usize::from(s) == slot))
-                }
-                InsertOwner::Master => None,
-            })
-            .flatten()
-            .collect(),
+        clips: clips_at(project, &[from, to]),
+        values: [None, None],
+    })
+}
+
+/// Ersetzt den Effekt in `to` durch eine Kopie des Effekts in `from`, ein Plugin bekommt eine
+/// eigene Instanz. `None` bei gleichem Platz, leerem Platz und wenn die Kopie dort nicht spielen
+/// darf.
+pub fn copy_over_edit(project: &Project, from: Key, to: Key) -> Option<MoveEffectEdit> {
+    let taken = slots(project, from.0)?.get(from.1)?;
+    let other = slots(project, to.0)?.get(to.1)?;
+    if from == to
+        || *taken == Slot::Empty
+        || *other == Slot::Empty
+        || !accepts(project, to.0, taken)
+    {
+        return None;
+    }
+    Some(MoveEffectEdit {
+        from,
+        to,
+        copy: true,
+        name: owner_name(project, to.0)?,
+        taken: taken.clone(),
+        other: other.clone(),
+        placed: copy_slot(taken),
+        lanes: Vec::new(),
+        displaced: lanes_where(project, to.0, |l| hangs_at(l.target, to)),
+        clips: clips_at(project, &[to]),
+        values: [None, None],
     })
 }
 
@@ -100,6 +134,13 @@ fn slots(project: &Project, owner: InsertOwner) -> Option<&[Slot]> {
     match owner {
         InsertOwner::Track(id) => project.track(id).map(|t| t.inserts.as_slice()),
         InsertOwner::Master => Some(&project.master_inserts),
+    }
+}
+
+fn owner_name(project: &Project, owner: InsertOwner) -> Option<String> {
+    match owner {
+        InsertOwner::Track(id) => project.track(id).map(|t| t.name.clone()),
+        InsertOwner::Master => Some(MASTER_NAME.to_owned()),
     }
 }
 
@@ -120,17 +161,58 @@ fn lane_owner(owner: InsertOwner) -> LaneOwner {
     }
 }
 
-/// Das Ziel eines Parameters im Platz `from`, auf den Platz `to` gelegt. `None` für jedes andere.
-fn moved_target(target: AutoTarget, from: Key, to: Key) -> Option<AutoTarget> {
-    let (key, param) = match target {
+/// Die Lanes, die von `from` nach `to` ziehen.
+fn moving(project: &Project, from: Key, to: Key) -> Vec<(Key, usize, LaneId)> {
+    let lanes = lanes_of(project, lane_owner(from.0)).iter().enumerate();
+    lanes
+        .filter(|(_, l)| moved_target(l.target, from, to).is_some())
+        .map(|(at, l)| (from, at, l.id))
+        .collect()
+}
+
+fn lanes_where(
+    project: &Project,
+    owner: InsertOwner,
+    wanted: impl Fn(&AutoLane) -> bool,
+) -> Vec<(InsertOwner, usize, AutoLane)> {
+    let lanes = lanes_of(project, lane_owner(owner)).iter().enumerate();
+    lanes
+        .filter(|(_, l)| wanted(l))
+        .map(|(at, l)| (owner, at, l.clone()))
+        .collect()
+}
+
+/// Die Clip Automation der Spuren an den Plätzen `keys`.
+fn clips_at(project: &Project, keys: &[Key]) -> SavedLanes {
+    keys.iter()
+        .filter_map(|&(owner, slot)| match owner {
+            InsertOwner::Track(id) => Some(saved_lanes(project, id, |s| usize::from(s) == slot)),
+            InsertOwner::Master => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// Der Platz und Parameter, auf den `target` zeigt, `None` für jedes andere Ziel.
+fn insert_param(target: AutoTarget) -> Option<(Key, rustdaw_model::ParamId)> {
+    match target {
         AutoTarget::Insert { track, slot, param } => {
-            ((InsertOwner::Track(track), usize::from(slot)), param)
+            Some(((InsertOwner::Track(track), usize::from(slot)), param))
         }
         AutoTarget::MasterInsert { slot, param } => {
-            ((InsertOwner::Master, usize::from(slot)), param)
+            Some(((InsertOwner::Master, usize::from(slot)), param))
         }
-        _ => return None,
-    };
+        _ => None,
+    }
+}
+
+fn hangs_at(target: AutoTarget, at: Key) -> bool {
+    insert_param(target).is_some_and(|(key, _)| key == at)
+}
+
+/// Das Ziel eines Parameters im Platz `from`, auf den Platz `to` gelegt. `None` für jedes andere.
+fn moved_target(target: AutoTarget, from: Key, to: Key) -> Option<AutoTarget> {
+    let (key, param) = insert_param(target)?;
     if key != from {
         return None;
     }
@@ -158,9 +240,29 @@ fn put_lane(project: &mut Project, owner: InsertOwner, at: usize, lane: AutoLane
 }
 
 impl MoveEffectEdit {
-    /// Ob beide Besitzer noch da sind. Sonst ginge der Effekt verloren.
+    /// Ob beide Besitzer noch da sind. Sonst ginge ein Effekt verloren.
     fn possible(&self, project: &Project) -> bool {
         slots(project, self.from.0).is_some() && slots(project, self.to.0).is_some()
+    }
+
+    /// Wohin eine Lane vom Platz `from` zieht.
+    fn destination(&self, from: Key) -> Key {
+        if from == self.from {
+            self.to
+        } else {
+            self.from
+        }
+    }
+
+    /// Die Plätze, deren Clip Automation entfällt.
+    fn touched(&self) -> impl Iterator<Item = Key> {
+        let from = (!self.copy).then_some(self.from);
+        from.into_iter().chain([self.to])
+    }
+
+    /// Merkt die Reglerwerte am Ziel, vor und nach einer Kopie.
+    pub fn keep_values(&mut self, before: Option<InsertState>, after: Option<InsertState>) {
+        self.values = [before, after];
     }
 }
 
@@ -173,21 +275,26 @@ impl Edit for MoveEffectEdit {
         if !self.possible(project) {
             return;
         }
-        set_slot(project, self.from, &Slot::Empty);
-        set_slot(project, self.to, &self.placed);
-        if let Some(lanes) = lanes_mut(project, lane_owner(self.to.0)) {
-            lanes.retain(|l| !self.displaced.iter().any(|(_, d)| d.id == l.id));
+        if !self.copy {
+            set_slot(project, self.from, &self.other);
         }
-        for (owner, slot) in [self.from, self.to] {
+        set_slot(project, self.to, &self.placed);
+        for (owner, _, gone) in &self.displaced {
+            if let Some(lanes) = lanes_mut(project, lane_owner(*owner)) {
+                lanes.retain(|l| l.id != gone.id);
+            }
+        }
+        for (owner, slot) in self.touched() {
             if let InsertOwner::Track(id) = owner
                 && let Some(track) = project.track_mut(id)
             {
                 retarget_slots(&mut track.clips, |s| (usize::from(s) != slot).then_some(s));
             }
         }
-        for (_, id) in &self.lanes {
-            if let Some(lane) = take_lane(project, *id, self.from, self.to) {
-                put_lane(project, self.to.0, usize::MAX, lane);
+        for &(from, _, id) in &self.lanes {
+            let to = self.destination(from);
+            if let Some(lane) = take_lane(project, id, from, to) {
+                put_lane(project, to.0, usize::MAX, lane);
             }
         }
     }
@@ -196,33 +303,54 @@ impl Edit for MoveEffectEdit {
         if !self.possible(project) {
             return;
         }
-        set_slot(project, self.to, &Slot::Empty);
+        set_slot(project, self.to, &self.other);
         set_slot(project, self.from, &self.taken);
-        for (at, id) in &self.lanes {
-            if let Some(lane) = take_lane(project, *id, self.to, self.from) {
-                put_lane(project, self.from.0, *at, lane);
+        let mut back: Vec<(InsertOwner, usize, AutoLane)> = Vec::new();
+        for &(from, at, id) in &self.lanes {
+            if let Some(lane) = take_lane(project, id, self.destination(from), from) {
+                back.push((from.0, at, lane));
             }
         }
-        for (at, lane) in &self.displaced {
-            put_lane(project, self.to.0, *at, lane.clone());
+        back.extend(self.displaced.iter().cloned());
+        // Von vorn nach hinten stimmt jede Stelle wieder.
+        back.sort_by_key(|(_, at, _)| *at);
+        for (owner, at, lane) in back {
+            put_lane(project, owner, at, lane);
         }
         restore_lanes(project, &self.clips);
     }
 
+    fn slot_order(&self, _redo: bool) -> Option<SlotOrder> {
+        (!self.copy).then(|| SlotOrder::exchange(self.from, self.to))
+    }
+
+    fn insert_values(&self, redo: bool) -> Vec<InsertState> {
+        self.values[usize::from(redo)].clone().into_iter().collect()
+    }
+
     fn approx_bytes(&self) -> usize {
+        let values = self.values.iter().flatten();
         std::mem::size_of_val(self)
-            + self.lanes.len() * std::mem::size_of::<(usize, LaneId)>()
+            + self.lanes.len() * std::mem::size_of::<(Key, usize, LaneId)>()
             + saved_bytes(&self.clips)
-            + self.displaced.iter().fold(0, |sum, (_, lane)| {
-                sum + std::mem::size_of::<(usize, AutoLane)>() + lane_heap(lane)
+            + values.fold(0, |sum, v| {
+                sum + v.values.len() * std::mem::size_of::<f32>()
+            })
+            + self.displaced.iter().fold(0, |sum, (_, _, lane)| {
+                sum + std::mem::size_of::<(InsertOwner, usize, AutoLane)>() + lane_heap(lane)
             })
     }
 
     fn label(&self) -> String {
-        let plugin = match &self.taken {
-            Slot::Plugin { name, .. } => name.as_str(),
-            Slot::Empty => "Insert",
+        let name = |slot: &Slot| match slot {
+            Slot::Plugin { name, .. } => name.clone(),
+            Slot::Empty => "Insert".to_owned(),
         };
-        format!("{plugin} nach {} verschieben", self.name)
+        let (taken, other, at) = (name(&self.taken), name(&self.other), &self.name);
+        match (self.copy, &self.other) {
+            (true, _) => format!("{other} in {at} durch Kopie von {taken} ersetzen"),
+            (false, Slot::Empty) => format!("{taken} nach {at} verschieben"),
+            (false, _) => format!("{taken} mit {other} in {at} tauschen"),
+        }
     }
 }

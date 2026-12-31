@@ -81,18 +81,16 @@ impl InspectorNav {
         true
     }
 
-    /// Ein Insert wurde von `from` nach `to` gezogen (die Plätze dazwischen rücken nach,
-    /// siehe [`crate::mixer::full::insert_move`]): der offene Reiter wandert mit seinem Effekt.
+    /// Die Plätze `from` und `to` haben getauscht (siehe [`crate::mixer::full::insert_move`]):
+    /// der offene Reiter wandert mit seinem Effekt.
     pub fn moved(&mut self, from: usize, to: usize) {
         let Some(tab) = self.tab else {
             return;
         };
         self.tab = Some(if tab == from {
             to
-        } else if from < to && tab > from && tab <= to {
-            tab - 1
-        } else if to < from && tab >= to && tab < from {
-            tab + 1
+        } else if tab == to {
+            from
         } else {
             tab
         });
@@ -253,11 +251,11 @@ mod tests {
         assert_eq!(nav.tab(), Some(2), "EQ wandert nach C");
         nav.select_tab(&lead, 1);
         nav.moved(0, 2);
-        assert_eq!(nav.tab(), Some(0), "Comp rückt nach A");
-        nav.moved(2, 0);
-        assert_eq!(nav.tab(), Some(1), "Comp rückt nach B");
+        assert_eq!(nav.tab(), Some(1), "Comp bleibt stehen");
+        nav.moved(2, 1);
+        assert_eq!(nav.tab(), Some(2), "Comp tauscht nach C");
         nav.moved(5, 6);
-        assert_eq!(nav.tab(), Some(1), "außerhalb unberührt");
+        assert_eq!(nav.tab(), Some(2), "andere Plätze unberührt");
     }
 
     #[test]

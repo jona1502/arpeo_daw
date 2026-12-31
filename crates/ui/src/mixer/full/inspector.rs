@@ -24,8 +24,8 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext as _, Bounds, ClickEvent, Context, Div, Entity, Hsla,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
-    Render, ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    canvas, div, fill, point, px, size,
+    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas,
+    div, fill, point, px, size,
 };
 use rustdaw_model::{SEND_SLOTS, Slot, Track, TrackId, TrackKind};
 
@@ -33,7 +33,7 @@ use crate::assets::{Icon, icon};
 use crate::design::{CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, ICON_S};
 use crate::fx_params::{Control, FxKind};
 use crate::fx_values::defaults;
-use crate::fxdrop::{FxDrag, FxOwner, FxTarget};
+use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::mixer::InsertChoice;
 use crate::mixer::full::eq_plot::{DB_TICKS, EqPlot, FREQ_TICKS, PLOT_POINTS, x_frac, y_frac};
 use crate::mixer::full::insert_move::reorder_edit;
@@ -53,7 +53,6 @@ use crate::song::track_list::rgb_hsla;
 use crate::song::track_view::insert_rows;
 use crate::theme::Theme;
 use crate::widgets::field_bg;
-use crate::widgets::floating::Floating;
 use crate::widgets::knob::{Knob, KnobEvent};
 
 /// Breite der Inspektor Spalte, wie im Entwurf.
@@ -116,36 +115,6 @@ pub struct InspectorState {
     /// Zwischengespeicherte EQ Kurve des offenen Reiters.
     eq: EqPlot,
     knobs: Option<TabKnobs>,
-}
-
-/// Was beim Ziehen eines Inserts im Insert Stack mitgeht.
-#[derive(Clone, Debug)]
-struct InsertDrag {
-    track: TrackId,
-    slot: usize,
-    name: SharedString,
-}
-
-/// Vorschau unter dem Zeiger beim Ziehen eines Inserts.
-struct InsertDragPreview {
-    label: SharedString,
-    theme: Theme,
-}
-
-impl Render for InsertDragPreview {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme;
-        div()
-            .px(px(10.0))
-            .py(px(4.0))
-            .rounded(px(CHIP_RADIUS))
-            .border_1()
-            .border_color(Hsla::from(t.accent))
-            .bg(Hsla::from(t.panel))
-            .text_size(px(FONT_CHIP))
-            .text_color(Hsla::from(t.text))
-            .child(self.label.clone())
-    }
 }
 
 /// Breite der Spalte, die der Mixer für den Inspektor freihält.
@@ -221,6 +190,29 @@ impl FullMixerView {
         }
         let owner = FxOwner::Track(track);
         self.emit_mixer(MixerEvent::MoveInsert { owner, from, to }, cx);
+        cx.notify();
+    }
+
+    /// Meldet einen Drop. Tauschen zwei Plätze der gefolgten Spur, wandert der offene Reiter mit.
+    pub(super) fn drop_to(
+        &mut self,
+        target: FxTarget,
+        drag: FxDrag,
+        copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let FxSource::Slot {
+            owner: FxOwner::Track(track),
+            slot: from,
+        } = drag.source
+            && let FxTarget::Slot(to_track, to) = target
+            && to_track == track
+            && !copy
+            && self.inspector.nav.track() == Some(track)
+        {
+            self.inspector.nav.moved(from, to);
+        }
+        self.emit_mixer(MixerEvent::FxDrop { target, drag, copy }, cx);
         cx.notify();
     }
 
@@ -310,15 +302,8 @@ impl FullMixerView {
 }
 
 impl SlotHost for FullMixerView {
-    fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, ctrl: bool, cx: &mut Context<Self>) {
-        self.emit_mixer(
-            MixerEvent::FxDrop {
-                target,
-                drag: drag.clone(),
-                ctrl,
-            },
-            cx,
-        );
+    fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, copy: bool, cx: &mut Context<Self>) {
+        self.drop_to(target, drag.clone(), copy, cx);
     }
 
     fn open_insert_effect(
@@ -636,19 +621,21 @@ fn io_section(
 /// (Chip oder "+", Bypass, Entfernen). Jede Zeile nimmt ein gezogenes Insert an.
 fn insert_stack(track: &Track, t: &Theme, cx: &mut Context<FullMixerView>) -> impl IntoElement {
     let id = track.id;
-    let accent = Hsla::from(t.accent);
     let rows = insert_rows(track).into_iter().map(|row| {
         let slot = row.slot;
+        let occupied = row.name.is_some();
         let handle = match row.name {
             Some(name) => {
-                let payload = InsertDrag {
-                    track: id,
-                    slot,
-                    name: SharedString::from(name.to_string()),
+                let payload = FxDrag {
+                    source: FxSource::Slot {
+                        owner: FxOwner::Track(id),
+                        slot,
+                    },
+                    label: name.to_string(),
                 };
-                let theme = *t;
-                div()
+                let handle = div()
                     .id(("inspector-handle", slot))
+                    .debug_selector(move || format!("inspector-handle-{slot}"))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -657,30 +644,25 @@ fn insert_stack(track: &Track, t: &Theme, cx: &mut Context<FullMixerView>) -> im
                     .cursor_grab()
                     .text_size(px(FONT_CHIP))
                     .text_color(Hsla::from(t.text_dim))
-                    .child(grip(Hsla::from(t.text_dim)))
-                    .drag_image(payload, move |drag| InsertDragPreview {
-                        label: drag.name.clone(),
-                        theme,
-                    })
-                    .into_any_element()
+                    .child(grip(Hsla::from(t.text_dim)));
+                fxdrop::drag_source(handle, payload, *t).into_any_element()
             }
             None => div().flex_none().w(px(HANDLE_W)).into_any_element(),
         };
-        div()
+        let target = FxTarget::Slot(id, slot);
+        let line = div()
             .id(("inspector-insert", slot))
             .flex()
             .items_center()
             .rounded(px(CHIP_RADIUS))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .drag_over::<InsertDrag>(move |s, _, _, _| s.border_color(accent))
-            .on_drop(cx.listener(move |this, drag: &InsertDrag, _, cx| {
-                if drag.track == id {
-                    this.move_insert(id, drag.slot, slot, cx);
-                }
-            }))
             .child(handle)
-            .child(insert_slot_row(id, &row, t, cx).flex_1())
+            .child(insert_slot_row(id, &row, t, cx).flex_1());
+        let this = cx.entity().downgrade();
+        fxdrop::drop_zone(line, t, target, occupied, move |drag, copy, _, cx| {
+            let drag = drag.clone();
+            this.update(cx, |this, cx| this.drop_to(target, drag, copy, cx))
+                .ok();
+        })
     });
     div().flex().flex_col().flex_none().children(rows)
 }

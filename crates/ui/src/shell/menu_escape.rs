@@ -1,6 +1,6 @@
 //! Escape schließt die Aufklappmenüs, die den Fokus nicht haben: die der Titelleiste und die
-//! Kontextmenüs von Spurliste, Zeitleiste und Mixer. Es kommt ihnen vor allen Elementen zu, der
-//! Fokus bleibt, wo er war.
+//! Kontextmenüs von Spurliste, Zeitleiste und Mixer. Ein laufender Zug bricht vorher ab. Es kommt
+//! ihnen vor allen Elementen zu, der Fokus bleibt, wo er war.
 
 use super::*;
 
@@ -18,6 +18,11 @@ impl Shell {
                 || window.window_handle() != own
                 || window.has_active_prompt()
             {
+                return;
+            }
+            if cx.has_active_drag() {
+                cx.stop_active_drag(window);
+                cx.stop_propagation();
                 return;
             }
             // Schlägt das fehl, ist die Shell weg und es ist nichts mehr offen.

@@ -116,14 +116,11 @@ pub fn row_handlers(
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let page = cx.entity().downgrade();
-    let row = crate::fxdrop::drop_zone(row, t, move |drag, ctrl, _, cx| {
+    let target = crate::fxdrop::FxTarget::Track(id);
+    let row = crate::fxdrop::drop_zone(row, t, target, false, move |drag, copy, _, cx| {
         let drag = drag.clone();
         page.update(cx, |_, cx| {
-            cx.emit(crate::pages::song::SongEvent::FxDrop {
-                target: crate::fxdrop::FxTarget::Track(id),
-                drag,
-                ctrl,
-            });
+            cx.emit(crate::pages::song::SongEvent::FxDrop { target, drag, copy });
         })
         .ok();
     });

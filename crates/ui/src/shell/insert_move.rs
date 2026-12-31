@@ -4,9 +4,10 @@
 use rustdaw_model::INSERT_SLOTS;
 
 use super::*;
-use crate::fxdrop::{FxDrag, FxSource};
-use crate::history::{InsertChanges, InsertState};
+use crate::fxdrop::{FxDrag, FxSource, FxTarget, plan_drop};
+use crate::history::{Edit, InsertChanges, InsertState};
 use crate::mixer::full::insert_move::SlotOrder;
+use crate::mixer::move_effect::MoveEffectEdit;
 use crate::song::track_ops::DuplicateTrackEdit;
 
 impl Shell {
@@ -74,15 +75,60 @@ impl Shell {
         }
     }
 
+    /// Ein Effekt fiel auf `target`: daraus wird höchstens ein Schritt, oder die Statuszeile sagt,
+    /// warum nicht.
+    pub(super) fn drop_effect(
+        &mut self,
+        drag: &FxDrag,
+        target: FxTarget,
+        copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match plan_drop(self.song_page.read(cx).project(), drag, target, copy) {
+            Ok(Some(step)) => {
+                // Nur ein eingesetzter Effekt braucht die Werte, umziehende nehmen sie mit.
+                let copied = self.dragged_values(drag, cx);
+                self.apply_mixer(&step, cx);
+                self.fill_copy(&step, copied.as_ref(), cx);
+            }
+            Ok(None) => {}
+            Err(why) => self.say(why, cx),
+        }
+    }
+
+    /// Vor einer Kopie über einen Effekt: die Werte beider, damit Zurücknehmen und Wiederholen
+    /// sie setzen.
+    pub(super) fn keep_replaced(&self, edit: &mut MoveEffectEdit, cx: &App) {
+        if !edit.copy {
+            return;
+        }
+        let before = self.values_of(edit.to, cx);
+        let after = self.values_of(edit.from, cx);
+        edit.keep_values(before, after.map(|s| InsertState { key: edit.to, ..s }));
+    }
+
+    /// Nach [`MoveEffectEdit`]: Werte und Fenster ziehen nach, eine Kopie bekommt die ihren.
+    pub(super) fn after_effect_move(&mut self, edit: &MoveEffectEdit, cx: &mut Context<Self>) {
+        self.move_effects(edit.slot_order(true), cx);
+        for state in edit.insert_values(true) {
+            self.apply_insert_state(state, cx);
+            self.resend_params();
+        }
+    }
+
+    /// Die Reglerwerte des eingebauten Effekts im Platz `key`.
+    fn values_of(&self, key: Key, cx: &App) -> Option<InsertState> {
+        let (_, kind) = self.effect_at(key, cx)?;
+        let values = self.effects.values().values(key, kind);
+        Some(InsertState { key, kind, values })
+    }
+
     /// Die Werte des gezogenen Effekts, wenn er aus einem Platz kommt und eingebaut ist.
     pub(super) fn dragged_values(&self, drag: &FxDrag, cx: &App) -> Option<InsertState> {
         let FxSource::Slot { owner, slot } = drag.source else {
             return None;
         };
-        let key = (owner.into(), slot);
-        let (_, kind) = self.effect_at(key, cx)?;
-        let values = self.effects.values().values(key, kind);
-        Some(InsertState { key, kind, values })
+        self.values_of((owner.into(), slot), cx)
     }
 
     /// Die eingebauten Effekte einer duplizierten Spur bekommen die Werte des Originals.
@@ -116,9 +162,6 @@ impl Shell {
         let key = match *step {
             MixerEvent::Insert { track, slot, .. } => (InsertOwner::Track(track), slot),
             MixerEvent::MasterInsert { slot, .. } => (InsertOwner::Master, slot),
-            MixerEvent::MoveEffect {
-                to: (owner, slot), ..
-            } => (owner.into(), slot),
             _ => return,
         };
         if let Some(copied) = copied {

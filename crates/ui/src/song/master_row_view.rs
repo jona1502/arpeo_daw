@@ -23,7 +23,7 @@ use crate::design::{
     SLIDER_THUMB_RING, SLIDER_TRACK_H, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_SWATCH,
 };
 use crate::fx_chains::CHAINS_ENTRY;
-use crate::fxdrop::{self, FxDrag, FxOwner, FxSource};
+use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::midi_learn::ControlTarget;
 use crate::mixer::format_db;
 use crate::mixer::{SlotMenu, slot_menu_of};
@@ -362,7 +362,7 @@ pub(crate) fn wire_insert_chip(
     let chip = chip
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
-    drop_zone(chip, slot, &tc, cx)
+    drop_zone(chip, slot, true, &tc, cx)
         .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| page.open_master_effect(slot, cx)))
         .on_mouse_down(
             MouseButton::Right,
@@ -389,9 +389,11 @@ pub(crate) fn wire_insert_plus(
     let zone = zone
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(tc.control)));
-    drop_zone(zone, slot, &tc, cx).on_click(cx.listener(move |page, e: &ClickEvent, _, cx| {
-        page.open_master_menu(slot, e.position(), cx);
-    }))
+    drop_zone(zone, slot, false, &tc, cx).on_click(cx.listener(
+        move |page, e: &ClickEvent, _, cx| {
+            page.open_master_menu(slot, e.position(), cx);
+        },
+    ))
 }
 
 /// Der Pfeil der Master Zeile: klappt sie auf die niedrige Form und zurück.
@@ -424,13 +426,15 @@ pub(crate) fn chevron(collapsed: bool, t: &Theme, cx: &mut Context<SongPage>) ->
 fn drop_zone(
     el: Stateful<Div>,
     slot: usize,
+    occupied: bool,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let this = cx.entity().downgrade();
-    fxdrop::drop_zone(el, t, move |drag, ctrl, _, cx| {
+    let target = FxTarget::MasterSlot(slot);
+    fxdrop::drop_zone(el, t, target, occupied, move |drag, copy, _, cx| {
         let drag = drag.clone();
-        this.update(cx, |page, cx| page.drop_master_fx(slot, &drag, ctrl, cx))
+        this.update(cx, |page, cx| page.drop_master_fx(slot, &drag, copy, cx))
             .ok();
     })
 }
