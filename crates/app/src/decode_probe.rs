@@ -5,7 +5,7 @@
 //! der importierten Dateien ist Spur A, hier geht es nur um Dauer und Spitzenwerte für die
 //! Anzeige.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
@@ -210,6 +210,10 @@ impl AudioProbe for AnyProbe {
         }
         // Ein Bereich hinter dem Ende öffnet nichts, eine fehlende Datei fiel oben auf.
         Ok(peak)
+    }
+
+    fn mono_copy(&self, path: &Path, side: u16) -> Result<PathBuf, String> {
+        crate::audio_probe::mono_copy(path, side)
     }
 
     fn probe(&self, path: &Path) -> Result<AudioInfo, ProbeError> {

@@ -65,6 +65,8 @@ pub struct RowUi<'a> {
     pub frozen: Option<&'a std::collections::HashSet<TrackId>>,
     /// Die Spuren mit "I" (Eingang mithören), `None` heißt: keine.
     pub monitored: Option<&'a std::collections::HashSet<TrackId>>,
+    /// Eingänge des Geräts und Eingangspegel.
+    pub(crate) inputs: Option<&'a crate::widgets::input_meter::InputShow>,
     /// Die Spuren mit gezeigten Automation Zeilen, `None` heißt: keine.
     pub lanes: Option<&'a LanesShown>,
     /// Die Parameter der Plugins für die Namen der Lanes, `None` heißt: keine bekannt.
@@ -227,7 +229,7 @@ pub fn drop_marker(line: usize, rows: &RowLayout, offset: f32, width: f32, t: &T
 ///
 /// `frozen` wählt zwischen "Spur einfrieren" und "Auftauen", `blocked` dämpft "Spur einfrieren"
 /// (ein Klick nennt den Grund in der Statuszeile).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "die Schalter des Menüs, einzeln")]
 pub fn context_menu(
     at: Point<gpui::Pixels>,
     frozen: bool,
@@ -235,11 +237,13 @@ pub fn context_menu(
     automation: bool,
     takes: Option<bool>,
     bounce: bool,
+    audio: bool,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> AnyElement {
     let t = *t;
     let items = TrackMenuItem::with_bounce(TrackMenuItem::for_track(frozen, automation), bounce);
+    let items = TrackMenuItem::with_input(items, audio);
     let items = TrackMenuItem::with_takes(items, takes)
         .into_iter()
         .enumerate()

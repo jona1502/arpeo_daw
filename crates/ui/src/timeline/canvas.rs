@@ -476,7 +476,7 @@ fn paint_rows(
                 paint_frozen(rect, t, frame, window, cx);
             }
         }
-        if let Some(live) = input.live.get().filter(|_| armed.contains(&track.id)) {
+        if let Some(live) = input.live.on_track(track.id, armed.contains(&track.id)) {
             paint_live_clip(&live, project, viewport, (top, row_h), t, frame, window, cx);
         }
         for (_, clip) in input.live_midi.iter().filter(|(id, _)| *id == track.id) {

@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -28,6 +28,31 @@ pub struct Format {
     pub sample_rate: u32,
 }
 
+/// Größe des Rings in Samples: zwei Sekunden, genug für einen blockierten Schreiber.
+pub fn ring_capacity(rate: u32, channels: u16) -> usize {
+    (rate as usize).saturating_mul(usize::from(channels.max(1))) * 2
+}
+
+/// Spitzenpegel der ersten beiden Kanäle einer Datei, vom Schreiber gefüllt.
+#[derive(Debug, Default)]
+pub struct Levels([AtomicU32; 2]);
+
+impl Levels {
+    fn note(&self, channel: usize, sample: f32) {
+        // Die Bits nicht negativer Zahlen sind geordnet wie die Zahlen.
+        if let Some(peak) = self.0.get(channel)
+            && sample.is_finite()
+        {
+            peak.fetch_max(sample.abs().to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Größter Betrag links und rechts, bei Mono rechts 0.
+    pub fn peaks(&self) -> [f32; 2] {
+        [0, 1].map(|c| f32::from_bits(self.0[c].load(Ordering::Relaxed)))
+    }
+}
+
 /// Die Seite des Audio Threads: kein Allokieren, keine Sperre, keine Ausgabe, kein Panic.
 pub struct InputSink {
     producer: Producer<f32>,
@@ -36,6 +61,16 @@ pub struct InputSink {
     /// Ohne sie rückte alles nach einem Verlust früher und die Aufnahme passte nicht mehr zur
     /// Zeitleiste.
     owed: usize,
+    /// Was beim Ende des Sinks noch geschuldet ist, der Schreiber hängt es als Stille an.
+    tail: Arc<AtomicU64>,
+}
+
+impl Drop for InputSink {
+    fn drop(&mut self) {
+        // Läuft nach dem Ende des Streams, nie im Audio Thread. Ohne die Stille am Ende wären
+        // zwei Dateien derselben Aufnahme nach einem Verlust verschieden lang.
+        self.tail.store(self.owed as u64, Ordering::Release);
+    }
 }
 
 impl InputSink {
@@ -194,6 +229,7 @@ pub struct Recording {
     dropped: Arc<AtomicU64>,
     format: Format,
     peaks: PeakRx,
+    levels: Arc<Levels>,
     thread: JoinHandle<Result<u64, String>>,
 }
 
@@ -232,11 +268,17 @@ pub fn start(
     let stop = Arc::new(AtomicBool::new(false));
     let channels = usize::from(format.channels.max(1));
     let (peak_tx, peaks) = live_peaks::channel(RING_PEAKS);
+    let tail = Arc::new(AtomicU64::new(0));
+    let levels = Arc::new(Levels::default());
     let thread = {
-        let stop = Arc::clone(&stop);
+        let ends = Ends {
+            stop: Arc::clone(&stop),
+            tail: Arc::clone(&tail),
+            levels: Arc::clone(&levels),
+        };
         std::thread::Builder::new()
             .name("arpeo-record".to_owned())
-            .spawn(move || drain(consumer, writer, &stop, channels, peak_tx))
+            .spawn(move || drain(consumer, writer, &ends, channels, peak_tx))
             .map_err(|e| format!("Schreiber startet nicht: {e}"))?
     };
     Ok((
@@ -244,6 +286,7 @@ pub fn start(
             producer,
             dropped: Arc::clone(&dropped),
             owed: 0,
+            tail,
         },
         Recording {
             path: path.to_owned(),
@@ -251,53 +294,72 @@ pub fn start(
             dropped,
             format,
             peaks,
+            levels,
             thread,
         },
     ))
 }
 
-/// Leert den Ring in die Datei, bis `stop` gesetzt und der Ring leer ist. Nach einem
-/// Schreibfehler wird weiter geleert (und verworfen), damit der Ring nie dauerhaft voll steht.
+/// Was der Schreiber mit den anderen Seiten teilt.
+struct Ends {
+    stop: Arc<AtomicBool>,
+    tail: Arc<AtomicU64>,
+    levels: Arc<Levels>,
+}
+
+/// Leert den Ring in die Datei, bis `stop` gesetzt und der Ring leer ist, und hängt dann an,
+/// was der Sink noch schuldet. Nach einem Schreibfehler wird weiter geleert (und verworfen),
+/// damit der Ring nie dauerhaft voll steht.
 fn drain(
     mut consumer: Consumer<f32>,
     mut writer: hound::WavWriter<BufWriter<File>>,
-    stop: &AtomicBool,
+    ends: &Ends,
     channels: usize,
     mut peak_tx: PeakTx,
 ) -> Result<u64, String> {
     let mut reducer = PeakReducer::new(channels, FRAMES_PER_PEAK);
     let mut samples = 0u64;
     let mut failure: Option<String> = None;
+    let mut write = |part: &[f32]| {
+        if failure.is_some() {
+            return;
+        }
+        // Die Anzeige sieht, was ankam, auch wenn das Schreiben scheitert.
+        reducer.feed(part, |p| {
+            peak_tx.push(p);
+        });
+        for &s in part {
+            ends.levels.note((samples % channels as u64) as usize, s);
+            if let Err(e) = writer.write_sample(s) {
+                failure = Some(e.to_string());
+                break;
+            }
+            samples += 1;
+        }
+    };
     loop {
         // `stop` vor dem Lesen laden: was danach im Ring liegt, ist vollständig.
-        let stopping = stop.load(Ordering::Acquire);
+        let stopping = ends.stop.load(Ordering::Acquire);
         let n = consumer.slots();
         if n > 0
             && let Ok(chunk) = consumer.read_chunk(n)
         {
-            if failure.is_none() {
-                let (a, b) = chunk.as_slices();
-                // Die Anzeige sieht, was ankam, auch wenn das Schreiben scheitert.
-                reducer.feed(a, |p| {
-                    peak_tx.push(p);
-                });
-                reducer.feed(b, |p| {
-                    peak_tx.push(p);
-                });
-                for &s in a.iter().chain(b) {
-                    if let Err(e) = writer.write_sample(s) {
-                        failure = Some(e.to_string());
-                        break;
-                    }
-                    samples += 1;
-                }
-            }
+            let (a, b) = chunk.as_slices();
+            write(a);
+            write(b);
             chunk.commit_all();
         } else if stopping {
             break;
         } else {
             std::thread::sleep(IDLE);
         }
+    }
+    let silence = [0.0f32; 1024];
+    let mut owed = ends.tail.load(Ordering::Acquire);
+    while owed > 0 {
+        let n = owed.min(silence.len() as u64);
+        write(&silence[..n as usize]);
+        owed -= n;
     }
     let closed = writer.finalize().map_err(|e| e.to_string());
     match (failure, closed) {
@@ -316,6 +378,11 @@ impl Recording {
     /// Paar) an `out` und liefert, wie viele Paare verloren gingen, weil niemand sie abholte.
     pub fn drain_peaks(&mut self, out: &mut Vec<Peak>) -> u64 {
         self.peaks.drain_into(out)
+    }
+
+    /// Die Spitzenpegel der Datei, auch nach [`Self::finish`] gültig.
+    pub fn levels(&self) -> Arc<Levels> {
+        Arc::clone(&self.levels)
     }
 
     /// Bisher verlorene Samples.
