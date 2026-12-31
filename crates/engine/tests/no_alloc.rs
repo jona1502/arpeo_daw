@@ -2320,7 +2320,9 @@ fn reporting_the_bands_neither_allocates_nor_frees() {
         engine.render(&mut small);
         engine.render(&mut large);
         for (target, slot) in targets {
-            seen += reader.read_bands(target, slot).map_or(0, |b| b.len);
+            seen += reader
+                .read_bands(target, slot)
+                .map_or(0, |b| u32::from(b.len));
         }
     }
     assert_eq!(allocs(), before);

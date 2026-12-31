@@ -6,6 +6,92 @@
 //!
 //! Innerhalb eines `render` zählt je Band die weiteste Änderung und der höchste Pegel.
 
+use std::sync::atomic::Ordering;
+
+use rustdaw_dsp::rack::{BandReading, BandReadings};
+
+use super::{ReductionReader, ReductionWriter, fresh};
+use crate::insert::{INSERT_SLOTS, InsertTarget};
+
+/// Schritte je dB, `i16` reicht damit von -128 bis knapp 128 dB.
+const STEPS_PER_DB: f32 = 256.0;
+
+impl ReductionReader {
+    /// Pegel und Aenderung je Band des Effekts im Platz im letzten `render`. `None` ohne
+    /// Wiedergabe, bei leerem oder umgangenem Platz, einem Effekt ohne Baender und unbekanntem
+    /// Ziel.
+    pub fn read_bands(&self, target: InsertTarget, slot: usize) -> Option<BandReadings> {
+        let bank = &self.bank;
+        if slot >= INSERT_SLOTS || !bank.playing.load(Ordering::Relaxed) {
+            return None;
+        }
+        let words = bank.bands.get(bank.base(target)? + slot)?;
+        let block = bank.block.load(Ordering::Acquire);
+        let mut out = BandReadings::default();
+        for (band, word) in out.bands.iter_mut().zip(words) {
+            let (stamp, change, level) = unpack(word.load(Ordering::Relaxed));
+            if !fresh(stamp, block) {
+                break;
+            }
+            *band = BandReading {
+                change_db: f32::from(change) / STEPS_PER_DB,
+                level_db: f32::from(level) / STEPS_PER_DB,
+            };
+            out.len += 1;
+        }
+        (out.len > 0).then_some(out)
+    }
+}
+
+impl ReductionWriter {
+    /// Meldet nach einem Stueck die Baender eines Platzes. Ein Load und ein Store je Band.
+    pub(crate) fn report_bands(&self, slot: usize, readings: &BandReadings) {
+        let Some(words) = self.bank.bands.get(self.base + slot) else {
+            return; // wie in `report`
+        };
+        let stamp = self.bank.block.load(Ordering::Relaxed).wrapping_add(1);
+        let len = usize::from(readings.len);
+        for (i, (word, band)) in words.iter().zip(&readings.bands).enumerate() {
+            // Baender, die der Effekt nicht hat, werden leer: nichts vom Vorgaenger bleibt.
+            if i >= len {
+                word.store(0, Ordering::Relaxed);
+                continue;
+            }
+            let mut change = steps(band.change_db);
+            let mut level = steps(band.level_db);
+            let (last, change_before, level_before) = unpack(word.load(Ordering::Relaxed));
+            if last == stamp {
+                if change_before.unsigned_abs() > change.unsigned_abs() {
+                    change = change_before;
+                }
+                level = level.max(level_before);
+            }
+            word.store(pack(stamp, change, level), Ordering::Relaxed);
+        }
+    }
+}
+
+/// `as` saettigt an den Grenzen und macht aus NaN 0.
+fn steps(db: f32) -> i16 {
+    (db * STEPS_PER_DB).round() as i16
+}
+
+/// Nummer des `render` oben, darunter Aenderung und Pegel.
+fn pack(stamp: u32, change: i16, level: i16) -> u64 {
+    u64::from(stamp) << 32
+        | u64::from(change.cast_unsigned()) << 16
+        | u64::from(level.cast_unsigned())
+}
+
+fn unpack(word: u64) -> (u32, i16, i16) {
+    // Alle Schnitte sind gewollt.
+    (
+        (word >> 32) as u32,
+        ((word >> 16) as u16).cast_signed(),
+        (word as u16).cast_signed(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::*;

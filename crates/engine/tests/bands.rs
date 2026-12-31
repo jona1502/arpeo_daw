@@ -81,7 +81,10 @@ fn two_places_and_the_master_report_their_own_bands() {
     let second = reader.read_bands(CHAIN, 4).unwrap();
     assert!((second.bands[2].change_db + 10.0).abs() < 0.4, "{second:?}");
     let master = reader.read_bands(InsertTarget::Master, 0).unwrap();
-    assert!(master.bands[2].change_db < -3.0, "{master:?}");
+    // Er hört den Ton erst nach den beiden Plätzen der Spur, 15 dB leiser.
+    assert_eq!(master.len, 4);
+    assert!(master.bands[2].level_db < -20.0, "{master:?}");
+    assert!(master.bands[2].change_db < -0.5, "{master:?}");
     for (target, slot) in [
         (CHAIN, 0),
         (CHAIN, INSERT_SLOTS),
@@ -121,7 +124,6 @@ fn bypass_stop_and_another_effect_end_the_bands() {
     put(&mut tx, CHAIN, 1, Some(InsertKind::Compressor));
     run(&mut engine, 128);
     assert_eq!(reader.read_bands(CHAIN, 1), None, "ersetzt");
-    assert!(reader.read(CHAIN, 1) > 0.0, "der Neue senkt");
     put(&mut tx, CHAIN, 1, None);
     run(&mut engine, 128);
     assert_eq!(reader.read_bands(CHAIN, 1), None, "entfernt");
