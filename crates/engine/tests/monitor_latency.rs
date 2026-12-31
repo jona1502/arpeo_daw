@@ -407,16 +407,17 @@ fn dry() -> Setup {
     }
 }
 
-/// Frames vom Eingang bis zum Ausgang, die nicht aus Kette und Begrenzer kommen: der Block des
-/// Eingangs und der Vorrat im Ring.
+/// Frames vom Eingang bis zum Ausgang, die nicht aus Kette, Master und Begrenzer kommen: der
+/// Block des Eingangs und der Vorrat im Ring. Die Spur ist die langsamste, `latency_samples`
+/// ist also genau dieser Rest.
 fn waiting(r: &mut Rig, s: &mut Streams) -> usize {
-    delay_of(r, s) - r.engine.latency_samples() - chain_latency(dry())
+    delay_of(r, s) - r.engine.latency_samples()
 }
 
 #[test]
 fn the_ring_stays_as_short_as_the_blocks_allow() {
     for block in [64, 256, 1024] {
-        for jitter in [0, 48] {
+        for jitter in [0, 48, 240] {
             let mut r = rig(dry());
             let mut s = Streams::new(block, jitter);
             let wait = waiting(&mut r, &mut s);

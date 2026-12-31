@@ -280,7 +280,8 @@ fn heard_after(e: &mut Engine, input: &mut MonitorInput) -> usize {
         input.push(&[0.0; 2 * BLOCK], 2);
         render(e, BLOCK, BLOCK);
     }
-    // Der Ring wartet anfangs auf zwei Bloecke, danach liegt einer auf Vorrat.
+    // So viele Frames haelt der Ring bei gleichen Bloecken auf Vorrat.
+    const STOCK: usize = 128;
     let mut data = [0.0; 2 * BLOCK];
     data[..2].fill(0.5);
     let mut out = Vec::new();
@@ -289,7 +290,7 @@ fn heard_after(e: &mut Engine, input: &mut MonitorInput) -> usize {
         data.fill(0.0);
         out.extend(render(e, BLOCK, BLOCK));
     }
-    out.iter().position(|f| f[1].abs() > 0.01).unwrap() - BLOCK - base()
+    out.iter().position(|f| f[1].abs() > 0.01).unwrap() - STOCK - base()
 }
 
 #[test]

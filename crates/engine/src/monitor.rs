@@ -10,14 +10,22 @@
 //! **Ein Ring für alle Kanäle.** So verwirft die Drift Regel unten für alle Spuren dieselben
 //! Frames, und zwei Mikrofone auf zwei Spuren bleiben zueinander samplegenau.
 //!
-//! **Drift.** Eingang und Ausgang laufen auf getrennten Uhren. Damit der Abstand nicht
-//! wächst, verwirft die Engine bei mehr als [`MAX_LAG_FRAMES`] Frames im Ring die ältesten bis auf
-//! [`TARGET_LAG_FRAMES`] (gezählt in [`MonitorStats::dropped`]). Läuft der Ring leer, hält sie
-//! das letzte Frame und wartet, bis wieder zwei Stücke da sind (gezählt in
-//! [`MonitorStats::underrun`]). Ist der Ring voll, verwirft der Eingang den Rest (gezählt in
+//! **Vorrat.** Der Ring ist der Teil der Verzögerung, den die Engine selbst bestimmt. Sie merkt
+//! sich, wie viel nach jedem Stück mindestens übrig blieb. Lag dieses Minimum ein ganzes Fenster
+//! lang über dem nötigen Vorrat (ein Block des Eingangs, mindestens 64, höchstens 128 Frames),
+//! verwirft sie den Überschuss und blendet darüber. So bleibt weder ein Stau nach einem Aussetzer
+//! noch die Drift der beiden Uhren als Verzögerung liegen. Verworfenes zählt
+//! [`MonitorStats::dropped`], ab [`MAX_LAG_FRAMES`] Frames im Ring sofort und bis auf
+//! [`TARGET_LAG_FRAMES`].
+//!
+//! Läuft der Ring leer, hält die Engine das letzte Frame (gezählt in [`MonitorStats::underrun`])
+//! und wartet auf neuen Vorrat. Kam der Eingang gleich wieder, war der Vorrat zu knapp und wächst
+//! um 64 Frames. Was beim Anlaufen über einen Block und den Vorrat hinaus im Ring liegt, fällt
+//! weg, bevor etwas zu hören ist. Ist der Ring voll, verwirft der Eingang den Rest (gezählt in
 //! [`MonitorStats::overflow`]). Ohne überwachte Spur leert die Engine den Ring und der Eingang
 //! schreibt nichts.
 
+use crate::delay_line::ease;
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -83,6 +91,25 @@ pub const MAX_LAG_FRAMES: usize = 2048;
 /// So viele Frames bleiben nach dem Verwerfen im Ring (etwa 11 ms bei 48 kHz).
 pub const TARGET_LAG_FRAMES: usize = 512;
 
+/// Kleinster und größter Vorrat, den ein Block des Eingangs verlangt.
+const RESERVE: std::ops::RangeInclusive<usize> = 64..=128;
+
+/// Um so viel wächst der Vorrat nach einem Aussetzer, höchstens bis [`MAX_EXTRA`].
+const EXTRA_STEP: usize = 64;
+const MAX_EXTRA: usize = 1024;
+
+/// So viele gespielte Frames lang wird das Minimum gesucht, etwa 0,7 s bei 48 kHz.
+const WINDOW_FRAMES: usize = 1 << 15;
+
+/// Weniger Überschuss bleibt liegen.
+const SLACK: usize = 32;
+
+/// Kürzer als das blendet nichts ohne Knack.
+const MIN_FADE: usize = 16;
+
+/// Größere Blöcke eines Eingangs heben die harte Grenze des Rings nicht weiter an.
+const MAX_BLOCK: usize = 2048;
+
 /// Zähler des Monitorings, jeweils in Frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MonitorStats {
@@ -100,6 +127,8 @@ struct Shared {
     mask: [AtomicU64; MASK_WORDS],
     /// Die Kanäle je Plan Spur, siehe [`pack`].
     sources: [AtomicU32; PLAN_MIX_TRACKS],
+    /// Frames des letzten Blocks des Eingangs.
+    block: AtomicU32,
     overflow: AtomicU64,
     underrun: AtomicU64,
     dropped: AtomicU64,
@@ -110,6 +139,7 @@ impl Default for Shared {
         Self {
             mask: Default::default(),
             sources: std::array::from_fn(|_| AtomicU32::new(FIRST_TWO)),
+            block: AtomicU32::new(0),
             overflow: AtomicU64::new(0),
             underrun: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
@@ -147,6 +177,14 @@ pub(crate) struct MonitorReader {
     shared: Arc<Shared>,
     /// Ob genug Vorrat da ist, um zu spielen.
     primed: bool,
+    /// Kleinster Rest nach einem Stück im laufenden Fenster.
+    low: usize,
+    /// Gespielte Frames im laufenden Fenster.
+    seen: usize,
+    /// Zusätzlicher Vorrat nach Aussetzern.
+    extra: usize,
+    /// Frames, die seit einem Aussetzer auf neuen Vorrat gewartet werden.
+    starved: Option<usize>,
     /// Das zuletzt gespielte Frame, für den Fall eines leeren Rings.
     held: [f32; MONITOR_CHANNELS],
     /// Die Frames des letzten [`MonitorReader::pull`], interleaved.
@@ -201,6 +239,10 @@ pub(crate) fn monitor_pair(max_frames: usize) -> (MonitorInput, MonitorControl, 
             consumer,
             shared,
             primed: false,
+            low: usize::MAX,
+            seen: 0,
+            extra: 0,
+            starved: None,
             held: [0.0; MONITOR_CHANNELS],
             frames: vec![0.0; MONITOR_CHANNELS * max_frames],
         },
@@ -216,6 +258,8 @@ impl MonitorInput {
             return;
         }
         let frames = data.len() / channels;
+        let block = u32::try_from(frames).unwrap_or(u32::MAX);
+        self.shared.block.store(block, Ordering::Relaxed);
         let fit = (self.producer.slots() / MONITOR_CHANNELS).min(frames);
         if fit < frames {
             // `as` ist verlustfrei, `usize` hat hoechstens 64 Bit.
@@ -292,6 +336,7 @@ impl MonitorReader {
         let len = if mask_is_empty(&mask) {
             self.skip(self.consumer.slots() / MONITOR_CHANNELS);
             self.primed = false;
+            (self.extra, self.starved) = (0, None);
             0
         } else {
             self.fill(n);
@@ -307,8 +352,10 @@ impl MonitorReader {
 
     /// Füllt die ersten `n` Frames des Puffers.
     fn fill(&mut self, n: usize) {
+        let block = self.shared.block.load(Ordering::Relaxed);
+        let block = usize::try_from(block).unwrap_or(0).min(MAX_BLOCK);
         let mut avail = self.consumer.slots() / MONITOR_CHANNELS;
-        if avail > MAX_LAG_FRAMES {
+        if avail > MAX_LAG_FRAMES.max(block + TARGET_LAG_FRAMES) {
             let drop = avail - TARGET_LAG_FRAMES;
             self.skip(drop);
             avail -= drop;
@@ -316,24 +363,69 @@ impl MonitorReader {
                 .dropped
                 .fetch_add(drop as u64, Ordering::Relaxed);
         }
-        let Some(out) = self.frames.get_mut(..n * MONITOR_CHANNELS) else {
-            return; // kann nicht vorkommen, `pull` begrenzt n
-        };
+        let reserve = block.clamp(*RESERVE.start(), *RESERVE.end());
         if !self.primed {
-            if avail < 2 * n {
-                out.fill(0.0);
+            if avail < n + reserve + self.extra {
+                if let Some(out) = self.frames.get_mut(..n * MONITOR_CHANNELS) {
+                    out.fill(0.0);
+                }
+                self.starved = self.starved.map(|s| s.saturating_add(n));
                 return;
             }
             self.primed = true;
+            (self.low, self.seen) = (usize::MAX, 0);
+            // Bis hierhin war nichts zu hören: was über einen Block und den Vorrat hinaus
+            // liegt, fällt ohne Blende weg.
+            let early = avail.saturating_sub(block.max(n) + reserve + self.extra);
+            self.skip(early);
+            avail -= early;
+            // Kurz gewartet heisst, der Vorrat war zu knapp. Lange heisst, der Eingang war aus.
+            if let Some(waited) = self.starved.take() {
+                self.extra = if waited <= 4 * block.max(n) {
+                    (self.extra + EXTRA_STEP).min(MAX_EXTRA)
+                } else {
+                    0
+                };
+            }
         }
         let take = avail.min(n);
+        // Ueberschuss, der in diesem Stueck uebersprungen wird.
+        let mut skip = 0;
+        if take == n {
+            self.low = self.low.min(avail - n);
+            self.seen = self.seen.saturating_add(n);
+            if self.seen >= WINDOW_FRAMES && n >= MIN_FADE {
+                let excess = self.low.saturating_sub(reserve + self.extra);
+                if excess > SLACK {
+                    skip = excess.min(avail - n);
+                }
+                (self.low, self.seen) = (usize::MAX, 0);
+            }
+        }
+        let Some(out) = self.frames.get_mut(..n * MONITOR_CHANNELS) else {
+            return; // kann nicht vorkommen, `pull` begrenzt n
+        };
         let (fresh, rest) = out.split_at_mut(take * MONITOR_CHANNELS);
-        if let Ok(chunk) = self.consumer.read_chunk(fresh.len()) {
+        let jump = skip * MONITOR_CHANNELS;
+        if let Ok(chunk) = self.consumer.read_chunk(fresh.len() + jump) {
             let (a, b) = chunk.as_slices();
-            for (d, s) in fresh.iter_mut().zip(a.iter().chain(b)) {
-                *d = *s;
+            let at = |i: usize| {
+                let s = a.get(i).or_else(|| b.get(i.wrapping_sub(a.len())));
+                s.copied().unwrap_or(0.0)
+            };
+            for (i, d) in fresh.iter_mut().enumerate() {
+                *d = at(i);
+                if jump > 0 {
+                    let g = ease((i / MONITOR_CHANNELS + 1) as f32 / take.max(1) as f32);
+                    *d += (at(i + jump) - *d) * g;
+                }
             }
             chunk.commit_all();
+            if jump > 0 {
+                self.shared
+                    .dropped
+                    .fetch_add(skip as u64, Ordering::Relaxed);
+            }
         }
         if let Some(last) = fresh.last_chunk::<MONITOR_CHANNELS>() {
             self.held = *last;
@@ -347,6 +439,7 @@ impl MonitorReader {
                 .underrun
                 .fetch_add((n - take) as u64, Ordering::Relaxed);
             self.primed = false;
+            self.starved = Some(0);
         }
     }
 
@@ -438,11 +531,11 @@ mod tests {
         input.push(&[0.5; 2 * 300], 2);
         let (_, l, _) = pull(&mut reader, 256);
         assert!(l.iter().all(|&s| s == 0.5));
-        // 344 Frames im Ring, das nächste Stück braucht 256, danach 88 und dann ist er leer.
-        let _ = pull(&mut reader, 256);
+        // Beim Anlaufen bleiben ein Block und der Vorrat, 428 Frames. Nach dem Stück sind es
+        // 172, weniger als das nächste braucht.
         let (_, l, _) = pull(&mut reader, 256);
         assert!(l.iter().all(|&s| s == 0.5), "gehaltenes Frame");
-        assert_eq!(ctl.stats().underrun, 256 - 88);
+        assert_eq!(ctl.stats().underrun, 256 - 172);
     }
 
     #[test]
