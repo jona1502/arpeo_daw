@@ -1,19 +1,20 @@
 //! Sicherungen im Ordner `Backup/` eines Projekts (ADR 0051).
 //!
-//! Eine Sicherung heißt `<Name> YYYY-MM-DD HH-MM-SS.rustdaw` (UTC), bei gleicher Sekunde mit
-//! `-2`, `-3` vor der Endung. Aufgeräumt wird nur, was genau so heißt und eine gewöhnliche Datei
-//! ist, alles andere im Ordner bleibt. Keine Sicherung überschreibt eine andere.
+//! Eine Sicherung heißt `<Name> YYYY-MM-DD HH-MM-SS.<Endung>` (UTC), bei gleicher Sekunde mit
+//! `-2`, `-3` vor der Endung. Die Endung ist die der Projektdatei: `x.rustdaw` und `x.arpeo` im
+//! selben Ordner sind zwei Projekte und räumen nur die eigenen Sicherungen auf. Aufgeräumt wird
+//! nur, was genau so heißt und eine gewöhnliche Datei ist, alles andere im Ordner bleibt. Keine
+//! Sicherung überschreibt eine andere.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::project_dirs::timestamp_name;
+use crate::project_file::extension_of;
 
 /// So viele Sicherungen bleiben je Projektname.
 pub const KEEP: usize = 20;
-/// Endung der Sicherungen, wie die Projektdatei.
-const SUFFIX: &str = ".rustdaw";
 
 /// Anfang und Ende des Namens der Nebendatei.
 const PART_PREFIX: &str = ".backup-";
@@ -28,20 +29,20 @@ fn stamp_text(unix_secs: u64) -> String {
 }
 
 /// Der Name der `n`ten Sicherung der Sekunde `stamp`.
-fn file_name(project: &str, stamp: &str, n: u32) -> String {
+fn file_name(project: &str, ext: &str, stamp: &str, n: u32) -> String {
     if n <= 1 {
-        format!("{project} {stamp}{SUFFIX}")
+        format!("{project} {stamp}.{ext}")
     } else {
-        format!("{project} {stamp}-{n}{SUFFIX}")
+        format!("{project} {stamp}-{n}.{ext}")
     }
 }
 
-/// Zeitstempel und Nummer, wenn `name` genau eine Sicherung von `project` ist.
+/// Zeitstempel und Nummer, wenn `name` genau eine Sicherung von `project` ist, gleich mit
+/// welcher Endung.
 pub fn parse(name: &str, project: &str) -> Option<Stamp> {
-    let rest = name
-        .strip_prefix(project)?
-        .strip_prefix(' ')?
-        .strip_suffix(SUFFIX)?;
+    let rest = name.strip_prefix(project)?.strip_prefix(' ')?;
+    extension_of(Path::new(name))?;
+    let rest = &rest[..rest.rfind('.')?];
     let stamp = rest.get(..19)?;
     let shaped = stamp.bytes().enumerate().all(|(i, b)| match i {
         4 | 7 | 13 | 16 => b == b'-',
@@ -64,14 +65,15 @@ pub fn parse(name: &str, project: &str) -> Option<Stamp> {
     Some((stamp.to_owned(), n))
 }
 
-/// Die Sicherungen von `project` in `dir`, die neueste zuerst.
-pub fn list(dir: &Path, project: &str) -> Vec<PathBuf> {
+/// Die Sicherungen von `project` mit der Endung `ext` in `dir`, die neueste zuerst.
+pub fn list(dir: &Path, project: &str, ext: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut found: Vec<(Stamp, PathBuf)> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| extension_of(&e.path()).is_some_and(|found| found == ext))
         .filter_map(|e| {
             let stamp = parse(e.file_name().to_str()?, project)?;
             Some((stamp, e.path()))
@@ -81,10 +83,10 @@ pub fn list(dir: &Path, project: &str) -> Vec<PathBuf> {
     found.into_iter().rev().map(|(_, path)| path).collect()
 }
 
-/// Löscht alle Sicherungen von `project` in `dir` bis auf die `keep` neuesten. Gibt die Zahl der
-/// gelöschten zurück.
-pub fn prune(dir: &Path, project: &str, keep: usize) -> usize {
-    list(dir, project)
+/// Löscht alle Sicherungen von `project` mit der Endung `ext` in `dir` bis auf die `keep`
+/// neuesten. Gibt die Zahl der gelöschten zurück.
+pub fn prune(dir: &Path, project: &str, ext: &str, keep: usize) -> usize {
+    list(dir, project, ext)
         .iter()
         .skip(keep)
         .filter(|path| std::fs::remove_file(path).is_ok())
@@ -93,7 +95,13 @@ pub fn prune(dir: &Path, project: &str, keep: usize) -> usize {
 
 /// Schreibt `bytes` als neue Sicherung von `project` nach `dir`, erst in eine Nebendatei: eine
 /// Sicherung ist ganz da oder gar nicht.
-pub fn write(dir: &Path, project: &str, unix_secs: u64, bytes: &[u8]) -> io::Result<PathBuf> {
+pub fn write(
+    dir: &Path,
+    project: &str,
+    ext: &str,
+    unix_secs: u64,
+    bytes: &[u8],
+) -> io::Result<PathBuf> {
     rustdaw_plugins::private_fs::create_private_dir_all(dir)?;
     // Eigener Name je Aufruf: Speichern und Autosave können gleichzeitig schreiben.
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -106,7 +114,7 @@ pub fn write(dir: &Path, project: &str, unix_secs: u64, bytes: &[u8]) -> io::Res
     let written = file
         .write_all(bytes)
         .and_then(|()| file.sync_all())
-        .and_then(|()| publish(dir, project, &stamp_text(unix_secs), &part));
+        .and_then(|()| publish(dir, project, ext, &stamp_text(unix_secs), &part));
     let _ = std::fs::remove_file(&part);
     written
 }
@@ -119,9 +127,9 @@ pub fn is_part(path: &Path) -> bool {
 }
 
 /// Gibt der fertigen Nebendatei den ersten freien Namen.
-fn publish(dir: &Path, project: &str, stamp: &str, part: &Path) -> io::Result<PathBuf> {
+fn publish(dir: &Path, project: &str, ext: &str, stamp: &str, part: &Path) -> io::Result<PathBuf> {
     // Nummern zählen weiter, auch wenn eine frühere schon aufgeräumt ist.
-    let used = list(dir, project)
+    let used = list(dir, project, ext)
         .iter()
         .filter_map(|p| parse(p.file_name()?.to_str()?, project))
         .filter(|(s, _)| s == stamp)
@@ -129,7 +137,7 @@ fn publish(dir: &Path, project: &str, stamp: &str, part: &Path) -> io::Result<Pa
         .max()
         .unwrap_or(0);
     for n in used + 1.. {
-        let target = dir.join(file_name(project, stamp, n));
+        let target = dir.join(file_name(project, ext, stamp, n));
         match std::fs::hard_link(part, &target) {
             Ok(()) => return Ok(target),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
