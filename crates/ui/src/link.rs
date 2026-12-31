@@ -304,6 +304,19 @@ pub trait EngineLink: 'static {
         None
     }
 
+    /// Latenz des Insert Platzes in Millisekunden, wie die Engine sie ausgleicht (ADR 0086),
+    /// auch im Bypass. 0 ohne Effekt. Wer nichts misst, ignoriert es (Voreinstellung).
+    fn insert_latency_ms(&self, target: (InsertOwner, usize)) -> f32 {
+        let _ = target;
+        0.0
+    }
+
+    /// Um so viel verzögert der Latenzausgleich das ganze Projekt in Millisekunden, `None`
+    /// ohne Engine (Voreinstellung).
+    fn project_latency_ms(&self) -> Option<f32> {
+        None
+    }
+
     /// Was der Lautheitsmesser im Insert Platz gemessen hat (ADR 0076), `None` ohne einen. Auf dem
     /// Master ist es die Messung des Ausgangs. Wer nichts misst, ignoriert es (Voreinstellung).
     fn insert_loudness(
@@ -496,6 +509,7 @@ mod recording {
         counted_plays: Vec<bool>,
         pitch: Option<PitchFrame>,
         delay: Option<f32>,
+        latencies: Vec<((InsertOwner, usize), f32)>,
         loudness: Option<crate::loudness::LoudnessFrame>,
     }
 
@@ -675,6 +689,13 @@ mod recording {
             self.0.borrow_mut().delay = ms;
         }
 
+        /// Was `insert_latency_ms` für den Platz liefert.
+        pub(crate) fn set_latency(&self, target: (InsertOwner, usize), ms: f32) {
+            let mut inner = self.0.borrow_mut();
+            inner.latencies.retain(|(t, _)| *t != target);
+            inner.latencies.push((target, ms));
+        }
+
         /// Was `insert_loudness` für jeden Platz liefert.
         pub(crate) fn set_loudness(&self, frame: crate::loudness::LoudnessFrame) {
             self.0.borrow_mut().loudness = Some(frame);
@@ -781,6 +802,12 @@ mod recording {
 
         fn insert_delay(&self, _: (InsertOwner, usize)) -> Option<f32> {
             self.0.borrow().delay
+        }
+
+        fn insert_latency_ms(&self, target: (InsertOwner, usize)) -> f32 {
+            let inner = self.0.borrow();
+            let mut set = inner.latencies.iter();
+            set.find(|(t, _)| *t == target).map_or(0.0, |(_, ms)| *ms)
         }
 
         fn insert_loudness(

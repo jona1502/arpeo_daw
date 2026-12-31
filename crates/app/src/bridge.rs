@@ -1725,6 +1725,25 @@ impl BridgeCore {
         self.reductions.read_delay(self.insert_target(track)?, slot)
     }
 
+    /// Latenz des Platzes `slot` der Spur (`None` ist der Master) in Millisekunden, wie die
+    /// Engine sie ausgleicht (ADR 0086), 0 ohne Kette.
+    pub fn insert_latency_ms(&self, track: Option<TrackId>, slot: usize) -> f32 {
+        let frames = self
+            .insert_target(track)
+            .map_or(0, |target| self.reductions.read_latency(target, slot));
+        self.frames_ms(frames).unwrap_or(0.0)
+    }
+
+    /// Verzögerung des ganzen Ausgangs durch Begrenzer, Ausgleich und Master Effekte.
+    pub fn project_latency_ms(&self) -> Option<f32> {
+        self.frames_ms(self.engine_latency.frames())
+    }
+
+    fn frames_ms(&self, frames: u32) -> Option<f32> {
+        let rate = self.sample_rate;
+        (rate > 0).then(|| frames as f32 * 1_000.0 / rate as f32)
+    }
+
     /// Wie [`Self::set_insert_param`] für den Master Platz `slot`.
     pub fn set_master_insert_param(
         &mut self,
@@ -2514,6 +2533,17 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         Some(pitch_frame(&reading))
     }
 
+    fn insert_latency_ms(
+        &self,
+        (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
+    ) -> f32 {
+        self.core.borrow().insert_latency_ms(owner.track(), slot)
+    }
+
+    fn project_latency_ms(&self) -> Option<f32> {
+        self.core.borrow().project_latency_ms()
+    }
+
     fn insert_loudness(
         &self,
         (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
@@ -2646,6 +2676,8 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
     }
 }
 
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod loudness_tests;
 #[cfg(all(test, feature = "gui"))]
