@@ -20,7 +20,7 @@
 //! * Spuren in der Reihenfolge des Projekts, der Index im Plan ist der Index in
 //!   `Project::tracks`. Der Ausgang einer Spur (`Track::output`) wird zum Index ihres Busses im
 //!   Plan, ein Ausgang, den `Project::check_output` ablehnt, geht auf den Master.
-//! * Eine Unterspur (`Track::parent`, ADR 0096, [`layer_parent`]) gibt in ihre Hauptspur
+//! * Eine Unterspur (`Track::parent`, ADR 0096, `layer_parent`) gibt in ihre Hauptspur
 //!   (`PlanTrack::layer`). Inserts, Sends, Ausgang und Instrument hat sie im Plan nie.
 //! * Sends (`Track::sends`) werden zu `PlanTrack::sends`, Platz für Platz ([`plan_sends`]): nur
 //!   von Audio und MIDI Spuren, nur auf Bus Spuren, die es gibt (nie auf die Spur selbst). Alles
