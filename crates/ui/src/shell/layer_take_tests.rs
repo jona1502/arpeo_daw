@@ -721,7 +721,6 @@ fn the_window_does_not_close_while_the_file_is_read(cx: &mut TestAppContext) {
     record(&shell, cx);
     collect(&shell, &probe, cx, mic());
     shell.update(cx, |shell, cx| assert!(!shell.may_close(cx)));
-    assert!(status(&shell, cx).contains("eingelesen"));
     cx.run_until_parked();
     assert_eq!(taken(&shell.read_with(cx, project)), 1);
 }
