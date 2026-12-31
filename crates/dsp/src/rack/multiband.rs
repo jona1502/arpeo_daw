@@ -1,6 +1,6 @@
 //! Kompressor mit vier Baendern.
 //!
-//! Weichen, Detektoren und Summe stehen im Kern [`super::band_dynamics`], den die Kompressoren
+//! Weichen, Detektoren und Summe stehen im Kern `band_dynamics`, den die Kompressoren
 //! mit mehreren Baendern teilen. Jedes Band hat Schwelle, Bereich, Gain, Attack, Release, Ratio
 //! und Knie, dazu Solo und Bypass. Der Bereich deckelt die Aenderung: negativ senkt laute
 //! Stellen, positiv hebt sie an, ganz unten ist er offen. Die Ratio eines Bandes gilt mal der
@@ -9,7 +9,7 @@
 
 use super::band_dynamics::{CORE_PARAMS, FourBands, OPEN_RANGE_DB};
 use super::util::{Knobs, Steps, valid_rate};
-use super::{Param, RackEffect, Unit};
+use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
 use crate::effect::Effect;
 
 const fn threshold(name: &'static str, default: f32) -> Param {
@@ -151,6 +151,18 @@ impl RackEffect for Multiband {
 
     fn reduction_db(&self) -> Option<f32> {
         Some(self.core.reduction_db())
+    }
+
+    fn band_readings(&self) -> Option<BandReadings> {
+        let readings = self.core.readings();
+        let mut out = BandReadings {
+            len: readings.len() as u8,
+            bands: [BandReading::default(); MAX_BANDS],
+        };
+        for (to, from) in out.bands.iter_mut().zip(readings) {
+            *to = from;
+        }
+        Some(out)
     }
 }
 
@@ -528,29 +540,91 @@ mod tests {
     }
 
     #[test]
-    fn attack_and_release_of_every_band_take_their_time() {
+    fn attack_of_every_band_takes_its_time() {
         for band in 0..4 {
-            for (attack, release) in [(40.0, 300.0), (160.0, 900.0)] {
-                let (a, r) = times(band, attack, release, 1.0);
-                let (attack, release) = (attack / 1_000.0, release / 1_000.0);
+            for attack in [40.0, 160.0] {
+                let (a, _) = times(band, attack, 300.0, 1.0);
+                let attack = attack / 1_000.0;
                 assert!(
                     (a - attack).abs() < 0.2 * attack + 0.004,
                     "Band {band}: Attack {a} statt {attack}"
-                );
-                // Dazu kommt, bis der Detektor unter die Schwelle gefallen ist.
-                assert!(
-                    r > 0.9 * release && r < 1.1 * release + 0.15,
-                    "Band {band}: Release {r} statt {release}"
                 );
             }
         }
     }
 
+    /// Bis 63 % vergeht mindestens die eingestellte Zeit und hoechstens die je Band genannte
+    /// (ADR 0095). Was darueber liegt, kommt vom Detektor, der die Spitzen des Bandes halten muss.
     #[test]
-    fn a_short_release_is_not_held_back_by_the_detector() {
-        for band in 0..4 {
-            let (_, release) = times(band, 5.0, 5.0, 1.0);
-            assert!(release < 0.045, "Band {band}: {release}");
+    fn release_of_every_band_takes_about_its_time() {
+        // Eingestellt und hoechstens gemessen, in ms.
+        let cases: [[(f32, f32); 6]; 4] = [
+            // Band 1: bis 40 Hz eine halbe Periode von 12,5 ms, ab 62,5 ms fester Abfall 40 ms.
+            [
+                (5.0, 20.0),
+                (20.0, 40.0),
+                (40.0, 80.0),
+                (100.0, 170.0),
+                (250.0, 320.0),
+                (900.0, 975.0),
+            ],
+            [
+                (5.0, 13.0),
+                (20.0, 33.0),
+                (40.0, 68.0),
+                (100.0, 128.0),
+                (250.0, 280.0),
+                (900.0, 935.0),
+            ],
+            [
+                (5.0, 10.0),
+                (20.0, 31.0),
+                (40.0, 56.0),
+                (100.0, 118.0),
+                (250.0, 270.0),
+                (900.0, 925.0),
+            ],
+            [
+                (5.0, 9.0),
+                (20.0, 31.0),
+                (40.0, 51.0),
+                (100.0, 113.0),
+                (250.0, 264.0),
+                (900.0, 918.0),
+            ],
+        ];
+        let mut off = Vec::new();
+        for (band, cases) in cases.into_iter().enumerate() {
+            for (set, most) in cases {
+                let got = times(band, 5.0, set, 1.0).1 * 1_000.0;
+                if !(0.9 * set..=most).contains(&got) {
+                    off.push((band + 1, set, got));
+                }
+            }
+        }
+        assert!(off.is_empty(), "Band, Soll, gemessen in ms: {off:?}");
+    }
+
+    #[test]
+    fn a_short_release_does_not_make_low_bass_waver() {
+        for freq in [40.0, 60.0] {
+            for release in [5.0, 10.0, 20.0, 40.0] {
+                let mut m = only(0);
+                m.set_param(at(0, ATTACK_MS), 5.0);
+                m.set_param(at(0, RELEASE_MS), release);
+                run(&mut m, &tone(freq, -6.0, secs(1.0)));
+                let (mut low, mut high) = (0.0f32, f32::MIN);
+                let steady = tone(freq, -6.0, secs(2.0));
+                for chunk in steady[secs(1.0)..secs(1.5)].chunks(16) {
+                    m.process(&mut chunk.to_vec(), &mut chunk.to_vec());
+                    let change = m.band_readings().unwrap().bands[0].change_db;
+                    (low, high) = (low.min(change), high.max(change));
+                }
+                assert!(
+                    high - low < 0.25,
+                    "{freq} Hz, Release {release}: {low} bis {high}"
+                );
+            }
         }
     }
 
@@ -695,6 +769,100 @@ mod tests {
             let mut r = l.clone();
             m.process(&mut l, &mut r);
             assert!(l.iter().chain(&r).all(|v| v.is_finite()), "{sr}");
+        }
+    }
+
+    #[test]
+    fn every_band_reports_its_level_and_its_change_without_the_fixed_gain() {
+        let mut m = Multiband::new(SR);
+        let first = m.band_readings().unwrap();
+        assert_eq!(usize::from(first.len), 4);
+        for band in &first.bands[..4] {
+            assert_eq!(band.change_db, 0.0, "vor dem ersten Ton");
+            assert!(band.level_db < -100.0);
+        }
+        // Gain zaehlt nicht zur Aenderung, die Ratio 1 senkt nichts.
+        m.set_param(RATIO, 1.0);
+        m.set_param(GAIN + 1, 9.0);
+        run(&mut m, &tone(350.0, -8.0, secs(0.4)));
+        let got = m.band_readings().unwrap();
+        assert!((got.bands[1].level_db + 8.0).abs() < 1.0, "{got:?}");
+        assert!(got.bands[..4].iter().all(|b| b.change_db == 0.0), "{got:?}");
+        assert!(got.bands[3].level_db < -30.0, "{got:?}");
+        // 12 dB ueber der Schwelle bei 2:1 sind 6 dB weniger, angehoben ebenso viel mehr.
+        for (range, want) in [(-60.0, -6.0), (24.0, 6.0)] {
+            let mut m = Multiband::new(SR);
+            m.set_param(at(1, BEREICH), range);
+            run(&mut m, &tone(350.0, -8.0, secs(0.6)));
+            let got = m.band_readings().unwrap().bands[1];
+            assert!((got.change_db - want).abs() < 0.5, "{range}: {got:?}");
+        }
+        m.reset();
+        assert_eq!(m.band_readings(), Some(first), "nach reset");
+    }
+
+    #[test]
+    fn a_bypassed_band_reports_no_change_but_still_its_level() {
+        let mut m = Multiband::new(SR);
+        m.set_param(at(1, BYPASS), 1.0);
+        run(&mut m, &tone(350.0, -8.0, secs(0.4)));
+        let got = m.band_readings().unwrap().bands[1];
+        assert_eq!(got.change_db, 0.0, "{got:?}");
+        assert!((got.level_db + 8.0).abs() < 1.0, "{got:?}");
+    }
+
+    /// Groesste und kleinste Aenderung aller Baender, waehrend `input` laeuft.
+    fn changes(m: &mut Multiband, input: &[f32]) -> (f32, f32) {
+        let (mut low, mut high) = (0.0f32, 0.0f32);
+        for chunk in input.chunks(16) {
+            m.process(&mut chunk.to_vec(), &mut chunk.to_vec());
+            for band in &m.band_readings().unwrap().bands[..4] {
+                (low, high) = (low.min(band.change_db), high.max(band.change_db));
+            }
+        }
+        (low, high)
+    }
+
+    #[test]
+    fn a_band_never_moves_further_than_its_range() {
+        // Alle Baender hoeren etwas, die Kennlinie will weit mehr als jeder Bereich.
+        let loud: Vec<f32> = {
+            let mixed = CENTRES.map(|f| tone(f, -6.0, secs(0.4)));
+            (0..secs(0.4))
+                .map(|i| mixed.iter().map(|t| t[i]).sum())
+                .collect()
+        };
+        let all = |range: f32| {
+            let mut m = Multiband::new(SR);
+            for band in 0..4 {
+                m.set_param(THRESHOLD + band, -60.0);
+                m.set_param(at(band, BEREICH), range);
+                m.set_param(at(band, BAND_RATIO), 20.0);
+                m.set_param(at(band, ATTACK_MS), 0.5);
+                m.set_param(at(band, RELEASE_MS), 5_000.0);
+            }
+            m
+        };
+        for range in [1.0, 6.0, 24.0, -6.0] {
+            let (low, high) = changes(&mut all(range), &loud);
+            assert!(low >= range.min(0.0) - 1e-3, "{range}: {low}");
+            assert!(high <= range.max(0.0) + 1e-3, "{range}: {high}");
+            assert!(
+                (high - low - range.abs()).abs() < 0.01,
+                "{range}: {low} {high}"
+            );
+        }
+        // Ein kleiner gestellter Bereich gilt gleich, auch bei langem Release.
+        for (from, to) in [(24.0, 3.0), (24.0, 0.0), (24.0, -12.0), (-24.0, -3.0)] {
+            let mut m = all(from);
+            run(&mut m, &loud);
+            for band in 0..4 {
+                m.set_param(at(band, BEREICH), to);
+            }
+            run(&mut m, &loud[..secs(0.25)]);
+            let (low, high) = changes(&mut m, &loud);
+            assert!(low >= f32::min(to, 0.0) - 1e-3, "{from} auf {to}: {low}");
+            assert!(high <= f32::max(to, 0.0) + 1e-3, "{from} auf {to}: {high}");
         }
     }
 }

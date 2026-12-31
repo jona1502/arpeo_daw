@@ -14,6 +14,7 @@
 //! Die Regler stehen an festen Stellen ([`THRESHOLD`] und folgende), ein Effekt mit mehr Reglern
 //! haengt seine hinter [`CORE_PARAMS`].
 
+use super::BandReading;
 use super::util::{Knobs, Steps, aim, compress_db, db_gain, follow, level_db, linked_peak};
 use crate::biquad::{Biquad, FilterKind};
 use crate::sanitize::{flush_denormal, sanitize};
@@ -44,8 +45,17 @@ pub(super) const CORE_PARAMS: usize = OUTPUT + 1;
 
 /// Der Bereich an seinem unteren Ende deckelt nichts.
 pub(super) const OPEN_RANGE_DB: f32 = -60.0;
-/// Abfallzeit der Detektoren in Sekunden, tiefe Baender brauchen laenger.
-const DETECTOR_SECS: [f32; BANDS] = [0.040, 0.015, 0.008, 0.005];
+/// Die Detektoren der vier Baender, tiefe brauchen laenger: Abfallzeit, halbe Periode des
+/// tiefsten Tons und Release der Vorgabe, je in Sekunden.
+const DETECTORS: [(f32, f32, f32); BANDS] = [
+    (0.040, 1.0 / 80.0, 0.250),
+    (0.015, 1.0 / 240.0, 0.180),
+    (0.008, 1.0 / 600.0, 0.120),
+    (0.005, 1.0 / 4_000.0, 0.080),
+];
+/// Release kuerzer als dieser Teil der Vorgabe: auch bei hoechstem Tempo gilt die Vorgabe nie
+/// als kurz.
+const SHORT_PART: f32 = 0.25;
 /// Mindestabstand zweier Trennfrequenzen als Faktor.
 const MIN_SPACING: f32 = 1.5;
 
@@ -75,6 +85,10 @@ pub(super) fn curve_db(over: f32, ratio: f32, knee: f32, range: f32) -> f32 {
 }
 
 /// Spitzen Detektor mit Kennlinie und Zeiten.
+///
+/// Die Huellkurve faellt mit fester Zeit ab, damit sie zwischen zwei Spitzen eines tiefen Tons
+/// nicht wellt. Das Release folgt ihr und dauert deshalb etwas laenger als eingestellt. Ist es
+/// kurz, faellt die Huellkurve schneller und haelt dafuer die Spitze bis zu einer halben Periode.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Detector {
     /// Spitze seit dem letzten Schritt.
@@ -83,17 +97,26 @@ pub(super) struct Detector {
     level_db: f32,
     change_db: f32,
     decay_s: f32,
+    /// Laengstes Halten der Spitze in Sekunden.
+    hold_s: f32,
+    /// Ab diesem Release wird nicht gehalten.
+    short_s: f32,
+    /// Schritte, die die Spitze noch gehalten wird.
+    held: u32,
 }
 
 impl Detector {
-    /// Die Huellkurve faellt mit `decay_s` ab, bei kuerzerem Release mit diesem.
-    pub(super) fn new(decay_s: f32) -> Self {
+    /// Abfallzeit `decay_s`, `half_period_s` des tiefsten Tons und Release der Vorgabe.
+    pub(super) fn new(decay_s: f32, half_period_s: f32, release_s: f32) -> Self {
         Self {
             peak: 0.0,
             env: 0.0,
             level_db: level_db(0.0),
             change_db: 0.0,
             decay_s,
+            hold_s: half_period_s,
+            short_s: release_s * SHORT_PART,
+            held: 0,
         }
     }
 
@@ -102,11 +125,31 @@ impl Detector {
         self.peak = self.peak.max(level);
     }
 
+    /// Die Huellkurve einen Schritt weiter.
+    fn envelope(&mut self, rate: f32, release_s: f32) {
+        let peak = std::mem::take(&mut self.peak);
+        let short = (release_s / self.short_s).min(1.0);
+        let left = short * short;
+        let fallen = flush_denormal(self.env * (1.0 - coef(self.decay_s * left, rate)));
+        // `as` saettigt, ein langes Release ergibt 0 Schritte.
+        let hold = (self.hold_s * (1.0 - left) * rate).round() as u32;
+        self.held = self.held.min(hold);
+        if hold == 0 {
+            self.env = peak.max(fallen);
+        } else if peak >= self.env * 0.99 {
+            // Das Raster der Samples trifft die Spitzen eines Tons nie genau gleich hoch.
+            self.env = peak.max(self.env);
+            self.held = hold;
+        } else if self.held > 0 {
+            self.held -= 1;
+        } else {
+            self.env = peak.max(fallen);
+        }
+    }
+
     /// Ein Rechenschritt bei `rate` Schritten je Sekunde, liefert die Aenderung in dB.
     pub(super) fn step(&mut self, rate: f32, s: &Settings) -> f32 {
-        let peak = std::mem::take(&mut self.peak);
-        let decay = self.decay_s.min(s.release_s);
-        self.env = peak.max(flush_denormal(self.env * (1.0 - coef(decay, rate))));
+        self.envelope(rate, s.release_s);
         self.level_db = level_db(self.env);
         let over = self.level_db - s.threshold_db;
         let target = curve_db(over, s.ratio, s.knee_db, s.range_db);
@@ -114,11 +157,15 @@ impl Detector {
         let grows = target.abs() > self.change_db.abs();
         let k = coef(if grows { s.attack_s } else { s.release_s }, rate);
         follow(&mut self.change_db, target, k, k);
+        // Ein kleiner gestellter Bereich gilt sofort, nicht erst nach dem Release.
+        if s.range_db > OPEN_RANGE_DB {
+            let (low, high) = (s.range_db.min(0.0), s.range_db.max(0.0));
+            self.change_db = self.change_db.max(low).min(high);
+        }
         self.change_db
     }
 
     /// Gemessener Pegel in dB, Stand des letzten Schritts.
-    #[allow(dead_code)] // Fuer die Anzeige je Band.
     pub(super) fn level_db(&self) -> f32 {
         self.level_db
     }
@@ -211,6 +258,13 @@ struct Band {
     bypass: f32,
 }
 
+impl Band {
+    /// Bewegliche Aenderung, soweit sie im Signal ankommt.
+    fn change_db(&self) -> f32 {
+        self.detector.change_db() * (1.0 - self.bypass)
+    }
+}
+
 /// Weichenbaum und vier Baender samt Mix und Ausgang.
 pub(super) struct FourBands {
     trees: [Tree; 2],
@@ -223,8 +277,8 @@ impl FourBands {
         let freqs = crossovers(knobs);
         Self {
             trees: [Tree::new(sr, freqs), Tree::new(sr, freqs)],
-            bands: DETECTOR_SECS.map(|decay| Band {
-                detector: Detector::new(decay),
+            bands: DETECTORS.map(|(decay, half, release)| Band {
+                detector: Detector::new(decay, half, release),
                 gain: steps.ramp(1.0),
                 bypass: 0.0,
             }),
@@ -284,11 +338,17 @@ impl FourBands {
         (sanitize(out_l * output), sanitize(out_r * output))
     }
 
+    /// Pegel und Aenderung der vier Baender, im Bypass ist die Aenderung 0.
+    pub(super) fn readings(&self) -> [BandReading; BANDS] {
+        self.bands.map(|b| BandReading {
+            change_db: b.change_db(),
+            level_db: b.detector.level_db(),
+        })
+    }
+
     /// Staerkste Absenkung der Baender als positive Zahl in dB, Baender im Bypass zaehlen nicht.
     pub(super) fn reduction_db(&self) -> f32 {
-        let deepest = self.bands.iter().fold(0.0f32, |most, b| {
-            most.min(b.detector.change_db() * (1.0 - b.bypass))
-        });
+        let deepest = self.bands.iter().fold(0.0f32, |m, b| m.min(b.change_db()));
         -deepest
     }
 }
