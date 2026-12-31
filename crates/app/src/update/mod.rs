@@ -10,9 +10,11 @@ pub mod unpack;
 pub mod verify;
 
 #[cfg(test)]
+mod bundle_tests;
+#[cfg(test)]
 mod testkit;
 
-pub use manifest::{Manifest, Version};
+pub use manifest::{FileEntry, Manifest, Version};
 
 // Die Dateien `packaging/keys/*.pub`, eingesammelt von `build.rs`.
 include!(concat!(env!("OUT_DIR"), "/update_keys.rs"));

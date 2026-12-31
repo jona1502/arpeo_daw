@@ -2,8 +2,9 @@
 //!
 //! Drei Stufen: `zstd` entpackt mit Größengrenze zu einer `.tar` Datei, diese Datei wird Kopf
 //! für Kopf geprüft, erst dann packt `tar` aus. Danach wird nachgesehen, was wirklich da liegt.
+//! Maßstab ist jedes Mal die Liste der Dateien im signierten Manifest.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -15,33 +16,8 @@ use rustdaw_plugins::private_fs::{
     create_private_dir, create_private_dir_all, create_private_file,
 };
 
-use super::manifest::{Manifest, root_name};
-use super::verify::{VerifyError, verify_archive};
-
-/// So groß darf das entpackte Archiv höchstens werden.
-pub const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
-
-/// Die Dateien eines Release unter dem obersten Ordner, wie `packaging/bundle.sh` sie anlegt.
-/// Etwas anderes darf nicht im Archiv sein: kommt dort eine Datei dazu, muss sie zuerst ein
-/// Release hier erlauben.
-const FILES: [&str; 10] = [
-    "bin/arpeo",
-    "bin/rustdaw-plugin-scan",
-    "bin/rustdaw-plugin-host",
-    "share/applications/arpeo.desktop",
-    "share/icons/hicolor/scalable/apps/arpeo.svg",
-    "share/icons/hicolor/scalable/mimetypes/application-x-arpeo.svg",
-    "share/mime/packages/arpeo.xml",
-    "share/licenses/arpeo/LICENSE",
-    "share/licenses/arpeo/THIRD-PARTY.txt",
-    "install.sh",
-];
-/// Ohne diese ist es kein Arpeo.
-const REQUIRED: [&str; 3] = [
-    "bin/arpeo",
-    "bin/rustdaw-plugin-scan",
-    "bin/rustdaw-plugin-host",
-];
+use super::manifest::{FileEntry, Manifest, check_files, folders, root_name};
+use super::verify::{VerifyError, digest, verify_archive};
 
 /// Warum das Archiv nicht entpackt wurde.
 #[derive(Debug)]
@@ -58,8 +34,10 @@ pub enum UnpackError {
     TooLarge,
     /// Etwas im Archiv gehört dort nicht hin.
     Unexpected(String),
-    /// Eine nötige Datei fehlt.
+    /// Eine Datei aus der Liste fehlt.
     Missing(String),
+    /// Größe oder Inhalt einer Datei sind nicht die aus der Liste.
+    Mismatch(String),
     /// Lesen oder Schreiben ging nicht.
     Io(io::Error),
 }
@@ -74,6 +52,7 @@ impl fmt::Display for UnpackError {
             Self::TooLarge => f.write_str("Das Update ist entpackt zu groß"),
             Self::Unexpected(what) => write!(f, "Unerwarteter Inhalt im Update: {what}"),
             Self::Missing(what) => write!(f, "Im Update fehlt {what}"),
+            Self::Mismatch(what) => write!(f, "{what} im Update passt nicht zum Manifest"),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -93,26 +72,53 @@ impl From<VerifyError> for UnpackError {
     }
 }
 
+/// Was im Archiv sein muss, jeweils mit dem obersten Ordner davor.
+struct Expected<'a> {
+    folders: HashSet<String>,
+    files: HashMap<String, &'a FileEntry>,
+}
+
+impl<'a> Expected<'a> {
+    fn new(manifest: &'a Manifest) -> Self {
+        let root = root_name(&manifest.version);
+        let mut all: HashSet<String> = folders(&manifest.files)
+            .into_iter()
+            .map(|folder| format!("{root}/{folder}"))
+            .collect();
+        all.insert(root.clone());
+        Self {
+            folders: all,
+            files: manifest
+                .files
+                .iter()
+                .map(|f| (format!("{root}/{}", f.path), f))
+                .collect(),
+        }
+    }
+
+    /// So groß kann die `.tar` Datei dazu höchstens sein: je Eintrag ein Kopf und ein
+    /// angefangener Block, am Ende das Auffüllen auf volle Sätze von 10 KiB.
+    fn tar_limit(&self) -> u64 {
+        let entries = (self.files.len() + self.folders.len()) as u64;
+        let data: u64 = self.files.values().map(|f| f.size).sum();
+        data + entries * 2 * BLOCK + 2 * 10240
+    }
+}
+
 /// Entpackt `archive` in den leeren Ordner `into`, angelegt mit 0700, und gibt den Ordner des
 /// Release darin zurück. Bei einem Fehler verschwindet `into` wieder.
 pub fn unpack(archive: &Path, into: &Path, manifest: &Manifest) -> Result<PathBuf, UnpackError> {
-    unpack_limited(archive, into, manifest, MAX_UNPACKED)
-}
-
-fn unpack_limited(
-    archive: &Path,
-    into: &Path,
-    manifest: &Manifest,
-    limit: u64,
-) -> Result<PathBuf, UnpackError> {
+    // Beim Lesen des Manifests schon geprüft, hier noch einmal: die Felder sind offen.
+    check_files(&manifest.files).map_err(UnpackError::Unexpected)?;
     verify_archive(archive, manifest)?;
     prepare(into)?;
-    let result = extract(archive, into, &root_name(&manifest.version), limit);
+    let root = into.join(root_name(&manifest.version));
+    let result = extract(archive, into, &Expected::new(manifest));
     if result.is_err() {
         // Er war vorher leer, alles darin stammt von hier.
         let _ = fs::remove_dir_all(into);
     }
-    result
+    result.map(|()| root)
 }
 
 /// Legt `into` an oder nimmt einen leeren Ordner.
@@ -135,10 +141,10 @@ fn prepare(into: &Path) -> Result<(), UnpackError> {
     Ok(())
 }
 
-fn extract(archive: &Path, into: &Path, root: &str, limit: u64) -> Result<PathBuf, UnpackError> {
+fn extract(archive: &Path, into: &Path, expected: &Expected) -> Result<(), UnpackError> {
     let tar = into.join(".arpeo.tar");
-    decompress(archive, &tar, limit)?;
-    check_tar(&tar, root)?;
+    decompress(archive, &tar, expected.tar_limit())?;
+    check_tar(&tar, expected)?;
     let mut command = Command::new("tar");
     command
         .args(["--extract", "--no-same-owner", "--no-same-permissions"])
@@ -157,8 +163,7 @@ fn extract(archive: &Path, into: &Path, root: &str, limit: u64) -> Result<PathBu
         return Err(UnpackError::Tool(said(&done.stderr)));
     }
     fs::remove_file(&tar)?;
-    check_tree(into, root, limit)?;
-    Ok(into.join(root))
+    check_tree(into, expected)
 }
 
 fn missing(e: io::Error, program: &'static str) -> UnpackError {
@@ -280,23 +285,10 @@ fn header(block: &[u8; 512]) -> Result<Header, UnpackError> {
     })
 }
 
-/// Die Ordner, die zu den Dateien führen, samt dem obersten.
-fn folders(root: &str) -> HashSet<String> {
-    let mut all = HashSet::from([root.to_owned()]);
-    for file in FILES {
-        for (end, _) in file.match_indices('/') {
-            all.insert(format!("{root}/{}", &file[..end]));
-        }
-    }
-    all
-}
-
 /// Prüft jeden Eintrag, bevor `tar` etwas davon anlegt.
-fn check_tar(path: &Path, root: &str) -> Result<(), UnpackError> {
+fn check_tar(path: &Path, expected: &Expected) -> Result<(), UnpackError> {
     let mut tar = File::open(path)?;
     let length = tar.metadata()?.len();
-    let folders = folders(root);
-    let files: HashSet<String> = FILES.iter().map(|f| format!("{root}/{f}")).collect();
     let mut seen = HashSet::new();
     let mut block = [0; 512];
     let mut at = 0;
@@ -306,7 +298,8 @@ fn check_tar(path: &Path, root: &str) -> Result<(), UnpackError> {
         at += BLOCK;
         if block.iter().all(|&b| b == 0) {
             // Ende: danach darf nichts mehr kommen, das `tar` doch noch läse.
-            return zeros(&mut tar);
+            zeros(&mut tar)?;
+            return all_there(expected, &seen);
         }
         let entry = header(&block)?;
         // Nur ein Ordner endet auf `/`. Absolute Pfade, `.` und `..` stehen in keiner Liste.
@@ -314,13 +307,18 @@ fn check_tar(path: &Path, root: &str) -> Result<(), UnpackError> {
             Some(name) if entry.directory => name,
             _ => entry.name.as_str(),
         };
-        let expected = if entry.directory {
-            folders.contains(name) && entry.size == 0
+        let listed = if entry.directory {
+            (expected.folders.contains(name) && entry.size == 0).then_some(None)
         } else {
-            files.contains(name)
+            expected.files.get(name).map(Some)
         };
-        if !expected || !seen.insert(name.to_owned()) {
+        let Some(listed) = listed.filter(|_| seen.insert(name.to_owned())) else {
             return Err(UnpackError::Unexpected(entry.name));
+        };
+        if let Some(file) = listed
+            && file.size != entry.size
+        {
+            return Err(UnpackError::Mismatch(file.path.clone()));
         }
         at = entry
             .size
@@ -345,12 +343,25 @@ fn zeros(tar: &mut File) -> Result<(), UnpackError> {
     }
 }
 
-/// Sieht nach dem Auspacken nach, was da liegt, und setzt feste Rechte.
-fn check_tree(into: &Path, root: &str, limit: u64) -> Result<(), UnpackError> {
-    let folders = folders(root);
-    let files: HashSet<String> = FILES.iter().map(|f| format!("{root}/{f}")).collect();
+/// Ob jede Datei der Liste im Archiv vorkam.
+fn all_there(expected: &Expected, seen: &HashSet<String>) -> Result<(), UnpackError> {
+    let missing = expected
+        .files
+        .iter()
+        .filter(|(name, _)| !seen.contains(*name))
+        .map(|(_, file)| &file.path)
+        .min();
+    match missing {
+        Some(path) => Err(UnpackError::Missing(path.clone())),
+        None => Ok(()),
+    }
+}
+
+/// Sieht nach dem Auspacken nach, was da liegt, vergleicht jede Datei mit der Liste und setzt
+/// die Rechte.
+fn check_tree(into: &Path, expected: &Expected) -> Result<(), UnpackError> {
     let mut todo = vec![into.to_path_buf()];
-    let mut total: u64 = 0;
+    let mut files = 0;
     while let Some(dir) = todo.pop() {
         for entry in fs::read_dir(&dir)? {
             let path = entry?.path();
@@ -361,29 +372,26 @@ fn check_tree(into: &Path, root: &str, limit: u64) -> Result<(), UnpackError> {
                 .unwrap_or_default()
                 .to_owned();
             let found = fs::symlink_metadata(&path)?;
-            let mode = if found.is_dir() && folders.contains(&name) {
+            let mode = if found.is_dir() && expected.folders.contains(&name) {
                 todo.push(path.clone());
                 0o755
-            } else if found.is_file() && found.nlink() == 1 && files.contains(&name) {
-                total = total.saturating_add(found.len());
-                if name.ends_with(".sh") || path.parent().is_some_and(|p| p.ends_with("bin")) {
-                    0o755
-                } else {
-                    0o644
+            } else if let Some(file) = expected.files.get(&name)
+                && found.is_file()
+                && found.nlink() == 1
+            {
+                if digest(File::open(&path)?)? != (file.size, file.sha256) {
+                    return Err(UnpackError::Mismatch(file.path.clone()));
                 }
+                files += 1;
+                if file.executable { 0o755 } else { 0o644 }
             } else {
                 return Err(UnpackError::Unexpected(name));
             };
             fs::set_permissions(&path, Permissions::from_mode(mode))?;
         }
     }
-    if total > limit {
-        return Err(UnpackError::TooLarge);
-    }
-    for file in REQUIRED {
-        if !into.join(root).join(file).is_file() {
-            return Err(UnpackError::Missing(file.to_owned()));
-        }
+    if files != expected.files.len() {
+        return Err(UnpackError::Missing("eine Datei".to_owned()));
     }
     Ok(())
 }

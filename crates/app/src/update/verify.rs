@@ -11,7 +11,7 @@ use std::path::Path;
 use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
 
-use super::manifest::{MAX_MANIFEST, Manifest, Version};
+use super::manifest::{MAX_MANIFEST, Manifest, UPDATER, Version};
 
 /// Größte Signaturdatei, die gelesen wird.
 pub const MAX_SIGNATURE: u64 = 16 * 1024;
@@ -27,6 +27,11 @@ pub enum VerifyError {
     BadSignature,
     /// Das signierte Manifest ist nicht lesbar oder widerspricht sich.
     Manifest(String),
+    /// Das Release verlangt einen neueren Updater.
+    ManualInstall {
+        /// Angebotene Version.
+        version: Version,
+    },
     /// Die angebotene Version ist nicht neuer als die laufende.
     NotNewer {
         /// Angebotene Version.
@@ -51,6 +56,11 @@ impl fmt::Display for VerifyError {
                 f.write_str("Die Signatur des Updates ist falsch. Es wird nicht installiert.")
             }
             Self::Manifest(why) => write!(f, "Das Manifest des Updates ist ungültig: {why}"),
+            Self::ManualInstall { version } => write!(
+                f,
+                "Version {version} lässt sich nicht automatisch installieren. Bitte einmal von \
+                 Hand installieren."
+            ),
             Self::NotNewer { found, current } => {
                 write!(f, "Version {found} ist nicht neuer als {current}")
             }
@@ -97,14 +107,16 @@ pub fn verify_manifest(
     if !signed(bytes, sig, keys) {
         return Err(VerifyError::BadSignature);
     }
-    let manifest = Manifest::parse(bytes).map_err(VerifyError::Manifest)?;
-    if manifest.version <= current {
-        return Err(VerifyError::NotNewer {
-            found: manifest.version,
-            current,
-        });
+    // Zuerst nur Version und Stand: ein späteres Format soll um die Installation von Hand
+    // bitten und nicht als kaputt gelten.
+    let (found, needed) = Manifest::head(bytes).map_err(VerifyError::Manifest)?;
+    if found <= current {
+        return Err(VerifyError::NotNewer { found, current });
     }
-    Ok(manifest)
+    if needed > UPDATER {
+        return Err(VerifyError::ManualInstall { version: found });
+    }
+    Manifest::parse(bytes).map_err(VerifyError::Manifest)
 }
 
 /// Prüft Größe und SHA-256 der Datei `path` gegen das Manifest.
@@ -118,7 +130,18 @@ pub fn verify_archive(path: &Path, manifest: &Manifest) -> Result<(), VerifyErro
         return Err(VerifyError::SizeMismatch);
     }
     // Höchstens ein Byte mehr, falls die Datei beim Lesen wächst.
-    let mut reader = file.take(manifest.size.saturating_add(1));
+    let (total, hash) = digest(file.take(manifest.size.saturating_add(1)))?;
+    if total != manifest.size {
+        return Err(VerifyError::SizeMismatch);
+    }
+    if hash != manifest.sha256 {
+        return Err(VerifyError::HashMismatch);
+    }
+    Ok(())
+}
+
+/// Länge und SHA-256 von allem, was `reader` liefert.
+pub(super) fn digest(mut reader: impl Read) -> io::Result<(u64, [u8; 32])> {
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];
     let mut total = 0;
@@ -127,18 +150,12 @@ pub fn verify_archive(path: &Path, manifest: &Manifest) -> Result<(), VerifyErro
             Ok(0) => break,
             Ok(n) => n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         };
         total += n as u64;
         hash.update(&buffer[..n]);
     }
-    if total != manifest.size {
-        return Err(VerifyError::SizeMismatch);
-    }
-    if hash.finalize().as_slice() != manifest.sha256 {
-        return Err(VerifyError::HashMismatch);
-    }
-    Ok(())
+    Ok((total, hash.finalize().into()))
 }
 
 #[cfg(test)]

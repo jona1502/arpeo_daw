@@ -5,8 +5,9 @@ fn v(text: &str) -> Version {
 }
 
 fn json(version: &str, file: &str, size: u64, sha: &str) -> Vec<u8> {
+    let files = crate::update::testkit::core_json();
     format!(
-        r#"{{"version":"{version}","file":"{file}","size":{size},"sha256":"{sha}","project_format":4,"notes":"- neu"}}"#
+        r#"{{"version":"{version}","file":"{file}","size":{size},"sha256":"{sha}","project_format":4,"notes":"- neu","files":{files}}}"#
     )
     .into_bytes()
 }
@@ -87,6 +88,21 @@ fn a_manifest_is_read() {
     assert_eq!(manifest.sha256[..3], [0x00, 0x11, 0x22]);
     assert_eq!(manifest.project_format, 4);
     assert_eq!(manifest.notes, "- neu");
+    assert_eq!(manifest.files, crate::update::testkit::core_files());
+}
+
+#[test]
+fn the_list_of_files_is_checked_when_reading() {
+    let text = String::from_utf8(json("1.2.3", FILE, 17, SHA)).unwrap();
+    for (from, to) in [
+        ("bin/arpeo\"", "lib/arpeo\""),
+        ("\"executable\":true", "\"executable\":1"),
+        ("\"files\"", "\"dateien\""),
+    ] {
+        let changed = text.replacen(from, to, 1);
+        assert_ne!(changed, text, "{from}");
+        assert!(Manifest::parse(changed.as_bytes()).is_err(), "{from}");
+    }
 }
 
 #[test]
@@ -94,7 +110,10 @@ fn unknown_fields_of_later_releases_are_allowed() {
     let mut bytes = json("1.2.3", FILE, 17, SHA);
     bytes.pop();
     bytes.extend_from_slice(br#","later":true}"#);
-    assert!(Manifest::parse(&bytes).is_ok());
+    let text = String::from_utf8(bytes).unwrap();
+    // Auch in einem Eintrag der Liste.
+    let text = text.replacen("{\"executable\"", "{\"later\":1,\"executable\"", 1);
+    assert!(Manifest::parse(text.as_bytes()).is_ok(), "{text}");
 }
 
 #[test]
@@ -119,49 +138,4 @@ fn a_manifest_whose_parts_do_not_fit_is_refused() {
             String::from_utf8_lossy(&bytes)
         );
     }
-}
-
-/// Was `packaging/manifest.py` schreibt, liest dieser Parser.
-#[test]
-fn the_manifest_of_bundle_sh_is_understood() {
-    let dir = crate::update::testkit::TempDir::new("bundle");
-    let archive = dir.path().join("arpeo-9.9.9-x86_64-linux.tar.zst");
-    std::fs::write(&archive, b"archiv").unwrap();
-    let script =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/manifest.py");
-    let run = |args: &[&std::ffi::OsStr]| {
-        std::process::Command::new("python3")
-            .arg("-I")
-            .arg(&script)
-            .args(args)
-            .status()
-    };
-    let write = run(&["write".as_ref(), archive.as_os_str(), "9.9.9".as_ref()]);
-    let Ok(write) = write else {
-        eprintln!("ohne python3 nicht geprüft");
-        return;
-    };
-    assert!(write.success());
-
-    let path = dir.path().join("arpeo-9.9.9-x86_64-linux.manifest.json");
-    let manifest = Manifest::parse(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(manifest.version, v("9.9.9"));
-    assert_eq!(manifest.size, 6);
-    assert_eq!(manifest.project_format, crate::project_file::VERSION);
-    let expected: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(b"archiv").into();
-    assert_eq!(manifest.sha256, expected);
-
-    let check = |version: &str| {
-        let args = [
-            "check".as_ref(),
-            path.as_os_str(),
-            archive.as_os_str(),
-            version.as_ref(),
-        ];
-        run(&args).unwrap().success()
-    };
-    assert!(check("9.9.9"));
-    assert!(!check("9.9.8"));
-    std::fs::write(&archive, b"Archiv").unwrap();
-    assert!(!check("9.9.9"));
 }

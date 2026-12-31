@@ -80,7 +80,10 @@ fn write(archive: &Path) -> Option<Output> {
 fn what_bundle_sh_builds_is_read_and_unpacked() {
     let script = std::fs::read_to_string(packaging("bundle.sh")).unwrap();
     let line = script.lines().find(|l| l.starts_with("tar ")).unwrap();
-    assert!(line.starts_with(&format!("tar {} ", TAR.join(" "))), "{line}");
+    assert!(
+        line.starts_with(&format!("tar {} ", TAR.join(" "))),
+        "{line}"
+    );
 
     let dir = TempDir::new("bundle");
     for name in FILES {

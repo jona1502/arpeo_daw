@@ -7,6 +7,42 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::manifest::{CORE, FileEntry};
+
+/// Die Liste eines kleinsten Release, jede Datei enthält ihren Pfad.
+pub fn core_files() -> Vec<FileEntry> {
+    CORE.map(|path| FileEntry {
+        path: path.to_owned(),
+        size: path.len() as u64,
+        sha256: Sha256::digest(path).into(),
+        executable: true,
+    })
+    .to_vec()
+}
+
+/// Bytes als Hexzahl.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Dieselbe Liste, wie sie im Manifest steht.
+pub fn core_json() -> Value {
+    core_files()
+        .iter()
+        .map(|f| {
+            json!({
+                "path": f.path,
+                "size": f.size,
+                "sha256": hex(&f.sha256),
+                "executable": f.executable,
+            })
+        })
+        .collect()
+}
+
 /// Ein leerer Ordner, der beim Aufräumen verschwindet.
 pub struct TempDir(PathBuf);
 

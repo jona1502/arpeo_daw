@@ -5,7 +5,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::update::testkit::{TempDir, TestKey};
+use crate::update::testkit::{TempDir, TestKey, core_json, hex};
 
 /// Attrappe: antwortet aus dem Speicher und merkt sich, wonach gefragt wurde.
 #[derive(Default)]
@@ -61,10 +61,7 @@ fn entry(version: &str) -> Value {
 }
 
 fn manifest_json(version: &str, archive: &[u8]) -> Vec<u8> {
-    let sha: String = Sha256::digest(archive)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let sha = hex(&Sha256::digest(archive));
     json!({
         "version": version,
         "file": archive_name(&v(version)),
@@ -72,6 +69,7 @@ fn manifest_json(version: &str, archive: &[u8]) -> Vec<u8> {
         "sha256": sha,
         "project_format": 4,
         "notes": "- neu",
+        "files": core_json(),
     })
     .to_string()
     .into_bytes()

@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::update::testkit::{TempDir, TestKey};
+use crate::update::testkit::{TempDir, TestKey, core_files, core_json};
 
 fn v(text: &str) -> Version {
     text.parse().expect(text)
@@ -9,8 +9,9 @@ fn v(text: &str) -> Version {
 
 fn manifest_json(version: &str, file_version: &str) -> Vec<u8> {
     format!(
-        r#"{{"version":"{version}","file":"arpeo-{file_version}-x86_64-linux.tar.zst","size":4,"sha256":"{}","project_format":4,"notes":""}}"#,
-        "0".repeat(64)
+        r#"{{"version":"{version}","file":"arpeo-{file_version}-x86_64-linux.tar.zst","size":4,"sha256":"{}","project_format":4,"notes":"","files":{}}}"#,
+        "0".repeat(64),
+        core_json()
     )
     .into_bytes()
 }
@@ -115,6 +116,37 @@ fn a_signed_manifest_with_another_file_name_is_refused() {
 }
 
 #[test]
+fn a_release_for_a_newer_updater_asks_for_a_manual_install() {
+    let key = TestKey::new(1);
+    // Die übrigen Felder darf ein späteres Format ganz anders haben.
+    for rest in ["", r#","files":"anders""#] {
+        let needed = UPDATER + 1;
+        let bytes = format!(r#"{{"version":"0.2.0","min_updater":{needed}{rest}}}"#).into_bytes();
+        let result = check(&bytes, &key.sign(&bytes), &[&key.public], "0.1.0");
+        assert!(
+            matches!(&result, Err(VerifyError::ManualInstall { version }) if *version == v("0.2.0")),
+            "{result:?}"
+        );
+        // Nicht neuer geht vor.
+        let result = check(&bytes, &key.sign(&bytes), &[&key.public], "0.2.0");
+        assert!(matches!(result, Err(VerifyError::NotNewer { .. })));
+    }
+    // Ohne gültige Signatur gilt auch das nicht.
+    let bytes = br#"{"version":"0.2.0","min_updater":99}"#;
+    let result = check(bytes, "nichts", &[&key.public], "0.1.0");
+    assert!(matches!(result, Err(VerifyError::BadSignature)));
+}
+
+#[test]
+fn the_updater_of_today_is_enough() {
+    let key = TestKey::new(1);
+    let mut bytes = manifest_json("0.2.0", "0.2.0");
+    bytes.pop();
+    bytes.extend_from_slice(format!(r#","min_updater":{UPDATER}}}"#).as_bytes());
+    check(&bytes, &key.sign(&bytes), &[&key.public], "0.1.0").unwrap();
+}
+
+#[test]
 fn too_large_manifests_are_not_even_checked() {
     let key = TestKey::new(1);
     let bytes = vec![b' '; MAX_MANIFEST as usize + 1];
@@ -141,6 +173,7 @@ fn archive_manifest(content: &[u8]) -> Manifest {
         sha256: Sha256::digest(content).into(),
         project_format: 4,
         notes: String::new(),
+        files: core_files(),
     }
 }
 

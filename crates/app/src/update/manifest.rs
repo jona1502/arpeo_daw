@@ -9,10 +9,17 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
+mod files;
+
+pub use files::{CORE, FileEntry, MAX_FILES, MAX_UNPACKED};
+pub(crate) use files::{check_files, folders};
+
 /// Größtes Manifest, das gelesen wird.
-pub const MAX_MANIFEST: u64 = 64 * 1024;
+pub const MAX_MANIFEST: u64 = 256 * 1024;
 /// Größtes Archiv, das geladen wird.
 pub const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;
+/// Stand dieses Updaters. Verlangt ein Manifest mit `min_updater` mehr, geht es nur von Hand.
+pub const UPDATER: u32 = 1;
 
 /// Eine Version der Form `1.2.3` oder `1.2.3-rc.1`.
 ///
@@ -162,6 +169,8 @@ pub struct Manifest {
     pub project_format: u32,
     /// Neuerungen als Markdown.
     pub notes: String,
+    /// Die Dateien im Archiv, genau diese.
+    pub files: Vec<FileEntry>,
 }
 
 /// Die Felder, wie sie in der Datei stehen. Unbekannte Felder späterer Versionen sind erlaubt.
@@ -173,6 +182,24 @@ struct Raw {
     sha256: String,
     project_format: u32,
     notes: String,
+    files: Vec<RawFile>,
+}
+
+#[derive(Deserialize)]
+struct RawFile {
+    path: String,
+    size: u64,
+    sha256: String,
+    executable: bool,
+}
+
+/// Was auch ein späteres Manifest so sagen muss, dessen übrige Felder dieses Programm nicht mehr
+/// versteht.
+#[derive(Deserialize)]
+struct Head {
+    version: String,
+    #[serde(default)]
+    min_updater: u32,
 }
 
 fn digest(text: &str) -> Option<[u8; 32]> {
@@ -188,6 +215,13 @@ fn digest(text: &str) -> Option<[u8; 32]> {
 }
 
 impl Manifest {
+    /// Nur die Version und der verlangte Stand des Updaters.
+    pub(crate) fn head(bytes: &[u8]) -> Result<(Version, u32), String> {
+        let head: Head = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let version = head.version.parse().map_err(|_| "Version".to_owned())?;
+        Ok((version, head.min_updater))
+    }
+
     /// Liest die Felder und prüft, dass sie zueinander passen. Die Signatur prüft der Aufrufer
     /// vorher, siehe [`super::verify::verify_manifest`].
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
@@ -199,7 +233,21 @@ impl Manifest {
         if raw.size == 0 || raw.size > MAX_ARCHIVE {
             return Err("unmögliche Größe".to_owned());
         }
+        let files = raw
+            .files
+            .into_iter()
+            .map(|f| {
+                Ok(FileEntry {
+                    sha256: digest(&f.sha256).ok_or_else(|| "Prüfsumme".to_owned())?,
+                    path: f.path,
+                    size: f.size,
+                    executable: f.executable,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        check_files(&files)?;
         Ok(Self {
+            files,
             file: raw.file,
             size: raw.size,
             sha256: digest(&raw.sha256).ok_or_else(|| "Prüfsumme".to_owned())?,
