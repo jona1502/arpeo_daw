@@ -1,6 +1,6 @@
 //! Kompressor mit vier Baendern.
 //!
-//! Weichen, Detektoren und Summe stehen im Kern [`super::band_dynamics`], den die Kompressoren
+//! Weichen, Detektoren und Summe stehen im Kern `band_dynamics`, den die Kompressoren
 //! mit mehreren Baendern teilen. Jedes Band hat Schwelle, Bereich, Gain, Attack, Release, Ratio
 //! und Knie, dazu Solo und Bypass. Der Bereich deckelt die Aenderung: negativ senkt laute
 //! Stellen, positiv hebt sie an, ganz unten ist er offen. Die Ratio eines Bandes gilt mal der
