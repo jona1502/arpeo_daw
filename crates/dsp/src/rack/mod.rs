@@ -396,6 +396,7 @@ kinds! {
     VocalComp = "V Comp" in vocal_comp,
     Rider = "Rider" in rider,
     Multiband = "Multi 4" in multiband,
+    Multi6 = "Multi 6" in multi6,
     LevelLift = "MV Lift" in level_lift,
     Maximizer = "Maxi" in maximizer,
     TransientShaper = "Trans" in transient_shaper,

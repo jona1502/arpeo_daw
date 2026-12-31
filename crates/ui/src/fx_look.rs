@@ -556,6 +556,28 @@ const LOOKS: &[(&str, Look)] = &[
         },
     ),
     (
+        "Multi 6",
+        Look {
+            width: Some(Width::Large),
+            // Ersatz, bis das Bandfenster auch Multi 6 zeigt: nur in einer Karte passen die 71
+            // Regler auf kleine Bildschirme.
+            groups: &[(
+                "Regler",
+                &[
+                    "Trenn 1", "Trenn 2", "Trenn 3", "1", "2", "3", "4", "5", "6", "Ratio",
+                    "Tempo", "Mix", "Output",
+                ],
+            )],
+            simple: simple(&[
+                ("1 Schwelle", "Band 1"),
+                ("2 Schwelle", "Band 2"),
+                ("3 Schwelle", "Band 3"),
+                ("4 Schwelle", "Band 4"),
+            ]),
+            ..PLAIN
+        },
+    ),
+    (
         "Lin EQ",
         Look {
             width: Some(Width::Medium),

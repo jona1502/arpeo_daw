@@ -1,3 +1,331 @@
+//! Kompressor mit sechs Baendern: die vier von Multi 4 und zwei freie davor.
+//!
+//! Die freien Baender liegen hintereinander vor den Weichen. Ein Bandpass nimmt heraus, worauf
+//! das Band hoert, und gibt es mit der Verstaerkung des Bandes zurueck: `x + bp * (g - 1)`. In
+//! Ruhe ist `g` genau 1 und das Signal bleibt unberuehrt, Multi 6 klingt dann Bit fuer Bit wie
+//! Multi 4. Ratio, Tempo, Mix und Output gelten fuer alle sechs. Solo eines freien Bandes hoert
+//! seinen Bandpass. Die Schalter "Extern" sind fuer den Sidechain, ohne Quelle hoert jedes Band
+//! intern. Die Latenz ist 0.
+
+use super::band_dynamics::{
+    BANDS, CORE_PARAMS, Detector, FourBands, MIX, RATIO, SPEED, Settings, band_gain,
+};
+use super::multiband::{self, attack, gain, knee, range, ratio, release, threshold};
+use super::util::{Knobs, Steps, aim, linked_peak, valid_rate};
+use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
+use crate::biquad::{Biquad, FilterKind};
+use crate::effect::Effect;
+use crate::smooth::Ramp;
+
+/// Zahl der freien Baender.
+const FREE: usize = 2;
+/// Regler je freies Band, in der Reihenfolge von [`FREQ`] bis [`BYPASS`].
+const PER_FREE: usize = 11;
+const FREQ: usize = 0;
+const Q: usize = 1;
+const THRESHOLD: usize = 2;
+const RANGE: usize = 3;
+const GAIN: usize = 4;
+const ATTACK: usize = 5;
+const RELEASE: usize = 6;
+const BAND_RATIO: usize = 7;
+const KNEE: usize = 8;
+const SOLO: usize = 9;
+const BYPASS: usize = 10;
+/// Die freien Baender folgen auf die Regler von Multi 4.
+const FREE_AT: usize = CORE_PARAMS;
+/// Danach je Band der Schalter fuer den Sidechain.
+const COUNT: usize = FREE_AT + FREE * PER_FREE + BANDS + FREE;
+/// Release der Vorgabe in Millisekunden.
+const RELEASE_MS: f32 = 120.0;
+
+const fn free_band(names: [&'static str; PER_FREE], hz: f32, q: f32) -> [Param; PER_FREE] {
+    let [
+        freq_name,
+        q_name,
+        threshold_name,
+        range_name,
+        gain_name,
+        rest @ ..,
+    ] = names;
+    let [
+        attack_name,
+        release_name,
+        ratio_name,
+        knee_name,
+        solo,
+        bypass,
+    ] = rest;
+    // Der Bereich ruht bei 0, die freien Baender tun also erst etwas, wenn man sie stellt.
+    let resting = Param {
+        default: 0.0,
+        ..range(range_name)
+    };
+    [
+        Param::log(freq_name, (20.0, 20_000.0), hz, Unit::Hz),
+        Param::log(q_name, (0.3, 10.0), q, Unit::None),
+        threshold(threshold_name, -24.0),
+        resting,
+        gain(gain_name, 0.0),
+        attack(attack_name, 8.0),
+        release(release_name, RELEASE_MS),
+        ratio(ratio_name),
+        knee(knee_name),
+        Param::toggle(solo, false),
+        Param::toggle(bypass, false),
+    ]
+}
+
+const fn table() -> [Param; COUNT] {
+    let five = free_band(
+        [
+            "5 Freq",
+            "5 Q",
+            "5 Schwelle",
+            "5 Bereich",
+            "5 Gain",
+            "5 Attack",
+            "5 Release",
+            "5 Ratio",
+            "5 Knie",
+            "5 Solo",
+            "5 Bypass",
+        ],
+        250.0,
+        1.0,
+    );
+    let six = free_band(
+        [
+            "6 Freq",
+            "6 Q",
+            "6 Schwelle",
+            "6 Bereich",
+            "6 Gain",
+            "6 Attack",
+            "6 Release",
+            "6 Ratio",
+            "6 Knie",
+            "6 Solo",
+            "6 Bypass",
+        ],
+        4_000.0,
+        1.4,
+    );
+    let external = [
+        Param::toggle("1 Extern", false),
+        Param::toggle("2 Extern", false),
+        Param::toggle("3 Extern", false),
+        Param::toggle("4 Extern", false),
+        Param::toggle("5 Extern", false),
+        Param::toggle("6 Extern", false),
+    ];
+    let parts: [&[Param]; 4] = [&multiband::PARAMS, &five, &six, &external];
+    let mut out = [Param::toggle("", false); COUNT];
+    let (mut at, mut part) = (0, 0);
+    while part < parts.len() {
+        let mut i = 0;
+        while i < parts[part].len() {
+            out[at] = parts[part][i];
+            (at, i) = (at + 1, i + 1);
+        }
+        part += 1;
+    }
+    out
+}
+
+/// Regler von [`Multi6`], die ersten wie bei [`multiband::Multiband`].
+pub const PARAMS: [Param; COUNT] = table();
+
+/// Halbe Periode und Abfallzeit des Detektors eines freien Bandes bei `hz`.
+fn detector_times(hz: f32) -> (f32, f32) {
+    ((5.0 / hz).clamp(0.005, 0.040), 0.5 / hz)
+}
+
+/// Ein freies Band.
+struct Free {
+    /// Bandpass je Kanal.
+    filters: [Biquad; 2],
+    detector: Detector,
+    gain: Ramp,
+    /// Anteil am Ausgang beim Solo.
+    solo: Ramp,
+    bypass: f32,
+}
+
+impl Free {
+    fn new(sr: f32, steps: Steps, hz: f32, q: f32) -> Self {
+        let filter = || Biquad::new(sr, FilterKind::BandPass, hz, q, 0.0);
+        let (decay, half) = detector_times(hz);
+        Self {
+            filters: [filter(), filter()],
+            detector: Detector::new(decay, half, RELEASE_MS / 1_000.0),
+            gain: steps.ramp(1.0),
+            solo: steps.ramp(0.0),
+            bypass: 0.0,
+        }
+    }
+
+    fn tune(&mut self, hz: f32, q: f32, jump: bool) {
+        for filter in &mut self.filters {
+            filter.set_params(hz, q, 0.0);
+            if jump {
+                filter.snap();
+            }
+        }
+        let (decay, half) = detector_times(hz);
+        self.detector.retune(decay, half);
+    }
+
+    /// Ein Sample: veraendert `x` und liefert, was beim Solo vom Band zu hoeren ist.
+    fn run(&mut self, x: &mut [f32; 2]) -> [f32; 2] {
+        let [left, right] = &mut self.filters;
+        let band = [left.process_sample(x[0]), right.process_sample(x[1])];
+        self.detector.feed(linked_peak(band[0], band[1]));
+        let (gain, solo) = (self.gain.tick(), self.solo.tick());
+        // In Ruhe bleibt das Signal unberuehrt.
+        if gain != 1.0 {
+            x[0] += band[0] * (gain - 1.0);
+            x[1] += band[1] * (gain - 1.0);
+        }
+        band.map(|v| v * gain * solo)
+    }
+
+    /// Bewegliche Aenderung, soweit sie im Signal ankommt.
+    fn change_db(&self) -> f32 {
+        self.detector.change_db() * (1.0 - self.bypass)
+    }
+}
+
+/// Kompressor mit sechs Baendern.
+pub struct Multi6 {
+    sr: f32,
+    steps: Steps,
+    knobs: Knobs<COUNT>,
+    core: FourBands,
+    free: [Free; FREE],
+}
+
+impl Multi6 {
+    #[must_use]
+    pub fn new(sample_rate: f32) -> Self {
+        let sr = valid_rate(sample_rate).unwrap_or(48_000.0);
+        let steps = Steps::new(sr);
+        let knobs = Knobs::new(&PARAMS, steps.rate(sr));
+        let core = FourBands::new(sr, steps, &knobs);
+        let free = std::array::from_fn(|band| {
+            let at = FREE_AT + PER_FREE * band;
+            Free::new(sr, steps, knobs.get(at + FREQ), knobs.get(at + Q))
+        });
+        Self {
+            sr,
+            steps,
+            knobs,
+            core,
+            free,
+        }
+    }
+
+    fn restart(&mut self, sr: f32) {
+        let mut next = Self::new(sr);
+        next.knobs.restart(&self.knobs);
+        *self = next;
+    }
+
+    /// Ein Rechenschritt: Regler, Detektoren und Verstaerkungen.
+    fn step(&mut self) {
+        let turned = self.knobs.advance();
+        let (moved, jump) = turned;
+        let rate = self.steps.rate(self.sr);
+        let knobs = &self.knobs;
+        let of = |band: usize, knob: usize| knobs.get(FREE_AT + PER_FREE * band + knob);
+        let solo = (0..FREE).fold(0.0f32, |most, i| most.max(of(i, SOLO)));
+        self.core.step(knobs, rate, turned, solo);
+        let (common, speed) = (knobs.get(RATIO), knobs.get(SPEED).max(0.1));
+        let mix = knobs.get(MIX);
+        for (i, band) in self.free.iter_mut().enumerate() {
+            if moved {
+                band.tune(of(i, FREQ), of(i, Q), jump);
+            }
+            let settings = Settings {
+                threshold_db: of(i, THRESHOLD),
+                range_db: of(i, RANGE),
+                ratio: of(i, BAND_RATIO),
+                knee_db: of(i, KNEE),
+                attack_s: of(i, ATTACK) / 1_000.0,
+                release_s: of(i, RELEASE) / 1_000.0,
+            };
+            let change = band
+                .detector
+                .step(rate, &settings.with_common(common, speed));
+            band.bypass = of(i, BYPASS);
+            let gain = band_gain(change, of(i, GAIN), band.bypass, mix);
+            aim(&mut band.gain, gain, jump);
+            aim(&mut band.solo, of(i, SOLO), jump);
+        }
+    }
+}
+
+impl Effect for Multi6 {
+    fn reset(&mut self) {
+        self.restart(self.sr);
+    }
+
+    fn set_sample_rate(&mut self, sr: f32) {
+        if let Some(sr) = valid_rate(sr) {
+            self.restart(sr);
+        }
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right) {
+            if self.steps.tick() {
+                self.step();
+            }
+            let mut x = [*l, *r];
+            let mut aside = [0.0f32; 2];
+            for band in &mut self.free {
+                let heard = band.run(&mut x);
+                aside = [aside[0] + heard[0], aside[1] + heard[1]];
+            }
+            (*l, *r) = self.core.tick(x[0], x[1], aside);
+        }
+    }
+}
+
+impl RackEffect for Multi6 {
+    fn params(&self) -> &'static [Param] {
+        &PARAMS
+    }
+
+    fn set_param(&mut self, index: usize, value: f32) {
+        self.knobs.set(index, value);
+    }
+
+    fn reduction_db(&self) -> Option<f32> {
+        let free = self.free.iter().map(|b| -b.change_db());
+        Some(free.fold(self.core.reduction_db(), f32::max))
+    }
+
+    fn band_readings(&self) -> Option<BandReadings> {
+        let mut out = BandReadings {
+            len: (BANDS + FREE) as u8,
+            bands: [BandReading::default(); MAX_BANDS],
+        };
+        let free = self.free.iter().map(|b| BandReading {
+            change_db: b.change_db(),
+            level_db: b.detector.level_db(),
+        });
+        for (to, from) in out
+            .bands
+            .iter_mut()
+            .zip(self.core.readings().into_iter().chain(free))
+        {
+            *to = from;
+        }
+        Some(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::util::probe::{assert_no_clicks, gain_at, run, secs, tail_gain, tone};

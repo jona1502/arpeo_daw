@@ -12,31 +12,31 @@ use super::util::{Knobs, Steps, valid_rate};
 use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
 use crate::effect::Effect;
 
-const fn threshold(name: &'static str, default: f32) -> Param {
+pub(super) const fn threshold(name: &'static str, default: f32) -> Param {
     Param::linear(name, (-60.0, 0.0), default, Unit::Db)
 }
 
-const fn gain(name: &'static str, default: f32) -> Param {
+pub(super) const fn gain(name: &'static str, default: f32) -> Param {
     Param::linear(name, (-12.0, 12.0), default, Unit::Db)
 }
 
-const fn range(name: &'static str) -> Param {
+pub(super) const fn range(name: &'static str) -> Param {
     Param::linear(name, (OPEN_RANGE_DB, 24.0), OPEN_RANGE_DB, Unit::Db)
 }
 
-const fn attack(name: &'static str, default: f32) -> Param {
+pub(super) const fn attack(name: &'static str, default: f32) -> Param {
     Param::log(name, (0.5, 500.0), default, Unit::Ms)
 }
 
-const fn release(name: &'static str, default: f32) -> Param {
+pub(super) const fn release(name: &'static str, default: f32) -> Param {
     Param::log(name, (5.0, 5_000.0), default, Unit::Ms)
 }
 
-const fn ratio(name: &'static str) -> Param {
+pub(super) const fn ratio(name: &'static str) -> Param {
     Param::log(name, (1.0, 20.0), 2.0, Unit::None)
 }
 
-const fn knee(name: &'static str) -> Param {
+pub(super) const fn knee(name: &'static str) -> Param {
     Param::linear(name, (0.0, 24.0), 6.0, Unit::Db)
 }
 
@@ -133,9 +133,9 @@ impl Effect for Multiband {
             if self.steps.tick() {
                 let turned = self.knobs.advance();
                 self.core
-                    .step(&self.knobs, self.steps.rate(self.sr), turned);
+                    .step(&self.knobs, self.steps.rate(self.sr), turned, 0.0);
             }
-            (*l, *r) = self.core.tick(*l, *r);
+            (*l, *r) = self.core.tick(*l, *r, [0.0; 2]);
         }
     }
 }
