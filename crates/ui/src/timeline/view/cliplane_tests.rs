@@ -138,7 +138,10 @@ fn the_curve_lives_in_the_clip_and_every_gesture_is_one_step(cx: &mut TestAppCon
     for edit in song.edits.borrow().iter().rev() {
         edit.revert_project(&mut project);
     }
-    assert_eq!(placement_of(&project, song.clip).expect("Clip").clip, before);
+    assert_eq!(
+        placement_of(&project, song.clip).expect("Clip").clip,
+        before
+    );
 }
 
 #[gpui::test]

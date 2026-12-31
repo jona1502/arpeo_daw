@@ -66,13 +66,13 @@ use super::canvas::{LaneTip, TimelineInput, timeline_canvas};
 use super::chordlane::header_height;
 use super::chordtrack::{ChordDrag, Draft, Hit as ChordHit};
 use super::clipboard::Clipboard;
-use super::fade::FadeEdge;
 use super::edit::{
     DragState, GrabZone, Pointer, ReplaceClipEdit, clip_zone_in, delete_edit, duplicate_edit,
     placement_of, recolor_edit, rename_edit, snap_at,
 };
 use super::editmode::{EditMode, is_content_slip};
 use super::eraser::Eraser;
+use super::fade::FadeEdge;
 use super::fit::{fit_all, fit_selection};
 use super::follow::Follow;
 use super::geometry::{
@@ -121,6 +121,7 @@ mod autolane;
 mod chordedit;
 mod chordlane;
 mod clipboard;
+mod cliplane;
 #[cfg(test)]
 mod cliplane_tests;
 mod fade;
@@ -377,8 +378,16 @@ enum MenuTarget {
         playhead: Tick,
         split: Tick,
     },
+    /// Wahl des Ziels der Automation im Clip, `group` ist der offene Insert.
+    ClipAutomation {
+        clip: ClipId,
+        group: Option<usize>,
+    },
     /// Wahl der Form einer Blende.
-    FadeCurve { clip: ClipId, edge: FadeEdge },
+    FadeCurve {
+        clip: ClipId,
+        edge: FadeEdge,
+    },
 }
 
 /// Das offene Kontextmenü, Position in Fensterkoordinaten (der Klickpunkt).
@@ -448,6 +457,9 @@ pub struct TimelineView {
     gain_drag: Option<GainDragState>,
     /// Der Zeiger steht auf einem Blendengriff (Mauszeiger Größe ändern).
     hover_fade: bool,
+    /// Die Clips, deren Kurve zum Bearbeiten offen liegt, mit dem Ziel (ADR 0089). Nur
+    /// Ansicht, nicht im Projekt.
+    clip_lanes: std::collections::HashMap<ClipId, rustdaw_model::AutoTarget>,
     /// Laufender Zug an einem Blendengriff.
     fade_drag: Option<crate::timeline::fade::FadeDrag>,
     /// Laufender Rahmen der Rahmenauswahl.
@@ -638,6 +650,7 @@ impl TimelineView {
             gain_drag: None,
             hover_fade: false,
             fade_drag: None,
+            clip_lanes: Default::default(),
             marquee: None,
             time_range: None,
             range_drag: None,
@@ -1638,8 +1651,8 @@ impl TimelineView {
         if !self.is_chord_lane(y) {
             self.chord_sel.clear();
         }
-        // Ein Klick außerhalb der Automation Zeilen hebt die Wahl der Punkte auf.
-        if self.lane_row_at(y).is_none() {
+        // Ein Klick außerhalb der Automation Zeilen und Kurven hebt die Wahl der Punkte auf.
+        if self.lane_row_at(y).is_none() && self.clip_lane_at(x, y).is_none() {
             self.lane_sel = None;
         }
         // Die Master Spur ist leer: ein Klick darin tut nichts.
@@ -1683,6 +1696,26 @@ impl TimelineView {
         }
         // Eine Automation Zeile gehört ihren Punkten, Klicks dort erreichen keinen Clip.
         if let Some(row) = self.lane_row_at(y) {
+            self.on_lane_down(event, row, x, y);
+            cx.notify();
+            return;
+        }
+        // Die offene Kurve eines Clips gehört ihren Punkten, am Kopf greift man den Clip.
+        if self.tool == Tool::Select
+            && let Some(row) = self.clip_lane_at(x, y)
+        {
+            if let Hit::Clip { track, clip } = hit_test_in(
+                &self.project,
+                &self.viewport,
+                self.header_h(),
+                &*self.rows,
+                self.scroll_y,
+                x,
+                y,
+            ) && !self.selection.contains(clip)
+            {
+                self.select_and_emit(track, clip, cx);
+            }
             self.on_lane_down(event, row, x, y);
             cx.notify();
             return;
@@ -1919,7 +1952,7 @@ impl TimelineView {
             cx.notify();
             return;
         }
-        if let Some(row) = self.lane_row_at(y) {
+        if let Some(row) = self.lane_row_at(y).or_else(|| self.clip_curve_at(x, y)) {
             self.on_lane_right(event, row, x, y);
             cx.notify();
             return;
@@ -2207,6 +2240,7 @@ impl TimelineView {
                 cx.emit(TimelineEvent::NormalizeClips { clips });
             }
             ClipMenuItem::Crossfade => self.crossfade_clip(clip, cx),
+            ClipMenuItem::Automation => self.open_automation_menu(at, clip, None),
             ClipMenuItem::FadeInCurve => self.open_fade_menu(at, clip, FadeEdge::In),
             ClipMenuItem::FadeOutCurve => self.open_fade_menu(at, clip, FadeEdge::Out),
             ClipMenuItem::ToggleTransients => self.toggle_transients(cx),
@@ -2327,6 +2361,7 @@ impl Render for TimelineView {
             gain_preview: self.gain_preview(),
             gain_label: self.gain_drag.as_ref().map(|g| g.drag.clip),
             fade_preview: self.fade_preview(),
+            clip_lanes: self.clip_lanes.clone(),
             loop_range: self.loop_range,
             looping: self.looping,
             punch: self.punch,
@@ -2547,6 +2582,9 @@ impl Render for TimelineView {
                     root.child(self.render_section_lane_menu(menu.at, tick, cx))
                 }
                 MenuTarget::Marker(_) => root.child(self.render_marker_menu(menu.at, cx)),
+                MenuTarget::ClipAutomation { clip, group } => {
+                    root.child(self.render_automation_menu(menu.at, clip, group, cx))
+                }
                 MenuTarget::FadeCurve { clip, edge } => {
                     root.child(self.render_fade_menu(menu.at, clip, edge, cx))
                 }
@@ -2631,10 +2669,18 @@ impl TimelineView {
                 .unwrap_or(items.len());
             items.splice(at..at, extras);
         }
+        let at_delete = items
+            .iter()
+            .position(|i| *i == ClipMenuItem::Delete)
+            .unwrap_or(items.len());
+        items.insert(at_delete, ClipMenuItem::Automation);
         for (ix, item) in items.into_iter().enumerate() {
             menu = menu.child(
                 div()
                     .id(("clip-menu", ix))
+                    .when(item == ClipMenuItem::Automation, |d| {
+                        d.debug_selector(|| "clip-menu-automation".into())
+                    })
                     .flex()
                     .items_center()
                     .h(px(MENU_ROW_H))

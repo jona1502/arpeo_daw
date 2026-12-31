@@ -36,6 +36,8 @@ pub enum ClipMenuItem {
     ResetGain,
     /// Mit dem überlappenden Nachbarn überblenden (nur Audio mit Überlapp).
     Crossfade,
+    /// Automation im Clip wählen (ADR 0089).
+    Automation,
     /// Form der Einblendung wählen (nur Audio mit Einblendung).
     FadeInCurve,
     /// Form der Ausblendung wählen (nur Audio mit Ausblendung).
@@ -78,6 +80,7 @@ impl ClipMenuItem {
             Self::Normalize => "Normalisieren",
             Self::ResetGain => "Clip Gain zurücksetzen",
             Self::Crossfade => "Crossfade",
+            Self::Automation => "Automation im Clip",
             Self::FadeInCurve => "Form der Einblendung",
             Self::FadeOutCurve => "Form der Ausblendung",
             Self::DetectTempo => "Tempo aus Clip erkennen",

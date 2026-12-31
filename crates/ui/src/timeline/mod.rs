@@ -21,6 +21,7 @@ pub mod chordlane;
 pub mod chordtrack;
 #[cfg(test)]
 mod clip_fields_tests;
+pub mod clip_lane;
 pub mod clipboard;
 pub mod edit;
 pub mod editmode;

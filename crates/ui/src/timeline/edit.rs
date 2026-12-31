@@ -484,6 +484,8 @@ pub enum ClipEditKind {
     Slip,
     /// Ein oder Ausblendung oder Kurvenform geändert.
     Fade,
+    /// Automation im Clip (ADR 0089).
+    Automation,
     /// Überblendung mit dem überlappenden Nachbarn.
     Crossfade,
     /// Beginn auf die nächste Rasterlinie gerückt (Audio Quantisierung der Teile).
@@ -646,6 +648,7 @@ impl Edit for ReplaceClipEdit {
             ClipEditKind::Shift => "nachrücken",
             ClipEditKind::Slip => "Inhalt verschieben",
             ClipEditKind::Fade => "Blende ändern",
+            ClipEditKind::Automation => "Automation ändern",
             ClipEditKind::Crossfade => "überblenden",
             ClipEditKind::Quantize => "quantisieren",
             ClipEditKind::Stretch => "an Projekt Tempo anpassen",

@@ -13,6 +13,7 @@ use crate::timeline::autolane::{
     apply, click_selection, delete_points, menu, value_y, y_value,
 };
 use crate::timeline::canvas::{LaneInput, LaneTip};
+use crate::timeline::clip_lane::clip_of;
 use crate::timeline::geometry::{row_at, row_top};
 use crate::timeline::lane_target::{LaneOwner, describe, normalize_steps, owner_of};
 use rustdaw_model::AutoLane;
@@ -23,13 +24,13 @@ const LANE_MENU_W: f32 = 156.0;
 /// Eine Automation Zeile unter dem Zeiger.
 pub(super) struct LaneRow {
     /// Obere Kante lokal zur Zeitleiste.
-    top: f32,
+    pub(super) top: f32,
     /// Höhe der Zeile.
-    h: f32,
+    pub(super) h: f32,
     /// Die Lane, `None` bei der Zeile "+ Lane".
-    lane: Option<AutoLane>,
+    pub(super) lane: Option<AutoLane>,
     /// Der Besitzer der Lane: eine Spur oder der Master.
-    owner: Option<LaneOwner>,
+    pub(super) owner: Option<LaneOwner>,
 }
 
 /// Was der laufende Zug tut.
@@ -91,6 +92,9 @@ impl TimelineView {
 
     /// Die Zeile (obere Kante, Höhe) der Lane `lane`, wie sie jetzt liegt.
     fn lane_row_of(&self, lane: LaneId) -> Option<(f32, f32)> {
+        if let Some(clip) = clip_of(lane) {
+            return self.clip_plot(clip).map(|(top, h, _)| (top, h));
+        }
         let header = self.header_h();
         let index = self
             .project
@@ -114,18 +118,25 @@ impl TimelineView {
 
     /// Lässt aus der Wahl weg, was es im Projekt nicht mehr gibt (nach einem neuen Stand).
     pub(super) fn retain_lane_selection(&mut self) {
-        let Some((lane, ticks)) = self.lane_sel.as_mut() else {
+        let Some(&(lane, _)) = self.lane_sel.as_ref() else {
             return;
         };
-        let points: Option<Vec<Tick>> = self
-            .project
-            .tracks
-            .iter()
-            // Felder einzeln, `lane_sel` ist gerade veränderlich geliehen.
-            .filter(|t| crate::song::wiring::is_lane_row(t.id) || self.inline.contains_key(&t.id))
-            .flat_map(|t| &t.lanes)
-            .find(|l| l.id == *lane)
-            .map(|l| l.points.iter().map(|p| p.tick).collect());
+        let points: Option<Vec<Tick>> = if clip_of(lane).is_some() {
+            self.lane_by_id(lane)
+                .map(|l| l.points.iter().map(|p| p.tick).collect())
+        } else {
+            (self.project.tracks.iter())
+                // Zeilen der Spuren mit Kurve.
+                .filter(|t| {
+                    crate::song::wiring::is_lane_row(t.id) || self.inline.contains_key(&t.id)
+                })
+                .flat_map(|t| &t.lanes)
+                .find(|l| l.id == lane)
+                .map(|l| l.points.iter().map(|p| p.tick).collect())
+        };
+        let Some((_, ticks)) = self.lane_sel.as_mut() else {
+            return;
+        };
         match points {
             Some(points) => ticks.retain(|t| points.contains(t)),
             None => self.lane_sel = None,
@@ -145,6 +156,10 @@ impl TimelineView {
     ) {
         let after = normalize_steps(&self.project, &self.plugin_params, &after);
         if after == before {
+            return;
+        }
+        if clip_of(before.id).is_some() {
+            self.commit_clip_lane(&after, cx);
             return;
         }
         cx.emit(TimelineEvent::LaneEdit(Box::new(LaneEdit {
@@ -315,14 +330,7 @@ impl TimelineView {
         let Some((lane_id, ticks)) = self.lane_sel.clone().filter(|(_, t)| !t.is_empty()) else {
             return false;
         };
-        let found = self
-            .project
-            .tracks
-            .iter()
-            .filter(|t| self.is_lane_track(t.id))
-            .flat_map(|t| &t.lanes)
-            .find(|l| l.id == lane_id)
-            .cloned();
+        let found = self.lane_by_id(lane_id);
         if let Some(before) = found
             && let Some(after) = delete_points(&before, &ticks)
         {
@@ -365,18 +373,12 @@ impl TimelineView {
         cx: &mut Context<Self>,
     ) {
         self.menu = None;
-        let before = self
-            .project
-            .tracks
-            .iter()
-            .filter(|t| self.is_lane_track(t.id))
-            .flat_map(|t| &t.lanes)
-            .find(|l| l.id == lane)
-            .cloned();
-        let Some(before) = before else {
+        let Some(before) = self.lane_by_id(lane) else {
             return;
         };
-        if action == Action::RemoveLane {
+        if let Some(clip) = clip_of(lane).filter(|_| action == Action::RemoveLane) {
+            self.remove_clip_lane(clip, cx);
+        } else if action == Action::RemoveLane {
             cx.emit(TimelineEvent::RemoveLane { owner, lane });
         } else if let Some(after) = apply(&before, action, &self.lane_selection(lane)) {
             self.emit_lane(owner, before, after, cx);
@@ -387,7 +389,8 @@ impl TimelineView {
     /// Der Wert unter dem Zeiger als Hinweis, wenn der Zeiger über einer Lane steht, sonst
     /// nichts. `true`, wenn sich der Hinweis geändert hat.
     pub(super) fn update_lane_hover(&mut self, x: f32, y: f32) -> bool {
-        let tip = self.lane_row_at(y).and_then(|row| {
+        let row = self.lane_row_at(y).or_else(|| self.clip_lane_at(x, y));
+        let tip = row.and_then(|row| {
             let lane = row.lane?;
             let scale = describe(&self.project, &self.plugin_params, lane.target).scale;
             let ly = y - row.top;
@@ -465,13 +468,8 @@ impl TimelineView {
     ) -> impl IntoElement {
         let t = self.theme;
         let entries: Vec<Entry> = self
-            .project
-            .tracks
-            .iter()
-            .filter(|t| self.is_lane_track(t.id))
-            .flat_map(|t| &t.lanes)
-            .find(|l| l.id == lane)
-            .map(|l| menu(l, hit, &self.lane_selection(lane)))
+            .lane_by_id(lane)
+            .map(|l| menu(&l, hit, &self.lane_selection(lane)))
             .unwrap_or_default();
         let mut panel = div()
             .w(px(LANE_MENU_W))
