@@ -1432,6 +1432,7 @@ impl Shell {
                 let snap = page.read(cx).snap(cx);
                 shell.chrome.remember_grid(snap);
                 shell.sync_mixer(cx);
+                shell.sync_folded(cx);
                 shell.sync_monitor(cx);
                 shell.sync_full_mixer_selection(cx);
                 shell.sync_full_mixer_fx(cx);
@@ -3315,6 +3316,15 @@ impl Shell {
             .update(cx, |metering, cx| metering.set_project(project, cx));
     }
 
+    /// Gibt beiden Mixern die eingeklappten Unterspuren der Spurliste.
+    fn sync_folded(&mut self, cx: &mut Context<Self>) {
+        let folded = self.song_page.read(cx).folded_layers().clone();
+        self.mixer
+            .update(cx, |mixer, cx| mixer.set_folded(&folded, cx));
+        self.full_mixer
+            .update(cx, |mixer, cx| mixer.set_folded(&folded, cx));
+    }
+
     /// Gibt dem Vollbild Mixer die gewählte Spur der Spurliste. Zeichnet nur bei Änderung neu.
     /// Meldet der Engine, welche scharfen Spuren mit "I" mitgehört werden, und zeigt dem Mixer
     /// die Schalter. Nur Änderungen gehen hinaus.
@@ -3399,6 +3409,16 @@ impl Shell {
         }
         if let MixerEvent::ToggleMonitor { track } = *event {
             self.toggle_monitor(track, cx);
+            return;
+        }
+        if let MixerEvent::ToggleLayers { track } = *event {
+            self.song_page
+                .update(cx, |page, cx| page.toggle_layers(track, cx));
+            return;
+        }
+        if let MixerEvent::Detach { track } = *event {
+            self.song_page
+                .update(cx, |page, cx| page.detach_layer(track, cx));
             return;
         }
         if let Some(why) = families::refusal(self.song_page.read(cx).project(), event) {

@@ -1,0 +1,98 @@
+//! Kanalzüge von Unterspuren (ADR 0096), für beide Mixer: schmal, direkt neben der Hauptspur
+//! und durch eine Leiste in deren Farbe mit ihr verbunden.
+
+use gpui::{
+    Div, Hsla, InteractiveElement, ParentElement, SharedString, Stateful, Styled, div,
+    prelude::FluentBuilder, px,
+};
+use rustdaw_model::{Project, TrackId};
+
+use crate::assets::{Icon, icon};
+use crate::design::{CHIP_RADIUS, FONT_SMALL, ICON_S};
+use crate::mixer::view::NameTip;
+use crate::song::layer_view::{fold_label, layer_count};
+use crate::song::track_list::rgb_hsla;
+use crate::theme::Theme;
+use crate::widgets::floating::Floating;
+
+/// Breite eines Unterspur Zugs im Vollbild Mixer.
+pub const FULL_LAYER_W: f32 = 92.0;
+/// Breite eines Unterspur Zugs im unteren Mixer.
+pub const DOCK_LAYER_W: f32 = 76.0;
+/// Höhe der Leiste, die eine Familie verbindet.
+const FAMILY_BAR_H: f32 = 3.0;
+
+/// Die Farbe der Hauptspur, wenn der Zug zu einer Familie gehört.
+#[must_use]
+pub fn family_color(project: &Project, track: TrackId) -> Option<Hsla> {
+    let root = project.family_root(track);
+    (layer_count(project, root) > 0)
+        .then(|| project.track(root).map(|t| rgb_hsla(t.color)))
+        .flatten()
+}
+
+/// Die Leiste am oberen Rand der Züge einer Familie.
+pub fn family_bar(color: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(FAMILY_BAR_H))
+        .bg(color)
+}
+
+/// Der Pfeil am Zug der Hauptspur, eingeklappt mit der Zahl ihrer Unterspuren. Den Klick hängt
+/// der Mixer an. `None` ohne Unterspuren.
+pub fn fold_mark(
+    project: &Project,
+    track: TrackId,
+    folded: bool,
+    t: &Theme,
+) -> Option<Stateful<Div>> {
+    let count = layer_count(project, track);
+    if count == 0 {
+        return None;
+    }
+    let tc = *t;
+    let tip = SharedString::from(if folded {
+        format!("Unterspuren ausklappen ({count})")
+    } else {
+        "Unterspuren einklappen".to_owned()
+    });
+    let label = fold_label(count, folded);
+    Some(
+        div()
+            .id(format!("layer-strip-fold-{}", track.0))
+            .debug_selector(move || format!("layer-strip-fold-{}", track.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(16.0))
+            .px(px(1.0))
+            .rounded(px(CHIP_RADIUS))
+            .border_1()
+            .border_color(Hsla::from(t.border_strong))
+            .cursor_pointer()
+            .text_size(px(FONT_SMALL))
+            .text_color(Hsla::from(t.text))
+            .hover(|s| s.bg(Hsla::from(tc.control)))
+            .hint(move || NameTip(tip.clone(), tc))
+            .child(
+                icon(if folded {
+                    Icon::ChevronRight
+                } else {
+                    Icon::ChevronDown
+                })
+                .size(px(ICON_S))
+                .text_color(Hsla::from(t.text_muted)),
+            )
+            .when(folded, |d| {
+                d.child(
+                    div()
+                        .debug_selector(move || format!("layer-strip-count-{}", track.0))
+                        .child(label),
+                )
+            }),
+    )
+}

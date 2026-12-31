@@ -140,7 +140,11 @@ pub fn visible_strips(project: &Project, filter: OutputFilter) -> Vec<TrackId> {
         OutputFilter::All => order,
         OutputFilter::Bus(bus) => order
             .into_iter()
-            .filter(|id| *id == bus || project.track(*id).is_some_and(|t| t.output == Some(bus)))
+            .filter(|id| {
+                // Eine Unterspur klingt durch ihre Hauptspur und folgt deren Ausgang.
+                let root = project.family_root(*id);
+                *id == bus || project.track(root).is_some_and(|t| t.output == Some(bus))
+            })
             .collect(),
     }
 }

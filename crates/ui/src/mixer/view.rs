@@ -27,15 +27,17 @@ use crate::design::{
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget};
 use crate::history::TrackFlag;
 use crate::midi_learn::ControlTarget;
+use crate::mixer::layer_strip::{DOCK_LAYER_W, family_bar, family_color, fold_mark};
 use crate::mixer::layout::{
     FADER_H, SLOT_H, STRIP_W, fader_pixel, slot_rows_of, strip_opacity, thumb_top,
 };
 use crate::mixer::menu::{
-    StripAction, StripKind, action_event, action_label, color_event, strip_menu, strip_title,
+    StripAction, StripKind, action_event, action_label, color_event, for_strip, strip_menu,
+    strip_title,
 };
 use crate::mixer::meter_view::MeterBars;
 use crate::mixer::meters::{MixerMeters, StripMeter, format_tick_label, scale_ticks};
-use crate::mixer::strip::{is_audible, strip_order};
+use crate::mixer::strip::{is_audible, shown_strips, strip_order};
 use crate::mixer::{FADER_RESET_DB, clamp_db, clamp_pan, format_db, format_pan};
 use crate::mixer::{InsertChoice, SlotMenu, slot_menu, slot_menu_of};
 use crate::palette::OpenCommandPalette;
@@ -44,6 +46,7 @@ use crate::shell::midi_learn::midi_click;
 use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
+use crate::song::layer_view::over_hint;
 use crate::song::track_list::{SlotWindow, rgb_hsla};
 use crate::song::track_manage_view::RenameTrack;
 use crate::song::track_ops::NameInput;
@@ -225,6 +228,16 @@ pub enum MixerEvent {
         /// Die Spur.
         track: TrackId,
     },
+    /// Die Unterspuren der Hauptspur ein- oder ausklappen (ADR 0096). Kein Edit.
+    ToggleLayers {
+        /// Die Hauptspur.
+        track: TrackId,
+    },
+    /// Eine Unterspur zur eigenen Spur machen, die Shell nutzt den Befehl der Song Seite.
+    Detach {
+        /// Die Unterspur.
+        track: TrackId,
+    },
     /// Die Spur duplizieren, die Shell nutzt den Befehl der Song Seite.
     Duplicate {
         /// Die Spur.
@@ -369,6 +382,8 @@ pub struct MixerView {
     project: Arc<Project>,
     /// Die Spuren mit "I", von der Shell gesetzt.
     monitored: HashSet<TrackId>,
+    /// Die Hauptspuren mit eingeklappten Unterspuren, von der Shell gesetzt.
+    folded: HashSet<TrackId>,
     /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
     inputs: InputShow,
     theme: Theme,
@@ -416,6 +431,7 @@ impl MixerView {
             meters: MixerMeters::new(),
             meter_views: HashMap::new(),
             monitored: HashSet::new(),
+            folded: HashSet::new(),
             inputs: InputShow::default(),
             faders: HashMap::new(),
             fader_bounds: HashMap::new(),
@@ -464,6 +480,14 @@ impl MixerView {
             }
         }
         cx.notify();
+    }
+
+    /// Übernimmt die eingeklappten Unterspuren von der Shell.
+    pub(crate) fn set_folded(&mut self, folded: &HashSet<TrackId>, cx: &mut Context<Self>) {
+        if self.folded != *folded {
+            self.folded.clone_from(folded);
+            cx.notify();
+        }
     }
 
     /// Übernimmt Eingänge und Eingangspegel von der Shell.
@@ -841,8 +865,13 @@ impl MixerView {
     fn strip_name(&self, track: &Track, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
         let id = track.id;
+        let width = if track.parent.is_some() {
+            DOCK_LAYER_W
+        } else {
+            STRIP_W
+        };
         let base = div()
-            .w(px(STRIP_W - 12.0))
+            .w(px(width - 12.0))
             .px(px(4.0))
             .text_size(px(FONT_CHIP))
             .text_color(Hsla::from(t.text));
@@ -900,7 +929,11 @@ impl MixerView {
         let mut panel = div()
             .flex()
             .flex_col()
-            .w(px(STRIP_MENU_W))
+            .w(px(if track.parent.is_some() {
+                STRIP_MENU_W + 30.0
+            } else {
+                STRIP_MENU_W
+            }))
             .py_1()
             .occlude()
             .rounded(px(FIELD_RADIUS))
@@ -951,7 +984,8 @@ impl MixerView {
             }
             panel = panel.child(grid);
         } else {
-            for (i, action) in strip_menu(StripKind::Track).iter().copied().enumerate() {
+            let items = for_strip(track, strip_menu(StripKind::Track));
+            for (i, action) in items.into_iter().enumerate() {
                 panel = panel.child(
                     div()
                         .id(format!("mixer-strip-menu-{i}"))
@@ -1378,13 +1412,29 @@ impl MixerView {
         let t = self.theme;
         let id = track.id;
         let opacity = strip_opacity(is_audible(project, id));
+        let layer = track.parent.is_some();
         let name = self.strip_name(track, cx);
-        let (window_toggle, slots) = self.slot_list(Some(id), &track.inserts, cx);
+        let (window_toggle, slots) = if layer {
+            self.layer_slots(project, id)
+        } else {
+            self.slot_list(Some(id), &track.inserts, cx)
+        };
+        let folded = self.folded.contains(&id);
+        let fold = fold_mark(project, id, folded, &t).map(|mark| {
+            mark.on_click(cx.listener(move |_, _, _, cx| {
+                cx.stop_propagation();
+                cx.emit(MixerEvent::ToggleLayers { track: id });
+            }))
+        });
+        let bar = family_color(project, id);
         let pan = self.pans.get(&id).cloned();
         let strip_meter = self.meters.track(id);
         let frame = self
             .strip_frame(opacity)
-            .id(format!("mixer-strip-{}", id.0));
+            .id(format!("mixer-strip-{}", id.0))
+            .debug_selector(move || format!("mixer-strip-{}", id.0))
+            .relative()
+            .when(layer, |d| d.w(px(DOCK_LAYER_W)));
         self.fx_zone(frame, FxTarget::Track(id), false, cx)
             .pt_0()
             .on_mouse_down(
@@ -1404,7 +1454,15 @@ impl MixerView {
                     .flex_none()
                     .bg(rgb_hsla(track.color)),
             )
+            .children(bar.map(family_bar))
             .child(name)
+            .children(fold.map(|f| {
+                div()
+                    .absolute()
+                    .top(px(COLOR_BAR_H + 1.0))
+                    .right(px(1.0))
+                    .child(f)
+            }))
             .child(window_toggle)
             .child(slots)
             .children(pan.map(|pan| {
@@ -1445,6 +1503,23 @@ impl MixerView {
                     .text_color(Hsla::from(t.text_muted))
                     .child(format!("{} dB", format_db(track.volume_db))),
             )
+    }
+
+    /// Der Platz, den die Inserts einer Hauptspur brauchen, mit dem Hinweis "über <Hauptspur>":
+    /// so bleiben die Fader aller Züge auf einer Linie.
+    fn layer_slots(&self, project: &Project, id: TrackId) -> (AnyElement, AnyElement) {
+        let t = self.theme;
+        let head = div().text_size(px(FONT_SMALL)).child(" ");
+        let hint = div()
+            .debug_selector(move || format!("mixer-layer-hint-{}", id.0))
+            .w(px(DOCK_LAYER_W - 8.0))
+            .h(px(5.0 * SLOT_H + 4.0 * 2.0))
+            .flex_none()
+            .overflow_hidden()
+            .text_size(px(FONT_SMALL))
+            .text_color(Hsla::from(t.text_dim))
+            .children(over_hint(project, id));
+        (head.into_any_element(), hint.into_any_element())
     }
 
     /// Umschalter des Insert Fensters und die fünf Plätze darin, für eine Spur oder (`None`)
@@ -1601,7 +1676,7 @@ impl Render for MixerView {
         }
         let t = self.theme;
         let project = self.project.clone();
-        let order = strip_order(&project);
+        let order = shown_strips(&project, strip_order(&project), &self.folded);
         self.sync_meter_views(&order, cx);
         let strips: Vec<_> = order
             .into_iter()

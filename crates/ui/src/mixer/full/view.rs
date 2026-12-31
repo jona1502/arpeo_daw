@@ -54,11 +54,12 @@ use crate::mixer::full::rows::{
     InsertRow, SendLine, db_label, first_free_send, insert_rows_of, pan_label, send_lines,
 };
 use crate::mixer::full::send_panel::SendPanel;
+use crate::mixer::layer_strip::{FULL_LAYER_W, family_bar, family_color, fold_mark};
 use crate::mixer::layout::{fader_pixel, strip_opacity, thumb_top};
 use crate::mixer::meter_view::MeterBars;
 use crate::mixer::meters::MixerMeters;
 use crate::mixer::output::{output_label, output_options};
-use crate::mixer::strip::is_audible;
+use crate::mixer::strip::{is_audible, shown_strips};
 use crate::mixer::view::MixerEvent;
 use crate::mixer::view::NameTip;
 use crate::mixer::{FADER_RESET_DB, InsertChoice, PAN_RESET, clamp_db, clamp_pan, slot_menu_of};
@@ -66,6 +67,7 @@ use crate::mixer::{SlotMenu, slot_menu};
 use crate::popup::effect_logic::InsertOwner;
 use crate::shell::midi_learn::midi_click;
 use crate::song::effect_menu::EffectMenu;
+use crate::song::layer_view::over_hint;
 use crate::song::sends::{can_have_sends, send_targets};
 use crate::song::track_input::input_label;
 use crate::song::track_list::rgb_hsla;
@@ -102,6 +104,10 @@ const SUBBAR_CONTROL_H: f32 = 30.0;
 const SWATCH: f32 = 13.0;
 /// Breite eines Felds im Kanalzug.
 const FIELD_W: f32 = STRIP_W - 16.0;
+/// Breite der Felder im Zug einer Unterspur.
+const LAYER_FIELD_W: f32 = FULL_LAYER_W - 12.0;
+/// Größe von M, S, R und I im Zug einer Unterspur.
+const LAYER_BUTTON: f32 = 19.0;
 /// Rand des gewählten Kanalzugs.
 const SELECTED_BORDER: f32 = 2.0;
 
@@ -289,6 +295,20 @@ impl Render for LoudnessTip {
     }
 }
 
+/// Freier Platz der Höhe `height` im Zug einer Unterspur.
+fn blank(height: f32) -> gpui::Div {
+    div().flex_none().h(px(height))
+}
+
+/// Größe von M, S, R und I im Zug der Spur.
+fn button_size(track: &Track) -> f32 {
+    if track.parent.is_some() {
+        LAYER_BUTTON
+    } else {
+        FLAG_BUTTON
+    }
+}
+
 /// Der Mixer im Vollbild.
 pub struct FullMixerView {
     project: Arc<Project>,
@@ -330,6 +350,8 @@ pub struct FullMixerView {
     pub(super) send_panel: Option<SendPanel>,
     /// Spuren mit "I", wie die Shell sie kennt.
     monitored: std::collections::HashSet<TrackId>,
+    /// Hauptspuren mit eingeklappten Unterspuren, wie die Shell sie kennt.
+    folded: std::collections::HashSet<TrackId>,
     /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
     inputs: InputShow,
 }
@@ -380,6 +402,7 @@ impl FullMixerView {
             spectrum: None,
             send_panel: None,
             monitored: std::collections::HashSet::new(),
+            folded: std::collections::HashSet::new(),
             inputs: InputShow::default(),
         }
     }
@@ -538,6 +561,18 @@ impl FullMixerView {
     ) {
         if self.monitored != *monitored {
             self.monitored.clone_from(monitored);
+            cx.notify();
+        }
+    }
+
+    /// Übernimmt die eingeklappten Unterspuren von der Shell.
+    pub(crate) fn set_folded(
+        &mut self,
+        folded: &std::collections::HashSet<TrackId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.folded != *folded {
+            self.folded.clone_from(folded);
             cx.notify();
         }
     }
@@ -1359,7 +1394,12 @@ impl FullMixerView {
 
     // ---- Teile eines Kanalzugs ----
 
-    fn header(&self, color: Option<Hsla>, name: AnyElement) -> impl IntoElement {
+    fn header(
+        &self,
+        color: Option<Hsla>,
+        name: AnyElement,
+        fold: Option<gpui::Stateful<gpui::Div>>,
+    ) -> impl IntoElement {
         let t = self.theme;
         div()
             .flex()
@@ -1377,6 +1417,25 @@ impl FullMixerView {
                     .bg(color.unwrap_or(Hsla::from(t.text))),
             )
             .child(name)
+            .children(fold)
+    }
+
+    /// Statt des Ausgangs einer Unterspur: "über <Hauptspur>".
+    fn layer_output(&self, id: TrackId) -> gpui::Div {
+        let t = self.theme;
+        div()
+            .debug_selector(move || format!("full-mixer-hint-{}", id.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .w(px(LAYER_FIELD_W))
+            .h(px(IO_H))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(px(FONT_SMALL))
+            .text_color(Hsla::from(t.text_dim))
+            .children(over_hint(&self.project, id))
     }
 
     /// Rahmen der Felder für Eingang und Ausgang: Kürzel, Wert und Pfeil.
@@ -1414,7 +1473,7 @@ impl FullMixerView {
 
     /// Feld für den Eingang einer Audio Spur, ein Klick öffnet die Wahl der Shell. Andere Spuren
     /// haben keinen Eingang, ihr Feld bleibt leer, damit die Züge auf einer Linie bleiben.
-    fn input_box(&self, track: &Track, cx: &mut Context<Self>) -> AnyElement {
+    fn input_box(&self, track: &Track, width: f32, cx: &mut Context<Self>) -> AnyElement {
         if !crate::monitor::has_monitor_button(track) {
             return div().flex_none().h(px(IO_H)).into_any_element();
         }
@@ -1427,6 +1486,7 @@ impl FullMixerView {
         };
         let tip = SharedString::from(format!("Eingang: {label}"));
         self.io_field(format!("full-mixer-input-{}", id.0), "In", label)
+            .w(px(width))
             .text_color(Hsla::from(color))
             .hint(move || NameTip(tip.clone(), t))
             .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
@@ -1762,7 +1822,7 @@ impl FullMixerView {
     }
 
     /// Feld mit Wert, wie das Pegelfeld unter dem Pan Regler.
-    fn value_box(&self, text: String) -> impl IntoElement {
+    fn value_box(&self, text: String) -> gpui::Div {
         let t = self.theme;
         div()
             .flex()
@@ -1783,6 +1843,7 @@ impl FullMixerView {
     fn monitor_button(&self, track: &Track, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
         let id = track.id;
+        let size = button_size(track);
         let tip = SharedString::from(self.inputs.tip(track));
         let on = self.monitored.contains(&id);
         let button = div()
@@ -1791,7 +1852,7 @@ impl FullMixerView {
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(FLAG_BUTTON))
+            .size(px(size))
             .rounded(px(CHIP_RADIUS))
             .border_1()
             .cursor_pointer()
@@ -1844,7 +1905,7 @@ impl FullMixerView {
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(FLAG_BUTTON))
+            .size(px(button_size(track)))
             .rounded(px(CHIP_RADIUS))
             .border_1()
             .cursor_pointer()
@@ -1926,8 +1987,20 @@ impl FullMixerView {
         let selected = self.selected == Some(id);
         let opacity = strip_opacity(is_audible(&self.project, id));
         let meter = self.meter_views.get(&Some(id)).cloned();
+        let layer = track.parent.is_some();
+        let field_w = if layer { LAYER_FIELD_W } else { FIELD_W };
+        let folded = self.folded.contains(&id);
+        let fold = fold_mark(&self.project, id, folded, &self.theme).map(|mark| {
+            mark.on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.emit_mixer(MixerEvent::ToggleLayers { track: id }, cx);
+            }))
+        });
+        let bar = family_color(&self.project, id);
         let frame = self
             .strip_frame(selected)
+            // Unterspuren rücken an ihre Hauptspur heran.
+            .when(layer, |d| d.w(px(FULL_LAYER_W)).ml(px(-STRIP_GAP)))
             .opacity(opacity)
             .id(("full-mixer-strip", id.0 as usize))
             .debug_selector(move || format!("full-mixer-strip-{}", id.0));
@@ -1943,25 +2016,45 @@ impl FullMixerView {
                     this.open_strip_menu(id, e.position, cx);
                 }),
             )
-            .child(self.header(Some(rgb_hsla(track.color)), self.strip_name(track, cx)))
+            .children(bar.map(family_bar))
+            .child(self.header(
+                Some(rgb_hsla(track.color)),
+                self.strip_name(track, cx),
+                fold,
+            ))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_none()
                     .gap(px(ROW_GAP))
-                    .child(self.input_box(track, cx))
-                    .child(self.output_box(id, cx)),
+                    .child(self.input_box(track, field_w, cx))
+                    .child(if layer {
+                        self.layer_output(id).into_any_element()
+                    } else {
+                        self.output_box(id, cx)
+                    }),
             )
             .when(sec.inserts != Rows::Hidden, |s| {
+                if layer {
+                    // Leer, damit Pan und Fader auf einer Linie bleiben.
+                    return s.child(blank(list_height(sec.inserts, INSERT_ROW_H)));
+                }
                 let owner = SlotOwner::Track(id);
                 s.child(self.insert_list(owner, &track.inserts, sec.inserts, FIELD_W, cx))
             })
             .when(sec.sends != Rows::Hidden, |s| {
+                if layer {
+                    let height = SECTION_LABEL_H + list_height(sec.sends, SEND_ROW_H);
+                    return s.child(blank(height));
+                }
                 s.child(self.send_list(track, sec, cx))
             })
             .child(self.pan(track, cx))
-            .child(self.value_box(db_label(track.volume_db)))
+            .child(
+                self.value_box(db_label(track.volume_db))
+                    .when(layer, |d| d.w(px(LAYER_FIELD_W))),
+            )
             .child(self.fader_block(FaderKey::Track(id), meter, cx))
             // Im Abstand über den Knöpfen, die Höhe des Kanalzugs bleibt gleich.
             .children(self.inputs.meter(id).map(|m| {
@@ -1976,7 +2069,9 @@ impl FullMixerView {
                 div()
                     .flex()
                     .flex_none()
-                    .gap(px(if crate::monitor::has_monitor_button(track) {
+                    .gap(px(if layer {
+                        2.0
+                    } else if crate::monitor::has_monitor_button(track) {
                         4.0
                     } else {
                         8.0
@@ -2096,7 +2191,11 @@ impl Render for FullMixerView {
         let t = self.theme;
         let viewport_h = f32::from(window.viewport_size().height);
         let project = self.project.clone();
-        let visible = visible_strips(&project, self.filter);
+        let visible = shown_strips(
+            &project,
+            visible_strips(&project, self.filter),
+            &self.folded,
+        );
         // Die Plugin Reihe unten nimmt ihre Höhe von den Kanalzügen.
         let (lower_h, lower) = self.chain_area(window.viewport_size(), cx);
         let has_target = !send_targets(&project).is_empty();
