@@ -358,13 +358,7 @@ fn is_adlib(f: &FactoryChain) -> bool {
 /// für Rauschen. Dort stehen sie umgangen bereit.
 #[test]
 fn every_chain_starts_with_tune_and_denoise() {
-    let ready = [
-        "Drum Bus",
-        "Bass",
-        "Akustikgitarre",
-        "Mastering",
-        "Adlibs tief",
-    ];
+    let ready = ["Drum Bus", "Bass", "Akustikgitarre", "Mastering"];
     for f in factory() {
         assert_eq!(effects_of(f)[..2], ["Tune", "Denoise"], "{}", f.name);
         let chain = f.chain();

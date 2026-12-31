@@ -14,7 +14,7 @@ use rustdaw_engine::{
     Plan, PlanTrack, TempoTable, demo_engine,
 };
 use rustdaw_model::TrackId;
-use rustdaw_ui::fx_chains::{Chain, factory};
+use rustdaw_ui::fx_chains::{Chain, FactoryChain, factory};
 use rustdaw_ui::fx_params::FxKind;
 use rustdaw_ui::fx_presets::values_of;
 use signals::{SR, signal_for};
@@ -196,30 +196,37 @@ fn inserting_and_removing_one_effect_never_clicks() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// `input` durch die Plätze der Werkskette, das Ergebnis ist der schlimmere Knackser beider Kanäle.
+fn through(f: &FactoryChain, input: &[f32]) -> (f32, usize) {
+    let mut inserts = InsertChain::new(SR);
+    for (slot, effect) in f.chain().effects.iter().enumerate() {
+        let kind = FxKind::from_name(&effect.effect).unwrap();
+        inserts.install(slot, Box::new(InsertFx::new(insert_kind(kind), SR)));
+        for (index, value) in (0..).zip(values_of(kind, &effect.values)) {
+            inserts.set_param(slot, index, value);
+        }
+        inserts.set_bypass(slot, effect.bypass);
+    }
+    let (mut left, mut right) = (input.to_vec(), input.to_vec());
+    for (l, r) in left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK)) {
+        inserts.process(l, r);
+    }
+    assert!(left.iter().chain(&right).all(|v| v.is_finite()));
+    let (l, r) = (worst_click(&left), worst_click(&right));
+    if l.0 > r.0 { l } else { r }
+}
+
+/// Mehr darf eine Werkskette im Dauerlauf nicht knacksen.
+const RUN_LIMIT: f32 = 3.0;
+
 /// Jede Werkskette über 30 Sekunden, ohne Optimierung kürzer.
 #[test]
 fn factory_chains_run_without_a_click() {
     let seconds = if cfg!(debug_assertions) { 3 } else { 30 };
     let results: Vec<_> = std::thread::scope(|s| {
-        let run = |f: &rustdaw_ui::fx_chains::FactoryChain| {
+        let run = |f: &FactoryChain| {
             let input = signal_for(f.name, seconds);
-            let mut inserts = InsertChain::new(SR);
-            for (slot, effect) in f.chain().effects.iter().enumerate() {
-                let kind = FxKind::from_name(&effect.effect).unwrap();
-                inserts.install(slot, Box::new(InsertFx::new(insert_kind(kind), SR)));
-                for (index, value) in (0..).zip(values_of(kind, &effect.values)) {
-                    inserts.set_param(slot, index, value);
-                }
-                inserts.set_bypass(slot, effect.bypass);
-            }
-            let (mut left, mut right) = (input.clone(), input.clone());
-            for (l, r) in left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK)) {
-                inserts.process(l, r);
-            }
-            assert!(left.iter().chain(&right).all(|v| v.is_finite()));
-            let (l, r) = (worst_click(&left), worst_click(&right));
-            let worst = if l.0 > r.0 { l } else { r };
-            (f.name, worst_click(&input), worst)
+            (f.name, worst_click(&input), through(f, &input))
         };
         let threads: Vec<_> = factory().iter().map(|f| s.spawn(move || run(f))).collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
@@ -227,9 +234,29 @@ fn factory_chains_run_without_a_click() {
     let mut found = Vec::new();
     for (name, before, after) in results {
         println!("{name}: Eingang {before:.1?}, Ausgang {after:.1?}");
-        if after.0 > 3.0 {
+        if after.0 > RUN_LIMIT {
             found.push(format!("{name}: {after:?}"));
         }
     }
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// Ob der Schutz im V Comp einen Einsatz kappt, hängt davon ab, wo er auf die Körner von `Pitch`
+/// trifft. Ein Lauf allein kann das zufällig verfehlen, deshalb beginnt die Stimme verschieden spät.
+#[test]
+fn adlibs_low_never_clicks_wherever_the_voice_starts() {
+    let f = factory().iter().find(|f| f.name == "Adlibs tief").unwrap();
+    let voice = signal_for(f.name, 3);
+    let found: Vec<_> = std::thread::scope(|s| {
+        let run = |offset: usize| {
+            let mut input = vec![0.0; offset];
+            input.extend_from_slice(&voice);
+            (offset, through(f, &input))
+        };
+        // 1 ms Abstand, zusammen 31 ms und damit mehrere Perioden der tiefen Stimme.
+        let threads: Vec<_> = (0..32).map(|i| s.spawn(move || run(48 * i))).collect();
+        let results = threads.into_iter().map(|t| t.join().unwrap());
+        results.filter(|(_, worst)| worst.0 > RUN_LIMIT).collect()
+    });
+    assert!(found.is_empty(), "Versatz, Knackser: {found:?}");
 }
