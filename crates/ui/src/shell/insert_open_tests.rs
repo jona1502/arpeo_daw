@@ -282,10 +282,11 @@ fn copies_moves_and_chains_open_nothing(cx: &mut TestAppContext) {
         },
         label: "EQ".into(),
     };
-    let target = FxTarget::MasterSlot(0);
-    for ctrl in [false, true] {
+    // Erst eine Kopie, dann verschieben.
+    for (copy, slot) in [(true, 0), (false, 1)] {
+        let target = FxTarget::MasterSlot(slot);
         let drag = drag.clone();
-        t.event(MixerEvent::FxDrop { target, drag, ctrl });
+        t.event(MixerEvent::FxDrop { target, drag, copy });
     }
     let master = |slot| (InsertOwner::Master, slot);
     assert!(t.name(master(0)).is_some() && t.name(master(1)).is_some());

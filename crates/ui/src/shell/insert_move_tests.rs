@@ -171,7 +171,7 @@ fn equal_effects_do_not_swap_their_knobs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_effects_in_between_take_their_knobs_along(cx: &mut TestAppContext) {
+fn a_swap_leaves_the_effects_in_between_alone(cx: &mut TestAppContext) {
     let mut t = setup(cx, false, &["Comp", "Limiter", "Comp", "Comp"]);
     for (slot, kind, value) in [(0, COMP, -10.0), (1, LIMITER, -2.0), (2, COMP, -30.0)] {
         t.turn(t.key(slot), kind, value);
@@ -179,11 +179,11 @@ fn the_effects_in_between_take_their_knobs_along(cx: &mut TestAppContext) {
     t.drag(2, 0);
     let got = [
         t.first(t.key(0), COMP),
-        t.first(t.key(1), COMP),
-        t.first(t.key(2), LIMITER),
+        t.first(t.key(1), LIMITER),
+        t.first(t.key(2), COMP),
         t.first(t.key(3), COMP),
     ];
-    assert_eq!(got, [-30.0, -10.0, -2.0, defaults(COMP)[0]]);
+    assert_eq!(got, [-30.0, -2.0, -10.0, defaults(COMP)[0]]);
 }
 
 #[gpui::test]
@@ -325,7 +325,7 @@ fn the_master_keeps_its_knobs_over_undo_and_redo(cx: &mut TestAppContext) {
     assert_eq!(t.first(b, COMP), -40.0);
 }
 
-/// Ziehen mit Strg in Spurliste und Mixern: Werte, Bypass, Fenster und Automation wandern mit.
+/// Ziehen in Spurliste und Mixern: Werte, Bypass, Fenster und Automation wandern mit.
 #[gpui::test]
 fn the_master_reorders_with_everything_in_one_step(cx: &mut TestAppContext) {
     let mut t = setup(cx, false, &["Comp"]);
@@ -373,12 +373,12 @@ fn the_master_reorders_with_everything_in_one_step(cx: &mut TestAppContext) {
     t.mixer(MixerEvent::FxDrop {
         target: FxTarget::MasterSlot(2),
         drag,
-        ctrl: true,
+        copy: false,
     });
     let after = ([false, false, true], 2, vec![key(2)]);
     assert_eq!(state(&mut t), after);
     assert_eq!(
-        (t.first(key(2), COMP), t.first(key(0), LIMITER)),
+        (t.first(key(2), COMP), t.first(key(1), LIMITER)),
         (-40.0, -6.0)
     );
     t.undo();
@@ -404,13 +404,13 @@ fn a_deleted_track_comes_back_with_its_knobs(cx: &mut TestAppContext) {
 }
 
 /// Zieht den Effekt im Platz `slot` der Spur auf `target`.
-fn drop_on(t: &mut Setup, slot: usize, target: FxTarget, ctrl: bool) {
+fn drop_on(t: &mut Setup, slot: usize, target: FxTarget, copy: bool) {
     let owner = FxOwner::Track(t.track);
     let drag = FxDrag {
         source: FxSource::Slot { owner, slot },
         label: String::new(),
     };
-    t.mixer(MixerEvent::FxDrop { target, drag, ctrl });
+    t.mixer(MixerEvent::FxDrop { target, drag, copy });
 }
 
 /// Eine zweite Spur neben der ersten.
@@ -425,7 +425,7 @@ fn other_track(t: &mut Setup) -> TrackId {
 
 #[gpui::test]
 fn a_bypassed_effect_stays_bypassed_on_another_track(cx: &mut TestAppContext) {
-    for ctrl in [false, true] {
+    for copy in [false, true] {
         let mut t = setup(cx, false, &["Comp", "Limiter"]);
         t.menu(0, ChipAction::ToggleBypass);
         let other = other_track(&mut t);
@@ -433,18 +433,18 @@ fn a_bypassed_effect_stays_bypassed_on_another_track(cx: &mut TestAppContext) {
             (0, FxTarget::Track(other), (InsertOwner::Track(other), 0)),
             (1, FxTarget::Master, (InsertOwner::Master, 0)),
         ] {
-            drop_on(&mut t, slot, target, ctrl);
+            drop_on(&mut t, slot, target, copy);
             let there = t.shell.read_with(t.cx, |s, cx| {
                 effect_logic::info(s.song_page.read(cx).project(), key).map(|i| i.bypass)
             });
-            assert_eq!(there, Some(slot == 0), "{key:?}, Strg {ctrl}");
+            assert_eq!(there, Some(slot == 0), "{key:?}, Umschalt {copy}");
         }
     }
 }
 
 #[gpui::test]
 fn a_copy_on_another_track_starts_with_the_same_knobs(cx: &mut TestAppContext) {
-    for ctrl in [false, true] {
+    for copy in [false, true] {
         let mut t = setup(cx, false, &["Limiter", "Comp"]);
         t.turn(t.key(1), COMP, -40.0);
         let other = t.shell.read_with(t.cx, |s, cx| {
@@ -464,7 +464,7 @@ fn a_copy_on_another_track_starts_with_the_same_knobs(cx: &mut TestAppContext) {
             (FxTarget::Master, (InsertOwner::Master, 0)),
         ] {
             let drag = drag.clone();
-            t.mixer(MixerEvent::FxDrop { target, drag, ctrl });
+            t.mixer(MixerEvent::FxDrop { target, drag, copy });
             assert_eq!(t.first(key, COMP), -40.0);
             t.undo();
             // Auch das Verschieben ist ein Schritt.
@@ -528,7 +528,7 @@ fn a_duplicated_track_has_the_knobs_of_the_original(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_automation_moves_with_its_effect_to_another_track(cx: &mut TestAppContext) {
-    for ctrl in [false, true] {
+    for copy in [false, true] {
         for master in [false, true] {
             let mut t = setup(cx, false, &["Comp", "Limiter"]);
             let (track, other) = (t.track, other_track(&mut t));
@@ -581,9 +581,9 @@ fn the_automation_moves_with_its_effect_to_another_track(cx: &mut TestAppContext
                 true => FxTarget::Master,
                 false => FxTarget::Track(other),
             };
-            drop_on(&mut t, 0, target, ctrl);
+            drop_on(&mut t, 0, target, copy);
             let after = lanes(&mut t);
-            if ctrl {
+            if !copy {
                 let (a, b, c) = (before[0][0].0, before[0][1], before[0][2].0);
                 assert_eq!(after[0], [b]);
                 assert_eq!(after[1], [before[1][1], (a, there(3)), (c, there(5))]);
