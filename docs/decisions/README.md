@@ -107,3 +107,4 @@ Was dadurch einfacher oder schwerer wird.
 ```
 | 0089 | Blendenform je Seite und Automation im Clip | [0089-blendenform-und-automation-im-clip.md](0089-blendenform-und-automation-im-clip.md) |
 | 0090 | Warp Marker: Klang und Bedienung | [0090-warp-marker.md](0090-warp-marker.md) |
+| 0091 | Insert Effekte ziehen: verschieben, tauschen, kopieren | [0091-effekte-ziehen.md](0091-effekte-ziehen.md) |
