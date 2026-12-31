@@ -12,6 +12,7 @@
 
 pub mod actions;
 pub mod arrange;
+pub mod autofade;
 pub mod autolane;
 pub mod autolane_edit;
 pub mod autorec;
@@ -37,6 +38,7 @@ pub mod looprange;
 pub mod lru;
 pub mod markers;
 pub mod new_clip;
+pub mod normalize;
 pub mod overview;
 pub mod overview_strip;
 pub mod peaks;

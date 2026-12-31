@@ -1704,6 +1704,9 @@ impl Shell {
             page.set_snap(snap, cx);
             page.set_track_view(view, cx);
         });
+        let crossfade = self.prefs.auto_crossfade();
+        self.song_page
+            .update(cx, |page, cx| page.set_auto_crossfade(crossfade, cx));
         let overview = self.prefs.overview_strip();
         self.song_page
             .update(cx, |page, cx| page.set_overview(overview, cx));
@@ -2684,6 +2687,11 @@ impl Shell {
             Change::AutoBpm(on) => self.chrome.auto_bpm = *on,
             // Die gemerkte Antwort liest die Shell bei jedem Import aus dem Speicher.
             Change::BpmAnswer(_) | Change::WarpImport(_) => {}
+            Change::AutoCrossfade(on) => {
+                let on = *on;
+                self.song_page
+                    .update(cx, |page, cx| page.set_auto_crossfade(on, cx));
+            }
             Change::Grid(grid) => {
                 if self.song_page.read(cx).snap(cx) == Snap::Off {
                     self.chrome.remember_grid(*grid);

@@ -58,6 +58,10 @@ impl<P> CachedProbe<P> {
 }
 
 impl<P: AudioProbe> AudioProbe for CachedProbe<P> {
+    fn peak(&self, path: &Path, from: f64, to: f64) -> Result<f32, ProbeError> {
+        self.inner.peak(path, from, to)
+    }
+
     fn probe(&self, path: &Path) -> Result<AudioInfo, ProbeError> {
         // Ohne Cache, oder wenn die Datei keinen Schlüssel hat (fehlt), meldet `inner` selbst.
         let Some((cache, key)) = self

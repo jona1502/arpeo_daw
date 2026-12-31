@@ -5,6 +5,8 @@ pub mod audio_conf;
 pub mod audio_control;
 #[cfg(feature = "gui")]
 pub mod audio_probe;
+#[cfg(all(test, feature = "gui"))]
+mod autofade_render_tests;
 pub mod backup;
 pub mod bridge;
 #[cfg(feature = "gui")]

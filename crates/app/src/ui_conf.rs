@@ -5,7 +5,7 @@
 //! je Favorit des Browsers in ihrer Reihenfolge), `recent=<Pfad>` (eine Zeile je zuletzt
 //! benutztem Projekt, das neueste zuerst), `plugin_dir=<Pfad>` (eine Zeile je eigenem
 //! Plugin Ordner, nach den Standardordnern durchsucht) und die Einstellungen `theme` (`dark`, `light`),
-//! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen) und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
+//! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
 //! (`columns`, `sidebar`), sowie `mixer_inspector` (`on`, `off`) für den Inspektor im Vollbild Mixer und `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
@@ -136,6 +136,8 @@ pub struct UiConf {
     pub auto_bpm: Option<bool>,
     /// Loops beim Import ans Projekt Tempo anpassen (`warp_import=on` oder `off`), `None` heißt an.
     pub warp_import: Option<bool>,
+    /// Überlappende Clips von selbst überblenden (`auto_crossfade=on` oder `off`), `None` heißt an.
+    pub auto_crossfade: Option<bool>,
     /// Standard Raster (`default_grid=`), `None` heißt 1/16.
     pub grid: Option<GridSetting>,
     /// Einrasten beim Start (`snap_on=on` oder `off`), `None` heißt an.
@@ -231,6 +233,9 @@ pub fn parse(text: &str) -> Loaded {
             },
             "auto_bpm" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.auto_bpm),
             "warp_import" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.warp_import),
+            "auto_crossfade" => parse_switch(&mut loaded, line_no, key, value, |c| {
+                &mut c.auto_crossfade
+            }),
             "snap_on" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.snap_on),
             "track_inserts" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| &mut c.track_inserts);
@@ -396,6 +401,9 @@ pub fn render(conf: &UiConf) -> String {
     }
     if let Some(on) = conf.warp_import {
         text.push_str(&format!("warp_import={}\n", switch(on)));
+    }
+    if let Some(on) = conf.auto_crossfade {
+        text.push_str(&format!("auto_crossfade={}\n", switch(on)));
     }
     if let Some(grid) = conf.grid {
         text.push_str(&format!("default_grid={}\n", grid.render()));
@@ -639,6 +647,14 @@ mod file_prefs {
             self.update(|conf| conf.warp_import = Some(on));
         }
 
+        fn auto_crossfade(&self) -> bool {
+            self.conf.borrow().auto_crossfade.unwrap_or(true)
+        }
+
+        fn set_auto_crossfade(&self, on: bool) {
+            self.update(|conf| conf.auto_crossfade = Some(on));
+        }
+
         fn default_grid(&self) -> Snap {
             let grid = self.conf.borrow().grid;
             grid.map_or(Snap::DEFAULT, grid_from_conf)
@@ -818,6 +834,17 @@ mod file_prefs {
             prefs.set_warp_import(false);
             let again = FilePreferences::open(Some(path));
             assert!(!again.warp_import());
+        }
+
+        #[test]
+        fn auto_crossfade_defaults_to_on_and_persists() {
+            let dir = TempDir::new("prefs-xfade");
+            let path = dir.0.join("ui.conf");
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert!(prefs.auto_crossfade());
+            prefs.set_auto_crossfade(false);
+            let again = FilePreferences::open(Some(path));
+            assert!(!again.auto_crossfade());
         }
 
         #[test]
@@ -1108,6 +1135,7 @@ mod tests {
             theme: Some(ThemeSetting::Light),
             auto_bpm: Some(false),
             warp_import: Some(false),
+            auto_crossfade: Some(false),
             grid: Some(GridSetting::Triplet(8)),
             snap_on: Some(false),
             extra: vec!["zukunft=1".to_owned()],
@@ -1259,6 +1287,7 @@ mod tests {
             "theme=",
             "auto_bpm=",
             "warp_import=",
+            "auto_crossfade=",
             "default_grid=",
             "snap_on=",
         ] {

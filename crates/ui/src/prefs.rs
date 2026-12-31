@@ -45,6 +45,10 @@ pub trait Preferences {
     fn warp_import(&self) -> bool;
     /// Merkt, ob importierte Loops ans Projekt Tempo angepasst werden.
     fn set_warp_import(&self, on: bool);
+    /// Ob überlappende Audio Clips von selbst überblendet werden, ohne Angabe an.
+    fn auto_crossfade(&self) -> bool;
+    /// Merkt, ob überlappende Clips von selbst überblendet werden.
+    fn set_auto_crossfade(&self, on: bool);
     /// Das Standard Raster neuer Sitzungen, nie [`Snap::Off`], ohne Angabe [`Snap::DEFAULT`].
     fn default_grid(&self) -> Snap;
     /// Merkt das Standard Raster. [`Snap::Off`] ist kein Raster und wird übergangen.
@@ -94,6 +98,7 @@ pub struct MemoryPreferences {
     theme: Cell<ThemeMode>,
     auto_bpm: Cell<bool>,
     warp_import: Cell<bool>,
+    crossfade: Cell<bool>,
     grid: Cell<Snap>,
     snap_on: Cell<bool>,
     track_view: Cell<TrackView>,
@@ -115,6 +120,7 @@ impl Default for MemoryPreferences {
             theme: Cell::new(ThemeMode::default()),
             auto_bpm: Cell::new(true),
             warp_import: Cell::new(true),
+            crossfade: Cell::new(true),
             grid: Cell::new(Snap::DEFAULT),
             snap_on: Cell::new(true),
             track_view: Cell::new(TrackView::default()),
@@ -183,6 +189,14 @@ impl Preferences for MemoryPreferences {
 
     fn set_warp_import(&self, on: bool) {
         self.warp_import.set(on);
+    }
+
+    fn auto_crossfade(&self) -> bool {
+        self.crossfade.get()
+    }
+
+    fn set_auto_crossfade(&self, on: bool) {
+        self.crossfade.set(on);
     }
 
     fn default_grid(&self) -> Snap {

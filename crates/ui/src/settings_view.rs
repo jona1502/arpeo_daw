@@ -559,6 +559,18 @@ impl Render for SettingsWindow {
                     this.change(Change::SnapOn(on), cx)
                 })),
             )
+            .child(
+                check_line(
+                    "settings-auto-crossfade",
+                    "Überlappende Clips automatisch überblenden",
+                    s.auto_crossfade,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let on = !this.settings.auto_crossfade;
+                    this.change(Change::AutoCrossfade(on), cx)
+                })),
+            )
             .child(section("Browser", &t))
             .child(favorites)
             .child(section("Plugins", &t))

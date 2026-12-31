@@ -176,7 +176,42 @@ impl AudioProbe for SymphoniaProbe {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AnyProbe;
 
+/// Frames, die [`AnyProbe::peak`] auf einmal liest.
+const PEAK_CHUNK: u64 = 1 << 20;
+
 impl AudioProbe for AnyProbe {
+    fn peak(&self, path: &Path, from: f64, to: f64) -> Result<f32, ProbeError> {
+        let unreadable = |e: rustdaw_io::LoadError| ProbeError::Unreadable(e.to_string());
+        let loudest = |a: f32, (l, r): (Vec<f32>, Vec<f32>)| {
+            l.iter()
+                .chain(&r)
+                .filter(|v| v.is_finite())
+                .fold(a, |a, v| a.max(v.abs()))
+        };
+        // `as` sättigt, negative und NaN werden 0.
+        let frame = |seconds: f64, rate: u32| (seconds * f64::from(rate)).round() as u64;
+        let Some((rate, frames)) = rustdaw_io::DiskStream::probe(path) else {
+            // Ohne Länge im Kopf wird die Datei ganz geladen, wie bei der Wiedergabe.
+            const RATE: u32 = 48_000;
+            let all = rustdaw_io::load_audio(path, RATE).map_err(unreadable)?;
+            let end = (frame(to, RATE) as usize).min(all.left.len());
+            let start = (frame(from, RATE) as usize).min(end);
+            let part = |x: &[f32]| x[start..end].to_vec();
+            return Ok(loudest(0.0, (part(&all.left), part(&all.right))));
+        };
+        let end = frame(to, rate).min(frames);
+        let mut at = frame(from, rate).min(end);
+        let mut peak = 0.0;
+        while at < end {
+            let n = (end - at).min(PEAK_CHUNK);
+            let part = rustdaw_io::read_span(path, at, n as usize).map_err(unreadable)?;
+            peak = loudest(peak, part);
+            at += n;
+        }
+        // Ein Bereich hinter dem Ende öffnet nichts, eine fehlende Datei fiel oben auf.
+        Ok(peak)
+    }
+
     fn probe(&self, path: &Path) -> Result<AudioInfo, ProbeError> {
         let is_wav = path
             .extension()
@@ -265,5 +300,43 @@ mod tests {
         for name in ["t.mp3", "t.flac", "t.ogg"] {
             assert!(AnyProbe.probe(&fixture(name)).is_ok(), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod peak_tests {
+    use super::*;
+    use hound::{SampleFormat, WavSpec, WavWriter};
+
+    /// WAV mit 1 kHz Abtastrate, 3 s: Pegel 0,1, in der zweiten Sekunde eine Spitze von -0,8.
+    fn wav() -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("arpeo-peak-{}.wav", std::process::id()));
+        let spec = WavSpec {
+            channels: 2,
+            sample_rate: 1000,
+            bits_per_sample: 32,
+            sample_format: SampleFormat::Float,
+        };
+        let mut w = WavWriter::create(&path, spec).unwrap();
+        for i in 0..3000 {
+            w.write_sample(0.1f32).unwrap();
+            w.write_sample(if i == 1500 { -0.8f32 } else { 0.1 })
+                .unwrap();
+        }
+        w.finalize().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_peak_comes_from_the_samples_of_the_span_only() {
+        let path = wav();
+        let peak = |from, to| AnyProbe.peak(&path, from, to).unwrap();
+        assert!((peak(0.0, 3.0) - 0.8).abs() < 1e-6);
+        assert!((peak(0.0, 1.5) - 0.1).abs() < 1e-6);
+        assert!((peak(1.5, 1.6) - 0.8).abs() < 1e-6);
+        // Hinter dem Ende der Datei: nichts.
+        assert_eq!(peak(5.0, 6.0), 0.0);
+        let _ = std::fs::remove_file(&path);
+        assert!(AnyProbe.peak(&path, 0.0, 1.0).is_err());
     }
 }
