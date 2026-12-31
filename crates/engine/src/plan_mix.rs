@@ -759,6 +759,7 @@ impl PlanMixer {
             for (chain, _) in self.chains.iter_mut().zip(routed).filter(|(_, r)| !r) {
                 chain.forget_declick();
             }
+            self.chains.iter().for_each(InsertChain::publish_latency);
             let chains = &self.chains;
             let chain = |i: usize| {
                 let track = plan.tracks.get(i);
