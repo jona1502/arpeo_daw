@@ -29,6 +29,7 @@ pub mod follow;
 pub mod gain;
 pub mod geometry;
 pub mod group;
+pub mod inline_lanes;
 pub mod input;
 pub mod lane_target;
 pub mod livetake;
