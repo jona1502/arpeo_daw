@@ -56,6 +56,8 @@ const COLUMN_PAD: f32 = 5.0;
 const STRIP_W: f32 = 48.0;
 const CELL_W: f32 = 55.0;
 const CELL_GAP: f32 = 2.0;
+/// Luft zwischen den Reihen, damit ein Name nicht am Bogen darunter klebt.
+const ROW_GAP: f32 = 6.0;
 /// Scheibe eines Reglers, wie die kompakten Regler im Mixer, und seine Höhe samt Text.
 const SMALL_FACE: f32 = 30.0;
 const SMALL_KNOB_H: f32 = SMALL_FACE + KNOB_TEXT_H;
@@ -64,7 +66,7 @@ const FREQ_W: f32 = 64.0;
 const Q_W: f32 = 40.0;
 /// Kopf der Spalte mit zwei Zeilen, die Regler in drei Reihen und die Änderung darunter.
 const LINE_H: f32 = TRACK_BUTTON;
-const GRID_H: f32 = 3.0 * SMALL_KNOB_H + 2.0 * CELL_GAP;
+const GRID_H: f32 = 3.0 * SMALL_KNOB_H + 2.0 * ROW_GAP;
 const CHANGE_H: f32 = 14.0;
 const SECTION_GAP: f32 = 4.0;
 const COLUMN_H: f32 = 2.0 + 2.0 * COLUMN_PAD + 2.0 * LINE_H + 2.0 * SECTION_GAP + GRID_H + CHANGE_H;
@@ -72,7 +74,7 @@ const COLUMN_H: f32 = 2.0 + 2.0 * COLUMN_PAD + 2.0 * LINE_H + 2.0 * SECTION_GAP 
 const CURVE_SIDE: f32 = 44.0;
 const METER_H: f32 = GRID_H - KNOB_BARE_H - CURVE_SIDE - 2.0 * CELL_GAP;
 /// Höhe der großen Anzeige samt Beschriftung.
-const GRAPH_H: f32 = 216.0;
+const GRAPH_H: f32 = 208.0;
 /// Ränder der Anzeige: links Gain, rechts Pegel der Schwellen, unten Frequenz.
 const MARGIN_L: f32 = 34.0;
 const MARGIN_R: f32 = 30.0;
@@ -82,6 +84,9 @@ const MARGIN_B: f32 = 18.0;
 const PLOT_H: f32 = GRAPH_H - MARGIN_T - MARGIN_B;
 /// Stützpunkte der Kurven und Spalten des Spektrums.
 const COLUMNS: usize = 300;
+/// Breite des Namens eines freien Bandes und sein Abstand vom oberen Rand.
+const NAME_W: f32 = 22.0;
+const NAME_TOP: f32 = 16.0;
 /// Beschriftete Pegel der Schwellen.
 const LEVEL_GRID: [(f32, &str); 3] = [(-10.0, "-10"), (-30.0, "-30"), (-50.0, "-50")];
 /// Ab so vielen Sekunden ohne Bild fällt das Spektrum auf den Boden.
@@ -1056,15 +1061,28 @@ impl BandWindow {
                     .top(px(MARGIN_T + 2.0)),
             );
         }
-        // Freie Bänder tragen ihren Namen neben dem Knoten.
+        // Freie Bänder tragen ihren Namen oben über ihrem Knoten, unter den Namen "Band n" und
+        // über allem, was Gain und Griffe erreichen.
         for (i, band) in self.layout.bands.iter().enumerate() {
-            let Some((x, y)) = self.scene().handle_pos(Handle::Node(i), plot_w, PLOT_H) else {
+            let Some((x, _)) = self.scene().handle_pos(Handle::Node(i), plot_w, PLOT_H) else {
                 continue;
             };
             root = root.child(
-                label(band.name.clone(), self.color(i))
-                    .left(px(MARGIN_L + x + 8.0))
-                    .top(px(MARGIN_T + y - 20.0)),
+                div()
+                    .debug_selector(move || format!("band-name-{i}"))
+                    .absolute()
+                    .left(px(MARGIN_L + x - NAME_W / 2.0))
+                    .top(px(MARGIN_T + NAME_TOP))
+                    .flex()
+                    .justify_center()
+                    .w(px(NAME_W))
+                    .rounded(px(3.0))
+                    .bg(Hsla::from(t.panel))
+                    .text_size(px(FONT_SMALL))
+                    .line_height(px(15.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(self.color(i))
+                    .child(band.name.clone()),
             );
         }
         if let Some((x, y, tip)) = self.tip() {
@@ -1091,7 +1109,8 @@ impl BandWindow {
         root.into_any_element()
     }
 
-    /// Schalter "E" (Sidechain), "S" oder "B" im Kopf einer Spalte.
+    /// Schalter "S" oder "B" im Kopf einer Spalte. "Extern" ([`crate::band_view::Band`]) zeigt
+    /// das Fenster erst, wenn der Sidechain je Band wirkt.
     fn band_switch(
         &self,
         name: &'static str,
@@ -1261,10 +1280,6 @@ impl BandWindow {
                     .font_weight(FontWeight::BOLD)
                     .child(band.name.clone()),
             )
-            .children(
-                band.external
-                    .map(|index| self.band_switch("band-extern", "E", i, index, color, cx)),
-            )
             .child(self.band_switch("band-solo", "S", i, band.solo, color, cx))
             .child(self.band_switch("band-bypass", "B", i, band.bypass, color, cx));
         let place = div()
@@ -1363,7 +1378,7 @@ impl BandWindow {
             .flex()
             .flex_col()
             .flex_none()
-            .gap(px(CELL_GAP))
+            .gap(px(ROW_GAP))
             .children(rows.map(|row| {
                 div()
                     .flex()
