@@ -464,15 +464,19 @@ fn every_slot_menu_opens_the_list(cx: &mut TestAppContext) {
         t.shell
             .read_with(t.cx, |s, _| s.chains.open.as_ref().map(|o| o.owner))
     };
-    for slot in [0, 1] {
-        t.act(|s, cx| {
-            s.song_page
-                .update(cx, |page, cx| page.open_insert_menu(track, slot, at, cx))
-        });
-        t.click(["insert-menu-chains", "effect-menu-chains"][slot]);
-        assert_eq!(owner(&t), Some(t.owner), "Spurliste {slot}");
-        t.keys("escape");
-    }
+    // Der belegte Platz führt über "Ersetzen…" zur Auswahl mit den Ketten.
+    t.act(|s, cx| s.open_insert_context((InsertOwner::Track(track), 0), at, cx));
+    t.click("insert-context-replace");
+    t.click("effect-menu-chains");
+    assert_eq!(owner(&t), Some(t.owner), "Menü des Effekts");
+    t.keys("escape");
+    t.act(|s, cx| {
+        s.song_page
+            .update(cx, |page, cx| page.open_insert_menu(track, 1, at, cx))
+    });
+    t.click("effect-menu-chains");
+    assert_eq!(owner(&t), Some(t.owner), "Spurliste");
+    t.keys("escape");
     t.act(|s, cx| {
         s.song_page
             .update(cx, |page, cx| page.open_master_menu(0, at, cx))
@@ -490,17 +494,14 @@ fn every_slot_menu_opens_the_list(cx: &mut TestAppContext) {
     assert_eq!(owner(&t), Some(InsertOwner::Master));
     t.keys("escape");
 
-    for (slot, chains) in [(0, "full-mixer-menu-0"), (1, "effect-menu-chains")] {
-        t.act(|s, cx| s.toggle_full_mixer(cx));
-        t.act(|s, cx| {
-            s.full_mixer
-                .update(cx, |mixer, cx| mixer.open_insert_menu(track, slot, at, cx))
-        });
-        t.click(chains);
-        assert_eq!(owner(&t), Some(t.owner), "Vollbild Mixer {slot}");
-        t.keys("escape");
-        t.act(|s, cx| s.toggle_full_mixer(cx));
-    }
+    t.act(|s, cx| s.toggle_full_mixer(cx));
+    t.act(|s, cx| {
+        s.full_mixer
+            .update(cx, |mixer, cx| mixer.open_insert_menu(track, 1, at, cx))
+    });
+    t.click("effect-menu-chains");
+    assert_eq!(owner(&t), Some(t.owner), "Vollbild Mixer");
+    t.keys("escape");
 }
 
 #[test]

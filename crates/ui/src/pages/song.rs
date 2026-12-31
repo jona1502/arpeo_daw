@@ -54,7 +54,7 @@ use crate::song::import::{
     clip_audio_path, drop_log_line, drop_start, plan_import_at, plan_new_track_clip, probe_files,
     target_rejects_audio, tempo_source_path,
 };
-use crate::song::inserts::{self, ChipAction, InsertEdit};
+use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
@@ -286,12 +286,14 @@ pub enum SongEvent {
         /// Die Wahl im Menü.
         choice: crate::mixer::InsertChoice,
     },
-    /// Rechtsklick auf einen belegten Insert Platz: die Shell entfernt den Effekt.
-    RemoveInsert {
-        /// Wessen Platz.
+    /// Rechtsklick auf einen Insert Platz an der Stelle `at`: die Shell öffnet sein Menü.
+    InsertContext {
+        /// Spur oder Master.
         owner: crate::popup::effect_logic::InsertOwner,
-        /// Platz, 0 bis 9.
+        /// Platz von 0 bis 9.
         slot: usize,
+        /// Stelle des Klicks im Fenster.
+        at: Point<Pixels>,
     },
     /// Bypass eines Master Platzes in der Master Zeile umlegen (ein Undo Schritt).
     MasterBypass {
@@ -385,8 +387,8 @@ struct Renaming {
     input: NameInput,
 }
 
-/// Das offene Menü an einem Insert Platz: Effektauswahl bei freiem, Chip Menü bei belegtem
-/// Platz. Welches von beiden, folgt dem Inhalt des Platzes.
+/// Die offene Effektauswahl an einem freien Insert Platz. Das Menü eines Effekts gehört der
+/// Shell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InsertMenu {
     /// Spur des Platzes.
@@ -2072,16 +2074,6 @@ impl SongPage {
             inserts::insert_edit(&self.project, menu.track, menu.slot, effect.slot())
         {
             self.apply_insert(InsertEdit::Set(Box::new(edit)), cx);
-        }
-    }
-
-    /// Führt die Aktion `action` am Platz des offenen Menüs aus.
-    pub fn chip_action(&mut self, action: ChipAction, cx: &mut Context<Self>) {
-        let menu = self.menu.take_insert();
-        cx.notify();
-        let Some(menu) = menu else { return };
-        if let Some(edit) = inserts::action_edit(&self.project, menu.track, menu.slot, action) {
-            self.apply_insert(edit, cx);
         }
     }
 

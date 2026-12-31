@@ -40,6 +40,9 @@ impl Shell {
             cx.notify();
             return true;
         }
+        if self.escape_insert_menu(cx) {
+            return true;
+        }
         let page = self
             .song_page
             .update(cx, |page, cx| page.close_dropdowns(cx));
