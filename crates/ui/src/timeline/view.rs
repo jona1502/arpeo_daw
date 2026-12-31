@@ -121,6 +121,8 @@ mod autolane;
 mod chordedit;
 mod chordlane;
 mod clipboard;
+#[cfg(test)]
+mod cliplane_tests;
 mod fade;
 mod fadecurve;
 #[cfg(test)]
