@@ -2,8 +2,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
-use gpui::{Modifiers, MouseDownEvent, Pixels, Point, TestAppContext, VisualTestContext, point};
+use gpui::{
+    Modifiers, MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point,
+};
 use rustdaw_model::Slot;
 
 use super::*;
@@ -147,21 +151,30 @@ fn the_window_fits_a_small_screen(cx: &mut TestAppContext) {
     let root = s.bounds("band-window");
     for part in ["band-graph", "band-card", "band-common", "band-chip-3"] {
         let b = s.bounds(part);
-        assert!(b.left() >= root.left() && b.right() <= root.right(), "{part}");
-        assert!(b.top() >= root.top() && b.bottom() <= root.bottom(), "{part}");
+        assert!(
+            b.left() >= root.left() && b.right() <= root.right(),
+            "{part}"
+        );
+        assert!(
+            b.top() >= root.top() && b.bottom() <= root.bottom(),
+            "{part}"
+        );
     }
     let close = s.bounds("effect-name");
     let remove = s.bounds("effect-remove");
     assert!(close.top() >= px(0.0));
     assert!(remove.bottom() <= px(SCREEN.1), "{remove:?}");
-    assert!(root.left() >= px(0.0) && root.right() <= px(SCREEN.0), "{root:?}");
+    assert!(
+        root.left() >= px(0.0) && root.right() <= px(SCREEN.0),
+        "{root:?}"
+    );
     let (w, h) = crate::popup::effect_logic::window_size(Some(s.kind));
     assert!(w <= SCREEN.0 && h <= SCREEN.1, "{w} x {h}");
 }
 
 #[gpui::test]
 fn the_simple_view_and_presets_stay_reachable(cx: &mut TestAppContext) {
-    let mut s = setup(cx);
+    let s = setup(cx);
     assert!(s.cx.debug_bounds("effect-presets").is_some());
     s.shell
         .update(s.cx, |shell, cx| shell.set_advanced_effects(false, cx));
@@ -178,12 +191,56 @@ fn dragging_a_split_line_is_one_undo_step(cx: &mut TestAppContext) {
     let mut s = setup(cx);
     let at = s.handle(Handle::Split(0));
     s.drag(at, 40.0, 0.0);
+    assert!(s.handle(Handle::Split(0)).x > at.x);
     let turned = s.value(0);
     assert!(turned > 120.0, "{turned}");
     assert_eq!(s.steps(), 1);
     s.shell.update(s.cx, |shell, cx| shell.undo(cx));
     s.cx.run_until_parked();
     assert_eq!(s.value(0), 120.0);
+    // Die Anzeige folgt auch Undo.
+    assert_eq!(s.handle(Handle::Split(0)), at);
+}
+
+#[gpui::test]
+fn the_wheel_and_shift_work_on_the_handles(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.handle(Handle::Threshold(1));
+    s.cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(0.0, 1.0)),
+        ..ScrollEvent::default()
+    });
+    s.cx.run_until_parked();
+    let turned = s.value(4);
+    assert!(turned > -20.0, "{turned}");
+    // Mit Umschalt bewegt derselbe Weg ein Zehntel.
+    let at = s.handle(Handle::Threshold(2));
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    s.cx.simulate_mouse_down(at, MouseButton::Left, shift);
+    s.cx.run_until_parked();
+    let to = at + point(px(0.0), px(40.0));
+    s.cx.simulate_mouse_move(to, MouseButton::Left, shift);
+    s.cx.simulate_mouse_up(to, MouseButton::Left, shift);
+    s.cx.run_until_parked();
+    let fine = s.value(5);
+    assert!(fine < -22.0 && fine > -24.0, "{fine}");
+}
+
+#[gpui::test]
+fn a_double_click_on_a_value_gives_the_default(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    s.click("knob-value-3");
+    s.keys("- 3 3 enter");
+    let at = s.bounds("knob-value-3").center();
+    s.double_click(at);
+    assert_eq!(s.value(3), -20.0);
+    // Das Fenster hört danach wieder auf Tasten.
+    s.keys("tab");
+    assert_eq!(s.selected(), 1);
 }
 
 #[gpui::test]
@@ -203,7 +260,7 @@ fn a_split_stops_at_its_neighbour(cx: &mut TestAppContext) {
 fn dragging_range_and_threshold_is_one_step_each(cx: &mut TestAppContext) {
     let mut s = setup(cx);
     let at = s.handle(Handle::Range(1));
-    s.drag(at, 0.0, -130.0);
+    s.drag(at, 0.0, -60.0);
     let range = s.value(14 + 7);
     assert!(range > -60.0 && range < 0.0, "{range}");
     assert_eq!(s.steps(), 1);
@@ -232,8 +289,7 @@ fn a_double_click_on_a_handle_gives_the_default(cx: &mut TestAppContext) {
 fn a_right_click_on_a_handle_opens_the_midi_menu(cx: &mut TestAppContext) {
     let mut s = setup(cx);
     let at = s.handle(Handle::Threshold(3));
-    s.cx
-        .simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    s.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     s.cx.run_until_parked();
     let (key, kind) = (s.key, s.kind);
     let target = s.shell.read_with(s.cx, |shell, _| shell.midi_menu_target());
@@ -283,6 +339,10 @@ fn a_typed_value_is_set_and_escape_keeps_the_old_one(cx: &mut TestAppContext) {
     s.click("knob-value-3");
     s.keys("- 3 3 enter");
     assert_eq!(s.value(3), -33.0);
+    // Ohne gehaltene Maustaste schließt der Schritt, sobald der Regler ruht.
+    s.shell.update(s.cx, |shell, cx| {
+        shell.midi_tick(Instant::now() + Duration::from_secs(1), cx);
+    });
     assert_eq!(s.steps(), 1);
     s.click("knob-value-3");
     s.keys("- 4 0 escape");
@@ -305,9 +365,8 @@ fn the_display_follows_the_readings_while_it_is_shown(cx: &mut TestAppContext) {
     };
     let notified = Rc::new(RefCell::new(0));
     let count = notified.clone();
-    let _watch = s
-        .cx
-        .update(|_, cx| cx.observe(&window, move |_, _| *count.borrow_mut() += 1));
+    let _watch =
+        s.cx.update(|_, cx| cx.observe(&window, move |_, _| *count.borrow_mut() += 1));
     s.probe.set_bands(s.key, levels);
     s.shell.update(s.cx, |shell, cx| shell.tick(cx));
     s.cx.run_until_parked();
@@ -331,7 +390,7 @@ fn the_display_follows_the_readings_while_it_is_shown(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_analyzer_listens_to_the_slot_only_while_the_graph_is_shown(cx: &mut TestAppContext) {
-    let mut s = setup(cx);
+    let s = setup(cx);
     s.shell.update(s.cx, |shell, cx| shell.tick(cx));
     assert_eq!(s.probe.analyzers().last(), Some(&Some(s.key)));
     s.shell.update(s.cx, |shell, cx| {
@@ -347,7 +406,7 @@ fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
     let params = six_band_params();
     let values: Vec<f32> = params.iter().map(|p| p.default_value()).collect();
     let (view, cx) = cx.add_window_view(|_, cx| {
-        let theme = crate::theme::Theme::default();
+        let theme = crate::theme::Theme::dark();
         let knobs = params
             .iter()
             .map(|p| match p.control {
@@ -397,4 +456,37 @@ fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
         })
         .collect();
     assert_eq!(changed, [43, 47]);
+    // Mausrad und Alt stellen am Knoten die Güte.
+    events.borrow_mut().clear();
+    let node = view
+        .read_with(cx, |w, _| w.handle_point(Handle::Node(4)))
+        .expect("Knoten");
+    cx.simulate_event(ScrollEvent {
+        position: node,
+        delta: ScrollDelta::Lines(point(0.0, 1.0)),
+        ..ScrollEvent::default()
+    });
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    cx.simulate_mouse_down(node, MouseButton::Left, alt);
+    cx.run_until_parked();
+    let to = node + point(px(0.0), px(-30.0));
+    cx.simulate_mouse_move(to, MouseButton::Left, alt);
+    cx.simulate_mouse_up(to, MouseButton::Left, alt);
+    cx.run_until_parked();
+    let q: Vec<f32> = events
+        .borrow()
+        .iter()
+        .map(|e| match *e {
+            BandEvent::Param { index, value } => {
+                assert_eq!(index, 44);
+                value
+            }
+            BandEvent::Menu { .. } => panic!("kein Menü"),
+        })
+        .collect();
+    assert_eq!(q.len(), 2, "{q:?}");
+    assert!(q[0] > 1.0 && q[1] > q[0], "{q:?}");
 }

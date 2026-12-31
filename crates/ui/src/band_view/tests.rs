@@ -169,8 +169,8 @@ fn split_frequencies_keep_their_order_and_their_range() {
     assert!(near(drag(2, 100.0, &v), 3000.0, 0.1));
     // Ohne Platz bleibt der Wert stehen.
     v[1] = 4000.0;
-    v[2] = 2000.0;
-    v[0] = 100.0;
+    v[2] = 600.0;
+    v[0] = 500.0;
     assert_eq!(drag(1, 1000.0, &v), 4000.0);
 }
 
@@ -261,7 +261,11 @@ fn dragging_a_handle_gives_the_values_of_its_knobs() {
     let got = s.drag(Handle::Range(0), start, to, (W, H), &p);
     assert_eq!(got[0].0, 14);
     assert!(near(got[0].1, -12.0, 0.1), "{got:?}");
-    let got = s.drag(Handle::Range(0), start, (start.0, H + 30.0), (W, H), &p);
+    let mut limited = v.clone();
+    limited[14] = -8.0;
+    let held = Scene::new(&l, &limited);
+    let from = held.handle_pos(Handle::Range(0), W, H).unwrap();
+    let got = held.drag(Handle::Range(0), from, (from.0, H + 30.0), (W, H), &p);
     assert_eq!(got, [(14, -60.0)]);
 
     // Ohne Bewegung in der passenden Richtung ändert sich nichts.
