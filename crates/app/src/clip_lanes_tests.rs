@@ -231,3 +231,53 @@ fn freezing_bakes_only_the_insert_automation_of_a_clip() {
     p.tracks[0].clips[0].lanes.push(volume);
     assert!(rendered(&p) == plain, "Datei ohne Pegel und Pan des Clips");
 }
+
+/// Ein Clip über vier Viertel, der sich jedes Viertel wiederholt (ADR 0087).
+fn looped() -> Project {
+    let mut p = song(&[(0, 4)]);
+    p.tracks[0].clips[0].loop_len = Some(Tick(BEAT));
+    p
+}
+
+#[test]
+fn a_fade_keeps_its_shape_across_the_passes_of_a_loop() {
+    use rustdaw_model::{FadeCurve, Fades};
+    let mut p = looped();
+    p.tracks[0].pan = -1.0;
+    let ClipContent::Audio { fades, .. } = &mut p.tracks[0].clips[0].content else {
+        panic!("Audio");
+    };
+    *fades = Fades {
+        fade_in: Tick(2 * BEAT),
+        fade_out: Tick(2 * BEAT),
+        curve_in: FadeCurve::Exponential,
+        curve_out: FadeCurve::SCurve,
+    };
+    let out = render(plan_of(&p), 4 * BEAT_S);
+    let span = (2 * BEAT_S) as f32;
+    // Abseits der Nahtblenden: je Blende zwei Durchgänge, die Kurve läuft durch.
+    for i in (1000..4 * BEAT_S).step_by(1000) {
+        if (i % BEAT_S) < 500 || (i % BEAT_S) > BEAT_S - 500 {
+            continue;
+        }
+        let gain = if i < 2 * BEAT_S {
+            FadeCurve::Exponential.gain(i as f32 / span)
+        } else {
+            FadeCurve::SCurve.gain((4 * BEAT_S - i) as f32 / span)
+        };
+        let [left, _] = out[i];
+        assert!((left - DC * gain).abs() < 1e-3, "{i}: {left} {}", DC * gain);
+    }
+}
+
+#[test]
+fn clip_automation_does_not_repeat_with_the_loop() {
+    let mut p = looped();
+    let mut step = lane(
+        AutoTarget::TrackPan(TrackId(0)),
+        &[(0, 0.0), (2 * BEAT, 1.0)],
+    );
+    step.points[0].curve = PointCurve::Hold;
+    p.tracks[0].clips[0].lanes.push(step);
+    assert_eq!(sides(plan_of(&p), 4), "LLRR");
+}
