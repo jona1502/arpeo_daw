@@ -870,6 +870,8 @@ mod font_tests;
 #[cfg(test)]
 mod full_mixer_tests;
 #[cfg(test)]
+mod mixer_master_tests;
+#[cfg(test)]
 mod insert_drag_tests;
 mod insert_move;
 mod insert_open;
