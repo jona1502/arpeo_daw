@@ -27,10 +27,6 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5 ist ungepflegt, kommt über gpui (accesskit_unix), keine Schwachstelle bekannt (#297)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.1 ist ungepflegt, kommt über gpui (accesskit_unix), keine Schwachstelle bekannt (#297)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1 ist ungepflegt, kommt über gpui (accesskit_unix), keine Schwachstelle bekannt (#297)" },
-    # Befristet und anders als die übrigen eine echte Schwachstelle: Für zbus 5 gibt es keine
-    # Korrektur, gpui 0.3.0 braucht es. zbus 6 ist ab 6.9.0 korrigiert. Der Eintrag gilt für beide,
-    # zbus 6 darf also nicht unter 6.9.0 zurück. Entfernen, sobald gpui ohne zbus 5 auskommt.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0 kommt über gpui 0.3.0 (accesskit_unix, ashpd, atspi) und hat keine Korrektur. Eine Nachricht auf dem D-Bus kann die Verbindung kappen, dann fallen etwa Benachrichtigungen bis zum Neustart aus" },
 ]
 
 [licenses]
