@@ -1,0 +1,58 @@
+//! Updates aus signierten GitHub Releases (ADR 0100), nur unter Linux.
+
+pub mod manifest;
+pub mod verify;
+
+#[cfg(test)]
+mod testkit;
+
+pub use manifest::{Manifest, Version};
+
+// Die Dateien `packaging/keys/*.pub`, eingesammelt von `build.rs`.
+include!(concat!(env!("OUT_DIR"), "/update_keys.rs"));
+
+/// Die öffentlichen Schlüssel, eine gültige Signatur mit einem davon genügt.
+pub fn public_keys() -> &'static [&'static str] {
+    PUBLIC_KEYS
+}
+
+/// Ob dieses Programm Updates prüfen kann. Ohne Schlüssel gibt es weder Knopf noch Anfrage.
+pub fn enabled() -> bool {
+    !PUBLIC_KEYS.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use minisign_verify::PublicKey;
+
+    use super::*;
+
+    #[test]
+    fn every_built_in_key_can_be_read() {
+        assert_eq!(enabled(), !public_keys().is_empty());
+        for key in public_keys() {
+            assert!(PublicKey::decode(key).is_ok(), "{key}");
+        }
+    }
+
+    /// Im Ordner der Schlüssel liegen nur öffentliche, und alle sind eingebaut.
+    #[test]
+    fn the_key_folder_holds_public_keys_only() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/keys");
+        let mut keys = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|n| n == "README.md") {
+                continue;
+            }
+            assert!(path.extension().is_some_and(|e| e == "pub"), "{path:?}");
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(text.lines().count(), 2, "{path:?}");
+            assert!(PublicKey::decode(&text).is_ok(), "{path:?}");
+            keys += 1;
+        }
+        assert_eq!(keys, public_keys().len());
+    }
+}
