@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use rustdaw_model::{
-    AssetId, AutoMode, AutoTarget, Project, Rgb, Send, Slot, Take, TakeGroup, TakeGroupId, TakeId, Tick,
-    Track, TrackId, TrackKind,
+    AssetId, AutoMode, AutoTarget, Project, Rgb, Send, Slot, Take, TakeGroup, TakeGroupId, TakeId,
+    Tick, Track, TrackId, TrackKind,
 };
 use rustdaw_protocol::{Event, Level, MeterTarget};
 
@@ -47,8 +47,7 @@ fn open(
     width: f32,
     cx: &mut TestAppContext,
 ) -> (Entity<SongPage>, Events, &mut VisualTestContext) {
-    let (page, cx) =
-        cx.add_window_view(|_, cx| SongPage::with_project(project, Theme::dark(), cx));
+    let (page, cx) = cx.add_window_view(|_, cx| SongPage::with_project(project, Theme::dark(), cx));
     cx.simulate_resize(size(px(width), px(900.0)));
     let events: Events = Rc::default();
     let sink = events.clone();
@@ -446,4 +445,21 @@ fn only_visible_big_rows_are_built(cx: &mut TestAppContext) {
     timeline.read_with(cx, |tl, _| {
         assert_eq!(tl.row_layout().height(59), TRACK_BIG_ROW_H);
     });
+}
+
+#[gpui::test]
+fn the_header_titles_stay_clear_of_the_window_toggles(cx: &mut TestAppContext) {
+    let (_, _, cx) = open(project(), 1280.0, cx);
+    for column in ["inserts", "sends"] {
+        let parts = [format!("header-title-{column}"), format!("{column}-window")];
+        assert_apart(cx, &parts);
+    }
+}
+
+#[gpui::test]
+fn the_master_output_names_the_audio_device(cx: &mut TestAppContext) {
+    let (page, _, cx) = open(project(), 1920.0, cx);
+    page.read_with(cx, |p, _| assert_eq!(p.master_output(), "Systemstandard"));
+    page.update(cx, |p, cx| p.set_master_output("Volt 1".into(), cx));
+    page.read_with(cx, |p, _| assert_eq!(p.master_output(), "Volt 1"));
 }

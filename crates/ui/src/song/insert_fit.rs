@@ -203,8 +203,9 @@ mod tests {
 
     #[test]
     fn short_names_keep_the_usual_layout() {
+        // Eine breit gezogene Spalte, der Standard ist seit der großen Zeile schmal.
         let few = [Some("EQ"), Some("Comp"), None, None, None];
-        assert_eq!(fit(&few, INSERTS_W), None);
+        assert_eq!(fit(&few, 234.0), None);
         assert_eq!(fit(&[None; 5], MIN_INSERTS_W), None);
     }
 
