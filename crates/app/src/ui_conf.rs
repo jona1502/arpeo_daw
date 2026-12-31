@@ -5,6 +5,7 @@
 //! je Favorit des Browsers in ihrer Reihenfolge), `recent=<Pfad>` (eine Zeile je zuletzt
 //! benutztem Projekt, das neueste zuerst), `plugin_dir=<Pfad>` (eine Zeile je eigenem
 //! Plugin Ordner, nach den Standardordnern durchsucht) und die Einstellungen `theme` (`dark`, `light`),
+//! `accent` (`orange`, `green`),
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
 //! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
@@ -52,6 +53,15 @@ pub enum ThemeSetting {
     Dark,
     /// `light`: helles Theme.
     Light,
+}
+
+/// Akzentfarbe in der Datei (`accent=orange` oder `accent=green`), eigener Typ wie bei [`Answer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccentSetting {
+    /// `orange`: der Standard.
+    Orange,
+    /// `green`: Grün.
+    Green,
 }
 
 /// Standard Raster in der Datei (`default_grid=`): `bar`, `beat`, `1/N` oder `1/NT` für Triolen.
@@ -133,6 +143,8 @@ pub struct UiConf {
     pub plugin_dirs: Vec<PathBuf>,
     /// Theme beim Start (`theme=`), `None` heißt dunkel.
     pub theme: Option<ThemeSetting>,
+    /// Akzentfarbe (`accent=`), `None` heißt Orange.
+    pub accent: Option<AccentSetting>,
     /// Auto BPM beim Start (`auto_bpm=on` oder `off`), `None` heißt an.
     pub auto_bpm: Option<bool>,
     /// Loops beim Import ans Projekt Tempo anpassen (`warp_import=on` oder `off`), `None` heißt an.
@@ -238,6 +250,14 @@ pub fn parse(text: &str) -> Loaded {
                 "light" => loaded.conf.theme = Some(ThemeSetting::Light),
                 _ => loaded.warnings.push(format!(
                     "ui.conf Zeile {line_no}: \"theme\" ist dark, light oder leer, übergangen"
+                )),
+            },
+            "accent" => match value {
+                "" => loaded.conf.accent = None,
+                "orange" => loaded.conf.accent = Some(AccentSetting::Orange),
+                "green" => loaded.conf.accent = Some(AccentSetting::Green),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf Zeile {line_no}: \"accent\" ist orange, green oder leer, übergangen"
                 )),
             },
             "auto_bpm" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.auto_bpm),
@@ -426,6 +446,13 @@ pub fn render(conf: &UiConf) -> String {
         };
         text.push_str(&format!("theme={name}\n"));
     }
+    if let Some(accent) = conf.accent {
+        let name = match accent {
+            AccentSetting::Orange => "orange",
+            AccentSetting::Green => "green",
+        };
+        text.push_str(&format!("accent={name}\n"));
+    }
     if let Some(on) = conf.auto_bpm {
         text.push_str(&format!("auto_bpm={}\n", switch(on)));
     }
@@ -550,11 +577,12 @@ mod file_prefs {
     use rustdaw_ui::prefs::Preferences;
     use rustdaw_ui::song::publish::{ClickSettings, CountIn};
     use rustdaw_ui::song::track_view::{TrackView, TrackViewMode};
-    use rustdaw_ui::theme::ThemeMode;
+    use rustdaw_ui::theme::{Accent, ThemeMode};
     use rustdaw_ui::timeline::viewport::Snap;
 
     use super::{
-        Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf, load, save,
+        AccentSetting, Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf,
+        load, save,
     };
 
     /// Das Raster der Oberfläche als Wert der Datei, `None` für [`Snap::Off`].
@@ -669,6 +697,22 @@ mod file_prefs {
                 conf.theme = Some(match mode {
                     ThemeMode::Dark => ThemeSetting::Dark,
                     ThemeMode::Light => ThemeSetting::Light,
+                });
+            });
+        }
+
+        fn accent(&self) -> Accent {
+            match self.conf.borrow().accent {
+                Some(AccentSetting::Green) => Accent::Green,
+                Some(AccentSetting::Orange) | None => Accent::Orange,
+            }
+        }
+
+        fn set_accent(&self, accent: Accent) {
+            self.update(|conf| {
+                conf.accent = Some(match accent {
+                    Accent::Orange => AccentSetting::Orange,
+                    Accent::Green => AccentSetting::Green,
                 });
             });
         }
@@ -907,6 +951,36 @@ mod file_prefs {
             prefs.set_auto_crossfade(false);
             let again = FilePreferences::open(Some(path));
             assert!(!again.auto_crossfade());
+        }
+
+        #[test]
+        fn the_accent_defaults_to_orange_and_persists() {
+            use rustdaw_ui::theme::{Accent, ThemeMode};
+            let dir = TempDir::new("prefs-accent");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "theme=light\n").unwrap();
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert_eq!(prefs.accent(), Accent::Orange);
+            assert_eq!(prefs.theme_mode(), ThemeMode::Light);
+            prefs.set_accent(Accent::Green);
+            let again = FilePreferences::open(Some(path.clone()));
+            assert_eq!(again.accent(), Accent::Green);
+            assert_eq!(again.theme_mode(), ThemeMode::Light);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("accent=green\n"), "{text}");
+            again.set_accent(Accent::Orange);
+            assert_eq!(FilePreferences::open(Some(path)).accent(), Accent::Orange);
+        }
+
+        #[test]
+        fn an_unknown_accent_means_orange() {
+            use rustdaw_ui::theme::Accent;
+            let dir = TempDir::new("prefs-accent-unknown");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "accent=pink\n").unwrap();
+            assert_eq!(super::load(&path).warnings.len(), 1);
+            let prefs = FilePreferences::open(Some(path));
+            assert_eq!(prefs.accent(), Accent::Orange);
         }
 
         #[test]
