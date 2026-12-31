@@ -30,17 +30,17 @@ use crate::commands::{
     EDIT_MODE_GRID, EDIT_MODE_SHUFFLE, EDIT_MODE_SLIP, EDIT_MODE_SPOT, EDIT_PASTE,
     EDIT_QUANTIZE_AUDIO, EDIT_REDO, EDIT_SNAP_TO_SCALE, EDIT_SPLIT_NOTES, EDIT_SPLIT_TRANSIENTS,
     EDIT_SPOT_CLIP, EDIT_TOGGLE_SCALE_LOCK, EDIT_UNDO, FILE_EXPORT, FILE_EXPORT_MIDI,
-    FILE_EXPORT_STEMS, FILE_IMPORT_MIDI, FILE_LOAD_DEMO, FILE_NEW_PROJECT, FILE_OPEN, FILE_SAVE,
-    FILE_SAVE_AS, HELP_SHORTCUTS, MARKER_ADD, MARKER_NEXT, MARKER_PREV, MIXER_RESET_CLIPS,
-    RECORD_MASTER_TOGGLE, SETTINGS_OPEN, TOOLS_DETECT_TEMPO, TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO,
-    TRACK_ADD_MIDI, TRACK_ADD_SEND, TRACK_COLLAPSE_ALL, TRACK_DELETE, TRACK_DUPLICATE,
-    TRACK_EXPAND_ALL, TRACK_RENAME, TRACK_SETTINGS, TRANSPORT_PAUSE, TRANSPORT_PLAY,
-    TRANSPORT_STOP, TRANSPORT_TOGGLE_LOOP, TRANSPORT_TOGGLE_PLAY, TRANSPORT_TOGGLE_PUNCH,
-    VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY, VIEW_METERING, VIEW_MIXER,
-    VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG, VIEW_PIANO_ROLL, VIEW_TOGGLE_BOTTOM_DOCK,
-    VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK,
-    VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK,
-    VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
+    FILE_EXPORT_STEMS, FILE_IMPORT_MIDI, FILE_LOAD_DEMO, FILE_MISSING, FILE_NEW_PROJECT, FILE_OPEN,
+    FILE_SAVE, FILE_SAVE_AS, HELP_SHORTCUTS, MARKER_ADD, MARKER_NEXT, MARKER_PREV,
+    MIXER_RESET_CLIPS, RECORD_MASTER_TOGGLE, SETTINGS_OPEN, TOOLS_DETECT_TEMPO,
+    TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO, TRACK_ADD_MIDI, TRACK_ADD_SEND, TRACK_COLLAPSE_ALL,
+    TRACK_DELETE, TRACK_DUPLICATE, TRACK_EXPAND_ALL, TRACK_RENAME, TRACK_SETTINGS, TRANSPORT_PAUSE,
+    TRANSPORT_PLAY, TRANSPORT_STOP, TRANSPORT_TOGGLE_LOOP, TRANSPORT_TOGGLE_PLAY,
+    TRANSPORT_TOGGLE_PUNCH, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY,
+    VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG, VIEW_PIANO_ROLL,
+    VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS,
+    VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
+    VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
 };
 use crate::design::{COMPACT_BELOW, FONT_LABEL, TITLEBAR_H, TRANSPORT_H};
 use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target, timeline_shown};
@@ -861,6 +861,7 @@ mod project;
 mod record;
 #[cfg(test)]
 mod record_input_tests;
+mod relink;
 #[cfg(test)]
 mod stems_tests;
 #[cfg(test)]
@@ -1024,6 +1025,8 @@ pub struct Shell {
     stretch_request: Option<(ClipId, String, Option<f64>)>,
     /// "Exportieren …", siehe [`export`].
     export: export::ExportHost,
+    /// Fehlende Dateien, siehe [`relink`].
+    relink: relink::RelinkHost,
     /// Die Fenster des Lautheitsmessers und die Messung des ganzen Songs.
     meters: loudness::LoudnessHost,
     /// Ablage der Effekt Presets (ADR 0068).
@@ -1378,6 +1381,7 @@ impl Shell {
             stretch_dialog: None,
             stretch_request: None,
             export: export::ExportHost::default(),
+            relink: relink::RelinkHost::default(),
             meters: loudness::LoudnessHost::default(),
             presets: presets::PresetHost::default(),
             chains: chains::ChainHost::default(),
@@ -2948,6 +2952,7 @@ impl Shell {
             FILE_OPEN => self.file_command(FileCommand::Open(None), cx),
             FILE_SAVE => self.file_command(FileCommand::Save, cx),
             FILE_SAVE_AS => self.file_command(FileCommand::SaveAs, cx),
+            FILE_MISSING => self.request_missing_files(cx),
             FILE_EXPORT => self.request_export(ExportContent::Song, cx),
             FILE_EXPORT_STEMS => self.request_export(ExportContent::Stems, cx),
             FILE_IMPORT_MIDI => self.request_midi_import(cx),
@@ -4065,12 +4070,16 @@ impl Shell {
             || self.bpm_dialog.is_some()
             || self.stretch_dialog.is_some()
             || self.export.dialog.is_some()
+            || self.relink.dialog.is_some()
             || self.audio_settings.view().is_some()
     }
 
     /// Der Fokus des obersten offenen Fensters. Alle Fenster liegen auf derselben Ebene, das
     /// zuletzt gezeichnete liegt oben, daher die umgekehrte Reihenfolge von `render`.
     fn top_modal_focus(&self, cx: &App) -> Option<FocusHandle> {
+        if let Some((dialog, _)) = &self.relink.dialog {
+            return Some(dialog.read(cx).focus_handle(cx));
+        }
         if let Some((dialog, _)) = &self.export.dialog {
             return Some(dialog.read(cx).focus_handle(cx));
         }
@@ -4238,6 +4247,9 @@ impl Render for Shell {
         {
             self.open_export_dialog(content, window, cx);
         }
+        if std::mem::take(&mut self.relink.requested) {
+            self.open_missing_dialog(window, cx);
+        }
         let area = Self::dock_area(window);
         let left_w = self.docks.visible_size(DockSide::Left, area);
         let right_w = self.docks.visible_size(DockSide::Right, area);
@@ -4324,6 +4336,7 @@ impl Render for Shell {
         let stretch_dialog = self.stretch_dialog.as_ref().map(|(d, _)| d.clone());
         let chains = self.chains_element(window, cx);
         let export_dialog = self.export.dialog.as_ref().map(|(d, _)| d.clone());
+        let missing_dialog = self.missing_dialog();
         let count = self.count_in_overlay(&t);
         // Die Palette liegt neben dem Shell Kontext, damit die Leertaste dort Text bleibt.
         let root = div()
@@ -4535,6 +4548,7 @@ impl Render for Shell {
             .children(bpm_dialog.map(|d| deferred(d).with_priority(5)))
             .children(stretch_dialog.map(|d| deferred(d).with_priority(5)))
             .children(export_dialog.map(|d| deferred(d).with_priority(5)))
+            .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)
             .children(midi_banner)
             .children(frame_overlay)

@@ -35,6 +35,7 @@ use rustdaw_app::clip_status::LoadStatus;
 use rustdaw_app::decode_probe::AnyProbe;
 use rustdaw_app::effect_presets::FilePresets;
 use rustdaw_app::export::FileExporter;
+use rustdaw_app::file_search::FsFileSearch;
 use rustdaw_app::freeze::FileFreezer;
 use rustdaw_app::midi_files::StandardMidi;
 use rustdaw_app::plan_link::plan_channel;
@@ -319,6 +320,7 @@ fn main() {
             plugin_instances,
             effect_presets,
             chains,
+            file_search: Arc::new(FsFileSearch::default()),
         },
     );
 }
