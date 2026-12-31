@@ -42,7 +42,7 @@ pub struct TakeJob {
     pub punch: Option<(Tick, Tick)>,
     /// Schleifenbereich beim Start der Aufnahme.
     pub looped: Option<(Tick, Tick)>,
-    /// Kennung aus [`SongPage::open_take`], sie nennt die Ziele und was vor dem Start geschah
+    /// Kennung aus `SongPage::open_take`, sie nennt die Ziele und was vor dem Start geschah
     /// (ADR 0096). `None` ohne Anmeldung.
     pub take: Option<u64>,
     /// Hinweis zu den Dateien (verlorene Samples, Fehler des Eingangs).
