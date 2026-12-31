@@ -12,6 +12,7 @@ use rustdaw_engine::{MonitorInput, Motion, PositionReader};
 use rustdaw_model::TrackId;
 
 use crate::bridge::StreamHealth;
+use crate::input_buffer::{InputSize, monitor_buffer};
 use crate::input_channels::InputChannels;
 use crate::input_tap::{ChannelPeaks, KnownPorts, PEAK_CHANNELS, Route};
 use crate::latency::{OutputTiming, frames_to_micros, lead_micros, output_lag_micros};
@@ -43,7 +44,7 @@ pub use crate::record::ring_capacity;
 pub fn note_of(dropped: u64, stream_failed: bool) -> Option<String> {
     let mut parts = Vec::new();
     if dropped > 0 {
-        parts.push(format!("{dropped} Samples verloren (Schreiber zu langsam)"));
+        parts.push(format!("{dropped} Samples verloren, dort ist Stille"));
     }
     if stream_failed {
         parts.push(
@@ -178,6 +179,9 @@ pub struct MonitorKey {
     pub need: u16,
     /// Rate der Engine.
     pub rate: u32,
+    /// Verlangte Frames je Block, 0 für den Standard
+    /// ([`monitor_buffer`]).
+    pub buffer: u32,
     /// Welche Engine gerade am Eingang hängt (zählt bei jedem Wechsel hoch).
     pub generation: u32,
 }
@@ -335,6 +339,8 @@ pub struct RecordPort {
     /// Vom Fehler Callback des Eingabestreams gesetzt, ein Atomic, damit der Callback weder
     /// sperrt noch allokiert.
     failed: Arc<AtomicBool>,
+    /// Größe der Eingabeströme, wächst nach Aussetzern.
+    size: Arc<InputSize>,
     done_tx: Sender<Take>,
     done: Receiver<Take>,
 }
@@ -353,6 +359,7 @@ impl Default for RecordPort {
             ports: Arc::default(),
             asked: None,
             failed: Arc::default(),
+            size: Arc::default(),
             done_tx,
             done,
         }
@@ -438,11 +445,13 @@ impl RecordPort {
                     channels,
                     need,
                     rate,
+                    buffer,
                     ..
                 } = key.clone();
                 self.monitor_open = Some(key);
                 let monitor = Arc::clone(&self.monitor);
                 let peaks = Arc::clone(&self.peaks);
+                let size = Arc::clone(&self.size);
                 host.run(move |slot| {
                     slot.stop_input();
                     let make = |actual: u32, device_channels: u16, _max: u16| {
@@ -451,7 +460,7 @@ impl RecordPort {
                             .then(|| MonitorLoan::take(&monitor, device_channels))
                             .flatten();
                         let width = usize::from(device_channels);
-                        let callback: InputCallback = Box::new(move |data, _| {
+                        let callback: InputCallback = Box::new(move |data, _, _| {
                             peaks.note(data, width);
                             if let Some(loan) = &mut loan {
                                 loan.push(data);
@@ -465,9 +474,16 @@ impl RecordPort {
                         let global = InputChannels::resolve(channels, max);
                         global.needed().max(need.min(max))
                     };
-                    if let Ok((stream, ())) =
-                        open_input(input.as_deref(), Some(rate), need, make, |_| {})
-                    {
+                    let opened = open_input(
+                        input.as_deref(),
+                        Some(rate),
+                        buffer,
+                        &size,
+                        need,
+                        make,
+                        |_| {},
+                    );
+                    if let Ok((stream, ())) = opened {
                         slot.set_input(stream);
                     }
                 });
@@ -494,6 +510,7 @@ impl RecordPort {
         (start_tick, position): (u64, PositionReader),
         clock: OutputClock,
         tracks: Vec<Wanted>,
+        monitored: bool,
     ) {
         if self.active.is_some() {
             return;
@@ -508,6 +525,7 @@ impl RecordPort {
         let shared = Arc::clone(&self.shared);
         let done = self.done_tx.clone();
         let peaks = Arc::clone(&self.peaks);
+        let size = Arc::clone(&self.size);
         let ports = Arc::clone(&self.ports);
         let routes = self.routes.clone();
         host.run(move |slot| {
@@ -544,6 +562,8 @@ impl RecordPort {
                 let global = InputChannels::resolve(channels, max);
                 multi_take::needed_channels(global, choices.iter().copied(), count)
             };
+            // Wechselt "I" während der Aufnahme, bleibt der Strom, wie er ist.
+            let buffer = monitor_buffer(clock.buffer_frames, monitored);
             let make = |actual_rate: u32, device_channels: u16, max: u16| {
                 // Was das Gerät hat und was der Stream davon liefert.
                 let count = known.as_ref().map_or(max, |k| k.count);
@@ -561,7 +581,10 @@ impl RecordPort {
                         let width = usize::from(device_channels);
                         let mut waiting = true;
                         // Audio Thread: nur Atomics und Ringe, nichts weiter.
-                        let callback: InputCallback = Box::new(move |data, latency| {
+                        let callback: InputCallback = Box::new(move |data, latency, lost| {
+                            if lost > 0 {
+                                sink.lose(lost);
+                            }
                             if waiting {
                                 let micros = latency.map_or(0, |d| d.as_micros() as u64);
                                 waiting = !mark_input(&mark, &position, micros, &clock);
@@ -574,13 +597,22 @@ impl RecordPort {
                         });
                         (callback, Ok(recording))
                     }
-                    Err(why) => (Box::new(|_: &[f32], _| {}) as InputCallback, Err(why)),
+                    Err(why) => (Box::new(|_: &[f32], _, _| {}) as InputCallback, Err(why)),
                 }
             };
             // Der Fehler Callback setzt nur ein Flag (kein Text, keine Sperre). Die Oberfläche
             // meldet es mit der fertigen Aufnahme, die Datei enthält, was ankam.
             let on_error = move |_err: cpal::Error| failed.store(true, Ordering::Relaxed);
-            match open_input(input.as_deref(), Some(rate), need, make, on_error) {
+            let opened = open_input(
+                input.as_deref(),
+                Some(rate),
+                buffer,
+                &size,
+                need,
+                make,
+                on_error,
+            );
+            match opened {
                 Ok((stream, Ok(recording))) => {
                     slot.set_input(stream);
                     if let Ok(mut guard) = shared.lock() {

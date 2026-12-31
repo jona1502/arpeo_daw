@@ -40,6 +40,7 @@ pub mod export;
 #[cfg(feature = "gui")]
 pub mod file_search;
 pub mod freeze;
+pub mod input_buffer;
 pub mod input_channels;
 pub mod input_tap;
 #[cfg(feature = "gui")]

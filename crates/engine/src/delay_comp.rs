@@ -18,6 +18,10 @@
 //! mit der Latenz der Kette bis zu ihrem Platz. Ein Schluessel trifft vor seinem Platz auf dieselbe
 //! Stelle des Songs: kommt die Quelle spaeter, wartet die Spur, sonst der Schluessel. Eine geloeschte Spur spielt aus, was in ihren Leitungen steckt (`delay_removed`).
 //!
+//! **Mithoeren (ADR 0074).** Die mitgehoerte Spur und die Busse entlang ihres Ausgangs warten
+//! hinter ihrer Kette auf niemanden, was dort wegfaellt, warten die anderen Wege hinein, siehe
+//! `delay_push`.
+//!
 //! **Ohne latente Effekte** sind alle Verzoegerungen 0, [`Compensation::begin`] liefert `false`
 //! und die Mischung geht den Weg ohne Leitungen: bitgleich und ohne messbare Kosten. Hat der Plan
 //! Unterspuren oder wird eine geloescht, folgen die Werte je Spur trotzdem ihren Plaetzen
@@ -27,6 +31,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::delay_line::{Line, Tap};
+use crate::delay_push::{Goals, Link, Push};
 use crate::delay_removed::{Exit, Removed};
 use crate::delay_taps::TapDelays;
 use crate::notes::NOTE_BLOCK;
@@ -112,8 +117,11 @@ pub(crate) struct Compensation {
     /// Frames, bis die Abgriffe nach der letzten Aenderung einer Kette umschalten.
     wait: usize,
     arrival: Box<[usize]>,
-    /// Ankunft ohne die Schluessel.
-    sounding: Box<[usize]>,
+    /// Was mitgehoerte Spuren verschieben.
+    push: Push,
+    /// Ausgang und Sends mit dieser Verschiebung, Stand des letzten [`Compensation::begin`].
+    out_now: Box<[usize]>,
+    send_now: Box<[usize]>,
     goal_content: Box<[usize]>,
     goal_out: Box<[usize]>,
     goal_send: Box<[usize]>,
@@ -156,7 +164,9 @@ impl Compensation {
             mixed: 0,
             wait: 0,
             arrival: zero(),
-            sounding: zero(),
+            push: Push::new(),
+            out_now: zero(),
+            send_now: vec![0; PLAN_MIX_TRACKS * MAX_SENDS].into_boxed_slice(),
             goal_content: zero(),
             goal_out: zero(),
             goal_send: vec![0; PLAN_MIX_TRACKS * MAX_SENDS].into_boxed_slice(),
@@ -170,11 +180,17 @@ impl Compensation {
         }
     }
 
-    /// So alt ist das Signal am Eingang der Kette von Spur `i`. Mit `live` wartet sie nicht auf
-    /// ihre Schluessel.
-    pub(crate) fn arrival(&self, i: usize, live: bool) -> usize {
-        let all = if live { &self.sounding } else { &self.arrival };
-        all.get(i).copied().unwrap_or(0)
+    /// So lange wartet der eigene Inhalt der Spur `i` vor ihrer Kette: bis die Wege in ihren Bus
+    /// da sind, um mitgehoerte Spuren auch, was sonst hinter der Kette liegt.
+    pub(crate) fn content_delay(&self, i: usize) -> usize {
+        let goal = self.goal_content.get(i).copied().unwrap_or(0);
+        (goal + self.push.shift(i)).min(MAX_COMPENSATION_FRAMES)
+    }
+
+    /// Ob vor der Kette der Spur `i` nichts mehr unterwegs ist.
+    pub(crate) fn content_is_empty(&self, i: usize) -> bool {
+        let line = self.content.get(self.slot_of(i));
+        line.is_none_or(|l| l.filled() == 0)
     }
 
     /// Laengster Weg durch die Plan Spuren in Frames.
@@ -203,13 +219,14 @@ impl Compensation {
         for (from, slot) in self.from.iter_mut().zip(self.slot.iter()) {
             *from = self.slot_was.iter().position(|s| s == slot).unwrap_or(0);
         }
+        self.push.follow(&self.from);
+        self.push.route(plan, mixed, valid);
         for (now, &from) in self.from.iter().enumerate() {
             if let Some(to) = self.to.get_mut(from) {
                 *to = now;
             }
         }
         self.arrival.fill(0);
-        self.sounding.fill(0);
         // Latenz der Plaetze vor dem des Schluessels.
         let before = |k: &PlanKey| k.slot.checked_sub(1).map_or(0, |s| through(k.track, s));
         self.longest = 0;
@@ -223,7 +240,6 @@ impl Compensation {
                 continue;
             };
             let start = self.arrival.get(i).copied().unwrap_or(0);
-            let heard = self.sounding.get(i).copied().unwrap_or(0);
             let out = start + latency(i);
             let raise = |all: &mut [usize], to: usize, at: usize| {
                 if let Some(a) = all.get_mut(to) {
@@ -231,23 +247,17 @@ impl Compensation {
                 }
             };
             match track.output.filter(|&b| valid && b < mixed) {
-                Some(b) => {
-                    raise(&mut self.arrival, b, out);
-                    raise(&mut self.sounding, b, heard + latency(i));
-                }
+                Some(b) => raise(&mut self.arrival, b, out),
                 None => self.longest = self.longest.max(out),
             }
             for s in track.sends.iter().flatten() {
                 if valid && s.target < mixed {
                     raise(&mut self.arrival, s.target, out);
-                    raise(&mut self.sounding, s.target, heard + latency(i));
                 }
             }
             // Ein weiterer Ausgang verlaesst die Kette hinter seinem Platz.
             for tap in plan.taps.iter().filter(|t| valid && t.track == i) {
-                let part = through(i, tap.slot);
-                raise(&mut self.arrival, tap.target, start + part);
-                raise(&mut self.sounding, tap.target, heard + part);
+                raise(&mut self.arrival, tap.target, start + through(i, tap.slot));
             }
             for key in plan.keys.iter().filter(|k| valid && k.source == i) {
                 raise(
@@ -314,6 +324,19 @@ impl Compensation {
         };
         for key in plan.keys.iter().filter(|_| valid) {
             clamp(key_delay(key));
+            self.push.link_key(Link {
+                source: key.source,
+                target: key.track,
+                frames: key_delay(key),
+            });
+        }
+        for tap in plan.taps.iter().filter(|_| valid) {
+            let own = at(tap.track) + through(tap.track, tap.slot);
+            self.push.link_tap(Link {
+                source: tap.track,
+                target: tap.target,
+                frames: at(tap.target).saturating_sub(own),
+            });
         }
         let place = |i: usize| slot.get(i).copied().unwrap_or(0);
         self.keys
@@ -468,7 +491,14 @@ impl Compensation {
     /// Spur auf das Signal und knackte verzoegert aus der Leitung. Ohne Latenzausgleich bleibt
     /// alles, wie es ist.
     pub(crate) fn follow<T: Copy>(&self, values: &mut [T], was: &mut [T], stride: usize) {
-        if (!self.wanted && !self.active) || values.len() != was.len() || stride == 0 {
+        if self.wanted || self.active {
+            self.remap(values, was, stride);
+        }
+    }
+
+    /// Wie [`Compensation::follow`], auch ohne Latenz: fuer Merker, die an der Spur haengen.
+    pub(crate) fn remap<T: Copy>(&self, values: &mut [T], was: &mut [T], stride: usize) {
+        if values.len() != was.len() || stride == 0 {
             return;
         }
         was.copy_from_slice(values);
@@ -602,15 +632,15 @@ impl Compensation {
     }
 
     /// Stellt die Abgriffe der ersten `span` Spuren auf ihre Ziele ein, `pre(i, k)` sagt, ob der
-    /// Send vor dem Fader abgreift (`None` fuer einen freien Platz). Eine Spur mit `live(i)` wartet
-    /// hinter ihrer Kette auf niemanden (Mithoeren mit 0 ms, ADR 0074). `false`, wenn nichts zu
-    /// verzoegern ist: dann gehen alle Wege ohne Leitungen.
+    /// Send vor dem Fader abgreift (`None` fuer einen freien Platz). `held` sind die Spuren, die
+    /// wegen des Mithoerens nicht warten (`delay_push`). `false`, wenn nichts zu verzoegern ist:
+    /// dann gehen alle Wege ohne Leitungen.
     pub(crate) fn begin(
         &mut self,
         span: usize,
         frames: usize,
         pre: impl Fn(usize, usize) -> Option<bool>,
-        live: impl Fn(usize) -> bool,
+        held: &[bool],
     ) -> bool {
         let started = std::mem::replace(&mut self.started, true);
         // `wait` ist eine Frist: sie gilt auch fuer Ziele, die ein Abgriff erst spaeter bekommt
@@ -620,43 +650,111 @@ impl Compensation {
         if !self.wanted && !self.active {
             return false;
         }
-        let set = |tap: &mut Tap, goal: usize, filled: usize| {
+        let span = span.min(PLAN_MIX_TRACKS);
+        let goals = Goals {
+            out: &self.goal_out,
+            send: &self.goal_send,
+        };
+        let (slot, chain) = (&self.slot, &self.chain);
+        let latency = |i: usize| {
+            let slot = slot.get(i).copied().unwrap_or(0);
+            chain.get(slot).copied().unwrap_or(0)
+        };
+        self.push
+            .compute(held, goals, latency, self.fade_len as usize);
+        // Verschiebt sich Ausgleich vor die Ketten, schalten erst die wachsenden Abgriffe,
+        // sobald ihre Leitungen reichen.
+        let raised = self.push.raised();
+        let mut early = wait;
+        for i in 0..span {
+            if self.is_removed(i) {
+                continue;
+            }
+            let slot = self.slot_of(i);
+            let content = self.content_delay(i);
+            let out = self.push.out(i, self.goal_out.get(i).copied().unwrap_or(0));
+            if let Some(kept) = self.out_now.get_mut(i) {
+                *kept = out;
+            }
+            let grows = |tap: Option<&Tap>, line: Option<&Line>, goal: usize| match (tap, line) {
+                (Some(tap), Some(line)) if raised && goal > tap.target() => {
+                    goal.saturating_sub(line.filled())
+                }
+                _ => 0,
+            };
+            early = early
+                .max(grows(
+                    self.content_taps.get(slot),
+                    self.content.get(slot),
+                    content,
+                ))
+                .max(grows(self.out_taps.get(slot), self.post.get(slot), out));
+            for k in 0..MAX_SENDS {
+                let goal = self.goal_send.get(i * MAX_SENDS + k).copied().unwrap_or(0);
+                let goal = self.push.send(i, k, goal);
+                if let Some(kept) = self.send_now.get_mut(i * MAX_SENDS + k) {
+                    *kept = goal;
+                }
+                if let Some(is_pre) = pre(i, k) {
+                    let line = if is_pre { &self.pre } else { &self.post };
+                    let tap = self.send_taps.get(slot * MAX_SENDS + k);
+                    early = early.max(grows(tap, line.get(slot), goal));
+                }
+            }
+        }
+        for k in 0..self.push.keys() {
+            let need = self.keys.aim(k, self.push.key(k).0);
+            early = early.max(if raised { need } else { 0 });
+        }
+        for k in 0..self.push.taps() {
+            let need = self.cables.aim(k, self.push.tap(k).0);
+            early = early.max(if raised { need } else { 0 });
+        }
+
+        let set = |tap: &mut Tap, goal: usize, filled: usize, wait: usize| {
             if started {
                 tap.retarget(goal, filled, wait);
             } else {
                 tap.snap(goal);
             }
         };
+        // Schrumpft ein Abgriff dabei, wartet er, bis das Verschobene durch die Ketten ist.
+        let after = |push: &Push, source: usize, tap: &Tap, goal: usize| {
+            if raised && goal < tap.target() {
+                early + push.lag(source)
+            } else {
+                early
+            }
+        };
         let mut busy = false;
-        set(&mut self.direct_tap, self.goal_direct, self.direct.filled());
+        set(
+            &mut self.direct_tap,
+            self.goal_direct,
+            self.direct.filled(),
+            wait,
+        );
         busy |= self.direct_tap.busy();
         busy |= self.removed_range().any(|i| self.is_removed(i));
-        for i in 0..span.min(PLAN_MIX_TRACKS) {
+        for i in 0..span {
             // Geloeschte Spuren behalten ihre Verzoegerungen.
             if self.is_removed(i) {
                 continue;
             }
             let slot = self.slot_of(i);
-            let live = live(i);
-            if let (Some(tap), Some(&goal), Some(line)) = (
-                self.content_taps.get_mut(slot),
-                if live {
-                    self.sounding.get(i)
-                } else {
-                    self.goal_content.get(i)
-                },
-                self.content.get(slot),
-            ) {
-                let goal = goal.min(MAX_COMPENSATION_FRAMES);
-                set(tap, goal, line.filled());
+            let content = self.content_delay(i);
+            if let (Some(tap), Some(line)) =
+                (self.content_taps.get_mut(slot), self.content.get(slot))
+            {
+                set(tap, content, line.filled(), early);
                 busy |= tap.busy();
             }
             if let (Some(tap), Some(&goal), Some(line)) = (
                 self.out_taps.get_mut(slot),
-                self.goal_out.get(i),
+                self.out_now.get(i),
                 self.post.get(slot),
             ) {
-                set(tap, if live { 0 } else { goal }, line.filled());
+                let wait = after(&self.push, i, tap, goal);
+                set(tap, goal, line.filled(), wait);
                 busy |= tap.busy();
             }
             for k in 0..MAX_SENDS {
@@ -669,15 +767,23 @@ impl Compensation {
                 };
                 let line = if is_pre { &self.pre } else { &self.post };
                 if let (Some(&goal), Some(line)) =
-                    (self.goal_send.get(i * MAX_SENDS + k), line.get(slot))
+                    (self.send_now.get(i * MAX_SENDS + k), line.get(slot))
                 {
-                    set(tap, if live { 0 } else { goal }, line.filled());
+                    let wait = after(&self.push, i, tap, goal);
+                    set(tap, goal, line.filled(), wait);
                     busy |= tap.busy();
                 }
             }
         }
-        busy |= self.cables.begin(set);
-        busy |= self.keys.begin(set);
+        let push = &self.push;
+        busy |= self.cables.begin(|k, tap, goal, filled| {
+            let wait = after(push, push.tap(k).1, tap, goal);
+            set(tap, goal, filled, wait);
+        });
+        busy |= self.keys.begin(|k, tap, goal, filled| {
+            let wait = after(push, push.key(k).1, tap, goal);
+            set(tap, goal, filled, wait);
+        });
         // Zurueck auf 0 und verklungen: die Leitungen vergessen ihren Inhalt.
         if self.active && !busy {
             self.direct.clear();
@@ -689,6 +795,64 @@ impl Compensation {
         }
         self.active = busy;
         busy
+    }
+
+    /// Gibt die Spuren in `held` frei, die nicht mehr mitgehoert werden, sobald alles still ist,
+    /// dessen Wege sich dabei aendern. Waehrend eines Tons ginge das nur mit einem doppelten oder
+    /// fehlenden Stueck. `busy` sagt, ob eine Spur im Stueck klang oder ihre Kette noch ausklingt.
+    pub(crate) fn release(
+        &mut self,
+        held: &mut [bool],
+        monitored: impl Fn(usize) -> bool,
+        busy: impl Fn(usize) -> bool,
+    ) {
+        let idle = |i: usize| !held.get(i).copied().unwrap_or(false) || monitored(i);
+        if (0..held.len()).all(idle) {
+            return;
+        }
+        let sounding = |i: usize| self.push.touches(i) && (busy(i) || !self.content_is_empty(i));
+        if (self.wanted || self.active) && (0..PLAN_MIX_TRACKS).any(sounding) {
+            return;
+        }
+        for (i, held) in held.iter_mut().enumerate() {
+            *held &= monitored(i);
+        }
+        // Alles ist still: die Abgriffe springen zurueck. Blendeten sie erst im naechsten Stueck,
+        // kaeme ein Clip, der dort einsetzt, noch um die Verschiebung versetzt.
+        self.snap_back();
+    }
+
+    /// Stellt alle Abgriffe, die eine Verschiebung betraf, sofort auf ihr Ziel ohne sie.
+    fn snap_back(&mut self) {
+        for i in 0..self.mixed {
+            if !self.push.touches(i) {
+                continue;
+            }
+            let s = self.slot_of(i);
+            if let (Some(tap), Some(&goal)) =
+                (self.content_taps.get_mut(s), self.goal_content.get(i))
+            {
+                tap.snap(goal);
+            }
+            if let (Some(tap), Some(&goal)) = (self.out_taps.get_mut(s), self.goal_out.get(i)) {
+                tap.snap(goal);
+            }
+            for k in 0..MAX_SENDS {
+                if let (Some(tap), Some(&goal)) = (
+                    self.send_taps.get_mut(s * MAX_SENDS + k),
+                    self.goal_send.get(i * MAX_SENDS + k),
+                ) {
+                    tap.snap(goal);
+                }
+            }
+        }
+        for k in 0..self.push.keys() {
+            self.keys.snap(k, self.push.key_base(k));
+        }
+        for k in 0..self.push.taps() {
+            self.cables.snap(k, self.push.tap_base(k));
+        }
+        self.push.clear();
     }
 
     /// Ob in der Leitung des Abgriffs `k` im Plan noch etwas steckt, siehe [`TapDelays::holds`].
@@ -861,7 +1025,7 @@ impl Compensation {
     /// Ein Send, der still ist, springt auf sein Ziel: es gibt nichts zu ueberblenden.
     pub(crate) fn snap_send(&mut self, track: usize, k: usize) {
         let slot = self.slot_of(track);
-        let goal = self.goal_send.get(track * MAX_SENDS + k).copied();
+        let goal = self.send_now.get(track * MAX_SENDS + k).copied();
         if let (Some(tap), Some(goal)) = (self.send_taps.get_mut(slot * MAX_SENDS + k), goal) {
             tap.snap(goal);
         }
@@ -870,7 +1034,7 @@ impl Compensation {
     /// Die Spur ist still und ihre Leitungen sind leer: die Abgriffe springen auf ihr Ziel.
     pub(crate) fn snap_track(&mut self, track: usize) {
         let slot = self.slot_of(track);
-        let goal = self.goal_out.get(track).copied().unwrap_or(0);
+        let goal = self.out_now.get(track).copied().unwrap_or(0);
         if self.post.get(slot).is_some_and(|l| l.filled() == 0)
             && let Some(tap) = self.out_taps.get_mut(slot)
         {

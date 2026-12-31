@@ -19,10 +19,9 @@
 //! ist, ihren eigenen Inhalt dann nicht. Faehrt die Hauptspur gerade aus (fremdes Solo, Stumm), bleibt das Tor, wo es
 //! ist, sonst blitzte ihr Inhalt kurz auf. Ist sie still, springt es.
 //!
-//! **Mithoeren.** Der Eingang einer Unterspur laeuft durch die Kette der Hauptspur. Die gilt
-//! deshalb auch als mitgehoert: ein Effekt im Live Modus wartet nicht auf andere Spuren, dann
-//! warten auch die Unterspuren nicht, und die Melodie fuer Tune kommt um die Latenz spaeter,
-//! solange in der Familie kein hoerbarer Clip klingt.
+//! **Mithoeren.** Der Eingang einer Unterspur laeuft durch die Kette der Hauptspur. Die wartet
+//! deshalb wie jeder Bus entlang des Wegs auf keine andere Spur (`delay_push`), und die Melodie
+//! fuer Tune kommt um die Latenz spaeter, solange in der Familie kein hoerbarer Clip klingt.
 //!
 //! **Planwechsel.** Mit Unterspuren folgen Fader, Tore und der ausblendende alte Plan auch ohne
 //! Latenz der Spur und nicht dem Index, und eine geloeschte Unterspur spielt durch Kette und Fader
