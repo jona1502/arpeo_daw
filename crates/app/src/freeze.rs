@@ -749,6 +749,25 @@ mod tests {
         assert!(diff < 1e-6, "eingefroren weicht um {diff} ab");
     }
 
+    /// Zehn Plätze mit so vielen Reglern, wie das Rack höchstens zulässt, sind mehr Befehle, als
+    /// der Ring der Engine auf einmal fasst.
+    #[test]
+    fn a_full_chain_of_effects_with_many_knobs_still_fits_the_command_ring() {
+        let kind = InsertKind::Rack(rustdaw_dsp::rack::RackKind::Multiband);
+        let ins: Vec<InsertSetting> = (0..INSERT_SLOTS)
+            .map(|slot| InsertSetting {
+                slot,
+                kind,
+                bypass: false,
+                values: vec![0.5; 96],
+                plugin: None,
+            })
+            .collect();
+        let p = song();
+        let rendered = render_track(&p, TrackId(0), SR, &timing(), (&ins, None), source, &|_| {});
+        assert!(peak(&rendered.expect("Render")) > 0.0);
+    }
+
     fn lane(id: u32, target: AutoTarget, points: &[(u64, f32)]) -> AutoLane {
         let mut lane = AutoLane::new(LaneId(id), target);
         for &(tick, value) in points {
