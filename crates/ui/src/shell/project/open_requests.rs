@@ -1,8 +1,6 @@
 //! Aufträge zum Öffnen von außen (ADR 0099). Sie gehen den Weg von "Öffnen", mit der Frage bei
 //! ungespeicherten Änderungen, und nie mitten in einer Aufnahme.
 
-use std::path::Path;
-
 use gpui::Window;
 
 use super::*;
@@ -55,7 +53,7 @@ impl Shell {
                  einmal öffnen.",
                 cx,
             );
-        } else if self.project_file() == Some(Path::new(&path)) {
+        } else if self.project_file() == Some(path.as_path()) {
             self.say("Dieses Projekt ist schon offen", cx);
         } else {
             self.file_command(FileCommand::Open(Some(path)), cx);

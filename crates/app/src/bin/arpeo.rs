@@ -222,21 +222,22 @@ fn main() {
     let cwd = std::env::current_dir().unwrap_or_default();
     let wanted = launch::file_to_open(std::env::args_os().skip(1), &cwd);
     // Vor allem anderen: ein weitergereichter Aufruf rührt weder Daten noch Audio an.
-    let open_requests = OpenRequests::default();
-    if !mock_requested() {
-        if wanted.as_deref().is_some_and(handed_over) {
-            return;
-        }
-        accept_later(&open_requests);
-    }
-    if let Some(file) = wanted {
-        open_requests.push(file);
+    if !mock_requested() && wanted.as_deref().is_some_and(handed_over) {
+        return;
     }
     // Vor allem, was Konfiguration oder Daten liest: alte rustdaw Ordner nach arpeo übernehmen.
     rustdaw_app::migrate::run_from_env();
     // Vor jedem weiteren Thread: das Ziel für PipeWire anlegen, das der Stream Thread später
     // beim Wechsel des Geräts setzt.
     rustdaw_app::stream_host::prepare_target();
+    // Erst danach, die Annahme läuft in einem eigenen Thread.
+    let open_requests = OpenRequests::default();
+    if !mock_requested() {
+        accept_later(&open_requests);
+    }
+    if let Some(file) = wanted {
+        open_requests.push(file);
+    }
     // Die installierten Plugins und die laufenden des Projekts (ADR 0057). Ein Plugin, das an einem
     // anderen Ort liegt als im Projekt, findet der Katalog an seiner Kennung.
     let catalog = Arc::new(ScannedCatalog::for_user());
