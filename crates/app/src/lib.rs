@@ -20,6 +20,8 @@ pub mod chain_presets;
 #[cfg(feature = "gui")]
 pub mod chord_decode;
 pub mod clip_loader;
+#[cfg(test)]
+mod clip_loop_render_tests;
 #[cfg(all(test, feature = "gui"))]
 mod clip_place_tests;
 #[cfg(feature = "gui")]
