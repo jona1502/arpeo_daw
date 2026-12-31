@@ -477,3 +477,84 @@ fn detaching_a_layer_is_one_undo_step(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shell.read_with(cx, project).tracks, before.tracks);
 }
+
+/// Wie [`open`], dazu eine scharfe MIDI Spur, und eine laufende Aufnahme mit einer Note.
+fn recording_with_midi(
+    cx: &mut TestAppContext,
+) -> (Entity<Shell>, RecordingLink, &mut VisualTestContext) {
+    let (shell, probe, cx) = open(cx, true);
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| {
+                let id = p.next_track_id();
+                let mut keys = Track::new(id, "Keys", Rgb(1, 2, 3), TrackKind::Midi);
+                keys.rec_arm = true;
+                p.tracks.push(keys);
+            });
+        });
+        // Ein älterer Schritt, mit dem nichts verschmelzen darf.
+        shell.apply_mixer(
+            &MixerEvent::Volume {
+                track: MIC,
+                from: 0.0,
+                to: -3.0,
+            },
+            cx,
+        );
+        shell.toggle_recording(cx);
+        probe.push_event(Event::Transport {
+            playing: true,
+            bpm: 120.0,
+        });
+        probe.push_event(Event::Position { tick: 0, plan: 1 });
+        shell.tick(cx);
+        probe.push_played(60, 100);
+        shell.tick(cx);
+        probe.push_played(60, 0);
+        shell.tick(cx);
+    });
+    cx.run_until_parked();
+    (shell, probe, cx)
+}
+
+#[gpui::test]
+fn midi_and_a_layer_take_are_one_step(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = recording_with_midi(cx);
+    // Scharfschaltung wie vor der Aufnahme: nur das Anlegen der Lage unterscheidet sie.
+    let steps = shell.read_with(cx, |s, _| s.state.history().undo_len());
+    land(&shell, &probe, cx, take(Some(0), Some("/r/mic.wav")));
+    let after = shell.read_with(cx, project);
+    assert_eq!(after.tracks[1].clips.len(), 1);
+    assert_eq!(after.tracks[2].clips.len(), 1);
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.state.history().undo_len(), steps);
+    });
+    shell.update(cx, |shell, cx| shell.undo(cx));
+    cx.run_until_parked();
+    let undone = shell.read_with(cx, project);
+    assert_eq!(undone.tracks.len(), 2);
+    assert!(undone.tracks[1].clips.is_empty() && undone.tracks[0].rec_arm);
+}
+
+#[gpui::test]
+fn an_empty_audio_take_does_not_join_the_midi_step_with_older_ones(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = recording_with_midi(cx);
+    // Der Punch Bereich liegt weit hinter dem Ende der Datei.
+    shell.update(cx, |shell, _| {
+        shell.punch_take = Some((Tick(96_000), Tick(99_000)));
+    });
+    let steps = shell.read_with(cx, |s, _| s.state.history().undo_len());
+    land(&shell, &probe, cx, take(Some(0), Some("/r/mic.wav")));
+    let after = shell.read_with(cx, project);
+    assert_eq!(after.tracks.len(), 2, "keine Lage");
+    // Das Anlegen ist weg, der MIDI Clip ist dazu gekommen und bleibt ein eigener Schritt.
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.state.history().undo_len(), steps);
+    });
+    shell.update(cx, |shell, cx| shell.undo(cx));
+    cx.run_until_parked();
+    let undone = shell.read_with(cx, project);
+    assert_eq!(undone.tracks.len(), 2);
+    assert!(undone.tracks[1].clips.is_empty());
+    assert_eq!(undone.tracks[0].volume_db, -3.0, "nur der MIDI Schritt");
+}
