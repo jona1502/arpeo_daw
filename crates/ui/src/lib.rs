@@ -44,6 +44,7 @@ pub mod meter;
 pub mod metering;
 pub mod metering_view;
 pub mod midi_learn;
+pub mod missing_files;
 pub mod mixer;
 pub mod mock;
 pub mod monitor;
@@ -266,6 +267,7 @@ pub fn run_with_detector(
             plugin_instances: Rc::new(plugin_instances::NoInstances),
             effect_presets: Arc::new(fx_presets::MemoryPresets::default()),
             chains: Arc::new(fx_presets::MemoryStore::default()),
+            file_search: Arc::new(relink::NoFileSearch),
         },
     );
 }
@@ -316,6 +318,8 @@ pub struct Ports {
     pub effect_presets: Arc<dyn fx_presets::EffectPresets>,
     /// Eigene Effektketten.
     pub chains: Arc<dyn fx_presets::PresetStore<fx_chains::Chain>>,
+    /// Sucht fehlende Dateien (ADR 0083).
+    pub file_search: Arc<dyn relink::FileSearch>,
 }
 
 impl Default for Ports {
@@ -343,6 +347,7 @@ impl Default for Ports {
             plugin_instances: Rc::new(plugin_instances::NoInstances),
             effect_presets: Arc::new(fx_presets::MemoryPresets::default()),
             chains: Arc::new(fx_presets::MemoryStore::default()),
+            file_search: Arc::new(relink::NoFileSearch),
         }
     }
 }
@@ -376,6 +381,7 @@ pub fn run_with_ports(
         effect_presets,
         chains,
         store,
+        file_search,
     } = ports;
     application()
         .with_assets(assets::Assets)
@@ -422,6 +428,7 @@ pub fn run_with_ports(
                         shell.set_effect_presets(effect_presets);
                         shell.set_chain_store(chains);
                         shell.set_project_store(store);
+                        shell.set_file_search(file_search);
                         shell
                     });
                     // Ohne Fokus erreicht die Leertaste die Shell nicht.

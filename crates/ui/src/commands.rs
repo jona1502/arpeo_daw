@@ -220,6 +220,8 @@ pub const FILE_OPEN: CommandId = CommandId("file.open");
 pub const FILE_SAVE: CommandId = CommandId("file.save");
 /// Kennung: das Projekt unter einem neuen Namen speichern.
 pub const FILE_SAVE_AS: CommandId = CommandId("file.save_as");
+/// Das Fenster "Fehlende Dateien" (ADR 0083).
+pub const FILE_MISSING: CommandId = CommandId("file.missing_files");
 
 /// Kennung: alle Clip Anzeigen des Mixers löschen.
 pub const MIXER_RESET_CLIPS: CommandId = CommandId("mixer.reset_clips");
@@ -233,7 +235,7 @@ pub const TOOLS_SAVE_AUDIO_LOG: CommandId = CommandId("tools.save_audio_log");
 
 /// Das Register mit allen Befehlen, die es heute gibt. Ein neuer Befehl ist eine Zeile.
 pub fn default_registry() -> CommandRegistry {
-    const DEFAULTS: [CommandInfo; 73] = [
+    const DEFAULTS: [CommandInfo; 74] = [
         CommandInfo {
             id: TRANSPORT_TOGGLE_PLAY,
             title: "Wiedergabe starten oder stoppen",
@@ -641,6 +643,12 @@ pub fn default_registry() -> CommandRegistry {
             title: "Speichern unter …",
             category: "Datei",
             default_keys: &["ctrl-shift-s"],
+        },
+        CommandInfo {
+            id: FILE_MISSING,
+            title: "Fehlende Dateien …",
+            category: "Datei",
+            default_keys: &[],
         },
         CommandInfo {
             id: FILE_LOAD_DEMO,

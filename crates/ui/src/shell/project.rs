@@ -552,6 +552,7 @@ impl Shell {
             self.track_settings.close(track, &focus, window, cx);
         }
         self.close_chains(window, cx);
+        self.forget_missing(window, cx);
         self.bpm_request = None;
         self.stretch_request = None;
         let asked = self.bpm_dialog.take().is_some();
@@ -583,6 +584,7 @@ impl Shell {
             }
             page.relocate_files(&saved.moved, cx);
         });
+        self.relocate_missing(&saved.moved);
         self.chrome.project_name = name.clone();
         self.files.saved = saved.document;
         self.files.restored = false;
@@ -855,23 +857,25 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
     if !matches!(applied, Ok(true)) {
         return;
     }
-    report(&missing, &repairs, cx).await;
+    report(this, &missing, &repairs, cx).await;
 }
 
-/// Meldet, was beim Lesen fehlte oder repariert wurde.
-async fn report(missing: &[PathBuf], repairs: &[String], cx: &mut AsyncWindowContext) {
-    if !missing.is_empty() {
-        let lines: Vec<String> = missing.iter().map(|p| p.display().to_string()).collect();
-        let detail = format!(
-            "Die Clips bleiben im Projekt, sind aber stumm:\n{}",
-            listing(&lines)
-        );
-        alert(cx, PromptLevel::Warning, "Audiodateien fehlen", &detail).await;
-    }
+/// Meldet, was beim Lesen repariert wurde, und öffnet dann für fehlende Dateien ihr Fenster.
+async fn report(
+    this: &WeakEntity<Shell>,
+    missing: &[PathBuf],
+    repairs: &[String],
+    cx: &mut AsyncWindowContext,
+) {
+    this.update(cx, |shell, _| shell.set_missing(missing)).ok();
     if !repairs.is_empty() {
         let detail = listing(repairs);
         let message = "Beim Öffnen wurde die Datei repariert";
         alert(cx, PromptLevel::Warning, message, &detail).await;
+    }
+    if !missing.is_empty() {
+        this.update(cx, |shell, cx| shell.request_missing_files(cx))
+            .ok();
     }
 }
 
@@ -966,7 +970,7 @@ async fn recover(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) {
         true
     });
     if matches!(applied, Ok(true)) {
-        report(&missing, &repairs, cx).await;
+        report(this, &missing, &repairs, cx).await;
     }
 }
 
