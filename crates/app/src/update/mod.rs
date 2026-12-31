@@ -2,6 +2,7 @@
 
 pub mod fetch;
 pub mod manifest;
+pub mod releases;
 pub mod verify;
 
 #[cfg(test)]
