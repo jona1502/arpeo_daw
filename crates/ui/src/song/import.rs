@@ -788,7 +788,14 @@ pub fn plan_import_at(
                 asset,
                 gain_db: 0.0,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         };
         report.imported += 1;
         entries.push(ImportEntry {
@@ -925,7 +932,8 @@ pub(crate) fn punch_fades(
         } else {
             Tick::ZERO
         },
-        curve: rustdaw_model::FadeCurve::EqualPower,
+        curve_in: rustdaw_model::FadeCurve::EqualPower,
+        curve_out: rustdaw_model::FadeCurve::EqualPower,
     }
     .clamped(length)
 }
@@ -1000,7 +1008,14 @@ pub fn plan_recording(
                     asset,
                     gain_db: 0.0,
                     fades,
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 },
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             },
         });
         report.imported += 1;
@@ -1104,7 +1119,14 @@ pub fn plan_new_track_clip(
             asset,
             gain_db: 0.0,
             fades: punch_fades(project, start, length, cut_start, cut_end),
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     };
     report.imported += 1;
     report.new_tracks += 1;
@@ -1502,7 +1524,14 @@ mod tests {
                 asset: AssetId(500),
                 gain_db: 0.0,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         };
         project.tracks[index].clips.push(clip);
     }
@@ -1971,7 +2000,14 @@ mod tests {
                 asset,
                 gain_db: 0.0,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         };
         let t1 = project.next_track_id();
         let mut t1 = Track::new(t1, "1", Rgb(1, 2, 3), TrackKind::Audio);
@@ -2053,7 +2089,14 @@ mod tests {
                 asset: AssetId(7),
                 gain_db: 0.0,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         project.tracks.push(track);
         let mut table = AssetTable::seeded_from(&project);
@@ -2404,7 +2447,10 @@ mod tests {
             // 5 ms bei 120 BPM sind 9,6 Ticks.
             assert!((9..=10).contains(&f.fade_in.0), "{f:?}");
             assert!((9..=10).contains(&f.fade_out.0), "{f:?}");
-            assert_eq!(f.curve, FadeCurve::EqualPower);
+            assert_eq!(
+                (f.curve_in, f.curve_out),
+                (FadeCurve::EqualPower, FadeCurve::EqualPower)
+            );
         }
     }
 

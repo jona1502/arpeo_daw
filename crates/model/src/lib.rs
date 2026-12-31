@@ -21,6 +21,7 @@ mod cable;
 mod check;
 mod chord;
 mod clip;
+mod clip_edit;
 mod document;
 mod frozen;
 mod id;
@@ -42,7 +43,7 @@ pub use automation::{AutoLane, AutoMode, AutoPoint, AutoTarget, LaneId, PointCur
 pub use cable::{PLUGIN_OUTPUTS, PluginCables};
 pub use check::{MAX_ID, MAX_TICK, ProjectError, Repair};
 pub use chord::{ChordEvent, ChordSym, KeyChange, KeyMode};
-pub use clip::{Clip, ClipContent, FadeCurve, Fades, Note};
+pub use clip::{Clip, ClipContent, FadeCurve, Fades, MAX_TRANSPOSE_CENTS, Note};
 pub use document::{AssetEntry, BeatRow, InsertValues, PluginState, ProjectDocument, StateBlob};
 pub use frozen::FrozenTrack;
 pub use id::{
@@ -61,4 +62,4 @@ pub use time::{
     TimeSigChange, TimeSigError,
 };
 pub use track::{INSERT_SLOTS, PluginRef, Rgb, SEND_SLOTS, Send, Slot, Track, TrackKind};
-pub use warp::{Warp, WarpQuality};
+pub use warp::{Warp, WarpMarker, WarpQuality, source_at};

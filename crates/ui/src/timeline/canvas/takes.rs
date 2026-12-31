@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 
 use gpui::{App, BorderStyle, Corners, Edges, Window, fill, px, quad};
-use rustdaw_model::{Clip, ClipContent, ClipId, Fades, TakeGroup, Track};
+use rustdaw_model::{Clip, ClipContent, ClipId, Fades, TakeGroup, Tick, Track};
 
 use super::{Frame, TimelineInput, hsla, paint_clip, rgb};
 use crate::timeline::geometry::{Rect, clip_rect};
@@ -56,8 +56,15 @@ pub(super) fn paint_take_row(
             gain_db: take.gain_db,
             fades: Fades::NONE,
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     };
     if material.length.0 == 0 {
         return;

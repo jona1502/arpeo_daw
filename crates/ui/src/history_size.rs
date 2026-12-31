@@ -43,11 +43,12 @@ pub fn lanes_heap(lanes: &[AutoLane]) -> usize {
     std::mem::size_of_val(lanes) + lanes.iter().map(lane_heap).sum::<usize>()
 }
 
-/// Heap eines Clips: Name und bei MIDI die Noten.
+/// Heap eines Clips: Name, Automation, bei Audio die Warp Marker und bei MIDI die Noten.
 pub fn clip_heap(clip: &Clip) -> usize {
     clip.name.len()
+        + lanes_heap(&clip.lanes)
         + match &clip.content {
-            ClipContent::Audio { .. } => 0,
+            ClipContent::Audio { markers, .. } => std::mem::size_of_val(markers.as_slice()),
             ClipContent::Midi { notes } => notes_heap(notes),
         }
 }
@@ -184,6 +185,10 @@ mod tests {
                     8
                 ],
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         let expected = empty
             + size_of::<Clip>()

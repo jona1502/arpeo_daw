@@ -216,7 +216,10 @@ impl Project {
     /// Setzt beim Laden alle Aufnahme Modi (Touch, Latch, Write) der Lanes auf `Read`, damit
     /// ein Projekt nie schreibend startet. `Off` bleibt.
     pub fn normalise_lane_modes(&mut self) {
-        let tracks = self.tracks.iter_mut().flat_map(|t| t.lanes.iter_mut());
+        let tracks = self.tracks.iter_mut().flat_map(|t| {
+            let clips = t.clips.iter_mut().flat_map(|c| c.lanes.iter_mut());
+            t.lanes.iter_mut().chain(clips)
+        });
         for lane in tracks.chain(self.master_lanes.iter_mut()) {
             lane.normalise_mode();
         }

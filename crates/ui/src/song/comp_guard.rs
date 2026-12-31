@@ -75,8 +75,15 @@ mod tests {
                     gain_db: 0.0,
                     fades: Fades::NONE,
                     warp: None,
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 },
                 comp_of: comp.map(TakeGroupId),
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             },
         }
     }

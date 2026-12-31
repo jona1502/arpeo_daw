@@ -627,10 +627,11 @@ pub fn placed(
 ) -> ClipPlacement {
     let left = (asset.duration_seconds - place.cut).max(0.0);
     let end = map.seconds_to_tick(map.tick_to_seconds(place.start) + left);
-    after.clip.start = place.start;
-    after.clip.offset = seconds_to_offset(asset, place.cut);
-    after.clip.length = Tick(end.0.saturating_sub(place.start.0).max(1));
-    after.clip = after.clip.clamp_fades();
+    after.clip = after.clip.with_span(
+        place.start,
+        Tick(end.0.saturating_sub(place.start.0).max(1)),
+        seconds_to_offset(asset, place.cut),
+    );
     after
 }
 

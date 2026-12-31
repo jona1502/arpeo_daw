@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::time::{MAX_BPM, MIN_BPM};
+use crate::time::{MAX_BPM, MIN_BPM, Tick};
 
 /// Verfahren, mit dem ein folgender Clip gedehnt wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -39,4 +39,52 @@ impl Warp {
             quality,
         })
     }
+}
+
+/// Warp Marker (ADR 0080): diese Stelle im Material klingt an dieser Stelle des Clips.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WarpMarker {
+    /// Stelle im Material in Sekunden ab dem Anfang der Datei.
+    pub source_seconds: f64,
+    /// Inhaltszeit in Ticks, ohne Schleife ab dem Clip Beginn
+    /// ([`crate::Clip::content_position`]).
+    pub tick: Tick,
+}
+
+/// Die Stelle im Material in Sekunden zur Inhaltszeit `tick`: zwischen zwei Markern gerade,
+/// davor und dahinter mit der Steigung des äußeren Abschnitts. `markers` müssen wie nach
+/// `tidy_markers` steigen. `None` mit weniger als zwei Markern.
+#[must_use]
+pub fn source_at(markers: &[WarpMarker], tick: Tick) -> Option<f64> {
+    let last_segment = markers.len().checked_sub(2)?;
+    let after = markers.partition_point(|m| m.tick <= tick);
+    let i = after.saturating_sub(1).min(last_segment);
+    let (a, b) = (markers.get(i)?, markers.get(i + 1)?);
+    let span = b.tick.0 as f64 - a.tick.0 as f64;
+    if span <= 0.0 {
+        return Some(a.source_seconds);
+    }
+    let along = (tick.0 as f64 - a.tick.0 as f64) / span;
+    Some(a.source_seconds + along * (b.source_seconds - a.source_seconds))
+}
+
+/// Bringt Marker in ihre Ordnung: nach Tick sortiert, was nicht in beiden Werten steigt oder
+/// keine endliche Zahl ist, fällt weg, ein einzelner auch. Gibt an, ob sich etwas geändert hat.
+pub(crate) fn tidy_markers(markers: &mut Vec<WarpMarker>) -> bool {
+    let before = markers.len();
+    let sorted = markers.is_sorted_by_key(|m| m.tick);
+    markers.sort_by_key(|m| m.tick);
+    let mut last: Option<WarpMarker> = None;
+    markers.retain(|m| {
+        let ok = m.source_seconds.is_finite()
+            && last.is_none_or(|l| m.tick > l.tick && m.source_seconds > l.source_seconds);
+        if ok {
+            last = Some(*m);
+        }
+        ok
+    });
+    if markers.len() < 2 {
+        markers.clear();
+    }
+    !sorted || markers.len() != before
 }

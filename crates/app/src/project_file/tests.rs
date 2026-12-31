@@ -56,6 +56,15 @@ impl Rng {
         Tick(self.below(1 << 30))
     }
 
+    fn fade_curve(&mut self) -> FadeCurve {
+        match self.below(4) {
+            0 => FadeCurve::Linear,
+            1 => FadeCurve::EqualPower,
+            2 => FadeCurve::Exponential,
+            _ => FadeCurve::SCurve,
+        }
+    }
+
     fn curve(&mut self) -> PointCurve {
         match self.below(6) {
             0 => PointCurve::Hold,
@@ -116,12 +125,12 @@ fn random_clip(r: &mut Rng, project: &mut Project) -> Clip {
             fades: Fades {
                 fade_in: r.tick(),
                 fade_out: r.tick(),
-                curve: if r.flag() {
-                    FadeCurve::Linear
-                } else {
-                    FadeCurve::EqualPower
-                },
+                curve_in: r.fade_curve(),
+                curve_out: r.fade_curve(),
             },
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         }
     } else {
         ClipContent::Midi {
@@ -144,6 +153,10 @@ fn random_clip(r: &mut Rng, project: &mut Project) -> Clip {
         name: r.name(),
         color: r.flag().then(|| r.color()),
         content,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 

@@ -137,7 +137,14 @@ mod tests {
                 asset,
                 gain_db: 0.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 

@@ -20,7 +20,14 @@ fn audio(id: u32, start: u64, length: u64, offset: u64) -> Clip {
             asset: AssetId(7),
             gain_db: 0.0,
             fades: Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 
@@ -266,6 +273,9 @@ fn the_slices_keep_the_outer_fades_only() {
             fade_out: Tick(200),
             ..Fades::NONE
         },
+        reversed: false,
+        transpose_cents: 0,
+        markers: Vec::new(),
     };
     let mut p = project_with(vec![(TrackKind::Audio, vec![clip])]);
     let mut next = 10;

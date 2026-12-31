@@ -382,13 +382,7 @@ pub fn group_resize_edit(project: &Project, previews: &[Preview]) -> Option<Grou
                 return None;
             }
             let after = ClipPlacement {
-                clip: Clip {
-                    start: pv.start,
-                    length: pv.length,
-                    offset: pv.offset,
-                    ..c.clone()
-                }
-                .clamp_fades(),
+                clip: c.with_span(pv.start, pv.length, pv.offset),
                 ..before.clone()
             };
             Some(ReplaceClipEdit {
@@ -441,6 +435,10 @@ mod tests {
             name: format!("C{n}"),
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 

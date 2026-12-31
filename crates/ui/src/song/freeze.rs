@@ -168,16 +168,27 @@ pub fn track_hash(project: &Project, track: TrackId, leads: &Leads) -> Option<u6
     // Ohne Quelle zählt das Feld nicht mit, sonst verfielen eingefrorene Dateien ohne Sidechain.
     let inserts = format!("{:?}", t.inserts).replace(", sidechain: None }", " }");
     let mut text = format!("{FORMAT}|{:?}|{inserts}|{:?}", t.kind, project.tempo_map);
+    // Regler der Effekte stecken in der Datei, die Automation des Mixers wirkt live.
+    let baked =
+        |l: &&AutoLane| l.mode != AutoMode::Off && matches!(l.target, AutoTarget::Insert { .. });
     for c in &t.clips {
         text.push_str(&format!("|{:?}", (c.start, c.length, c.offset, &c.content)));
+        // Die Felder aus ADR 0080 nur, wenn benutzt, sonst bliebe der Hash nicht, wie er war.
+        if c.muted {
+            text.push_str("|muted");
+        }
+        if let Some(len) = c.loop_len {
+            text.push_str(&format!("|loop:{:?}", (len, c.loop_phase)));
+        }
+        for lane in c.lanes.iter().filter(baked) {
+            let target = lane.target.on_track(track);
+            text.push_str(&format!("|clip:{:?}", (target, &lane.points)));
+        }
     }
     // Nur mit eigenem Klang, sonst taute jede früher eingefrorene Spur auf.
     if let Some(instrument) = t.instrument.as_ref().filter(|_| t.kind == TrackKind::Midi) {
         text.push_str(&format!("|instrument:{instrument:?}"));
     }
-    // Regler der Effekte stecken in der Datei, die Automation des Mixers wirkt live.
-    let baked =
-        |l: &&AutoLane| l.mode != AutoMode::Off && matches!(l.target, AutoTarget::Insert { .. });
     for lane in t.lanes.iter().filter(baked) {
         text.push_str(&format!("|{:?}", (lane.target, &lane.points)));
     }
@@ -341,7 +352,14 @@ pub fn apply(
                 asset,
                 gain_db: 0.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         };
         next_clip = next_clip.saturating_add(1);
         if let Some(t) = project.tracks.iter_mut().find(|t| t.id == *id) {
@@ -475,7 +493,14 @@ mod tests {
                 asset: AssetId(asset),
                 gain_db: 0.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 
@@ -883,6 +908,10 @@ mod tests {
                         velocity: 100,
                     }],
                 },
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
             p.tracks.push(track);
         }
@@ -970,12 +999,14 @@ mod tests {
         if let ClipContent::Audio { fades, warp, .. } = &mut clip.content {
             fades.fade_in = Tick(120);
             fades.fade_out = Tick(240);
-            fades.curve = FadeCurve::EqualPower;
+            (fades.curve_in, fades.curve_out) = (FadeCurve::EqualPower, FadeCurve::EqualPower);
             *warp = Warp::new(100.0, true, WarpQuality::Tonal);
         }
         t.clips.push(clip);
         p.tracks = vec![t];
-        assert_eq!(track_hash(&p, TrackId(1), &Leads::default()), Some(6_959_386_323_278_022_224));
+        assert_eq!(
+            track_hash(&p, TrackId(1), &Leads::default()),
+            Some(6_959_386_323_278_022_224)
+        );
     }
-
 }

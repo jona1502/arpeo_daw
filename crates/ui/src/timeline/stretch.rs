@@ -5,9 +5,9 @@
 //! Schritt, und Rückgängig stellt die alte Datei Referenz samt Länge wieder her. `model` bleibt
 //! unberührt, die Datei Zuordnung liegt in der Asset Tabelle der Oberfläche.
 
-use rustdaw_model::{AssetId, Clip, ClipContent, ClipId, Project, Tick};
+use rustdaw_model::{AssetId, ClipContent, ClipId, Project, Tick};
 
-use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, edge_fade_ticks, placement_of};
+use super::edit::{ClipEditKind, ReplaceClipEdit, edge_fade_ticks, placement_of};
 
 fn scaled(ticks: Tick, ratio: f64) -> Tick {
     Tick((ticks.0 as f64 * ratio).round() as u64)
@@ -28,10 +28,7 @@ pub fn stretch_edit(
         return None;
     }
     let before = placement_of(project, clip)?;
-    let ClipContent::Audio {
-        gain_db, mut fades, ..
-    } = before.clip.content
-    else {
+    let ClipContent::Audio { mut fades, .. } = before.clip.content else {
         return None;
     };
     let mut length = Tick(scaled(before.clip.length, ratio).0.max(1));
@@ -53,20 +50,22 @@ pub fn stretch_edit(
         fades.fade_in = fades.fade_in.min(Tick(length.0 - short.0));
         fades.fade_out = short;
     }
-    let after = ClipPlacement {
-        clip: Clip {
-            length,
-            offset: scaled(before.clip.offset, ratio),
-            content: ClipContent::Audio {
-                warp: None,
-                asset: new_asset,
-                gain_db,
-                fades: fades.clamped(length),
-            },
-            ..before.clip.clone()
-        },
-        ..before.clone()
-    };
+    let mut after = before.clone();
+    after.clip.length = length;
+    after.clip.offset = scaled(before.clip.offset, ratio);
+    // Schleife, Clip Automation und Marker dehnen sich mit.
+    after.clip.scale_content(ratio);
+    if let ClipContent::Audio {
+        asset,
+        fades: clip_fades,
+        warp,
+        ..
+    } = &mut after.clip.content
+    {
+        *asset = new_asset;
+        *clip_fades = fades.clamped(length);
+        *warp = None;
+    }
     Some(ReplaceClipEdit {
         kind: ClipEditKind::Stretch,
         before: Some(before),
@@ -100,9 +99,17 @@ mod tests {
                     fades: Fades {
                         fade_in: Tick(1000),
                         fade_out: Tick(2000),
-                        curve: rustdaw_model::FadeCurve::Linear,
+                        curve_in: rustdaw_model::FadeCurve::Linear,
+                        curve_out: rustdaw_model::FadeCurve::Linear,
                     },
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 },
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             },
             Clip {
                 comp_of: None,
@@ -113,6 +120,10 @@ mod tests {
                 name: "Midi".to_owned(),
                 color: None,
                 content: ClipContent::Midi { notes: vec![] },
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             },
         ];
         p.tracks = vec![a];
@@ -187,7 +198,14 @@ mod tests {
                 asset: AssetId(9),
                 gain_db: 0.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         p
     }

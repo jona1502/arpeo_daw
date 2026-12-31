@@ -254,7 +254,14 @@ fn stored(file: &str) -> ProjectDocument {
             gain_db: 0.0,
             fades: Fades::default(),
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     });
     project.tracks.push(track);
     project.master_inserts[0] = Slot::Plugin {

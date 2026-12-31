@@ -947,9 +947,9 @@ fn paint_fades(
             let point_at = |i: usize| {
                 let u = i as f32 / FADE_SEGMENTS as f32;
                 let g = if edge == FadeEdge::In {
-                    curve_gain(f.curve, u)
+                    curve_gain(f.curve_in, u)
                 } else {
-                    curve_gain(f.curve, 1.0 - u)
+                    curve_gain(f.curve_out, 1.0 - u)
                 };
                 (x0 + u * w, rect.bottom() - g * rect.h)
             };
