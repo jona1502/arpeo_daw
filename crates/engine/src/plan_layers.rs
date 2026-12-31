@@ -24,6 +24,11 @@
 //! warten auch die Unterspuren nicht, und die Melodie fuer Tune kommt um die Latenz spaeter,
 //! solange in der Familie kein hoerbarer Clip klingt.
 //!
+//! **Planwechsel.** Mit Unterspuren folgen Fader, Tore und der ausblendende alte Plan auch ohne
+//! Latenz der Spur und nicht dem Index, und eine geloeschte Unterspur spielt durch Kette und Fader
+//! ihrer Hauptspur aus (`delay_comp`). Sonst blitzte beim Einfuegen einer Spur ein schweigender
+//! Inhalt auf, oder der Rest der Unterspur ginge an der Hauptspur vorbei.
+//!
 //! **Ohne Unterspuren** rechnet hier nichts, die Mischung bleibt bitgleich.
 
 use crate::monitor::{MonitorMask, mask_clear, mask_set, mask_tracks};
