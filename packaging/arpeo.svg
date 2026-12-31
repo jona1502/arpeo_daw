@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#1d2125"/>
-  <g fill="#549893">
-    <rect x="12" y="34" width="8" height="16" rx="3"/>
-    <rect x="22.7" y="24" width="8" height="26" rx="3"/>
-    <rect x="33.3" y="14" width="8" height="36" rx="3"/>
-    <rect x="44" y="28" width="8" height="22" rx="3"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><radialGradient id="m" gradientUnits="userSpaceOnUse" cx="70" cy="110" r="330"><stop offset="0" stop-color="#a7e5d3" stop-opacity="1"/><stop offset=".45" stop-color="#a7e5d3" stop-opacity="0.60"/><stop offset="1" stop-color="#a7e5d3" stop-opacity="0"/></radialGradient><radialGradient id="l" gradientUnits="userSpaceOnUse" cx="450" cy="130" r="330"><stop offset="0" stop-color="#c8b8e0" stop-opacity="1"/><stop offset=".45" stop-color="#c8b8e0" stop-opacity="0.60"/><stop offset="1" stop-color="#c8b8e0" stop-opacity="0"/></radialGradient><radialGradient id="p" gradientUnits="userSpaceOnUse" cx="260" cy="500" r="300"><stop offset="0" stop-color="#f4c5a8" stop-opacity="1"/><stop offset=".45" stop-color="#f4c5a8" stop-opacity="0.60"/><stop offset="1" stop-color="#f4c5a8" stop-opacity="0"/></radialGradient></defs><rect width="512" height="512" rx="116" fill="#f5f5f5"/><rect width="512" height="512" rx="116" fill="url(#m)"/><rect width="512" height="512" rx="116" fill="url(#l)"/><rect width="512" height="512" rx="116" fill="url(#p)"/><rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#d6d3d1" stroke-width="4"/><path d="M116 396 L256 112 L396 396" fill="none" stroke="#0c0a09" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/><path d="M190 318 C212 270 234 270 256 318 S300 366 322 318" fill="none" stroke="#e8964f" stroke-width="34" stroke-linecap="round"/></svg>

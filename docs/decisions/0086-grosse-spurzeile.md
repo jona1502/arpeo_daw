@@ -15,6 +15,10 @@ Die Spurliste zeigte je Spur eine 54 px hohe Zeile mit Inserts und Sends nebenei
 * **Ein Zug ist ein Schritt.** Vol und Pan wirken während des Zugs auf Projekt und Klang, gemeldet wird beim Loslassen ein Edit. Doppelklick tippt den Wert.
 * **Pegel als eigene Ansichten.** Jeder Balken ist eine gpui Entity und wird nur benachrichtigt, wenn sich ein Pixel ändert. Große Zeilen außerhalb des Sichtbaren werden nicht gebaut.
 
+## Latenz unter Vol und Pan
+
+Unter Pan (beim Master unter Vol) steht klein und gedämpft die Latenz aller Effekte der Spur, zum Beispiel "Lat 22,7 ms", ebenso im Inspektor des Vollbild Mixers. Der Wert ist nicht gerechnet, sondern gemessen an der Engine: sie schreibt die Latenz je Insert Platz, sobald sie den Ausgleich neu rechnet (ADR 0055, atomare Werte, keine Sperre). Er zählt also wie der Ausgleich auch Plätze im Bypass, folgt "Live" von Tune und gilt auch bei schlafender Kette. Ohne Effekt bleibt die Zeile leer. Ab 10 ms steht die Zahl auf einer scharfen oder mitgehörten Spur in der Warnfarbe. Der Hinweis nennt jeden Effekt, die Summe und, um wie viel der Ausgang des Projekts insgesamt später kommt (samt Begrenzer). In einer Spalte unter 84 px oder einer Zeile unter 124 px fällt die Zeile als Erstes weg.
+
 ## Folgen
 
 * Bei gleicher Fensterhöhe passen halb so viele Spuren auf den Schirm.

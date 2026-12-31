@@ -258,6 +258,25 @@ pub struct PitchKey {
     pub minor: bool,
 }
 
+/// So viele Baender meldet ein Effekt hoechstens ([`RackEffect::band_readings`]).
+pub const MAX_BANDS: usize = 6;
+
+/// Was ein Band gerade tut, nur fuer die Anzeige.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandReading {
+    /// Bewegliche Aenderung des Pegels in dB, negativ senkt. Feste Regler zaehlen nicht.
+    pub change_db: f32,
+    /// Pegel, den der Detektor des Bandes hoert, in dB zu Vollaussteuerung.
+    pub level_db: f32,
+}
+
+/// Die Baender eines Effekts, die ersten `len` gelten.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandReadings {
+    pub len: u8,
+    pub bands: [BandReading; MAX_BANDS],
+}
+
 /// Ein Effekt mit Reglertabelle.
 pub trait RackEffect: Effect + Send {
     /// Die Regler, der Index gilt in [`RackEffect::set_param`]. Aendert sich nie, denn Projekte
@@ -305,6 +324,12 @@ pub trait RackEffect: Effect + Send {
     /// nichts absenkt. Laeuft im Audio Thread nach jedem Stueck. Bei mehreren Baendern zaehlt
     /// das am staerksten gesenkte, Regler wie Ausgleich, Ausgang und Mix zaehlen nicht.
     fn reduction_db(&self) -> Option<f32> {
+        None
+    }
+
+    /// Pegel und Aenderung je Band, nur fuer die Anzeige. `None` bei Arten ohne Baender dafuer.
+    /// Laeuft im Audio Thread nach jedem Stueck, ohne Allokation.
+    fn band_readings(&self) -> Option<BandReadings> {
         None
     }
 
@@ -515,6 +540,11 @@ mod tests {
     #[test]
     fn a_simple_effect_passes_the_checks() {
         checks::check(|_| Box::new(Level(1.0)));
+    }
+
+    #[test]
+    fn an_effect_without_bands_reports_none() {
+        assert_eq!(Level(1.0).band_readings(), None);
     }
 
     #[test]

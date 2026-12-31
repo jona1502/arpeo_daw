@@ -18,9 +18,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 #[cfg(feature = "audio")]
 use rustdaw_engine::enable_ftz_daz;
 use rustdaw_engine::{
-    AnalysisTap, Command as EngineCommand, CommandSender, Engine, InsertKind, InsertTarget,
-    LatencyReader, LiveNote, LiveNoteInput, MasterTap, MeterReader, MeterReading, MonitorControl,
-    MonitorInput, Motion, PitchReading, PositionReader, ReductionReader, SongPosition, demo_engine,
+    AnalysisTap, BandReadings, Command as EngineCommand, CommandSender, Engine, InsertKind,
+    InsertTarget, LatencyReader, LiveNote, LiveNoteInput, MasterTap, MeterReader, MeterReading,
+    MonitorControl, MonitorInput, Motion, PitchReading, PositionReader, ReductionReader,
+    SongPosition, demo_engine,
 };
 use rustdaw_model::{ParamId, TrackId};
 use rustdaw_protocol::{Command, Event, Level, MeterTarget};
@@ -1713,6 +1714,12 @@ impl BridgeCore {
             .map_or(0.0, |target| self.reductions.read(target, slot))
     }
 
+    /// Pegel und Änderung je Band des Effekts im Platz `slot` der Spur (`None` ist der Master),
+    /// `None` ohne Kette, im Bypass, bei gestoppter Wiedergabe und ohne Bänder (ADR 0067).
+    pub fn insert_bands(&self, track: Option<TrackId>, slot: usize) -> Option<BandReadings> {
+        self.reductions.read_bands(self.insert_target(track)?, slot)
+    }
+
     /// Was die Tonhöhen Korrektur im Platz `slot` der Spur (`None` ist der Master) gerade hört
     /// (ADR 0070).
     pub fn insert_pitch(&self, track: Option<TrackId>, slot: usize) -> Option<PitchReading> {
@@ -1723,6 +1730,25 @@ impl BridgeCore {
     /// `None`, solange er nicht rechnet (ADR 0070).
     pub fn insert_delay(&self, track: Option<TrackId>, slot: usize) -> Option<f32> {
         self.reductions.read_delay(self.insert_target(track)?, slot)
+    }
+
+    /// Latenz des Platzes `slot` der Spur (`None` ist der Master) in Millisekunden, wie die
+    /// Engine sie ausgleicht (ADR 0086), 0 ohne Kette.
+    pub fn insert_latency_ms(&self, track: Option<TrackId>, slot: usize) -> f32 {
+        let frames = self
+            .insert_target(track)
+            .map_or(0, |target| self.reductions.read_latency(target, slot));
+        self.frames_ms(frames).unwrap_or(0.0)
+    }
+
+    /// Verzögerung des ganzen Ausgangs durch Begrenzer, Ausgleich und Master Effekte.
+    pub fn project_latency_ms(&self) -> Option<f32> {
+        self.frames_ms(self.engine_latency.frames())
+    }
+
+    fn frames_ms(&self, frames: u32) -> Option<f32> {
+        let rate = self.sample_rate;
+        (rate > 0).then(|| frames as f32 * 1_000.0 / rate as f32)
     }
 
     /// Wie [`Self::set_insert_param`] für den Master Platz `slot`.
@@ -2506,12 +2532,37 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow().insert_reduction(track, slot)
     }
 
+    fn insert_bands(
+        &self,
+        (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
+    ) -> Option<rustdaw_ui::link::BandLevels> {
+        let readings = self.core.borrow().insert_bands(owner.track(), slot)?;
+        Some(rustdaw_ui::link::BandLevels {
+            len: readings.len,
+            bands: readings.bands.map(|b| rustdaw_ui::link::BandLevel {
+                change_db: b.change_db,
+                level_db: b.level_db,
+            }),
+        })
+    }
+
     fn insert_pitch(
         &self,
         (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
     ) -> Option<rustdaw_ui::link::PitchFrame> {
         let reading = self.core.borrow().insert_pitch(owner.track(), slot)?;
         Some(pitch_frame(&reading))
+    }
+
+    fn insert_latency_ms(
+        &self,
+        (owner, slot): (rustdaw_ui::popup::effect_logic::InsertOwner, usize),
+    ) -> f32 {
+        self.core.borrow().insert_latency_ms(owner.track(), slot)
+    }
+
+    fn project_latency_ms(&self) -> Option<f32> {
+        self.core.borrow().project_latency_ms()
     }
 
     fn insert_loudness(
@@ -2646,6 +2697,8 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
     }
 }
 
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod loudness_tests;
 #[cfg(all(test, feature = "gui"))]
@@ -4150,6 +4203,87 @@ mod tests {
         for other in [(track, 1), (InsertOwner::Master, 0)] {
             assert_eq!(bridge.insert_reduction(other), 0.0, "{other:?}");
         }
+    }
+
+    /// Plan mit 3 kHz und -6 dBFS auf Spur 4, dort liegt Band 3 des Dyn EQ.
+    fn tone_plan() -> Box<rustdaw_engine::Plan> {
+        let tone = (0..96_000)
+            .map(|i| 0.5 * (std::f32::consts::TAU * 3_000.0 * i as f32 / SR).sin())
+            .collect();
+        clip_plan(
+            1,
+            SR as u32,
+            &Arc::new(rustdaw_engine::ClipAudio::mono(tone)),
+        )
+    }
+
+    fn dyn_eq_on(track: u32, slot: usize) -> crate::insert_sync::TrackInserts {
+        let kind = InsertKind::Rack(rustdaw_dsp::rack::RackKind::DynamicEq);
+        let mut slots = [None; rustdaw_engine::INSERT_SLOTS];
+        slots[slot] = Some((kind, false));
+        crate::insert_sync::TrackInserts {
+            track: TrackId(track),
+            slots,
+        }
+    }
+
+    #[test]
+    fn the_bands_of_a_song_track_and_the_master_arrive() {
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        out.send_inserts(vec![dyn_eq_on(4, 0)]);
+        out.send_master(dyn_eq_on(0, 1).slots);
+        out.send_plan(tone_plan(), vec![TrackId(4)]);
+        let _ = events(&mut core);
+        assert_eq!(core.insert_bands(Some(TrackId(4)), 0), None);
+        core.send(Command::Play);
+        let _ = last_left(&mut engine, 24_000);
+        let track = core.insert_bands(Some(TrackId(4)), 0).expect("Spur");
+        assert_eq!(track.len, 4);
+        assert!((track.bands[2].change_db + 5.0).abs() < 0.4, "{track:?}");
+        assert!((track.bands[2].level_db + 6.0).abs() < 1.0, "{track:?}");
+        assert_eq!(core.insert_bands(None, 1).expect("Master").len, 4);
+        for (track, slot) in [(Some(TrackId(4)), 1), (Some(TrackId(99)), 0), (None, 0)] {
+            assert_eq!(core.insert_bands(track, slot), None, "{track:?} {slot}");
+        }
+        core.send(Command::Stop);
+        let _ = last_left(&mut engine, 256);
+        assert_eq!(core.insert_bands(Some(TrackId(4)), 0), None, "gestoppt");
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_link_reads_the_bands_of_a_track_and_of_the_master() {
+        use rustdaw_ui::link::EngineLink;
+        use rustdaw_ui::popup::effect_logic::InsertOwner;
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        out.send_inserts(vec![dyn_eq_on(4, 0)]);
+        out.send_master(dyn_eq_on(0, 1).slots);
+        out.send_plan(tone_plan(), vec![TrackId(4)]);
+        let _ = events(&mut core);
+        core.send(Command::Play);
+        let _ = last_left(&mut engine, 24_000);
+        let want = [
+            core.insert_bands(Some(TrackId(4)), 0).unwrap(),
+            core.insert_bands(None, 1).unwrap(),
+        ];
+        let bridge = EngineBridge::silent();
+        *bridge.core.borrow_mut() = core;
+        let track = InsertOwner::Track(TrackId(4));
+        for (target, want) in [((track, 0), want[0]), ((InsertOwner::Master, 1), want[1])] {
+            let got = bridge.insert_bands(target).unwrap();
+            assert_eq!(got.len, want.len);
+            for (got, want) in got.bands.iter().zip(&want.bands) {
+                assert_eq!(
+                    (got.change_db, got.level_db),
+                    (want.change_db, want.level_db)
+                );
+            }
+        }
+        assert_eq!(bridge.insert_bands((track, 1)), None);
     }
 
     #[test]

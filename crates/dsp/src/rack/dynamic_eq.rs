@@ -13,7 +13,7 @@
 use super::util::{
     Knobs, Steps, aim, db_gain, follow, level_db, linked_peak, smoothstep, valid_rate,
 };
-use super::{Param, RackEffect, Unit};
+use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
 use crate::biquad::{Biquad, FilterKind};
 use crate::effect::Effect;
 use crate::sanitize::{flush_denormal, sanitize};
@@ -202,6 +202,20 @@ impl RackEffect for DynamicEq {
         let deepest = self.bands.iter().fold(0.0f32, |m, b| m.min(b.dynamic));
         Some(-deepest)
     }
+
+    fn band_readings(&self) -> Option<BandReadings> {
+        let mut out = BandReadings {
+            len: BANDS as u8,
+            bands: [BandReading::default(); MAX_BANDS],
+        };
+        for (reading, band) in out.bands.iter_mut().zip(&self.bands) {
+            *reading = BandReading {
+                change_db: band.dynamic,
+                level_db: level_db(band.env),
+            };
+        }
+        Some(out)
+    }
 }
 
 #[cfg(test)]
@@ -300,6 +314,39 @@ mod tests {
             tail_gain(&quiet, &run(&mut eq, &quiet))
         };
         assert!(after(20.0) > -0.5 && after(1_000.0) < -7.0);
+    }
+
+    #[test]
+    fn every_band_reports_its_level_and_its_change() {
+        for range in [-12.0, 10.0] {
+            let mut eq = one_band(range);
+            let first = eq.band_readings().unwrap();
+            assert_eq!(usize::from(first.len), BANDS);
+            assert_eq!(first.bands[2].change_db, 0.0, "vor dem ersten Ton");
+            assert!(first.bands[2].level_db < -100.0);
+            run(&mut eq, &tone(3_000.0, -8.0, secs(0.6)));
+            let got = eq.band_readings().unwrap();
+            assert!((got.bands[2].change_db - range).abs() < 0.3, "{got:?}");
+            assert!((got.bands[2].level_db + 8.0).abs() < 1.0, "{got:?}");
+            // Die anderen Baender stehen still. Die davor hoeren den Ton weit leiser, Band 4
+            // liegt dahinter und hoert ihn schon veraendert.
+            for i in [0, 1, 3] {
+                assert_eq!(got.bands[i].change_db, 0.0, "{i}: {got:?}");
+            }
+            for i in [0, 1] {
+                assert!(got.bands[i].level_db < -14.0, "{i}: {got:?}");
+            }
+            eq.reset();
+            assert_eq!(eq.band_readings(), Some(first), "nach reset");
+        }
+    }
+
+    #[test]
+    fn the_static_gain_is_not_part_of_the_change() {
+        let mut eq = neutral();
+        eq.set_param(2 * PER_BAND + 2, 9.0);
+        run(&mut eq, &tone(3_000.0, -8.0, secs(0.3)));
+        assert_eq!(eq.band_readings().unwrap().bands[2].change_db, 0.0);
     }
 
     #[test]

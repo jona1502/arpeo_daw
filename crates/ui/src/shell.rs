@@ -794,6 +794,11 @@ impl ShellState {
         self.link.insert_reduction(key)
     }
 
+    /// Die Bänder des Effekts im Platz, siehe [`EngineLink::insert_bands`].
+    pub fn insert_bands(&self, key: Key) -> Option<crate::link::BandLevels> {
+        self.link.insert_bands(key)
+    }
+
     /// Was die Tonhöhen Korrektur im Platz hört, siehe [`EngineLink::insert_pitch`].
     pub fn insert_pitch(&self, key: Key) -> Option<crate::link::PitchFrame> {
         self.link.insert_pitch(key)
@@ -802,6 +807,16 @@ impl ShellState {
     /// Die Verzögerung des Effekts im Platz in ms, siehe [`EngineLink::insert_delay`].
     pub fn insert_delay(&self, key: Key) -> Option<f32> {
         self.link.insert_delay(key)
+    }
+
+    /// Die Latenz des Platzes in ms, siehe [`EngineLink::insert_latency_ms`].
+    pub fn insert_latency_ms(&self, key: Key) -> f32 {
+        self.link.insert_latency_ms(key)
+    }
+
+    /// Siehe [`EngineLink::project_latency_ms`].
+    pub fn project_latency_ms(&self) -> Option<f32> {
+        self.link.project_latency_ms()
     }
 
     /// Die Messwerte des Lautheitsmessers im Platz, siehe [`EngineLink::insert_loudness`].
@@ -877,6 +892,9 @@ mod insert_remove;
 #[cfg(test)]
 mod insert_remove_tests;
 mod instrument;
+mod latency;
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
@@ -1545,7 +1563,9 @@ impl Shell {
         let state = &self.state;
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
+        self.effects.tick_bands(|key| state.insert_bands(key));
         self.sync_tune(now, dt, cx);
+        self.sync_latency(cx);
         self.sync_loudness(now, dt, cx);
         self.collect_recordings(cx);
         self.poll_audio_settings(cx);
