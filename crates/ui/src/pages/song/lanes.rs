@@ -9,6 +9,7 @@
 use super::*;
 use crate::history::Edit;
 use crate::song::lane_rows::{LaneMenu, LaneMenuPick};
+use crate::song::row_view::is_virtual;
 use crate::timeline::autolane::cycle_mode;
 use crate::timeline::autolane_edit::{RecordLaneEdit, add_lane_edit, remove_lane_edit};
 use crate::timeline::lane_target::{LaneOwner, lanes_of, owner_of};
@@ -35,9 +36,7 @@ impl SongPage {
     /// Gibt der Zeitleiste die Zeilen, die zu den gezeigten Lanes passen. Das Projekt bleibt
     /// unberührt, die Revision auch.
     pub(super) fn refresh_lane_rows(&mut self, cx: &mut Context<Self>) {
-        let snapshot = Arc::new(ordered_project(&self.project, &self.lanes_shown));
-        self.timeline
-            .update(cx, |timeline, cx| timeline.set_project(snapshot, cx));
+        self.push_timeline(cx);
         self.sync_rows(cx);
     }
 
@@ -54,6 +53,21 @@ impl SongPage {
     /// Wendet den Edit der Zeitleiste an, meldet ihn der Shell für die Historie und gibt der
     /// Zeitleiste den neuen Stand.
     pub(super) fn apply_lane_edit(&mut self, edit: LaneEdit, cx: &mut Context<Self>) {
+        // Die gedachte Kurve einer Spurzeile: erst der erste Punkt legt die Lane an.
+        if is_virtual(edit.before.id) {
+            let target = edit.after.target;
+            let Some(mut add) = add_lane_edit(&mut self.project, edit.owner, target) else {
+                return;
+            };
+            add.lane = AutoLane {
+                id: add.lane.id,
+                ..edit.after
+            };
+            add.apply_project(&mut self.project);
+            cx.emit(SongEvent::AddLane(Box::new(add)));
+            self.project_edited(cx);
+            return;
+        }
         edit.apply_project(&mut self.project);
         cx.emit(SongEvent::LaneEdit(Box::new(edit)));
         self.project_edited(cx);
@@ -98,6 +112,12 @@ impl SongPage {
 
     /// Entfernt die Lane samt Punkten, ein Undo bringt sie zurück.
     pub fn remove_lane(&mut self, owner: LaneOwner, lane: LaneId, cx: &mut Context<Self>) {
+        if is_virtual(lane) {
+            if let LaneOwner::Track(track) = owner {
+                self.set_row_view(track, None, cx);
+            }
+            return;
+        }
         let Some(edit) = remove_lane_edit(&self.project, owner, lane) else {
             return;
         };

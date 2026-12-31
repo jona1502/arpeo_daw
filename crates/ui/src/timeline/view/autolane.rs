@@ -8,7 +8,6 @@
 //! Ansicht den neuen Stand.
 
 use super::*;
-use crate::song::wiring::is_lane_row;
 use crate::timeline::autolane::{
     self as lane_logic, Action, BendDrag, Entry, Marquee as LaneMarquee, PointDrag, add_point,
     apply, click_selection, delete_points, menu, value_y, y_value,
@@ -77,7 +76,7 @@ impl TimelineView {
             self.scroll_y,
         )?;
         let track = self.project.tracks.get(index)?;
-        if !is_lane_row(track.id) {
+        if !self.is_lane_track(track.id) {
             return None;
         }
         let lane = track.lanes.first().cloned();
@@ -97,7 +96,7 @@ impl TimelineView {
             .project
             .tracks
             .iter()
-            .position(|t| is_lane_row(t.id) && t.lanes.iter().any(|l| l.id == lane))?;
+            .position(|t| self.is_lane_track(t.id) && t.lanes.iter().any(|l| l.id == lane))?;
         Some((
             header + row_top(index, &*self.rows, self.scroll_y),
             (&*self.rows).height(index),
@@ -122,7 +121,8 @@ impl TimelineView {
             .project
             .tracks
             .iter()
-            .filter(|t| is_lane_row(t.id))
+            // Felder einzeln, `lane_sel` ist gerade veränderlich geliehen.
+            .filter(|t| crate::song::wiring::is_lane_row(t.id) || self.inline.contains_key(&t.id))
             .flat_map(|t| &t.lanes)
             .find(|l| l.id == *lane)
             .map(|l| l.points.iter().map(|p| p.tick).collect());
@@ -319,7 +319,7 @@ impl TimelineView {
             .project
             .tracks
             .iter()
-            .filter(|t| is_lane_row(t.id))
+            .filter(|t| self.is_lane_track(t.id))
             .flat_map(|t| &t.lanes)
             .find(|l| l.id == lane_id)
             .cloned();
@@ -369,7 +369,7 @@ impl TimelineView {
             .project
             .tracks
             .iter()
-            .filter(|t| is_lane_row(t.id))
+            .filter(|t| self.is_lane_track(t.id))
             .flat_map(|t| &t.lanes)
             .find(|l| l.id == lane)
             .cloned();
@@ -468,7 +468,7 @@ impl TimelineView {
             .project
             .tracks
             .iter()
-            .filter(|t| is_lane_row(t.id))
+            .filter(|t| self.is_lane_track(t.id))
             .flat_map(|t| &t.lanes)
             .find(|l| l.id == lane)
             .map(|l| menu(l, hit, &self.lane_selection(lane)))

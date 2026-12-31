@@ -172,6 +172,8 @@ pub struct TimelineInput {
     pub tempo: Option<TempoLaneInput>,
     /// Zustand der Automation Zeilen: Auswahl, Vorschau beim Ziehen, Wert unter dem Zeiger.
     pub lanes: LaneInput,
+    /// Die Spuren, die in ihrer Zeile eine Kurve statt Clips zeigen.
+    pub inline: std::collections::HashSet<TrackId>,
     /// Das Comp während eines Zugs in einer Take Zeile, es gilt statt dem der Gruppe.
     pub comp_preview: Option<Arc<TakeGroup>>,
 }
@@ -434,7 +436,7 @@ fn paint_rows(
             continue;
         }
         // Automation Zeilen sind Platzhalter Spuren ohne Clips, sie tragen ihre Lane.
-        if is_lane_row(track.id) {
+        if is_lane_row(track.id) || input.inline.contains(&track.id) {
             lanes::paint_lane_row(
                 project,
                 track,

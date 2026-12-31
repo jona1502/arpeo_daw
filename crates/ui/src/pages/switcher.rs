@@ -10,14 +10,19 @@ use gpui::{
 };
 
 use super::Page;
-use crate::design::{FIELD_H, FIELD_RADIUS, FONT_LABEL, SEGMENT_W};
+use crate::design::{FIELD_H, FIELD_RADIUS, FONT_LABEL, SEGMENT_W, SEGMENT_W_TIGHT};
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::widgets::segmented::round_outer;
 
 /// Zeichnet die Segmente. Das aktive Segment trägt die Akzentfarbe, ein Klick auf ein Segment
 /// wählt die Seite in der Shell.
-pub fn view(active: Page, theme: &Theme, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
+pub fn view(
+    active: Page,
+    tight: bool,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement + use<> {
     let t = *theme;
     let count = Page::ALL.len();
     let mut index = 0;
@@ -31,7 +36,7 @@ pub fn view(active: Page, theme: &Theme, cx: &mut Context<Shell>) -> impl IntoEl
             .items_center()
             .justify_center()
             .flex_none()
-            .w(px(SEGMENT_W))
+            .w(px(if tight { SEGMENT_W_TIGHT } else { SEGMENT_W }))
             .h_full()
             .text_size(px(FONT_LABEL))
             .font_weight(FontWeight::SEMIBOLD)

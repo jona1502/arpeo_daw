@@ -1,4 +1,4 @@
-//! Spurliste der Song Seite: Spalten TRACK, INSERTS und SENDS.
+//! Spurliste der Song Seite: Spalten SPUR, INSERTS, SENDS und I/O.
 //!
 //! Dieser Teil ist reine Logik ohne gpui: welche Spuren, welche Plätze und welche Texte
 //! gezeigt werden.
@@ -30,6 +30,8 @@ use crate::mixer::{SlotMenu, slot_menu};
 use crate::monitor::has_monitor_button;
 use crate::pages::song::{InsertMenu, SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
+use crate::song::big_cells::in_window;
+use crate::song::big_row;
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
 use crate::song::insert_fit;
@@ -41,7 +43,8 @@ use crate::song::sends::{can_have_sends, nth_free_slot};
 use crate::song::slot_widgets;
 use crate::song::take_rows::take_rows;
 use crate::song::take_rows_view;
-use crate::song::track_layout::{COLLAPSED_ROW_H, ColumnWidths};
+use crate::song::track_layout::{COLLAPSED_ROW_H, Collapsed, ColumnWidths};
+use crate::song::track_layout::{MIN_INSERTS_W, MIN_SENDS_W};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_volume;
 use crate::song::track_volume_view;
@@ -185,7 +188,13 @@ pub fn list_rows_with<'a>(project: &'a Project, shown: &LanesShown) -> Vec<ListR
             }));
         }
         if shown.contains(t.id) {
-            rows.extend(visible_lanes(t).map(|lane| ListRow::Lane { track: t, lane }));
+            // Die Kurve der Zeile selbst steht nicht noch einmal darunter.
+            let inline = shown.inline_target(t);
+            rows.extend(
+                visible_lanes(t)
+                    .filter(|lane| Some(lane.target) != inline)
+                    .map(|lane| ListRow::Lane { track: t, lane }),
+            );
             if has_add_row(project, LaneOwner::Track(t.id)) {
                 rows.push(ListRow::AddLane(t));
             }
@@ -314,6 +323,20 @@ pub fn header(
             .whitespace_nowrap()
             .child(text)
     };
+    // Schmale Spalten der großen Zeile: der Titel klein und dicht am Rand.
+    let title = |column: &'static str, text: String, width: f32, pad_l: f32| {
+        let (pad_l, size) = if width < HEADER_SHORT_TITLE_W {
+            (CELL_TITLE_PAD_L, FONT_SMALL)
+        } else {
+            (pad_l, FONT_LABEL)
+        };
+        // Nur so breit wie der Text, nicht wie die Spalte.
+        div().flex().child(
+            label(text, pad_l)
+                .text_size(px(size))
+                .debug_selector(move || format!("header-title-{column}")),
+        )
+    };
     div()
         .flex()
         .flex_none()
@@ -324,7 +347,7 @@ pub fn header(
         .border_color(Hsla::from(t.border))
         .child(
             column(cols.track)
-                .child(label("TRACK".to_string(), HEADER_TRACK_PAD_L))
+                .child(label("SPUR".to_string(), HEADER_TRACK_PAD_L))
                 .child(section_lane_label(&t, height, playing, cx)),
         )
         // Ausgeblendete Spalten (0 breit) bekommen keinen Kopf.
@@ -333,12 +356,13 @@ pub fn header(
                 column(cols.inserts)
                     .children(
                         header_label("INSERTS", "INS", inserts, cols.inserts)
-                            .map(|text| label(text, INSERTS_PAD_L)),
+                            .map(|text| title("inserts", text, cols.inserts, INSERTS_PAD_L)),
                     )
                     .child(window_toggle(
                         "inserts-window",
                         inserts,
                         HEADER_INSERTS_TOGGLE_PAD_R,
+                        cols.inserts < HEADER_SHORT_TITLE_W,
                         HEADER_LABEL_H.min(height),
                         &t,
                         cx,
@@ -351,18 +375,22 @@ pub fn header(
                 column(cols.sends)
                     .children(
                         header_label("SENDS", "SND", sends, cols.sends)
-                            .map(|text| label(text, SENDS_PAD_L)),
+                            .map(|text| title("sends", text, cols.sends, SENDS_PAD_L)),
                     )
                     .child(window_toggle(
                         "sends-window",
                         sends,
                         HEADER_SENDS_TOGGLE_PAD_R,
+                        cols.sends < HEADER_SHORT_TITLE_W,
                         HEADER_LABEL_H.min(height),
                         &t,
                         cx,
                         SongPage::set_send_window,
                     )),
             )
+        })
+        .when(cols.io > 0.0, |d| {
+            d.child(column(cols.io).child(label("I/O".to_string(), CELL_TITLE_PAD_L)))
         })
 }
 
@@ -408,24 +436,35 @@ fn section_lane_label(
 
 /// Der Umschalter "A-E | F-J": das aktive Fenster in Akzentfarbe und unterstrichen, das
 /// andere gedämpft. `pick` setzt das Fenster in der Seite.
+// Alles Maße und Zustand eines Umschalters, ein Bündel hätte nur diesen Aufrufer.
+#[allow(clippy::too_many_arguments)]
 fn window_toggle(
     id: &'static str,
     active: SlotWindow,
     pad_r: f32,
+    // Schmale Spalte: kleiner und dichter am Rand, damit der Titel daneben Platz hat.
+    tight: bool,
     row_h: f32,
     t: &Theme,
     cx: &mut Context<SongPage>,
     pick: fn(&mut SongPage, SlotWindow, &mut Context<SongPage>),
 ) -> Div {
     let t = *t;
+    let (pad_r, gap, size) = if tight {
+        (CELL_TITLE_PAD_L, 4.0, FONT_SMALL)
+    } else {
+        (pad_r, 8.0, FONT_LABEL)
+    };
     let mut row = div()
+        .debug_selector(move || id.to_string())
         .absolute()
         .top_0()
         .right(px(pad_r))
         .flex()
         .items_center()
         .h(px(row_h))
-        .gap(px(8.0));
+        .text_size(px(size))
+        .gap(px(gap));
     for (i, window) in SlotWindow::ALL.into_iter().enumerate() {
         if i > 0 {
             row = row.child(
@@ -493,40 +532,88 @@ pub fn rows_with_ui(
     send_ui: &SendUi,
     cx: &mut Context<SongPage>,
 ) -> Vec<Stateful<Div>> {
+    // Obere Kante der nächsten Zeile: große Zeilen außerhalb des Sichtbaren bleiben leer.
+    let mut top = 0.0;
     list_rows_with(project, ui.lanes.unwrap_or(&LanesShown::default()))
         .into_iter()
         .map(|entry| match entry {
-            ListRow::Track(track) => row(project, track, theme, inserts, sends, ui, send_ui, cx),
+            ListRow::Track(track) => {
+                let low = ui.collapsed.is_some_and(Collapsed::is_low);
+                let big = ui.big.filter(|_| !low && !ui.is_collapsed(track.id));
+                let height = ui.collapsed.map_or(TRACK_ROW_H, |c| c.row_h(track.id));
+                let above = top;
+                top += height;
+                let Some(big) = big else {
+                    return row(project, track, theme, inserts, sends, ui, send_ui, cx);
+                };
+                let id = track.id;
+                let needed = in_window(above, height, ui.visible)
+                    || ui.keep == Some(id)
+                    || ui.selected == Some(id)
+                    || ui.rename.is_some_and(|(t, ..)| t == id)
+                    || ui.picker.is_some_and(|(t, _)| t == id)
+                    || ui.volume_drag == Some(id);
+                if needed {
+                    big_row::row(project, track, theme, inserts, sends, ui, big, send_ui, cx)
+                } else {
+                    spacer_row(id, ui.cols.total(), height)
+                }
+            }
             ListRow::Take { track, group, take } => {
+                top += TRACK_ROW_H;
                 take_rows_view::take_row(track, group, take, ui, theme, cx)
             }
             ListRow::TakeFooter { track, group } => {
+                top += TRACK_ROW_H;
                 take_rows_view::footer_row(track, group, ui, theme, cx)
             }
-            ListRow::Lane { track, lane } => lane_rows_view::lane_row(
-                project,
-                LaneOwner::Track(track.id),
-                lane,
-                Some(track.color),
-                ui,
-                theme,
-                cx,
-            ),
+            ListRow::Lane { track, lane } => {
+                top += TRACK_ROW_H;
+                lane_rows_view::lane_row(
+                    project,
+                    LaneOwner::Track(track.id),
+                    lane,
+                    Some(track.color),
+                    ui,
+                    theme,
+                    cx,
+                )
+            }
             ListRow::AddLane(track) => {
+                top += TRACK_ROW_H;
                 lane_rows_view::add_lane_row(project, LaneOwner::Track(track.id), ui, theme, cx)
             }
             ListRow::MasterLane(lane) => {
+                top += TRACK_ROW_H;
                 lane_rows_view::lane_row(project, LaneOwner::Master, lane, None, ui, theme, cx)
             }
             ListRow::MasterAddLane => {
+                top += TRACK_ROW_H;
                 lane_rows_view::add_lane_row(project, LaneOwner::Master, ui, theme, cx)
             }
-            ListRow::AddTrack => add_row("add-track", "Spur", ui.cols.total(), theme)
-                .on_click(cx.listener(|page, _, _window, cx| page.add_track(TrackKind::Audio, cx))),
-            ListRow::AddSend => add_row("add-send-track", "Send Spur", ui.cols.total(), theme)
-                .on_click(cx.listener(|page, _, _window, cx| page.add_send_track(cx))),
+            ListRow::AddTrack => {
+                top += TRACK_ROW_H;
+                add_row("add-track", "Spur", ui.cols.total(), theme).on_click(
+                    cx.listener(|page, _, _window, cx| page.add_track(TrackKind::Audio, cx)),
+                )
+            }
+            ListRow::AddSend => {
+                top += TRACK_ROW_H;
+                add_row("add-send-track", "Send Spur", ui.cols.total(), theme)
+                    .on_click(cx.listener(|page, _, _window, cx| page.add_send_track(cx)))
+            }
         })
         .collect()
+}
+
+/// Der Platz einer großen Zeile außerhalb des Sichtbaren: nur ihre Höhe.
+fn spacer_row(id: TrackId, width: f32, height: f32) -> Stateful<Div> {
+    div()
+        .id(format!("track-row-{}", id.0))
+        .debug_selector(move || format!("track-row-{}", id.0))
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
 }
 
 /// Eine Zeile "+ <Text>" am Ende einer Gruppe, der Aufrufer hängt den Klick an.
@@ -560,7 +647,7 @@ fn add_row(id: &'static str, label: &'static str, width: f32, theme: &Theme) -> 
 /// Das Farbquadrat der Spur. Gedrückt hält man darin die Spur zum Ziehen (siehe
 /// [`track_manage_view::swatch`]), ein Klick ohne Bewegung öffnet oder schließt die Farbauswahl,
 /// die als Popover unter dem Quadrat hängt.
-fn swatch(
+pub(crate) fn swatch(
     project: &Project,
     track: &Track,
     theme: &Theme,
@@ -791,8 +878,8 @@ fn row(
         .debug_selector(move || format!("insert-cell-{}", id.0));
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
-    } else if collapsed {
-        // Eingeklappt zählt die Spalte nur noch, statt die Chips zu zeigen.
+    } else if collapsed || cols.inserts < MIN_INSERTS_W {
+        // Eingeklappt oder kompakt zählt die Spalte nur noch, statt die Chips zu zeigen.
         let used = track
             .inserts
             .iter()
@@ -842,7 +929,7 @@ fn row(
         .overflow_hidden();
     if cols.sends <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
-    } else if collapsed {
+    } else if collapsed || cols.sends < MIN_SENDS_W {
         // Send Spuren haben keine Sends, dort bleibt die Spalte leer.
         if can_have_sends(track) {
             let used = track.sends.iter().filter(|s| s.target.is_some()).count();
@@ -875,6 +962,7 @@ fn row(
 
     let row = div()
         .id(format!("track-row-{}", id.0))
+        .debug_selector(move || format!("track-row-{}", id.0))
         .flex()
         .flex_none()
         .w(px(cols.total()))
@@ -899,7 +987,11 @@ fn row(
         })
         // Ausgeblendete Spalten fehlen ganz: ihr Innenabstand würde sonst Breite nehmen.
         .when(cols.inserts > 0.0, |d| d.child(insert_cell))
-        .when(cols.sends > 0.0, |d| d.child(send_cell));
+        .when(cols.sends > 0.0, |d| d.child(send_cell))
+        // Die niedrige Zeile zeigt kein I/O, die Breite bleibt frei.
+        .when(cols.io > 0.0, |d| {
+            d.child(div().flex_none().w(px(cols.io)).h_full())
+        });
     track_manage_view::row_handlers(row, id, &t, cx)
 }
 
@@ -907,7 +999,7 @@ fn row(
 const INPUT_METER_GAP: f32 = 3.0;
 /// Der Kopf einer MIDI Spur nimmt eine Audio Datei als Klang ihres Samplers. Auf der Zeitleiste
 /// bleibt das Ablegen, wie es ist, dort wird sie ein Clip auf einer eigenen Spur.
-fn sample_drop(cell: Div, track: TrackId, t: &Theme, cx: &mut Context<SongPage>) -> Div {
+pub(crate) fn sample_drop(cell: Div, track: TrackId, t: &Theme, cx: &mut Context<SongPage>) -> Div {
     let accent = Hsla::from(t.accent);
     let over = move |s: gpui::StyleRefinement| s.bg(accent.opacity(0.18));
     cell.drag_over::<ExternalPaths>(move |s, _, _, _| over(s))
@@ -933,7 +1025,7 @@ const FROZEN_ROW_TINT: f32 = 0.10;
 const FROZEN_CHIP_OPACITY: f32 = 0.4;
 
 /// Schneeflocke im Spurkopf einer eingefrorenen Spur.
-fn freeze_mark(t: &Theme) -> Div {
+pub(crate) fn freeze_mark(t: &Theme) -> Div {
     div().flex_none().px(px(3.0)).child(
         icon(Icon::Snowflake)
             .size(px(FONT_LABEL))
@@ -954,6 +1046,12 @@ const HEADER_FULL_TITLE_W: f32 = 200.0;
 
 /// Ab dieser Breite steht der kurze Titel ("INS") neben dem Umschalter, darunter kein Titel.
 const HEADER_SHORT_TITLE_W: f32 = 150.0;
+/// Ab dieser Breite steht der Titel klein neben dem Umschalter (Spalten der großen Zeile).
+const HEADER_TIGHT_TITLE_W: f32 = 112.0;
+/// Ab dieser Breite steht noch der kurze Titel klein neben dem Umschalter.
+const HEADER_NARROW_TITLE_W: f32 = 80.0;
+/// Abstand eines kleinen Titels vom linken Rand seiner Spalte.
+const CELL_TITLE_PAD_L: f32 = 5.0;
 
 /// Titel einer Spalte, `None` wenn neben dem Umschalter kein Platz mehr ist.
 /// Lang mit Fenster ("INSERTS A-E"), kurz ("INS") oder gar nicht: der Umschalter zeigt das
@@ -963,6 +1061,10 @@ fn header_label(long: &str, short: &str, window: SlotWindow, width: f32) -> Opti
         Some(format!("{long} {}", window.label()))
     } else if width >= HEADER_SHORT_TITLE_W {
         Some(short.to_string())
+    } else if width >= HEADER_TIGHT_TITLE_W {
+        Some(long.to_string())
+    } else if width >= HEADER_NARROW_TITLE_W {
+        Some(short.to_string())
     } else {
         None
     }
@@ -970,7 +1072,7 @@ fn header_label(long: &str, short: &str, window: SlotWindow, width: f32) -> Opti
 
 /// Der Pfeil am Anfang der Spurzeile: nach unten bei aufgeklappter, nach rechts bei
 /// eingeklappter Spur. Ein Klick klappt um.
-fn chevron(
+pub(crate) fn chevron(
     track: TrackId,
     collapsed: bool,
     t: &Theme,
@@ -1005,7 +1107,7 @@ fn chevron(
 }
 
 /// Die Zahl in einer eingeklappten Spalte, etwa "3 Inserts". Schmale Spalten kürzen sie.
-fn count_label(n: usize, one: &str, many: &str, t: &Theme) -> Div {
+pub(crate) fn count_label(n: usize, one: &str, many: &str, t: &Theme) -> Div {
     div()
         .min_w_0()
         .truncate()
@@ -1016,7 +1118,7 @@ fn count_label(n: usize, one: &str, many: &str, t: &Theme) -> Div {
 
 /// Ein Knopf M, S oder Rec. Gesetzt ist Mute gelb, Solo blau und Rec mit dunkelrotem Grund
 /// (so zeigt der Entwurf die scharfe Lead Vocal). Ein Klick legt den Schalter um.
-fn flag_button(
+pub(crate) fn flag_button(
     track: &Track,
     flag: TrackFlag,
     t: &Theme,
@@ -1032,6 +1134,7 @@ fn flag_button(
     };
     let button = div()
         .id(format!("track-{tag}-{}", id.0))
+        .debug_selector(move || format!("track-{tag}-{}", id.0))
         .flex()
         .flex_none()
         .items_center()
@@ -1090,7 +1193,7 @@ fn flag_button(
 /// "I" neben der Aufnahme Taste: den Eingang der Spur mithören. Gesetzt ist der Knopf in der
 /// Farbe `monitor`, anders als der rote Rec Knopf. Ein Klick meldet [`SongEvent::ToggleMonitor`],
 /// ein Rechtsklick wählt den Eingang.
-fn monitor_button(
+pub(crate) fn monitor_button(
     track: &Track,
     ui: &RowUi,
     t: &Theme,
@@ -1103,6 +1206,7 @@ fn monitor_button(
     let tip = gpui::SharedString::from(inputs.tip(track));
     let button = div()
         .id(format!("track-monitor-{}", id.0))
+        .debug_selector(move || format!("track-monitor-{}", id.0))
         .flex()
         .flex_none()
         .items_center()
@@ -1147,7 +1251,7 @@ fn monitor_button(
 
 /// Der Knopf einer MIDI Spur an der Stelle von "I": er öffnet das Fenster ihres Instruments.
 /// Spielt sie einen eigenen Klang, ist er in der Akzentfarbe.
-fn instrument_button(
+pub(crate) fn instrument_button(
     track: &Track,
     name: &str,
     t: &Theme,
@@ -1378,8 +1482,13 @@ mod tests {
             header_label("INSERTS", "INS", w, HEADER_SHORT_TITLE_W),
             Some("INS".to_string())
         );
+        // Schmale Spalten der großen Zeile behalten den kurzen Titel.
+        assert_eq!(
+            header_label("INSERTS", "INS", w, 90.0),
+            Some("INS".to_string())
+        );
         // Darunter passt neben dem Umschalter kein Titel mehr, er fällt weg.
-        assert_eq!(header_label("INSERTS", "INS", w, 110.0), None);
+        assert_eq!(header_label("INSERTS", "INS", w, 70.0), None);
     }
 
     #[test]

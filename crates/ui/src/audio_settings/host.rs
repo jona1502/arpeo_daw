@@ -51,6 +51,11 @@ impl AudioHost {
         self.devices = devices;
     }
 
+    /// Name des laufenden Ausgabegeräts, `None` für den Standard des Systems.
+    pub fn output_name(&self) -> Option<String> {
+        self.devices.current().output
+    }
+
     /// Bittet darum, das Fenster zu öffnen. Geöffnet wird beim nächsten Zeichnen, dort gibt es
     /// das Fenster, das der Fokus braucht.
     pub fn request_open(&mut self) {

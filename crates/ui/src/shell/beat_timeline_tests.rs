@@ -17,9 +17,7 @@ use crate::layout_tests::{SMALLEST, assert_apart, assert_inside, bounds, window}
 use crate::mock::{MockEngine, demo_rows};
 use crate::song::demo::demo_project;
 use crate::song::import::{AudioInfo, AudioProbe, ProbeError};
-use crate::song::lane_rows::LanesShown;
 use crate::song::midi_files::{MidiFiles, MidiPart, MidiSong, MidiWritten};
-use crate::song::track_layout::{Collapsed, row_layout};
 use crate::timeline::rows::RowHeights;
 
 /// Jede Datei ist zwei Sekunden lang, jede MIDI Datei hat eine Note.
@@ -144,10 +142,11 @@ pub(super) fn clip_point(
         .enumerate()
         .find_map(|(ix, t)| Some((ix, find(t)?)))
         .expect("Clip");
-    let rows = row_layout(&project, &Collapsed::default(), &LanesShown::default());
     let origin = bounds(cx, "song-timeline").origin;
     on_song(shell, cx, |page, cx| {
         let view = page.timeline().read(cx);
+        // Die Zeilen der Zeitleiste selbst: auf der Song Seite höher als auf der Beat Seite.
+        let rows = view.row_layout();
         let x = view.viewport().tick_to_x(found.start) as f32 + 30.0;
         let y = view.header_h() + rows.top(row) + rows.height(row) / 2.0 - view.scroll_y();
         origin + point(px(x), px(y))

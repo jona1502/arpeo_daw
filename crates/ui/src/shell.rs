@@ -42,12 +42,13 @@ use crate::commands::{
     VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
     VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
 };
-use crate::design::{COMPACT_BELOW, FONT_LABEL, TITLEBAR_H, TRANSPORT_H};
+use crate::design::{COMPACT_BELOW, FONT_LABEL, TIGHT_BELOW, TITLEBAR_H, TRANSPORT_H};
 use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target, timeline_shown};
 use crate::midi_learn::{ControlMove, ControlTarget, Gesture, Gestures, MidiControl};
 use crate::mixer::strip::{SetPanEdit, SetVolumeEdit};
 use crate::song::export::ExportContent;
 use crate::song::freeze::{SlotValues, TrackFreezer};
+use crate::song::master_row_view::DEFAULT_OUTPUT;
 use crate::song::retime::{Retime, Retimed};
 use crate::song::stems::{
     DropJob, DropPlan, StemAction, StemPlan, StemShift, plan_files, stem_message,
@@ -877,6 +878,8 @@ mod menu_escape_tests;
 mod midi;
 pub(crate) mod midi_learn;
 mod midi_take;
+#[cfg(test)]
+mod narrow_song_tests;
 mod pads;
 mod param_undo;
 mod piano;
@@ -1203,6 +1206,22 @@ impl Shell {
                     );
                     shell.state.record(edit.clone());
                 }
+                SongEvent::Pan(edit) => {
+                    shell.rec_control(
+                        AutoTarget::TrackPan(edit.track),
+                        record::pan_frac(edit.to),
+                        cx,
+                    );
+                    shell.state.record(edit.clone());
+                }
+                SongEvent::Touch(target, value) => shell.rec_control(*target, *value, cx),
+                SongEvent::Output { track, output } => shell.apply_mixer(
+                    &MixerEvent::Output {
+                        track: *track,
+                        output: *output,
+                    },
+                    cx,
+                ),
                 SongEvent::OpenMasterEffect { slot } => {
                     shell.effects.request((InsertOwner::Master, *slot));
                     cx.notify();
@@ -1479,6 +1498,8 @@ impl Shell {
         let waiting_changed = self.sync_clip_loads(now, cx);
         self.sync_count_in(cx);
         self.mixer.update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
+        self.song_page
+            .update(cx, |page, cx| page.tick_meters(dt, cx));
         if self.full_mixer_open {
             self.full_mixer
                 .update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
@@ -2903,6 +2924,13 @@ impl Shell {
     /// Statusleiste.
     fn poll_audio_settings(&mut self, cx: &mut Context<Self>) {
         let update = self.audio_settings.poll(cx);
+        // Die Master Zeile nennt als Ausgang das Gerät.
+        let output = self
+            .audio_settings
+            .output_name()
+            .unwrap_or_else(|| DEFAULT_OUTPUT.to_owned());
+        self.song_page
+            .update(cx, |page, cx| page.set_master_output(output, cx));
         if let Some(info) = update.info {
             self.chrome.audio = info;
             cx.notify();
@@ -4388,6 +4416,7 @@ impl Render for Shell {
                 bpm_answer: self.prefs.bpm_answer(),
                 bpm_entry: self.bpm_entry.as_ref(),
                 compact: f32::from(window.viewport_size().width) < COMPACT_BELOW,
+                tight: f32::from(window.viewport_size().width) < TIGHT_BELOW,
                 full_mixer: self.full_mixer_open,
             },
             cx,
