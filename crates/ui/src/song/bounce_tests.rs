@@ -268,3 +268,76 @@ fn the_dry_project_keeps_only_the_chosen_clips_and_no_effects() {
     let wet = render_project(&p, TrackId(1), &[ClipId(2)], false);
     assert_eq!(wet.tracks[0].inserts[0], p.tracks[0].inserts[0]);
 }
+
+#[test]
+fn the_new_track_takes_over_the_mixer_and_mutes_the_source() {
+    use rustdaw_model::{AutoLane, AutoMode, AutoTarget, LaneId, ParamId};
+    let mut p = project(TrackKind::Audio, vec![audio(1, 960, 960, 0)]);
+    let source = TrackId(1);
+    p.tracks
+        .push(Track::new(TrackId(2), "b", Rgb(1, 2, 3), TrackKind::Audio));
+    let t = &mut p.tracks[0];
+    t.volume_db = -6.0;
+    t.pan = 0.25;
+    t.solo = true;
+    t.output = Some(TrackId(3));
+    t.sends[1].target = Some(TrackId(4));
+    t.inserts[0] = Slot::Plugin {
+        name: "Delay".into(),
+        bypass: false,
+        external: None,
+        sidechain: None,
+    };
+    let insert = AutoTarget::Insert {
+        track: source,
+        slot: 0,
+        param: ParamId(0),
+    };
+    t.lanes = vec![
+        AutoLane::new(LaneId(1), AutoTarget::TrackVolume(source)),
+        AutoLane::new(LaneId(2), AutoTarget::TrackMute(source)),
+        AutoLane::new(LaneId(3), insert),
+    ];
+    let before = p.clone();
+
+    let edit = bounced_track(
+        &mut p,
+        source,
+        Rgb(9, 9, 9),
+        AssetId(5),
+        (Tick(960), Tick(1_200)),
+    )
+    .expect("Spur");
+    edit.apply_project(&mut p);
+    assert_eq!(p.tracks.len(), 3);
+    let new = &p.tracks[1];
+    assert_eq!(new.name, "a (gerendert)");
+    assert_eq!(
+        (new.volume_db, new.pan, new.solo, new.mute),
+        (-6.0, 0.25, true, false)
+    );
+    assert_eq!(new.output, before.tracks[0].output);
+    assert_eq!(new.sends, before.tracks[0].sends);
+    assert!(new.inserts.iter().all(|s| *s == Slot::Empty));
+    let targets: Vec<AutoTarget> = new.lanes.iter().map(|l| l.target).collect();
+    assert_eq!(
+        targets,
+        [
+            AutoTarget::TrackVolume(new.id),
+            AutoTarget::TrackMute(new.id)
+        ]
+    );
+    assert_eq!(new.clips.len(), 1);
+    assert_eq!(
+        (new.clips[0].start, new.clips[0].length),
+        (Tick(960), Tick(1_200))
+    );
+    // Das Original bleibt, ist aber stumm, auch gegen eine Mute Automation.
+    let old = &p.tracks[0];
+    assert!(old.mute);
+    assert_eq!(old.clips, before.tracks[0].clips);
+    assert_eq!(old.lanes[1].mode, AutoMode::Off);
+
+    edit.revert_project(&mut p);
+    assert_eq!(p.tracks, before.tracks);
+}

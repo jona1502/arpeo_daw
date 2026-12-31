@@ -241,3 +241,92 @@ fn cancelling_changes_nothing(cx: &mut TestAppContext) {
     assert!(status(&events, "abgebrochen"), "{:?}", events.borrow());
     assert!(!page.read_with(cx, |p, _| p.bounce_running()));
 }
+
+fn bounced(events: &Events) -> Vec<crate::song::bounce::BounceTrackEdit> {
+    events
+        .borrow()
+        .iter()
+        .filter_map(|e| match e {
+            SongEvent::Bounced(edit) => Some((**edit).clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Der Menüeintrag "In neue Spur rendern" für den ersten Clip, bis zum Start des Renders.
+fn start_bounce(page: &Entity<SongPage>, cx: &mut VisualTestContext, events: &Events) {
+    let first = current(page, cx).tracks[0].clips[0].id;
+    timeline(page, cx, TimelineEvent::BounceClips { clips: vec![first] });
+    cx.run_until_parked();
+    let request = events.borrow().iter().find_map(|e| match e {
+        SongEvent::BounceRequest { track, clips } => Some((*track, clips.clone())),
+        _ => None,
+    });
+    let (track, clips) = request.expect("Anfrage an die Shell");
+    assert_eq!(clips, [first]);
+    cx.update(|_, cx| {
+        page.update(cx, |page, cx| {
+            page.start_bounce(track, &clips, Vec::new(), 120.0, cx);
+        })
+    });
+}
+
+#[gpui::test]
+fn a_bounce_adds_a_track_and_mutes_the_source_in_one_step(cx: &mut TestAppContext) {
+    let (page, cx, events, fake) = page_with(project(), cx);
+    let before = current(&page, cx);
+    start_bounce(&page, cx, &events);
+    // Der Fader darf sich währenddessen ändern, die neue Spur nimmt den neuen Stand.
+    page.update(cx, |page, cx| {
+        page.edit_project(cx, |p| p.tracks[0].volume_db = -12.0);
+    });
+    cx.run_until_parked();
+
+    let requests = fake.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].tail);
+    assert_eq!(requests[0].render.project.tracks[0].clips.len(), 1);
+
+    let edits = bounced(&events);
+    assert_eq!(edits.len(), 1);
+    let mut after = current(&page, cx);
+    assert_eq!(after.tracks.len(), 2);
+    assert!(after.tracks[0].mute);
+    assert_eq!(after.tracks[0].clips, before.tracks[0].clips);
+    assert_eq!(after.tracks[1].volume_db, -12.0);
+    let clip = &after.tracks[1].clips[0];
+    // Zwei Sekunden Datei sind 3840 Ticks, der Ausklang zählt mit.
+    assert_eq!((clip.start, clip.length), (Tick(0), Tick(3_840)));
+    edits[0].revert_project(&mut after);
+    assert!(!after.tracks[0].mute);
+    assert_eq!(after.tracks.len(), 1);
+}
+
+#[gpui::test]
+fn a_changed_track_or_effect_value_discards_the_bounce(cx: &mut TestAppContext) {
+    let (page, cx, events, fake) = page_with(project(), cx);
+    start_bounce(&page, cx, &events);
+    page.update(cx, |page, cx| {
+        page.edit_project(cx, |p| p.tracks[0].clips[1].start = Tick(2_000));
+    });
+    cx.run_until_parked();
+    assert!(bounced(&events).is_empty());
+    assert_eq!(current(&page, cx).tracks.len(), 1);
+    assert_eq!(fake.discarded.lock().unwrap().len(), 1);
+
+    events.borrow_mut().clear();
+    start_bounce(&page, cx, &events);
+    let track = current(&page, cx).tracks[0].id;
+    page.update(cx, |page, _| {
+        assert_eq!(page.bounce_watch(), Some(track));
+        page.note_bounce_params(&[crate::song::freeze::SlotValues {
+            slot: 0,
+            kind: crate::fx_params::FxKind::Delay,
+            values: vec![1.0],
+        }]);
+    });
+    cx.run_until_parked();
+    assert!(bounced(&events).is_empty());
+    assert_eq!(fake.discarded.lock().unwrap().len(), 2);
+    assert!(status(&events, "verworfen"), "{:?}", events.borrow());
+}
