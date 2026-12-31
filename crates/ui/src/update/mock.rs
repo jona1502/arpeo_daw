@@ -19,6 +19,7 @@ pub fn offer(version: &str) -> Offer {
 pub struct MockUpdater {
     pub mode: Mode,
     pub check: Mutex<Result<Option<Offer>, UpdateError>>,
+    pub remembered: Mutex<Result<Option<Offer>, UpdateError>>,
     pub download_error: Mutex<Option<UpdateError>>,
     pub install_error: Mutex<Option<UpdateError>>,
     pub calls: Mutex<Vec<String>>,
@@ -29,6 +30,7 @@ impl Default for MockUpdater {
         Self {
             mode: Mode::Active,
             check: Mutex::new(Ok(None)),
+            remembered: Mutex::new(Ok(None)),
             download_error: Mutex::default(),
             install_error: Mutex::default(),
             calls: Mutex::default(),
@@ -63,6 +65,10 @@ impl Updater for MockUpdater {
     }
     fn project_format(&self) -> u32 {
         4
+    }
+    // Nicht in `calls`: das ist keine Anfrage.
+    fn remembered(&self) -> Result<Option<Offer>, UpdateError> {
+        self.remembered.lock().unwrap().clone()
     }
     fn check(&self) -> Result<Option<Offer>, UpdateError> {
         self.note("check");

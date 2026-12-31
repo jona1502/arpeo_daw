@@ -276,3 +276,40 @@ fn every_error_has_a_german_text() {
             .contains("zstd")
     );
 }
+
+#[test]
+fn a_remembered_offer_shows_the_mark_again() {
+    let mut flow = UpdateFlow::default();
+    flow.remembered(offer("0.2.0"), Some("0.1.9"));
+    assert_eq!(flow.phase(), &Phase::Available(offer("0.2.0")));
+    // Was inzwischen bekannt ist, ersetzt es nicht.
+    flow.remembered(offer("0.3.0"), None);
+    assert_eq!(flow.phase(), &Phase::Available(offer("0.2.0")));
+
+    let mut flow = UpdateFlow::default();
+    flow.remembered(offer("0.2.0"), Some("0.2.0"));
+    assert_eq!(
+        flow.phase(),
+        &Phase::Idle,
+        "übersprungen bleibt übersprungen"
+    );
+}
+
+#[test]
+fn an_install_by_hand_is_told_even_after_an_automatic_check() {
+    let error = UpdateError::ManualInstall("0.5.0".to_owned());
+    assert!(error.detail().contains("0.5.0"));
+    assert!(error.detail().contains("install.sh"));
+    for (skipped, told) in [(None, true), (Some("0.5.0"), false)] {
+        let mut flow = UpdateFlow::default();
+        flow.start_check(false);
+        let outcome = flow.checked(Err(error.clone()), skipped);
+        assert_eq!(outcome == Outcome::Failed(error.clone()), told);
+    }
+    let mut flow = UpdateFlow::default();
+    flow.start_check(true);
+    assert_eq!(
+        flow.checked(Err(error.clone()), Some("0.5.0")),
+        Outcome::Failed(error)
+    );
+}

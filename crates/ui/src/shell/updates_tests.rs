@@ -417,3 +417,29 @@ fn settings_show_version_and_switch_and_pacman_only_a_hint(cx: &mut TestAppConte
     assert_eq!(port.calls(), ["check"]);
     assert!(shell.read_with(cx, |s, _| s.settings.is_none()));
 }
+
+#[gpui::test]
+fn a_remembered_offer_needs_no_request(cx: &mut TestAppContext) {
+    let port = MockUpdater::default();
+    *port.remembered.lock().unwrap() = Ok(Some(crate::update::mock::offer("0.2.0")));
+    let (shell, port, cx) = with(port, Some(false), cx);
+    tick(&shell, cx);
+    assert!(cx.debug_bounds("update-mark").is_some());
+    assert!(port.calls().is_empty(), "keine Anfrage");
+    assert!(cx.debug_bounds("update-dialog").is_none(), "nur die Marke");
+}
+
+#[gpui::test]
+fn an_install_by_hand_is_told_once(cx: &mut TestAppContext) {
+    let port = MockUpdater::default();
+    *port.check.lock().unwrap() = Err(UpdateError::ManualInstall("0.5.0".to_owned()));
+    let (shell, _, cx) = with(port, Some(true), cx);
+    tick(&shell, cx);
+    let (title, detail) = prompt(cx).expect("Meldung");
+    assert_eq!(title, "Bitte einmal von Hand installieren");
+    assert!(detail.contains("0.5.0"), "{detail}");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.prefs.update_skipped()),
+        Some("0.5.0".to_owned())
+    );
+}
