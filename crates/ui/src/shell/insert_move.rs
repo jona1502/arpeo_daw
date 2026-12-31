@@ -55,6 +55,7 @@ impl Shell {
         keep: impl FnOnce(&mut History, Vec<InsertState>),
         cx: &mut Context<Self>,
     ) {
+        self.apply_outside(inserts.outside, cx);
         self.move_effects(inserts.order, cx);
         let lost = self.prune_effects(cx);
         keep(&mut self.state.history, lost);

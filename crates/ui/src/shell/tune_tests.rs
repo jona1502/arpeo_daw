@@ -202,7 +202,7 @@ fn adopting_the_detected_key_is_one_undo_step(cx: &mut TestAppContext) {
     assert_eq!(key_values(&shell, cx), a_minor);
     let sent = probe.insert_params().len();
     assert!(sent >= 2, "die Engine bekommt die Werte");
-    // Ein später gedrehter Regler übersteht das Undo.
+    // Ein später gedrehter Regler ist ein eigener Schritt.
     let mix = (0..tune().param_count())
         .find(|&i| tune().param(i).unwrap().name == "Mix")
         .unwrap();
@@ -210,9 +210,10 @@ fn adopting_the_detected_key_is_one_undo_step(cx: &mut TestAppContext) {
         shell.set_inspector_param(KEY, tune(), mix, 0.25, cx);
         shell.undo(cx);
     });
+    assert_eq!(key_values(&shell, cx), a_minor, "nur der Regler");
+    shell.update(cx, |shell, cx| shell.undo(cx));
     assert_eq!(key_values(&shell, cx), before);
     shell.update(cx, |shell, cx| {
-        assert_eq!(shell.effects.values().values(KEY, tune())[mix], 0.25);
         assert!(!shell.state.history().can_undo(), "genau ein Schritt");
         shell.redo(cx);
     });

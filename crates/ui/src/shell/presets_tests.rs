@@ -163,7 +163,8 @@ fn loading_a_preset_reaches_the_engine_and_is_one_undo_step(cx: &mut TestAppCont
     assert_eq!(t.panel(|p| p.loaded().cloned()), None, "nicht mehr geladen");
     assert_eq!(last(&t.probe, 5), Some(7.0), "auch die Engine");
     t.shell.update(t.cx, |s, cx| {
-        assert!(!s.state.history().can_undo(), "genau ein Schritt");
+        let label = s.state.history().undo_label().expect("der Dreh davor");
+        assert!(label.ends_with("ändern"), "genau ein Schritt: {label}");
         s.redo(cx);
     });
     assert_eq!(t.values(), want);

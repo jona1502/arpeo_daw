@@ -158,7 +158,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn midi_label(&self, target: ControlTarget, cx: &App) -> Option<String> {
+    pub(super) fn midi_label(&self, target: ControlTarget, cx: &App) -> Option<String> {
         target.label(self.song_page.read(cx).project(), |instance, id| {
             let view = self.plugin_instances.view(instance)?;
             let param = view.params.iter().find(|p| p.id == id)?;
@@ -243,7 +243,12 @@ impl Shell {
                 self.apply_control(moved, now, cx);
             }
         }
+        let before = self.state.history().revision();
         self.state.finish_idle_gestures(now);
+        if self.state.history().revision() != before {
+            // Menü und Verlauf zeigen den neuen Schritt.
+            cx.notify();
+        }
     }
 
     fn apply_control(&mut self, moved: ControlMove, now: Instant, cx: &mut Context<Self>) {

@@ -250,7 +250,7 @@ fn master_and_effect_follow_and_reach_the_engine(cx: &mut TestAppContext) {
     assert!((frac(&shell, cx, EQ) - 0.25).abs() < 0.001);
     assert!(!link.insert_params().is_empty());
     tick(&shell, cx, Duration::from_secs(1));
-    assert_eq!(undo_steps(&shell, cx), 0, "wie mit der Maus");
+    assert_eq!(undo_steps(&shell, cx), 2, "je Regler ein Schritt");
 }
 
 #[gpui::test]
