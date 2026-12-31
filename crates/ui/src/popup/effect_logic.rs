@@ -587,8 +587,8 @@ mod tests {
         assert_eq!(w.position(A, view), Some((434.0, 292.0)));
         w.move_to(A, (-9999.0, -9999.0), view);
         assert_eq!(w.position(A, view), Some((8.0, 8.0)));
-        // Ist für den Abstand kein Platz, zählt nur, dass das Fenster ganz zu sehen ist.
+        // Reicht der Platz nicht für den Abstand, teilt sich der Rest auf beide Seiten.
         w.move_to(A, (9999.0, 9999.0), view);
-        assert_eq!(w.position(A, (1240.0, 600.0)), Some((2.0, 0.0)));
+        assert_eq!(w.position(A, (1240.0, 600.0)), Some((1.0, 0.0)));
     }
 }

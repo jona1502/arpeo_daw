@@ -593,11 +593,11 @@ fn the_names_of_the_free_bands_stand_clear_of_their_nodes(cx: &mut TestAppContex
         assert!(name.bottom() + px(20.0) < node.y, "{name:?} {node:?}");
         assert!((name.center().x - node.x).abs() < px(2.0));
     }
-    // Liegt der Knoten selbst oben, steht der Name darunter.
+    // Auch mit dem größten Gain erreicht der Knoten den Namen nicht.
     let node = s.handle(Handle::Node(4));
     s.drag(node, 0.0, -200.0);
     let node = s.handle(Handle::Node(4));
-    assert!(s.bounds("band-name-4").top() > node.y + px(8.0));
+    assert!(s.bounds("band-name-4").bottom() + px(8.0) < node.y);
 }
 
 #[gpui::test]
