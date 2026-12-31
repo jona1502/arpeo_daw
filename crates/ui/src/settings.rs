@@ -204,6 +204,10 @@ mod tests {
         assert!(s.apply(&Change::SnapOn(false), &prefs));
         assert!(s.apply(&Change::BpmAnswer(Some(BpmAnswer::Skip)), &prefs));
         assert!(s.apply(&Change::RemoveFavorite(1), &prefs));
+        assert!(s.apply(&Change::InsertSlotsAll(true), &prefs));
+        assert!(s.apply(&Change::SendSlotsAll(true), &prefs));
+        assert!(!s.apply(&Change::SendSlotsAll(true), &prefs));
+        assert!(prefs.track_view().inserts_all && prefs.track_view().sends_all);
         assert_eq!(s, Settings::load(&prefs));
         assert_eq!(s.theme, ThemeMode::Light);
         assert!(!s.auto_bpm && !s.snap_on && !s.warp_import && !s.auto_crossfade);

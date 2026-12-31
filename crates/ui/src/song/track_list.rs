@@ -1482,13 +1482,16 @@ mod tests {
             header_label("INSERTS", "INS", w, HEADER_SHORT_TITLE_W),
             Some("INS".to_string())
         );
-        // Schmale Spalten der großen Zeile behalten den kurzen Titel.
+        // Schmale Spalten: der Titel steht über dem Umschalter und bleibt lang.
         assert_eq!(
             header_label("INSERTS", "INS", w, 90.0),
+            Some("INSERTS".to_string())
+        );
+        assert_eq!(
+            header_label("INSERTS", "INS", w, 60.0),
             Some("INS".to_string())
         );
-        // Darunter passt neben dem Umschalter kein Titel mehr, er fällt weg.
-        assert_eq!(header_label("INSERTS", "INS", w, 70.0), None);
+        assert_eq!(header_label("INSERTS", "INS", w, 30.0), None);
     }
 
     #[test]
@@ -1528,7 +1531,10 @@ mod tests {
         assert_eq!(SlotWindow::AE.label(), "A-E");
         assert_eq!(SlotWindow::FJ.label(), "F-J");
         assert_eq!(SlotWindow::default(), SlotWindow::AE);
-        assert_eq!(SlotWindow::ALL, [SlotWindow::AE, SlotWindow::FJ]);
+        assert_eq!(
+            SlotWindow::ALL,
+            [SlotWindow::AE, SlotWindow::FJ, SlotWindow::All]
+        );
     }
 
     #[test]

@@ -883,6 +883,8 @@ mod file_prefs {
                 inserts: true,
                 sends: false,
                 mode: TrackViewMode::Sidebar,
+                inserts_all: false,
+                sends_all: true,
             };
             prefs.set_track_view(view);
             prefs.set_auto_bpm(false);

@@ -2,6 +2,8 @@
 //! der Zeitleiste, Audio und MIDI Import.
 
 pub mod align;
+#[cfg(test)]
+mod all_slots_tests;
 pub mod as_mono;
 pub mod asset_peaks;
 pub mod big_cells;

@@ -13,8 +13,10 @@ use crate::prefs::MemoryPreferences;
 
 const SECTIONS: [&str; 5] = ["Allgemein", "Bearbeiten", "Browser", "Plugins", "Audio"];
 
-const LABELS: [&str; 4] = [
+const LABELS: [&str; 6] = [
     "Theme",
+    "Insert Plätze in der Spurliste",
+    "Send Plätze in der Spurliste",
     "BPM automatisch erkennen?",
     "Audio Logger (Master, im Speicher)",
     "Standard-Raster",
@@ -90,6 +92,8 @@ fn content(full: bool) -> Vec<String> {
     }
     for (name, count) in [
         ("theme", 2),
+        ("insert-slots", 2),
+        ("send-slots", 2),
         ("answer", bpm_answer_choices().len()),
         ("grid", grid_choices().len()),
         ("audio-log", AUDIO_LOG_CHOICES.len()),
