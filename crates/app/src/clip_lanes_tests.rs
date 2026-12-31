@@ -281,3 +281,23 @@ fn clip_automation_does_not_repeat_with_the_loop() {
     p.tracks[0].clips[0].lanes.push(step);
     assert_eq!(sides(plan_of(&p), 4), "LLRR");
 }
+
+#[test]
+fn windows_of_lanes_beyond_the_limit_are_dropped_too() {
+    let limit = rustdaw_engine::PLAN_MAX_LANES;
+    let mut p = song(&[]);
+    let first = p.tracks[0].clone();
+    p.tracks = (0..limit as u32 + 5)
+        .map(|i| rustdaw_model::Track {
+            id: TrackId(i),
+            ..first.clone()
+        })
+        .collect();
+    for i in 0..p.tracks.len() {
+        add_clip(&mut p, i, 1, (0, BEAT, 0), 0.0);
+        p.tracks[i].clips[0].lanes.push(pan(0.0));
+    }
+    let plan = plan_of(&p);
+    assert_eq!(plan.lanes.len(), limit);
+    assert_eq!(plan.lane_windows.len(), limit);
+}

@@ -666,6 +666,15 @@ mod tests {
         swapped.tracks[0].lanes = old.tracks[0].lanes.clone();
         assert_eq!(mix_changes(&old, &muted), None);
         assert_eq!(mix_changes(&old, &swapped), None);
+        // Dasselbe gilt für Automation in einem Clip (ADR 0089).
+        let in_clip = |p: &Project| {
+            let mut p = p.clone();
+            crate::plan_build::tests::add_clip(&mut p, 0, 1, (0, 960, 0), 0.0);
+            p.tracks[0].clips[0].lanes = std::mem::take(&mut p.tracks[0].lanes);
+            p
+        };
+        assert_eq!(mix_changes(&in_clip(&old), &in_clip(&muted)), None);
+        assert_eq!(mix_changes(&in_clip(&old), &in_clip(&swapped)), None);
         // Bypass ändert die Art nicht, der Pegel des Sends bleibt ein Live Wert (ohne Wirkung,
         // solange die Lane ihn ersetzt).
         let mut bypass = old.clone();
