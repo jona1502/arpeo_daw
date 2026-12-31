@@ -15,6 +15,8 @@
 //! * Die Werkzeugleiste steuert Snap und Zoom der Zeitleiste, deren Auswahl merkt sich die Seite.
 //! * Der Abspielkopf folgt der Engine ([`SongPage::apply_engine_events`]).
 
+mod columns;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -78,8 +80,8 @@ use crate::song::track_keys::{
     Fold, MoveDir, Step, fold_change, move_step, reveal_scroll, row_index,
 };
 use crate::song::track_layout::{
-    BORDER_HIT_W, Border, BorderDrag, Collapsed, ColumnWidths, borders, master_lanes_h, row_layout,
-    track_blocks,
+    BORDER_HIT_W, Border, BorderDrag, Collapsed, ColumnWidths, MIN_INSERTS_W, MIN_SENDS_W, borders,
+    master_lanes_h, row_layout, track_blocks,
 };
 use crate::song::track_list::{self, SlotWindow, has_rec_button, toggle_edit};
 use crate::song::track_manage_view::{self, RowUi};
@@ -422,6 +424,8 @@ pub struct SongPage {
     cols: ColumnWidths,
     /// Laufendes Ziehen einer Spaltengrenze.
     col_drag: Option<BorderDrag>,
+    /// Automatik der Spalten bei wenig Platz.
+    auto: columns::AutoColumns,
     /// Größe der Seite vom letzten Zeichnen, daran hängt, wie breit die Spurliste sein darf.
     page_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Halten die Abos auf Werkzeugleiste und Zeitleiste am Leben.
@@ -557,6 +561,7 @@ impl SongPage {
             plugin_params: Arc::default(),
             cols: ColumnWidths::default(),
             col_drag: None,
+            auto: columns::AutoColumns::default(),
             page_bounds: Rc::new(Cell::new(Bounds::default())),
             _subscriptions: subscriptions,
             sends: SendsView::default(),
@@ -1580,6 +1585,7 @@ impl SongPage {
         if self.view != view {
             self.view = view;
             self.sidebar.set_mode(view.mode);
+            self.auto.dragged = None;
             cx.notify();
         }
     }
@@ -1589,28 +1595,6 @@ impl SongPage {
         if self.view != view {
             self.set_track_view(view, cx);
             cx.emit(SongEvent::TrackView(view));
-        }
-    }
-
-    /// Schaltet die Spalte INSERTS ein oder aus. In der Seitenleiste wirkt der Schalter nicht.
-    pub fn toggle_inserts_column(&mut self, cx: &mut Context<Self>) {
-        if self.view.toggles_active() {
-            let view = TrackView {
-                inserts: !self.view.inserts,
-                ..self.view
-            };
-            self.change_track_view(view, cx);
-        }
-    }
-
-    /// Schaltet die Spalte SENDS ein oder aus. In der Seitenleiste wirkt der Schalter nicht.
-    pub fn toggle_sends_column(&mut self, cx: &mut Context<Self>) {
-        if self.view.toggles_active() {
-            let view = TrackView {
-                sends: !self.view.sends,
-                ..self.view
-            };
-            self.change_track_view(view, cx);
         }
     }
 
@@ -1905,7 +1889,12 @@ impl SongPage {
     fn drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if let Some(col_drag) = self.col_drag {
             if event.pressed_button == Some(MouseButton::Left) {
-                self.cols = col_drag.widths_at(f32::from(event.position.x), self.avail_w());
+                let x = f32::from(event.position.x);
+                // Ein bloßer Klick auf die Grenze lässt die Automatik in Ruhe.
+                if self.auto.dragged.is_some() || col_drag.moved(x) {
+                    self.cols = col_drag.widths_at(x, self.avail_w());
+                    self.auto.dragged = Some(col_drag.shown());
+                }
             } else {
                 // Die Taste wurde außerhalb losgelassen.
                 self.col_drag = None;
@@ -1959,19 +1948,6 @@ impl SongPage {
         )
     }
 
-    /// Die gemerkten Spaltenbreiten, auf die Seite geklemmt. Ausgeblendete Spalten behalten
-    /// ihre Breite.
-    fn stored_widths(&self) -> ColumnWidths {
-        self.cols
-            .clamped_shown(self.shown_view().shown(), self.avail_w())
-    }
-
-    /// Die Spaltenbreiten, wie sie jetzt gezeichnet werden: die gezogenen, auf die Seite
-    /// geklemmt, ausgeblendete Spalten 0 breit.
-    pub fn column_widths(&self) -> ColumnWidths {
-        self.stored_widths().visible(self.shown_view().shown())
-    }
-
     /// Gibt der Zeitleiste die Zeilenhöhen, die zu den eingeklappten Spuren passen, und
     /// übernimmt deren neu geklemmte Scroll Position.
     fn sync_rows(&mut self, cx: &mut Context<Self>) {
@@ -2007,19 +1983,26 @@ impl SongPage {
     /// Mausdruck auf einer Spaltengrenze: ein Doppelklick setzt die Breite zurück, sonst
     /// beginnt das Ziehen.
     fn border_down(&mut self, border: Border, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        let current = self.stored_widths();
-        let shown = self.shown_view().shown();
+        let shown = self.drawn_columns();
+        self.auto.dragged = None;
         if event.click_count >= 2 {
             self.col_drag = None;
-            self.cols = current
-                .reset_shown(shown, border)
-                .clamped_shown(shown, self.avail_w());
+            self.cols = self.cols.reset_shown(shown, border);
         } else {
-            self.cols = current;
+            // Gezogen wird ab den gezeichneten Breiten, ausgeblendete Spalten behalten ihre.
+            let drawn = self.column_widths();
+            let mut start = self.cols;
+            start.track = drawn.track;
+            if shown.inserts {
+                start.inserts = drawn.inserts.max(MIN_INSERTS_W);
+            }
+            if shown.sends {
+                start.sends = drawn.sends.max(MIN_SENDS_W);
+            }
             self.col_drag = Some(BorderDrag::with_shown(
                 border,
                 f32::from(event.position.x),
-                current,
+                start,
                 shown,
             ));
         }
@@ -2493,7 +2476,7 @@ impl Render for SongPage {
         let dragging = self.col_drag.map(|d| d.border);
         let mut handles = Vec::new();
         let mut separators = Vec::new();
-        for &border in borders(self.shown_view().shown()) {
+        for &border in borders(self.drawn_columns()) {
             let id = match border {
                 Border::TrackInserts => "track-col-handle-1",
                 Border::InsertsSends => "track-col-handle-2",
@@ -2558,7 +2541,7 @@ impl Render for SongPage {
             .child(if self.compact {
                 track_sidebar::empty_controls(&t)
             } else {
-                track_sidebar::view_controls(&t, self.view, cols.total(), cx)
+                track_sidebar::view_controls(&t, self.toggle_view(), cols.total(), cx)
             })
             .child(header)
             .child(master_row)
@@ -2660,11 +2643,23 @@ impl Render for SongPage {
                     .flex_1()
                     .min_h_0()
                     .child({
-                        let page_bounds = self.page_bounds.clone();
+                        let page = cx.entity();
                         // Misst die Breite der Seite, an ihr hängt die größte Spurliste.
-                        canvas(move |bounds, _, _| page_bounds.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full()
+                        canvas(
+                            move |bounds, window, cx| {
+                                let window_w = window.viewport_size().width.as_f32();
+                                let changed =
+                                    page.update(cx, |page, _| page.measured(bounds, window_w));
+                                if changed {
+                                    // Erst nach dem Zeichnen, sonst ginge die Meldung verloren.
+                                    let id = page.entity_id();
+                                    cx.defer(move |cx| cx.notify(id));
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full()
                     })
                     .children(sidebar)
                     .child(left)

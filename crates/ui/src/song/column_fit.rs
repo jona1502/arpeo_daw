@@ -1,4 +1,125 @@
-//! Tests dazu, wie die Spalten der Spurliste bei wenig Platz nachgeben.
+//! Wie die Spalten INSERTS und SENDS nachgeben, wenn die Zeitleiste sonst zu schmal wird
+//! (reine Logik ohne gpui).
+//!
+//! Die Zeitleiste behält mindestens die Hälfte der Fensterbreite. Reicht der Platz nicht, werden
+//! die Spalten erst schmaler, dann kompakt (nur die Anzahl) und zuletzt ausgeblendet: erst SENDS,
+//! dann INSERTS. Das ist nur Darstellung: die Wahl des Nutzers und die gemerkten Breiten bleiben.
+
+use super::track_layout::{
+    ColumnWidths, MIN_INSERTS_W, MIN_SENDS_W, MIN_TIMELINE_W, MIN_TRACK_W, Shown,
+};
+
+/// Breite einer kompakten Spalte, sie zeigt nur die Anzahl ("0 Inserts").
+pub const COMPACT_COL_W: f32 = 76.0;
+/// So viel Platz muss zusätzlich frei sein, bevor eine Spalte zurückkommt. Verhindert Flackern
+/// an der Grenze.
+pub const HYSTERESIS: f32 = 24.0;
+/// Anteil der Fensterbreite, den die Zeitleiste behält.
+const TIMELINE_SHARE: f32 = 0.5;
+
+/// Breite, die die Spurliste höchstens bekommt: `avail` ist der Platz für Liste und Zeitleiste,
+/// `window_w` die Fensterbreite. `None`, solange eins von beiden unbekannt ist.
+pub fn list_budget(avail: f32, window_w: f32) -> Option<f32> {
+    let known = |w: f32| w.is_finite() && w > 0.0;
+    (known(avail) && known(window_w))
+        .then(|| avail - (window_w * TIMELINE_SHARE).max(MIN_TIMELINE_W))
+}
+
+/// Wie eine Spalte gezeigt wird.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Full,
+    Compact,
+    Hidden,
+}
+
+/// Die Stufen des Nachgebens: (INSERTS, SENDS).
+const STEPS: [(Mode, Mode); 5] = [
+    (Mode::Full, Mode::Full),
+    (Mode::Full, Mode::Compact),
+    (Mode::Compact, Mode::Compact),
+    (Mode::Compact, Mode::Hidden),
+    (Mode::Hidden, Mode::Hidden),
+];
+
+/// Ergebnis von [`fit`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    /// Stufe des Nachgebens, 0 heißt beide Spalten voll. Geht als `prev` in den nächsten Aufruf.
+    pub step: usize,
+    /// Die Breiten zum Zeichnen: ausgeblendet 0, kompakt [`COMPACT_COL_W`].
+    pub widths: ColumnWidths,
+}
+
+/// Passt die Spalten in `budget`. `wanted` ist die Wahl des Nutzers, `forced` sind Spalten, die
+/// ein ausdrücklicher Klick trotz Platzmangel voll zeigt, `prev` die bisherige Stufe.
+pub fn fit(
+    cols: ColumnWidths,
+    wanted: Shown,
+    forced: Shown,
+    budget: f32,
+    prev: Option<usize>,
+) -> Fit {
+    let at_least = |w: f32, min: f32| if w.is_finite() { w.max(min) } else { min };
+    let stored = ColumnWidths {
+        track: at_least(cols.track, MIN_TRACK_W),
+        inserts: at_least(cols.inserts, MIN_INSERTS_W),
+        sends: at_least(cols.sends, MIN_SENDS_W),
+    };
+    let mode = |step: Mode, wanted: bool, forced: bool| match (wanted, forced) {
+        (false, _) => Mode::Hidden,
+        (true, true) => Mode::Full,
+        (true, false) => step,
+    };
+    let modes = |step: usize| {
+        let (i, s) = STEPS[step];
+        (
+            mode(i, wanted.inserts, forced.inserts),
+            mode(s, wanted.sends, forced.sends),
+        )
+    };
+    let width = |mode: Mode, full: f32| match mode {
+        Mode::Full => full,
+        Mode::Compact => COMPACT_COL_W,
+        Mode::Hidden => 0.0,
+    };
+    let need = |step: usize| {
+        let (i, s) = modes(step);
+        stored.track + width(i, MIN_INSERTS_W) + width(s, MIN_SENDS_W)
+    };
+    let last = STEPS.len() - 1;
+    let step = (0..last)
+        .find(|&step| {
+            let margin = match prev {
+                Some(prev) if step < prev => HYSTERESIS,
+                _ => 0.0,
+            };
+            need(step) + margin <= budget
+        })
+        .unwrap_or(last);
+    let (i, s) = modes(step);
+    let mut widths = ColumnWidths {
+        track: stored.track,
+        inserts: width(i, stored.inserts),
+        sends: width(s, stored.sends),
+    };
+    let mut excess = widths.total() - budget;
+    for (mode, col, min) in [
+        (s, &mut widths.sends, MIN_SENDS_W),
+        (i, &mut widths.inserts, MIN_INSERTS_W),
+    ] {
+        if mode == Mode::Full && excess > 0.0 {
+            let cut = excess.min(*col - min);
+            *col -= cut;
+            excess -= cut;
+        }
+    }
+    // TRACK gibt erst nach, wenn die anderen Spalten schon alles gegeben haben.
+    if step == last && excess > 0.0 {
+        widths.track = (widths.track - excess).max(MIN_TRACK_W);
+    }
+    Fit { step, widths }
+}
 
 #[cfg(test)]
 mod tests {

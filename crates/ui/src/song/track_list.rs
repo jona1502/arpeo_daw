@@ -42,6 +42,7 @@ use crate::song::slot_widgets;
 use crate::song::take_rows::take_rows;
 use crate::song::take_rows_view;
 use crate::song::track_layout::{COLLAPSED_ROW_H, ColumnWidths};
+use crate::song::track_layout::{MIN_INSERTS_W, MIN_SENDS_W};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_volume;
 use crate::song::track_volume_view;
@@ -328,7 +329,11 @@ pub fn header(
                 .child(section_lane_label(&t, height, playing, cx)),
         )
         // Ausgeblendete Spalten (0 breit) bekommen keinen Kopf.
-        .when(cols.inserts > 0.0, |d| {
+        // Kompakt: nur der kurze Titel, ein Fenster gibt es ohne Plätze nicht.
+        .when(cols.inserts > 0.0 && cols.inserts < MIN_INSERTS_W, |d| {
+            d.child(column(cols.inserts).child(label("INS".to_string(), INSERTS_PAD_L)))
+        })
+        .when(cols.inserts >= MIN_INSERTS_W, |d| {
             d.child(
                 column(cols.inserts)
                     .children(
@@ -346,7 +351,11 @@ pub fn header(
                     )),
             )
         })
-        .when(cols.sends > 0.0, |d| {
+        // Kompakt: nur der kurze Titel, ein Fenster gibt es ohne Plätze nicht.
+        .when(cols.sends > 0.0 && cols.sends < MIN_SENDS_W, |d| {
+            d.child(column(cols.sends).child(label("SND".to_string(), SENDS_PAD_L)))
+        })
+        .when(cols.sends >= MIN_SENDS_W, |d| {
             d.child(
                 column(cols.sends)
                     .children(
@@ -780,8 +789,8 @@ fn row(
         .debug_selector(move || format!("insert-cell-{}", id.0));
     if cols.inserts <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
-    } else if collapsed {
-        // Eingeklappt zählt die Spalte nur noch, statt die Chips zu zeigen.
+    } else if collapsed || cols.inserts < MIN_INSERTS_W {
+        // Eingeklappt oder kompakt zählt die Spalte nur noch, statt die Chips zu zeigen.
         let used = track
             .inserts
             .iter()
@@ -831,7 +840,7 @@ fn row(
         .overflow_hidden();
     if cols.sends <= 0.0 {
         // Ausgeblendete Spalte: nichts bauen, was niemand sieht.
-    } else if collapsed {
+    } else if collapsed || cols.sends < MIN_SENDS_W {
         // Send Spuren haben keine Sends, dort bleibt die Spalte leer.
         if can_have_sends(track) {
             let used = track.sends.iter().filter(|s| s.target.is_some()).count();
@@ -992,7 +1001,7 @@ fn chevron(
 }
 
 /// Die Zahl in einer eingeklappten Spalte, etwa "3 Inserts". Schmale Spalten kürzen sie.
-fn count_label(n: usize, one: &str, many: &str, t: &Theme) -> Div {
+pub(crate) fn count_label(n: usize, one: &str, many: &str, t: &Theme) -> Div {
     div()
         .min_w_0()
         .truncate()

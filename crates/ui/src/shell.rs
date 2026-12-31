@@ -828,10 +828,10 @@ mod loop_record_tests;
 mod loudness;
 mod midi;
 pub(crate) mod midi_learn;
-mod pads;
-mod piano;
 #[cfg(test)]
 mod narrow_song_tests;
+mod pads;
+mod piano;
 #[cfg(test)]
 mod piano_tests;
 mod presets;
