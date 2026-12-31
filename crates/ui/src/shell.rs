@@ -875,7 +875,7 @@ mod insert_move;
 mod insert_open;
 mod insert_remove;
 #[cfg(test)]
-mod insert_remove_tests;
+mod insert_menu_tests;
 mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
