@@ -179,7 +179,7 @@ fn a_chain_on_a_free_track_loads_at_once_and_reaches_the_engine(cx: &mut TestApp
     t.act(|s, cx| s.redo(cx));
     assert_eq!(t.slots(), effects(&chain));
     let comp = FxKind::from_name("V Comp").unwrap();
-    assert_eq!(t.values(2, comp)[0], 0.5);
+    assert_eq!(t.values(3, comp)[0], 0.5);
 }
 
 #[gpui::test]
@@ -344,7 +344,10 @@ fn an_external_plugin_is_named_before_it_goes_and_comes_back(cx: &mut TestAppCon
     });
     assert_eq!(text, "Entfernt das Plugin Vital.");
     t.keys("enter");
-    assert_eq!(t.slots(), ["EQ", "V Comp", "DeEss", "Limiter"]);
+    assert_eq!(
+        t.slots(),
+        ["Tune", "Denoise", "EQ", "V Comp", "DeEss", "Limiter"]
+    );
     t.act(|s, cx| s.undo(cx));
     let back = t.shell.read_with(t.cx, |s, cx| {
         s.song_page.read(cx).project().tracks[0].inserts[0].clone()
