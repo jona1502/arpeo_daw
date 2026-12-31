@@ -103,6 +103,10 @@ pub fn build(project: &Project, tempo: &TempoTable) -> PlanLanes {
     out.windows = crate::clip_lanes::overlay(project, tempo, &mut out.lanes);
     out.dropped = out.lanes.len().saturating_sub(PLAN_MAX_LANES);
     out.lanes.truncate(PLAN_MAX_LANES);
+    if out.dropped > 0 {
+        let kept: std::collections::HashSet<u32> = out.lanes.iter().map(|l| l.id).collect();
+        out.windows.retain(|w| kept.contains(&w.lane));
+    }
     out
 }
 
