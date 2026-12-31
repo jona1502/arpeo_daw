@@ -697,6 +697,17 @@ impl MixerView {
         self.menu.is_some() || self.strip_menu.is_some()
     }
 
+    /// Schließt diese Menüs. `true`, wenn eines offen war.
+    pub(crate) fn close_menus(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.has_menu();
+        if open {
+            self.menu = None;
+            self.strip_menu = None;
+            cx.notify();
+        }
+        open
+    }
+
     /// Öffnet das Kontextmenü eines Kanalzugs an der Stelle `at`.
     pub(crate) fn open_strip_menu(
         &mut self,

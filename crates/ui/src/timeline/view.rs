@@ -1983,9 +1983,13 @@ impl TimelineView {
         cx.notify();
     }
 
-    /// Ob ein Kontextmenü offen ist.
-    pub(crate) fn has_menu(&self) -> bool {
-        self.menu.is_some()
+    /// Schließt das Kontextmenü. `true`, wenn eines offen war.
+    pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
     }
 
     /// Wählt einen Eintrag des Clip Menüs.
