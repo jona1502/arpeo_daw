@@ -70,6 +70,8 @@ pub struct TransportBarProps<'a> {
     pub(crate) bpm_entry: Option<&'a BpmEntry>,
     /// Schmale Fenster: Dock Knöpfe nur mit Icon, kürzerer Lautstärkeregler.
     pub compact: bool,
+    /// Sehr schmale Fenster: Lautstärke, Seitenumschalter und Ränder rücken zusammen.
+    pub tight: bool,
     /// Ob der Vollbild Mixer offen ist, der Knopf Mixer leuchtet dann im Akzent.
     pub full_mixer: bool,
 }
@@ -337,6 +339,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
             track: chrome.volume_track.clone(),
             theme: &t,
             compact: props.compact,
+            tight: props.tight,
         },
         cx,
     );
@@ -381,8 +384,8 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         .items_center()
         .h(px(TRANSPORT_H))
         .w_full()
-        .pl(px(20.0))
-        .pr(px(17.0))
+        .pl(px(if props.tight { 12.0 } else { 20.0 }))
+        .pr(px(if props.tight { 10.0 } else { 17.0 }))
         .bg(Hsla::from(t.surface))
         .border_b_1()
         .border_color(Hsla::from(t.border))
@@ -416,7 +419,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         .child(gap(40.0))
         .child(divider(&t, 28.0))
         .child(gap(35.0))
-        .child(switcher::view(props.page, &t, cx))
+        .child(switcher::view(props.page, props.tight, &t, cx))
         .child(spacer())
         .child(divider(&t, 28.0))
         .child(gap(31.5))
@@ -505,6 +508,7 @@ fn dock_button(
     let color = Hsla::from(if accent { t.accent } else { t.text });
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .flex()
         .flex_none()
         .items_center()

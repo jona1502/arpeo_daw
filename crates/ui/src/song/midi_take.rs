@@ -65,6 +65,8 @@ pub struct MidiTake {
     pending: Vec<Pending>,
     /// Letzte laufende Position.
     last: Option<u64>,
+    /// Wanduhr des letzten [`MidiTake::frame`].
+    seen_us: u64,
 }
 
 /// Die scharfen MIDI Spuren in Spurreihenfolge.
@@ -98,6 +100,7 @@ impl MidiTake {
             held: Vec::new(),
             pending: Vec::new(),
             last: None,
+            seen_us: 0,
         }
     }
 
@@ -108,6 +111,7 @@ impl MidiTake {
 
     /// Ein Takt der Oberfläche: erkennt Schleifensprünge und den Start nach dem Vorzähler.
     pub fn frame(&mut self, now: Moment) {
+        self.seen_us = now.wall_us;
         let Some(position) = now.position else {
             self.cut();
             return;
@@ -154,8 +158,13 @@ impl MidiTake {
     }
 
     /// Eine live gespielte Taste, Anschlag 0 ist Loslassen.
+    ///
+    /// `now` ist der Anschlag. Liegt er vor dem letzten [`Self::frame`], ändert er an dessen
+    /// Stand nichts mehr.
     pub fn note(&mut self, pitch: u8, velocity: u8, now: Moment) {
-        self.frame(now);
+        if now.wall_us >= self.seen_us {
+            self.frame(now);
+        }
         let Some(at) = now.position else {
             let open = self
                 .pending

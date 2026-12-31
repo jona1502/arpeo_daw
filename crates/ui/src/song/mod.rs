@@ -2,7 +2,12 @@
 //! der Zeitleiste, Audio und MIDI Import.
 
 pub mod align;
+pub mod as_mono;
 pub mod asset_peaks;
+pub mod big_cells;
+pub mod big_row;
+#[cfg(test)]
+mod big_row_tests;
 pub mod bounce;
 pub mod chord_edit;
 pub mod chord_feed;
@@ -11,6 +16,7 @@ pub mod chord_names;
 pub mod clip_load;
 pub mod clip_notes;
 pub mod colors;
+pub mod column_fit;
 pub mod comp;
 pub mod comp_actions;
 pub mod comp_edit;
@@ -37,10 +43,15 @@ pub mod page_logic;
 pub mod peak_levels;
 pub mod playhead;
 pub mod plugin_choice;
+pub mod position_trail;
 pub mod publish;
 pub mod record_place;
+pub mod record_status;
 pub mod record_takes;
 pub mod retime;
+pub mod row_menu;
+pub mod row_meter;
+pub mod row_view;
 pub mod send_overlay;
 pub mod send_track;
 pub mod sends;
@@ -50,6 +61,7 @@ pub mod stretch;
 pub mod take_rows;
 pub mod take_rows_view;
 pub mod track_actions;
+pub mod track_input;
 pub mod track_keys;
 pub mod track_layout;
 pub mod track_list;

@@ -42,12 +42,13 @@ use crate::commands::{
     VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
     VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS, default_registry,
 };
-use crate::design::{COMPACT_BELOW, FONT_LABEL, TITLEBAR_H, TRANSPORT_H};
+use crate::design::{COMPACT_BELOW, FONT_LABEL, TIGHT_BELOW, TITLEBAR_H, TRANSPORT_H};
 use crate::focus_guard::{FocusIn, Restore, orphaned, restore_target, timeline_shown};
 use crate::midi_learn::{ControlMove, ControlTarget, Gesture, Gestures, MidiControl};
 use crate::mixer::strip::{SetPanEdit, SetVolumeEdit};
 use crate::song::export::ExportContent;
 use crate::song::freeze::{SlotValues, TrackFreezer};
+use crate::song::master_row_view::DEFAULT_OUTPUT;
 use crate::song::retime::{Retime, Retimed};
 use crate::song::stems::{
     DropJob, DropPlan, StemAction, StemPlan, StemShift, plan_files, stem_message,
@@ -78,7 +79,7 @@ use crate::history::{
 use crate::history_panel::{history_panel, reveal_current};
 use crate::instrument::{INSTRUMENT_SLOT, SoundChange, is_instrument};
 use crate::link::{EngineLink, Landing};
-use crate::live_route::{LiveRouter, target_of};
+use crate::live_route::{LiveRouter, live_targets, target_of};
 use crate::master_loudness::{LoudnessPoll, MasterLoudness};
 use crate::meter::MeterState;
 use crate::metering_view::MeteringView;
@@ -89,6 +90,7 @@ use crate::mixer::view::{MixerEvent, MixerView};
 use crate::mixer::wiring::MixerEdit;
 use crate::pages::Page;
 use crate::pages::beat::BeatPage;
+use crate::pages::song::TakeFiles;
 use crate::pages::song::{ClipPlace, SongEvent, SongPage};
 use crate::palette::{OpenCommandPalette, Palette, PaletteEvent};
 use crate::param_undo::ValueGestures;
@@ -113,9 +115,11 @@ use crate::song::clip_load::{ClipLoadFeed, ClipLoadPort, PlayWait, play_ready};
 use crate::song::import::{Anchor, AudioProbe, DropTarget, armed_audio_tracks};
 use crate::song::inserts::{self, InsertEdit, SetSlotEdit};
 use crate::song::midi_files::ImportMidiEdit;
+use crate::song::midi_take::Moment;
 use crate::song::midi_take::{MidiTake, armed_midi_tracks};
 use crate::song::page_logic::recording_not_played_status;
 use crate::song::plugin_choice;
+use crate::song::position_trail::{Sample, Trail};
 use crate::song::publish::{PlayPoint, SongFeed, SongKey, SongSink, SongSnapshot};
 use crate::song::record_place::TakeTiming;
 use crate::song::track_manage_view::RenameTrack;
@@ -695,9 +699,29 @@ impl ShellState {
         self.link.position_held()
     }
 
-    /// Beginnt die Aufnahme (ADR 0027).
-    pub fn record_start(&mut self) {
-        self.link.start_recording();
+    /// Beginnt die Aufnahme der Spuren (ADR 0027).
+    pub fn record_start(&mut self, tracks: Vec<crate::link::RecordTrack>) {
+        self.link.start_recording(tracks);
+    }
+
+    /// Die Spuren, deren Eingang gebraucht wird, siehe [`EngineLink::set_inputs`].
+    pub fn set_inputs(&mut self, routes: &[crate::link::InputRoute]) {
+        self.link.set_inputs(routes);
+    }
+
+    /// Die Eingangspegel, siehe [`EngineLink::take_input_peaks`].
+    pub fn take_input_peaks(&mut self) -> Vec<crate::link::InputPeak> {
+        self.link.take_input_peaks()
+    }
+
+    /// Fragt die Eingänge des Geräts neu ab.
+    pub fn request_input_ports(&mut self) {
+        self.link.request_input_ports();
+    }
+
+    /// Die Eingänge des Geräts, siehe [`EngineLink::input_ports`].
+    pub fn input_ports(&self) -> Option<crate::link::InputPorts> {
+        self.link.input_ports()
     }
 
     /// Beginnt die Aufnahme des Masters statt des Eingangs (ADR 0030).
@@ -716,12 +740,12 @@ impl ShellState {
     }
 
     /// Setzt die Spur, die ein MIDI Eingang spielt (ADR 0045).
-    pub fn set_live_target(&mut self, track: Option<usize>) {
-        self.link.set_live_target(track);
+    pub fn set_live_targets(&mut self, tracks: &[usize]) {
+        self.link.set_live_targets(tracks);
     }
 
     /// Die Noten, die ein MIDI Eingang gespielt hat (Tonhöhe, Anschlag, 0 beim Loslassen).
-    pub fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+    pub fn take_played_notes(&mut self) -> Vec<(u8, u8, Instant)> {
         self.link.take_played_notes()
     }
 
@@ -795,9 +819,9 @@ impl ShellState {
         self.link.hold_loudness(on);
     }
 
-    /// Die neuen Spitzen der laufenden Aufnahme, siehe [`EngineLink::poll_live_take`].
-    pub fn poll_live_take(&mut self) -> Option<crate::link::LiveTake> {
-        self.link.poll_live_take()
+    /// Die neuen Spitzen der laufenden Aufnahme, siehe [`EngineLink::poll_live_takes`].
+    pub fn poll_live_takes(&mut self) -> Vec<crate::link::LiveTake> {
+        self.link.poll_live_takes()
     }
 
     /// Die seit dem letzten Aufruf beendeten Aufnahmen.
@@ -834,6 +858,8 @@ mod count_in;
 #[cfg(test)]
 mod count_in_tests;
 #[cfg(test)]
+mod dialog_tests;
+#[cfg(test)]
 mod echo_tests;
 mod export;
 #[cfg(test)]
@@ -848,9 +874,14 @@ mod instrument;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
+mod menu_escape;
+#[cfg(test)]
+mod menu_escape_tests;
 mod midi;
 pub(crate) mod midi_learn;
 mod midi_take;
+#[cfg(test)]
+mod narrow_song_tests;
 mod pads;
 mod param_undo;
 mod piano;
@@ -868,6 +899,9 @@ mod stems_tests;
 mod takes_tests;
 #[cfg(test)]
 mod timerange_tests;
+mod track_input;
+#[cfg(test)]
+mod track_input_tests;
 mod tune;
 #[cfg(test)]
 mod voice_pad_tests;
@@ -906,8 +940,12 @@ pub struct Shell {
     capture_epoch: Instant,
     /// Ziel der Live Noten (ADR 0045).
     live: LiveRouter,
+    /// Angehörte Noten der Piano Roll, getrennt, damit sie die gespielten nicht abschneiden.
+    heard: LiveRouter,
     /// Die Spur, die der Engine zuletzt als Ziel des MIDI Eingangs gemeldet wurde.
-    midi_target: Option<Option<usize>>,
+    midi_target: Option<Vec<usize>>,
+    /// Proben der gehörten Position, um live Noten an ihrer Ankunftszeit einzuordnen.
+    trail: Trail,
     mode: ThemeMode,
     theme: Theme,
     state: ShellState,
@@ -973,6 +1011,8 @@ pub struct Shell {
     full_mixer_open: bool,
     /// "I" der Spuren und was die Engine davon weiß (ADR 0027), nur Oberfläche.
     monitor: crate::monitor::MonitorState,
+    /// Eingänge der scharfen und mitgehörten Spuren, siehe [`track_input`].
+    inputs: track_input::InputHost,
     /// Hält das Abo auf die Ereignisse des Vollbild Mixers am Leben.
     _full_mixer_events: Subscription,
     /// Lautheit des Masters für den Vollbild Mixer, gelesen nur, solange er offen ist.
@@ -1013,6 +1053,8 @@ pub struct Shell {
     /// Wo die Oberfläche Einstellungen merkt (die Antwort auf "BPM automatisch erkennen?").
     prefs: Rc<dyn Preferences>,
     /// Das offene Fenster "BPM automatisch erkennen?" samt Abo, `None` wenn geschlossen.
+    /// Escape für die Aufklappmenüs (siehe `menu_escape`).
+    menu_escape: Option<Subscription>,
     bpm_dialog: Option<(Entity<BpmDialog>, Subscription)>,
     /// Das Tempo wird gerade in der Transportleiste eingetippt.
     bpm_entry: Option<bpm_entry::BpmEntry>,
@@ -1170,6 +1212,22 @@ impl Shell {
                     );
                     shell.state.record(edit.clone());
                 }
+                SongEvent::Pan(edit) => {
+                    shell.rec_control(
+                        AutoTarget::TrackPan(edit.track),
+                        record::pan_frac(edit.to),
+                        cx,
+                    );
+                    shell.state.record(edit.clone());
+                }
+                SongEvent::Touch(target, value) => shell.rec_control(*target, *value, cx),
+                SongEvent::Output { track, output } => shell.apply_mixer(
+                    &MixerEvent::Output {
+                        track: *track,
+                        output: *output,
+                    },
+                    cx,
+                ),
                 SongEvent::OpenMasterEffect { slot } => {
                     shell.effects.request((InsertOwner::Master, *slot));
                     cx.notify();
@@ -1220,6 +1278,9 @@ impl Shell {
                     shell.publish_song(Instant::now(), cx);
                 }
                 SongEvent::ToggleMonitor(track) => shell.toggle_monitor(*track, cx),
+                SongEvent::InputMenu { track, at } => shell.open_input_menu(*track, *at, cx),
+                SongEvent::OneSided(found) => shell.offer_mono(found, cx),
+                SongEvent::AsMono(edit) => shell.state.record((**edit).clone()),
             }
             // Ein neuer Edit kann Redo Schritte oder alte Schritte aus der Historie werfen und
             // Clips entfernen: Dateien, die nichts mehr braucht, aus der AssetTable räumen.
@@ -1346,7 +1407,9 @@ impl Shell {
             capture: CaptureRing::new(),
             capture_epoch: Instant::now(),
             live: LiveRouter::new(),
+            heard: LiveRouter::new(),
             midi_target: None,
+            trail: Trail::default(),
             chrome: ChromeState::new(AudioInfo::mock()),
             audio_settings: AudioHost::default(),
             _grid_commands: grid_commands,
@@ -1358,6 +1421,7 @@ impl Shell {
             full_mixer,
             full_mixer_open: false,
             monitor: crate::monitor::MonitorState::default(),
+            inputs: Default::default(),
             _full_mixer_events: full_mixer_events,
             loudness: LoudnessPoll::default(),
             load: LoadPoll::default(),
@@ -1385,6 +1449,7 @@ impl Shell {
             shortcuts_requested: false,
             prefs: Rc::new(MemoryPreferences::default()),
             bpm_dialog: None,
+            menu_escape: None,
             bpm_entry: None,
             own_tempo: None,
             bpm_request: None,
@@ -1441,6 +1506,8 @@ impl Shell {
         let waiting_changed = self.sync_clip_loads(now, cx);
         self.sync_count_in(cx);
         self.mixer.update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
+        self.song_page
+            .update(cx, |page, cx| page.tick_meters(dt, cx));
         if self.full_mixer_open {
             self.full_mixer
                 .update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
@@ -1459,6 +1526,7 @@ impl Shell {
         self.midi_take_tick(cx);
         self.midi_tick(now, cx);
         self.sync_live_take(cx);
+        self.tick_inputs(dt, cx);
         self.sync_spectrum(dt, cx);
         let state = &self.state;
         self.effects
@@ -2864,6 +2932,13 @@ impl Shell {
     /// Statusleiste.
     fn poll_audio_settings(&mut self, cx: &mut Context<Self>) {
         let update = self.audio_settings.poll(cx);
+        // Die Master Zeile nennt als Ausgang das Gerät.
+        let output = self
+            .audio_settings
+            .output_name()
+            .unwrap_or_else(|| DEFAULT_OUTPUT.to_owned());
+        self.song_page
+            .update(cx, |page, cx| page.set_master_output(output, cx));
         if let Some(info) = update.info {
             self.chrome.audio = info;
             cx.notify();
@@ -3100,6 +3175,7 @@ impl Shell {
     }
 
     fn sync_monitor(&mut self, cx: &mut Context<Self>) {
+        self.sync_inputs(cx);
         let changes = self.monitor.changes(self.song_page.read(cx).project());
         for (track, on) in changes {
             self.state.set_monitor(track, on);
@@ -3160,6 +3236,10 @@ impl Shell {
             self.toggle_monitor(track, cx);
             return;
         }
+        if let MixerEvent::InputMenu { track, at } = *event {
+            self.open_input_menu(track, at, cx);
+            return;
+        }
         if let MixerEvent::OpenEffect { track, slot } = *event {
             // Das Fenster entsteht beim nächsten Zeichnen, dort gibt es das gpui Fenster.
             self.effects.request((InsertOwner::Track(track), slot));
@@ -3212,6 +3292,7 @@ impl Shell {
             MixerEdit::MoveEffect(e) => self.state.record(e),
             MixerEdit::Master(e) => self.state.record(e),
             MixerEdit::Output(e) => self.state.record(e),
+            MixerEdit::Input(e) => self.state.record(e),
         }
         match *event {
             MixerEvent::Insert {
@@ -3485,40 +3566,57 @@ impl Shell {
         });
     }
 
-    /// Spielt eine live gespielte Note auf der Ziel Spur (ADR 0045): die Spur der geöffneten
-    /// Piano Roll, sonst die gewählte MIDI Spur.
+    /// Spielt eine live gespielte Note auf den Ziel Spuren (ADR 0045, ADR 0081): die scharfen
+    /// MIDI Spuren, sonst die Spur der geöffneten Piano Roll, sonst die gewählte MIDI Spur.
     fn play_live_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
-        let target = target_of(
-            page.project(),
+        let project = page.project();
+        let targets = live_targets(
+            project,
             self.piano.read(cx).open_track(),
             page.selected_track(),
         );
-        let msgs = self
-            .live
-            .note(self.song_page.read(cx).project(), target, pitch, velocity);
-        for msg in msgs {
+        for msg in self.live.note(project, &targets, pitch, velocity) {
             self.state.live_note(msg);
         }
     }
 
-    /// Meldet der Engine das Ziel des MIDI Eingangs (bei Änderung) und nimmt die Noten, die er
-    /// gespielt hat, in den Erfassen Ring auf (ADR 0045, ADR 0044).
-    fn sync_midi(&mut self, cx: &mut Context<Self>) {
+    /// Spielt eine angehörte Note: sie bleibt auf der Spur der Piano Roll (ADR 0045), auch wenn
+    /// eine andere scharf ist.
+    fn play_heard_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
         let project = page.project();
         let target = target_of(
             project,
             self.piano.read(cx).open_track(),
             page.selected_track(),
-        )
-        .and_then(|id| project.tracks.iter().position(|t| t.id == id));
-        if self.midi_target != Some(target) {
-            self.midi_target = Some(target);
-            self.state.set_live_target(target);
+        );
+        let msgs = self.heard.note(project, target.as_slice(), pitch, velocity);
+        for msg in msgs {
+            self.state.live_note(msg);
         }
-        for (pitch, velocity) in self.state.take_played_notes() {
-            self.record_live_note(pitch, velocity, cx);
+    }
+
+    /// Meldet der Engine die Ziele des MIDI Eingangs (bei Änderung) und nimmt die Noten, die er
+    /// gespielt hat, in den Erfassen Ring auf (ADR 0045, ADR 0044).
+    fn sync_midi(&mut self, cx: &mut Context<Self>) {
+        let page = self.song_page.read(cx);
+        let project = page.project();
+        let targets: Vec<usize> = live_targets(
+            project,
+            self.piano.read(cx).open_track(),
+            page.selected_track(),
+        )
+        .into_iter()
+        .filter_map(|id| project.tracks.iter().position(|t| t.id == id))
+        .collect();
+        if self.midi_target.as_ref() != Some(&targets) {
+            self.state.set_live_targets(&targets);
+            self.midi_target = Some(targets);
+        }
+        self.sample_position(cx);
+        for (pitch, velocity, at) in self.state.take_played_notes() {
+            self.record_live_note(pitch, velocity, at, cx);
         }
     }
 
@@ -3529,23 +3627,52 @@ impl Shell {
         }
     }
 
-    /// Nimmt eine live gespielte Note in den Ring auf, mit Wanduhr und, solange die Wiedergabe
-    /// läuft, mit der Songposition.
-    fn record_live_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
-        let now = Instant::now();
-        let song = self
-            .state
-            .transport
-            .playing
-            .then(|| self.song_page.read(cx).playhead_at(now, cx));
-        let wall_us = now.duration_since(self.capture_epoch).as_micros() as u64;
+    /// Legt eine Probe der gehörten Position ab.
+    fn sample_position(&mut self, cx: &App) {
+        let at = Instant::now();
+        let sample = Sample {
+            at,
+            tick: self.song_page.read(cx).playhead_at(at, cx),
+            running: self.state.transport.playing && !self.state.position_held(),
+        };
+        self.trail.push(sample);
+    }
+
+    /// Die Schleife, wenn sie an ist.
+    fn looped(&self, cx: &App) -> Option<(Tick, Tick)> {
+        self.chrome
+            .looping
+            .then(|| self.song_page.read(cx).loop_range(cx))
+            .flatten()
+    }
+
+    /// Nimmt eine live gespielte Note in den Ring auf, mit ihrer Ankunftszeit und, solange die
+    /// Wiedergabe läuft, mit der Songposition dazu.
+    fn record_live_note(&mut self, pitch: u8, velocity: u8, at: Instant, cx: &mut Context<Self>) {
+        let project = self.song_page.read(cx).project();
+        let playhead = self.song_page.read(cx).playhead_at(at, cx);
+        let bpm = project.tempo_map.tempo_at(playhead);
+        let (tick, running) = self
+            .trail
+            .at(at, bpm, self.looped(cx))
+            .unwrap_or((playhead, false));
+        let wall_us = at.saturating_duration_since(self.capture_epoch).as_micros() as u64;
         self.capture.push(LiveEvent {
             wall_us,
-            song,
+            song: (running || self.state.transport.playing).then_some(tick),
             pitch,
             velocity,
         });
-        self.midi_take_note(pitch, velocity, cx);
+        self.midi_take_note(
+            pitch,
+            velocity,
+            Moment {
+                position: running.then_some(tick),
+                wall_us,
+                bpm,
+            },
+            cx,
+        );
     }
 
     /// "MIDI erfassen": legt die letzte live gespielte Phrase als MIDI Clip an (ein Undo Schritt).
@@ -3587,9 +3714,15 @@ impl Shell {
 
     /// Wendet eine Notenänderung der Piano Roll über die Song Seite an und zeichnet sie auf.
     fn apply_piano(&mut self, event: &PianoRollEvent, cx: &mut Context<Self>) {
-        if let PianoRollEvent::LiveNote { pitch, velocity } = *event {
+        if let PianoRollEvent::LiveNote {
+            pitch,
+            velocity,
+            at,
+        } = *event
+        {
             self.play_live_note(pitch, velocity, cx);
-            return self.record_live_note(pitch, velocity, cx);
+            self.sample_position(cx);
+            return self.record_live_note(pitch, velocity, at, cx);
         }
         if matches!(event, PianoRollEvent::LiveStop) {
             return self.stop_live(cx);
@@ -3860,7 +3993,7 @@ impl Shell {
             .looping
             .then(|| self.song_page.read(cx).loop_range(cx))
             .flatten();
-        self.state.record_start();
+        self.start_inputs(cx);
     }
 
     /// Die Wiedergabe für eine Aufnahme: startet sie, wenn sie steht. Ein schon wartendes Play
@@ -3905,22 +4038,20 @@ impl Shell {
         if !self.capturing || self.record_master {
             return;
         }
-        let Some(batch) = self.state.poll_live_take() else {
-            return;
-        };
         let punch = self.punch_take;
-        self.song_page
-            .update(cx, |page, cx| page.apply_live_take(&batch, punch, cx));
+        for batch in self.state.poll_live_takes() {
+            self.song_page
+                .update(cx, |page, cx| page.apply_live_take(&batch, punch, cx));
+        }
     }
 
     /// Legt beendete Aufnahmen als Clips an oder meldet, warum es keine gibt.
     fn collect_recordings(&mut self, cx: &mut Context<Self>) {
         for take in self.state.take_recordings() {
-            let (punch, looped) = if take.landing == Landing::Armed {
-                (self.punch_take.take(), self.loop_take.take())
-            } else {
-                (None, None)
-            };
+            let from_input = matches!(take.landing, Landing::Armed | Landing::Tracks(_));
+            if from_input && (take.path.is_none() || take.wait_micros.is_none()) {
+                (self.punch_take, self.loop_take) = (None, None);
+            }
             match take.path {
                 Some(path) => {
                     let Some(wait_micros) = take.wait_micros else {
@@ -3930,18 +4061,23 @@ impl Shell {
                         self.status = Some((text.into(), Instant::now()));
                         continue;
                     };
+                    let timing = TakeTiming {
+                        start: take.start,
+                        lead_micros: take.lead_micros,
+                        wait_micros,
+                    };
                     match take.landing {
-                        Landing::Armed => self.song_page.update(cx, |page, cx| {
-                            let times = (take.lead_micros, wait_micros);
-                            page.import_recording(path, take.start, times, punch, looped, cx)
-                        }),
+                        // Ihr Hinweis steht mit in der Meldung zu den Clips.
+                        Landing::Armed => {
+                            self.land_take(TakeFiles::Armed(path), timing, take.note, cx);
+                            continue;
+                        }
+                        Landing::Tracks(files) => {
+                            self.land_take(TakeFiles::Tracks(files), timing, take.note, cx);
+                            continue;
+                        }
                         Landing::NewTrackStarting(name) => self.song_page.update(cx, |page, cx| {
-                            let anchor = Anchor::Take(TakeTiming {
-                                start: take.start,
-                                lead_micros: take.lead_micros,
-                                wait_micros,
-                            });
-                            page.import_on_new_track(path, anchor, name, cx);
+                            page.import_on_new_track(path, Anchor::Take(timing), name, cx);
                         }),
                         Landing::NewTrackEnding(name) => self.song_page.update(cx, |page, cx| {
                             page.import_on_new_track(path, Anchor::Ends(take.start), name, cx);
@@ -4016,7 +4152,7 @@ impl Shell {
         }
         // Eine laufende Aufnahme von Automation endet an dieser Stelle und beginnt am Ziel neu.
         self.rec_seek();
-        self.midi_take_seek();
+        self.midi_take_seek(cx);
         self.state.seek(tick);
         self.forward_events(cx);
         cx.notify();
@@ -4260,6 +4396,8 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
+        crate::dialog::use_theme(t, cx);
+        self.watch_menu_escape(window, cx);
         self.finish_hidden_mixer_rename(cx);
         self.rescue_orphaned_focus(window, cx);
         if self.audio_settings.take_open_request() && self.audio_settings.view().is_none() {
@@ -4275,7 +4413,10 @@ impl Render for Shell {
         if let Some(request) = self.stretch_request.take() {
             self.open_stretch_dialog(request, window, cx);
         }
-        if let Some(paths) = self.bpm_request.take() {
+        // Unter einer Rückfrage ginge das Fenster auf und bekäme ihren Fokus nicht zurück.
+        if !window.has_active_prompt()
+            && let Some(paths) = self.bpm_request.take()
+        {
             self.open_bpm_dialog(paths, window, cx);
         }
         self.run_file_requests(window, cx);
@@ -4335,6 +4476,7 @@ impl Render for Shell {
                 bpm_answer: self.prefs.bpm_answer(),
                 bpm_entry: self.bpm_entry.as_ref(),
                 compact: f32::from(window.viewport_size().width) < COMPACT_BELOW,
+                tight: f32::from(window.viewport_size().width) < TIGHT_BELOW,
                 full_mixer: self.full_mixer_open,
             },
             cx,
@@ -4360,6 +4502,8 @@ impl Render for Shell {
         };
         let midi_menu = self.midi_menu(cx);
         let midi_banner = self.midi_banner(cx);
+        let input_menu = self.input_menu(cx);
+        let mono_offer = self.mono_offer(cx);
         let frame_overlay = frame::overlay(window, &t, cx);
         let page_view = match self.page {
             Page::Song => self.song_page.clone().into_any_element(),
@@ -4534,6 +4678,7 @@ impl Render for Shell {
                                         },
                                     ))
                                     .child(page_view)
+                                    .children(mono_offer)
                                     .children(count),
                             )
                             .when(bottom_h > 0.0, |col| {
@@ -4587,6 +4732,7 @@ impl Render for Shell {
             .children(export_dialog.map(|d| deferred(d).with_priority(5)))
             .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)
+            .children(input_menu)
             .children(midi_banner)
             .children(frame_overlay)
     }
@@ -4656,19 +4802,24 @@ mod tests {
     #[test]
     fn the_midi_target_and_played_notes_pass_through_the_link() {
         let (mut s, probe) = state();
-        s.set_live_target(Some(3));
-        s.set_live_target(None);
-        assert_eq!(probe.targets(), [Some(3), None]);
+        s.set_live_targets(&[1, 3]);
+        s.set_live_targets(&[]);
+        assert_eq!(probe.targets(), [vec![1, 3], vec![]]);
         probe.push_played(60, 100);
         probe.push_played(60, 0);
-        assert_eq!(s.take_played_notes(), [(60, 100), (60, 0)]);
+        let played: Vec<_> = s
+            .take_played_notes()
+            .into_iter()
+            .map(|(pitch, velocity, _)| (pitch, velocity))
+            .collect();
+        assert_eq!(played, [(60, 100), (60, 0)]);
         assert_eq!(s.take_played_notes(), []);
     }
 
     #[test]
     fn recording_calls_reach_the_link_and_finished_takes_come_back_once() {
         let (mut s, probe) = state();
-        s.record_start();
+        s.record_start(Vec::new());
         s.record_stop();
         assert_eq!(probe.record_calls(), ["start", "stop"]);
         let take = crate::link::Recorded {
@@ -4688,8 +4839,9 @@ mod tests {
     #[test]
     fn live_peaks_reach_the_shell_once_and_change_no_history() {
         let (mut s, probe) = state();
-        assert_eq!(s.poll_live_take(), None);
+        assert!(s.poll_live_takes().is_empty());
         let live = crate::link::LiveTake {
+            track: None,
             start: Tick(0),
             lead_micros: 0,
             wait_micros: Some(0),
@@ -4699,8 +4851,8 @@ mod tests {
             lost: 0,
         };
         probe.push_live_take(live.clone());
-        assert_eq!(s.poll_live_take(), Some(live));
-        assert_eq!(s.poll_live_take(), None);
+        assert_eq!(s.poll_live_takes(), [live]);
+        assert!(s.poll_live_takes().is_empty());
         assert!(!s.history().can_undo(), "nothing enters the undo history");
     }
 

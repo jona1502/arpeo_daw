@@ -16,6 +16,7 @@ pub mod clip_curve;
 pub mod commands;
 pub mod comp_curve;
 pub mod design;
+pub mod dialog;
 pub mod dnd;
 pub mod dock;
 pub mod echo_sync;
@@ -389,6 +390,7 @@ pub fn run_with_ports(
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             assets::install_fonts(cx);
+            dialog::install(cx);
             cx.bind_keys(global_key_bindings());
             timeline::actions::bind_keys(cx);
             song::track_actions::bind_keys(cx);

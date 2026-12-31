@@ -400,6 +400,11 @@ const SPOT_INPUT_W: f32 = 120.0;
 /// Die Zeitleiste als gpui Ansicht.
 pub struct TimelineView {
     project: Arc<Project>,
+    /// Das volle Projekt, `project` hat in Zeilen mit Kurve keine Clips (siehe
+    /// [`crate::timeline::inline_lanes`]).
+    full: Arc<Project>,
+    /// Die Kurven in Spurzeilen (ADR 0086).
+    inline: std::collections::HashMap<TrackId, AutoLane>,
     viewport: Viewport,
     theme: Theme,
     playhead: Tick,
@@ -534,7 +539,7 @@ pub struct TimelineView {
 
 impl TimelineView {
     /// Füttert den wachsenden Clip der laufenden Aufnahme mit neuen Spitzen. Der erste Stapel
-    /// legt ihn an, `punch` ist der Bereich beim Start der Aufnahme. Das Projekt bleibt
+    /// legt ihn an (je Spur einen), `punch` ist der Bereich beim Start der Aufnahme. Das Projekt bleibt
     /// unberührt.
     pub fn apply_live_take(
         &mut self,
@@ -597,6 +602,8 @@ impl TimelineView {
         let mut clock = PlayheadClock::new(Instant::now());
         clock.set_song_len(song_length(&project));
         Self {
+            full: project.clone(),
+            inline: Default::default(),
             project,
             viewport: Viewport::new(0.0, DEFAULT_PX_PER_TICK),
             theme,
@@ -722,10 +729,39 @@ impl TimelineView {
         header_height(self.chord_on, self.tempo_on, self.master_lane_h)
     }
 
+    /// Setzt die Kurven in Spurzeilen. Sie gelten ab dem nächsten [`TimelineView::set_project`].
+    pub fn set_inline_lanes(&mut self, lanes: std::collections::HashMap<TrackId, AutoLane>) {
+        self.inline = lanes;
+    }
+
+    /// Ob die Zeile der Spur `id` eine Automation Zeile ist, als eigene Zeile oder als Kurve
+    /// in der Spurzeile.
+    pub(crate) fn is_lane_track(&self, id: TrackId) -> bool {
+        crate::song::wiring::is_lane_row(id) || self.inline.contains_key(&id)
+    }
+
+    /// Das volle Projekt samt der Clips, die eine Kurve in ihrer Zeile verdeckt.
+    pub fn full_project(&self) -> &Arc<Project> {
+        &self.full
+    }
+
+    /// Die Zeilenhöhen.
+    #[cfg(test)]
+    pub(crate) fn row_layout(&self) -> &RowLayout {
+        &self.rows
+    }
+
+    /// Höhe des ganzen Kopfbereichs.
+    #[cfg(test)]
+    pub(crate) fn header_height(&self) -> f32 {
+        self.header_h()
+    }
+
     /// Tauscht das Projekt, etwa nach einem Edit. Cache Einträge entfernter Clips verfallen,
     /// die Scroll Position wird neu geklemmt, ein laufender Zug bricht ab. Meldet kein
     /// Ereignis.
-    pub fn set_project(&mut self, project: Arc<Project>, cx: &mut Context<Self>) {
+    pub fn set_project(&mut self, full: Arc<Project>, cx: &mut Context<Self>) {
+        let project = crate::timeline::inline_lanes::blank_rows(&full, &self.inline);
         self.drag.cancel();
         self.take_drag = None;
         self.tempo_drag = None;
@@ -734,8 +770,7 @@ impl TimelineView {
         self.lane_drag = None;
         self.lane_hover = None;
         self.peaks.borrow_mut().retain_clips(|id| {
-            project
-                .tracks
+            full.tracks
                 .iter()
                 .any(|t| t.clips.iter().any(|c| c.id == id))
         });
@@ -753,8 +788,9 @@ impl TimelineView {
         }
         self.retain_chord_selection(&project);
         // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
-        self.clock.set_song_len(song_length(&project));
+        self.clock.set_song_len(song_length(&full));
         self.project = project;
+        self.full = full;
         self.retain_lane_selection();
         self.scroll_y = self.clamped_scroll(self.scroll_y);
         cx.notify();
@@ -2098,6 +2134,15 @@ impl TimelineView {
         cx.notify();
     }
 
+    /// Schließt das Kontextmenü. `true`, wenn eines offen war.
+    pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.menu.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     /// Wählt einen Eintrag des Clip Menüs.
     fn on_clip_menu(&mut self, item: ClipMenuItem, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Menu {
@@ -2283,6 +2328,7 @@ impl Render for TimelineView {
             chords: self.chord_input(),
             tempo: self.tempo_input(),
             lanes: self.lane_input(),
+            inline: self.inline.keys().copied().collect(),
             comp_preview: self.comp_preview(),
             frozen: self.frozen.clone(),
         };

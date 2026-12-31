@@ -11,8 +11,8 @@ use rustdaw_model::{Project, TrackId};
 use super::lane_rows::LanesShown;
 use super::track_list::{ListRow, list_rows_with};
 use crate::design::{
-    INSERTS_W, LANE_ADD_ROW_H, LANE_ROW_H, SENDS_W, TAKE_FOOT_H, TAKE_ROW_H, TRACK_NAME_W,
-    TRACK_ROW_H,
+    INSERTS_W, LANE_ADD_ROW_H, LANE_ROW_H, SENDS_W, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BIG_ROW_H,
+    TRACK_NAME_W, TRACK_ROW_H,
 };
 use crate::timeline::rows::RowLayout;
 
@@ -31,57 +31,90 @@ pub const BORDER_HIT_W: f32 = 6.0;
 
 /// Die eingeklappten Spuren der Sitzung.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Collapsed(HashSet<TrackId>);
+pub struct Collapsed {
+    tracks: HashSet<TrackId>,
+    /// Die ganze Spurliste zeigt die niedrigen Zeilen (Beat Seite) statt der großen.
+    low: bool,
+}
 
 impl Collapsed {
     /// Ob die Spur eingeklappt ist.
     pub fn contains(&self, track: TrackId) -> bool {
-        self.0.contains(&track)
+        self.tracks.contains(&track)
+    }
+
+    /// Ob statt der großen die niedrigen Zeilen ([`TRACK_ROW_H`]) gezeigt werden.
+    pub fn is_low(&self) -> bool {
+        self.low
+    }
+
+    /// Schaltet die niedrigen Zeilen ein oder aus, eingeklappte Spuren bleiben eingeklappt.
+    pub fn set_low(&mut self, low: bool) {
+        self.low = low;
+    }
+
+    /// Höhe einer offenen Spurzeile.
+    pub fn open_row_h(&self) -> f32 {
+        if self.low {
+            TRACK_ROW_H
+        } else {
+            TRACK_BIG_ROW_H
+        }
+    }
+
+    /// Höhe der Zeile der Spur.
+    pub fn row_h(&self, track: TrackId) -> f32 {
+        if self.contains(track) {
+            COLLAPSED_ROW_H
+        } else {
+            self.open_row_h()
+        }
     }
 
     /// Klappt die Spur ein oder aus. Gibt zurück, ob sie danach eingeklappt ist.
     pub fn toggle(&mut self, track: TrackId) -> bool {
-        if self.0.remove(&track) {
+        if self.tracks.remove(&track) {
             false
         } else {
-            self.0.insert(track);
+            self.tracks.insert(track);
             true
         }
     }
 
     /// Klappt alle Spuren des Projekts ein (`true`) oder aus (`false`).
     pub fn set_all(&mut self, project: &Project, collapsed: bool) {
-        self.0.clear();
+        self.tracks.clear();
         if collapsed {
-            self.0.extend(project.tracks.iter().map(|t| t.id));
+            self.tracks.extend(project.tracks.iter().map(|t| t.id));
         }
     }
 
     /// Vergisst Spuren, die es im Projekt nicht mehr gibt.
     pub fn retain_existing(&mut self, project: &Project) {
-        self.0.retain(|id| project.track(*id).is_some());
+        self.tracks.retain(|id| project.track(*id).is_some());
     }
 
     /// Anzahl der eingeklappten Spuren.
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.tracks.len()
     }
 
     /// Ob keine Spur eingeklappt ist.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.tracks.is_empty()
     }
 }
 
 /// Die Zeilenhöhen von Spurliste und Zeitleiste in der Reihenfolge der Spurliste: die
 /// normalen Spuren, "+ Spur", die Bus Spuren und "+ Send Spur", dazu unter einer Spur in `shown`
-/// ihre Automation Zeilen. Eingeklappte Spuren sind [`COLLAPSED_ROW_H`] hoch, eine Automation
-/// Zeile `LANE_ROW_H`, "+ Lane" `LANE_ADD_ROW_H`, alles andere `TRACK_ROW_H`.
+/// ihre Automation Zeilen. Offene Spuren sind [`Collapsed::open_row_h`] hoch, eingeklappte
+/// [`COLLAPSED_ROW_H`], eine Automation Zeile `LANE_ROW_H`, "+ Lane" `LANE_ADD_ROW_H`, alles
+/// andere `TRACK_ROW_H`.
 pub fn row_layout(project: &Project, collapsed: &Collapsed, shown: &LanesShown) -> RowLayout {
     let heights = list_rows_with(project, shown)
         .into_iter()
         .map(|row| match row {
-            ListRow::Track(t) if collapsed.contains(t.id) => COLLAPSED_ROW_H,
+            ListRow::Track(t) => collapsed.row_h(t.id),
             ListRow::Take { .. } => TAKE_ROW_H,
             ListRow::TakeFooter { .. } => TAKE_FOOT_H,
             ListRow::Lane { .. } | ListRow::MasterLane(_) => LANE_ROW_H,
@@ -137,7 +170,7 @@ pub fn track_blocks(project: &Project, collapsed: &Collapsed, shown: &LanesShown
                     *last += LANE_ADD_ROW_H;
                 }
             }
-            ListRow::Track(t) if collapsed.contains(t.id) => heights.push(COLLAPSED_ROW_H),
+            ListRow::Track(t) => heights.push(collapsed.row_h(t.id)),
             _ => heights.push(TRACK_ROW_H),
         }
     }
@@ -238,6 +271,8 @@ pub struct ColumnWidths {
     pub inserts: f32,
     /// Spalte SENDS.
     pub sends: f32,
+    /// Spalte I/O der großen Zeilen, fest breit, 0 ohne sie.
+    pub io: f32,
 }
 
 impl Default for ColumnWidths {
@@ -246,6 +281,7 @@ impl Default for ColumnWidths {
             track: TRACK_NAME_W,
             inserts: INSERTS_W,
             sends: SENDS_W,
+            io: 0.0,
         }
     }
 }
@@ -253,7 +289,7 @@ impl Default for ColumnWidths {
 impl ColumnWidths {
     /// Breite der ganzen Spurliste.
     pub fn total(&self) -> f32 {
-        self.track + self.inserts + self.sends
+        self.track + self.inserts + self.sends + self.io
     }
 
     /// Hält jede Spalte über ihrer Mindestbreite und der Zeitleiste [`MIN_TIMELINE_W`], wenn
@@ -300,6 +336,7 @@ impl ColumnWidths {
             track: self.track,
             inserts: if shown.inserts { self.inserts } else { 0.0 },
             sends: if shown.sends { self.sends } else { 0.0 },
+            io: self.io,
         }
     }
 
@@ -317,6 +354,7 @@ impl ColumnWidths {
             track: fix(self.track, Column::Track),
             inserts: fix(self.inserts, Column::Inserts),
             sends: fix(self.sends, Column::Sends),
+            io: self.io,
         };
         if !(avail.is_finite() && avail > 0.0) {
             return w;
@@ -359,8 +397,10 @@ impl ColumnWidths {
         } else {
             f32::MAX
         };
+        // Die Spalte I/O steht rechts von der gezogenen, ihr Rand zählt bis hinter sie.
+        let after = if border == Border::ListEnd { v.io } else { 0.0 };
         let mut w = self;
-        *w.get_mut(col) = (x - before).clamp(min, max);
+        *w.get_mut(col) = (x - before - after).clamp(min, max);
         w.clamped_shown(shown, avail)
     }
 
@@ -409,6 +449,16 @@ impl BorderDrag {
         }
     }
 
+    /// Die Spalten, die beim Greifen zu sehen waren.
+    pub fn shown(&self) -> Shown {
+        self.shown
+    }
+
+    /// Ob sich die Maus seit dem Greifen bewegt hat.
+    pub fn moved(&self, mouse_x: f32) -> bool {
+        mouse_x != self.start_mouse_x
+    }
+
     /// Die Breiten, wenn die Maus bei `mouse_x` steht (Fensterbreite `avail`).
     pub fn widths_at(&self, mouse_x: f32, avail: f32) -> ColumnWidths {
         if !mouse_x.is_finite() {
@@ -424,7 +474,7 @@ impl BorderDrag {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::TRACK_ROW_H;
+    use crate::design::{TRACK_BIG_ROW_H, TRACK_ROW_H};
     use crate::timeline::rows::RowHeights;
     use rustdaw_model::{Rgb, Track, TrackKind};
 
@@ -483,7 +533,7 @@ mod tests {
         assert_eq!(
             h,
             vec![
-                TRACK_ROW_H,
+                TRACK_BIG_ROW_H,
                 COLLAPSED_ROW_H,
                 TRACK_ROW_H,
                 COLLAPSED_ROW_H,
@@ -495,8 +545,13 @@ mod tests {
     #[test]
     fn nothing_collapsed_gives_uniform_rows() {
         let p = project(&[TrackKind::Audio, TrackKind::Audio]);
-        let l = row_layout(&p, &Collapsed::default(), &Default::default());
+        let mut low = Collapsed::default();
+        low.set_low(true);
+        let l = row_layout(&p, &low, &Default::default());
         assert_eq!(l, RowLayout::uniform(4, TRACK_ROW_H));
+        let big = row_layout(&p, &Collapsed::default(), &Default::default());
+        assert_eq!((&big).height(0), TRACK_BIG_ROW_H);
+        assert_eq!((&big).height(2), TRACK_ROW_H);
     }
 
     #[test]
@@ -561,6 +616,7 @@ mod tests {
             track: 300.0,
             inserts: 300.0,
             sends: 300.0,
+            io: 0.0,
         };
         let w = wide.clamped(1000.0);
         assert_eq!(w.total(), 800.0);
@@ -579,6 +635,7 @@ mod tests {
             track: 10.0,
             inserts: 900.0,
             sends: 50.0,
+            io: 0.0,
         };
         for avail in [0.0, -1.0, f32::NAN] {
             let c = w.clamped(avail);
@@ -594,6 +651,7 @@ mod tests {
             track: 300.0,
             inserts: 150.0,
             sends: 400.0,
+            io: 0.0,
         };
         let r = w.reset(Border::TrackInserts);
         assert_eq!((r.track, r.inserts, r.sends), (TRACK_NAME_W, 150.0, 400.0));
@@ -651,6 +709,7 @@ mod tests {
             track: 300.0,
             inserts: 300.0,
             sends: 300.0,
+            io: 0.0,
         };
         // Ohne SENDS passen TRACK und INSERTS in 1000 px neben die Zeitleiste.
         let c = wide.clamped_shown(ONLY_INSERTS, 1000.0);
@@ -702,6 +761,7 @@ mod tests {
             track: 300.0,
             inserts: 150.0,
             sends: 400.0,
+            io: 0.0,
         };
         let r = w.reset_shown(ONLY_INSERTS, Border::ListEnd);
         assert_eq!((r.track, r.inserts, r.sends), (300.0, INSERTS_W, 400.0));

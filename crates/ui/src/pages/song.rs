@@ -15,6 +15,8 @@
 //! * Die Werkzeugleiste steuert Snap und Zoom der Zeitleiste, deren Auswahl merkt sich die Seite.
 //! * Der Abspielkopf folgt der Engine ([`SongPage::apply_engine_events`]).
 
+mod columns;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -31,12 +33,14 @@ use gpui::{
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TrackId, TrackKind};
 use rustdaw_protocol::Event;
 
-use crate::design::{CHORD_LANE_H, RULER_H, TEMPO_LANE_H, TRACK_HEADER_H};
+use crate::design::{
+    CHORD_LANE_H, RULER_H, TEMPO_LANE_H, TRACK_BIG_ROW_H, TRACK_HEADER_H, TRACK_ROW_H,
+};
 use crate::dnd::{is_midi_path, is_song_file};
 use crate::history::{AddTrackEdit, Edit, SetTrackColorEdit, TrackFlag, TrackFlagEdit};
 use crate::midi_learn::ControlTarget;
 use crate::mixer::FADER_RESET_DB;
-use crate::mixer::strip::SetVolumeEdit;
+use crate::mixer::strip::{SetPanEdit, SetVolumeEdit};
 use crate::song::asset_peaks::AssetPeaks;
 use crate::song::chord_edit::{ChordEdit, KeyEdit};
 use crate::song::clip_load::ClipLoads;
@@ -47,8 +51,8 @@ use crate::song::folders::expand_folders;
 use crate::song::freeze::{FrozenTracks, NoFreezer, TrackFreezer, apply};
 use crate::song::import::{
     Anchor, AssetTable, AudioProbe, DropTarget, ImportAudioEdit, ImportReport, NoProbe,
-    clip_audio_path, drop_log_line, drop_start, plan_import_at, plan_new_track_clip,
-    plan_recording, probe_files, target_rejects_audio, tempo_source_path,
+    clip_audio_path, drop_log_line, drop_start, plan_import_at, plan_new_track_clip, probe_files,
+    target_rejects_audio, tempo_source_path,
 };
 use crate::song::inserts::{self, ChipAction, InsertEdit};
 use crate::song::lane_rows::LanesShown;
@@ -56,10 +60,9 @@ use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
 use crate::song::pads::{PadRequest, READ_ONLY_NOTE, engine_tick};
-use crate::song::page_logic::{RenameKey, clip_name, hover_next, recording_status, rename_key};
+use crate::song::page_logic::{RenameKey, clip_name, hover_next, rename_key};
 use crate::song::plugin_choice;
 use crate::song::publish::{ClickSettings, SongSnapshot, build_snapshot};
-use crate::song::record_place::{TakeTiming, place};
 use crate::song::retime::{Retimed, Retimer};
 use crate::song::send_overlay::SendsView;
 use crate::song::send_track::new_send_edit;
@@ -78,8 +81,8 @@ use crate::song::track_keys::{
     Fold, MoveDir, Step, fold_change, move_step, reveal_scroll, row_index,
 };
 use crate::song::track_layout::{
-    BORDER_HIT_W, Border, BorderDrag, Collapsed, ColumnWidths, borders, master_lanes_h, row_layout,
-    track_blocks,
+    BORDER_HIT_W, Border, BorderDrag, Collapsed, ColumnWidths, MIN_INSERTS_W, MIN_SENDS_W, borders,
+    master_lanes_h, row_layout, track_blocks,
 };
 use crate::song::track_list::{self, SlotWindow, has_rec_button, toggle_edit};
 use crate::song::track_manage_view::{self, RowUi};
@@ -114,6 +117,7 @@ mod align;
 mod bounce;
 mod chords;
 mod clipboard;
+mod dropdowns;
 mod freeze;
 mod lanes;
 mod master;
@@ -121,6 +125,8 @@ mod midi;
 mod normalize;
 mod pads;
 mod project;
+mod record;
+mod rows;
 mod sample;
 mod stems;
 mod takes;
@@ -128,6 +134,7 @@ mod tempo;
 mod transients;
 
 pub use align::ClipPlace;
+pub use record::{TakeFiles, TakeJob};
 pub use sample::SampleRead;
 
 /// Ereignis der Song Seite an die Shell.
@@ -140,6 +147,18 @@ pub enum SongEvent {
         /// Die Stelle des Klicks im Fenster.
         at: Point<Pixels>,
     },
+    /// Die Wahl des Eingangs einer Spur wurde verlangt (Rechtsklick auf "I", Kontextmenü). Die
+    /// Shell zeigt die Liste.
+    InputMenu {
+        /// Die Spur.
+        track: TrackId,
+        /// Die Stelle im Fenster.
+        at: Point<Pixels>,
+    },
+    /// Stereo Aufnahmen, bei denen nur eine Seite Signal hatte. Die Shell bietet "Als Mono" an.
+    OneSided(Vec<crate::song::record_status::OneSided>),
+    /// Solche Aufnahmen sind jetzt mono. Schon angewendet, ein Schritt.
+    AsMono(Box<crate::song::as_mono::AsMonoEdit>),
     /// "I" einer Spur im Spurkopf wurde geklickt. Die Shell schaltet den Zustand um.
     ToggleMonitor(TrackId),
     /// Die Seite hat ihr Projekt geändert. Der Edit ist schon angewendet, die Shell zeichnet
@@ -236,6 +255,19 @@ pub enum SongEvent {
     /// Die Seite hat die Lautstärke einer Spur am Regler im Spurkopf geändert, derselbe Edit
     /// wie am Fader des Mixers. Schon angewendet, Schritte eines Zugs fassen sich zusammen.
     Volume(SetVolumeEdit),
+    /// Die Seite hat das Panorama einer Spur in ihrer Zeile geändert (ein Zug oder eine
+    /// Eingabe). Schon angewendet.
+    Pan(SetPanEdit),
+    /// Während eines Zugs an Vol oder Pan der Zeile: der Reglerweg für die Aufnahme von
+    /// Automation. Kein Edit.
+    Touch(rustdaw_model::AutoTarget, f32),
+    /// Die Wahl des Ausgangs in der Zeile. Die Shell macht denselben Edit wie im Mixer.
+    Output {
+        /// Die Spur.
+        track: TrackId,
+        /// Das Ziel, `None` ist der Master.
+        output: Option<TrackId>,
+    },
     /// Linksklick auf einen belegten Platz der Master Zeile: die Shell zeigt das Effektfenster.
     OpenMasterEffect {
         /// Platz im Master, 0 bis 9.
@@ -394,6 +426,8 @@ pub struct SongPage {
     frozen_ids: HashSet<TrackId>,
     /// Die Spuren mit "I", von der Shell gesetzt (siehe [`crate::monitor::MonitorState`]).
     monitored: HashSet<TrackId>,
+    /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
+    inputs: crate::widgets::input_meter::InputShow,
     /// Spuren, die gerade gerendert werden.
     freezing: HashSet<TrackId>,
     /// Der laufende Render von "Clips verbinden" und "In neue Spur rendern" (ADR 0085).
@@ -424,6 +458,10 @@ pub struct SongPage {
     pad_panel: pads::PadPanel,
     /// Laufendes Ziehen eines Spurkopfs.
     drag: Option<TrackDrag>,
+    /// Die großen Spurzeilen: Pegel, Eingabe und Auswahlen (Sitzungszustand).
+    rows: rows::RowsState,
+    /// Die Eingabe eines Werts soll beim nächsten Zeichnen den Fokus nehmen.
+    value_focus_pending: bool,
     /// Die Master Zeile oben in der Spurliste (Sitzungszustand).
     master: crate::song::master_row_view::MasterState,
     /// Obere Kante des Zeilenbereichs im Fenster, vom letzten Zeichnen gemessen.
@@ -440,6 +478,8 @@ pub struct SongPage {
     cols: ColumnWidths,
     /// Laufendes Ziehen einer Spaltengrenze.
     col_drag: Option<BorderDrag>,
+    /// Automatik der Spalten bei wenig Platz.
+    auto: columns::AutoColumns,
     /// Größe der Seite vom letzten Zeichnen, daran hängt, wie breit die Spurliste sein darf.
     page_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Halten die Abos auf Werkzeugleiste und Zeitleiste am Leben.
@@ -505,6 +545,7 @@ impl SongPage {
             view.set_extra_rows(TRAILING_ROWS, cx);
             // Die Master Zeile der Spurliste ist immer da, die Zeitleiste hält Platz frei.
             view.set_master_lane(true, cx);
+            view.set_master_lane_h(TRACK_BIG_ROW_H, cx);
             view.set_rows(
                 row_layout(&project, &Collapsed::default(), &LanesShown::default()),
                 cx,
@@ -528,7 +569,7 @@ impl SongPage {
                 page.import_files(drop.paths.clone(), drop.target, cx)
             }),
         ];
-        Self {
+        let mut page = Self {
             theme,
             epoch: 0,
             jobs: 0,
@@ -541,6 +582,7 @@ impl SongPage {
             frozen: FrozenTracks::new(),
             frozen_ids: HashSet::new(),
             monitored: HashSet::new(),
+            inputs: Default::default(),
             freezing: HashSet::new(),
             bounce: None,
             tempo_bpm: 120.0,
@@ -568,6 +610,8 @@ impl SongPage {
             pad_panel: pads::PadPanel::default(),
             menu: OpenMenu::None,
             drag: None,
+            rows: Default::default(),
+            value_focus_pending: false,
             master: Default::default(),
             rows_top: Rc::new(Cell::new(0.0)),
             collapsed: Collapsed::default(),
@@ -576,6 +620,7 @@ impl SongPage {
             plugin_params: Arc::default(),
             cols: ColumnWidths::default(),
             col_drag: None,
+            auto: columns::AutoColumns::default(),
             page_bounds: Rc::new(Cell::new(Bounds::default())),
             _subscriptions: subscriptions,
             sends: SendsView::default(),
@@ -596,7 +641,9 @@ impl SongPage {
             chord_on: false,
             chord_choice: None,
             transient_sensitivity: sensitivity_of(DEFAULT_STEP),
-        }
+        };
+        page.refresh_lane_rows(cx);
+        page
     }
 
     /// Die Zeitleiste, damit Tests ihre Lage und Ansicht lesen.
@@ -885,32 +932,6 @@ impl SongPage {
             .update(cx, |timeline, cx| timeline.clear_live(cx));
     }
 
-    /// Legt eine fertige Aufnahme (ADR 0027) als Clip auf jede scharfe Audio Spur, ab `start`.
-    /// Wie bei einer Ablage ist das ein Undo Schritt, aber ohne Tempo Frage.
-    pub fn import_recording(
-        &mut self,
-        path: PathBuf,
-        start: Tick,
-        (lead_micros, wait_micros): (u64, u64),
-        punch: Option<(Tick, Tick)>,
-        looped: Option<(Tick, Tick)>,
-        cx: &mut Context<Self>,
-    ) {
-        let probe = self.probe.clone();
-        self.background_job(
-            async move { probe_files(probe.as_ref(), &[path]) },
-            move |page, probed, cx| {
-                let timing = TakeTiming {
-                    start,
-                    lead_micros,
-                    wait_micros,
-                };
-                page.finish_recording(probed, timing, punch, looped, cx)
-            },
-            cx,
-        );
-    }
-
     /// Legt eine fertige Datei als Clip auf eine neue Audio Spur `name` (ein Undo Schritt, ADR
     /// 0030), je nach `anchor` beginnend oder endend an einem Tick.
     pub fn import_on_new_track(
@@ -955,57 +976,6 @@ impl SongPage {
             }
             None => "Datei nicht lesbar, kein Clip angelegt".to_owned(),
         };
-        cx.emit(SongEvent::RecordingPlaced);
-        cx.emit(SongEvent::Status(text));
-        self.project_edited(cx);
-    }
-
-    /// Zweiter Teil von [`SongPage::import_recording`] im UI Thread.
-    fn finish_recording(
-        &mut self,
-        probed: Vec<crate::song::import::Probed>,
-        timing: TakeTiming,
-        punch: Option<(Tick, Tick)>,
-        looped: Option<(Tick, Tick)>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(file) = probed.into_iter().next() else {
-            self.clear_live_take(cx);
-            return;
-        };
-        // Loop Aufnahme (ADR 0038): die Durchgänge werden Takes.
-        if let Some(range) = looped {
-            let looped_timing = crate::song::loop_takes::LoopTiming {
-                range,
-                start: timing.start,
-                lead_seconds: timing.lead_micros as f64 / 1e6,
-                wait_seconds: timing.wait_micros as f64 / 1e6,
-            };
-            if self.finish_loop_recording(&file, looped_timing, punch, cx) {
-                cx.emit(SongEvent::RecordingPlaced);
-                return;
-            }
-        }
-        // Latenzausgleich: der Clip beginnt um Ein plus Ausgabe Latenz früher.
-        let at = place(&self.project, timing);
-        let plan = plan_recording(
-            &mut self.project,
-            &mut self.assets.borrow_mut(),
-            file,
-            at,
-            punch,
-        );
-        let text = match plan.edit {
-            Some(edit) => {
-                let tracks = edit.entries.len();
-                edit.apply_project(&mut self.project);
-                cx.emit(SongEvent::ImportAudio(Box::new(edit)));
-                recording_status(Some(tracks), punch.is_some())
-            }
-            None => recording_status(None, punch.is_some()),
-        };
-        // Der echte Clip steht jetzt am selben Platz (oder es gibt keinen): die Anzeige geht.
-        self.clear_live_take(cx);
         cx.emit(SongEvent::RecordingPlaced);
         cx.emit(SongEvent::Status(text));
         self.project_edited(cx);
@@ -1104,11 +1074,9 @@ impl SongPage {
         self.refresh_transient_map(cx);
         self.start_chord_jobs(cx);
         self.refresh_chord_lane(cx);
-        let snapshot = Arc::new(ordered_project(&self.project, &self.lanes_shown));
-        self.timeline
-            .update(cx, |timeline, cx| timeline.set_project(snapshot, cx));
         self.collapsed.retain_existing(&self.project);
         self.lanes_shown.retain_existing(&self.project);
+        self.push_timeline(cx);
         self.sidebar.retain_existing(&self.project);
         self.sync_rows(cx);
         self.refresh_frozen(cx);
@@ -1253,6 +1221,7 @@ impl SongPage {
     pub fn apply_engine_events(&mut self, events: &[Event], cx: &mut Context<Self>) {
         self.timeline
             .update(cx, |timeline, cx| timeline.apply_engine_events(events, cx));
+        self.feed_meters(events, cx);
     }
 
     /// Siehe [`TimelineView::set_position_held`].
@@ -1291,6 +1260,16 @@ impl SongPage {
             self.send_window = window;
             cx.notify();
         }
+    }
+
+    /// Übernimmt Eingänge und Eingangspegel von der Shell.
+    pub(crate) fn set_inputs(
+        &mut self,
+        inputs: crate::widgets::input_meter::InputShow,
+        cx: &mut Context<Self>,
+    ) {
+        self.inputs = inputs;
+        cx.notify();
     }
 
     /// Übernimmt die Spuren mit "I" von der Shell. Zeichnet nur bei Änderung neu.
@@ -1601,6 +1580,9 @@ impl SongPage {
     pub fn set_compact(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.compact != on {
             self.compact = on;
+            self.collapsed.set_low(on);
+            self.rows.reset();
+            self.refresh_lane_rows(cx);
             cx.notify();
         }
     }
@@ -1619,6 +1601,7 @@ impl SongPage {
         if self.view != view {
             self.view = view;
             self.sidebar.set_mode(view.mode);
+            self.auto.dragged = None;
             cx.notify();
         }
     }
@@ -1628,28 +1611,6 @@ impl SongPage {
         if self.view != view {
             self.set_track_view(view, cx);
             cx.emit(SongEvent::TrackView(view));
-        }
-    }
-
-    /// Schaltet die Spalte INSERTS ein oder aus. In der Seitenleiste wirkt der Schalter nicht.
-    pub fn toggle_inserts_column(&mut self, cx: &mut Context<Self>) {
-        if self.view.toggles_active() {
-            let view = TrackView {
-                inserts: !self.view.inserts,
-                ..self.view
-            };
-            self.change_track_view(view, cx);
-        }
-    }
-
-    /// Schaltet die Spalte SENDS ein oder aus. In der Seitenleiste wirkt der Schalter nicht.
-    pub fn toggle_sends_column(&mut self, cx: &mut Context<Self>) {
-        if self.view.toggles_active() {
-            let view = TrackView {
-                sends: !self.view.sends,
-                ..self.view
-            };
-            self.change_track_view(view, cx);
         }
     }
 
@@ -1914,10 +1875,11 @@ impl SongPage {
 
     /// Führt den gewählten Menüeintrag auf der Spur des Menüs aus.
     pub(crate) fn pick_menu_item(&mut self, item: TrackMenuItem, cx: &mut Context<Self>) {
-        let Some((track, _)) = self.menu.take_track() else {
+        let Some((track, at)) = self.menu.take_track() else {
             return;
         };
         match item {
+            TrackMenuItem::Input => self.choose_input(track, at, cx),
             TrackMenuItem::Rename => self.begin_rename(track, cx),
             TrackMenuItem::Duplicate => self.duplicate_track(track, cx),
             TrackMenuItem::Delete => self.delete_track(track, cx),
@@ -1945,7 +1907,12 @@ impl SongPage {
     fn drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if let Some(col_drag) = self.col_drag {
             if event.pressed_button == Some(MouseButton::Left) {
-                self.cols = col_drag.widths_at(f32::from(event.position.x), self.avail_w());
+                let x = f32::from(event.position.x);
+                // Ein bloßer Klick auf die Grenze lässt die Automatik in Ruhe.
+                if self.auto.dragged.is_some() || col_drag.moved(x) {
+                    self.cols = col_drag.widths_at(x, self.avail_w());
+                    self.auto.dragged = Some(col_drag.shown());
+                }
             } else {
                 // Die Taste wurde außerhalb losgelassen.
                 self.col_drag = None;
@@ -1999,19 +1966,6 @@ impl SongPage {
         )
     }
 
-    /// Die gemerkten Spaltenbreiten, auf die Seite geklemmt. Ausgeblendete Spalten behalten
-    /// ihre Breite.
-    fn stored_widths(&self) -> ColumnWidths {
-        self.cols
-            .clamped_shown(self.shown_view().shown(), self.avail_w())
-    }
-
-    /// Die Spaltenbreiten, wie sie jetzt gezeichnet werden: die gezogenen, auf die Seite
-    /// geklemmt, ausgeblendete Spalten 0 breit.
-    pub fn column_widths(&self) -> ColumnWidths {
-        self.stored_widths().visible(self.shown_view().shown())
-    }
-
     /// Gibt der Zeitleiste die Zeilenhöhen, die zu den eingeklappten Spuren passen, und
     /// übernimmt deren neu geklemmte Scroll Position.
     fn sync_rows(&mut self, cx: &mut Context<Self>) {
@@ -2033,33 +1987,46 @@ impl SongPage {
             return;
         }
         self.collapsed.toggle(track);
-        self.sync_rows(cx);
+        self.refresh_lane_rows(cx);
         cx.notify();
     }
 
     /// Klappt alle Spuren ein (`true`) oder aus (`false`).
     pub fn set_all_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
         self.collapsed.set_all(&self.project, collapsed);
-        self.sync_rows(cx);
+        self.master.collapsed = collapsed;
+        self.refresh_lane_rows(cx);
         cx.notify();
     }
 
     /// Mausdruck auf einer Spaltengrenze: ein Doppelklick setzt die Breite zurück, sonst
     /// beginnt das Ziehen.
     fn border_down(&mut self, border: Border, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        let current = self.stored_widths();
-        let shown = self.shown_view().shown();
+        let shown = self.drawn_columns();
+        self.auto.dragged = None;
         if event.click_count >= 2 {
             self.col_drag = None;
-            self.cols = current
-                .reset_shown(shown, border)
-                .clamped_shown(shown, self.avail_w());
+            self.cols = self.cols.reset_shown(shown, border);
         } else {
-            self.cols = current;
+            // Gezogen wird ab den gezeichneten Breiten, ausgeblendete Spalten behalten ihre.
+            let drawn = self.column_widths();
+            let mut start = self.cols;
+            start.track = drawn.track;
+            start.io = if drawn.io > 0.0 {
+                self.wanted_io()
+            } else {
+                0.0
+            };
+            if shown.inserts {
+                start.inserts = drawn.inserts.max(MIN_INSERTS_W);
+            }
+            if shown.sends {
+                start.sends = drawn.sends.max(MIN_SENDS_W);
+            }
             self.col_drag = Some(BorderDrag::with_shown(
                 border,
                 f32::from(event.position.x),
-                current,
+                start,
                 shown,
             ));
         }
@@ -2181,6 +2148,8 @@ impl SongPage {
         self.close_master_menu(cx);
         self.close_master_auto_menu(cx);
         self.close_lane_menu(cx);
+        self.commit_value(cx);
+        self.close_row_menu(cx);
         self.drag = None;
         self.col_drag = None;
         self.timeline
@@ -2424,7 +2393,15 @@ impl Render for SongPage {
         // Auf der Beat Seite gibt es keine Send Felder, ein offenes Send Fenster geht dort zu.
         self.sync_send_overlay(self.menu.is_open() || self.compact, window, cx);
         let send_ui = self.sends.ui();
-        if self.focus_pending {
+        if self.value_focus_pending {
+            self.value_focus_pending = false;
+            if let Some(focus) = &self.rows.focus {
+                if self.restore_focus.is_none() {
+                    self.restore_focus = window.focused(cx);
+                }
+                window.focus(focus, cx);
+            }
+        } else if self.focus_pending {
             self.focus_pending = false;
             if let Some(focus) = &self.rename_focus {
                 if self.restore_focus.is_none() {
@@ -2459,16 +2436,35 @@ impl Render for SongPage {
             self.pad_playing(),
             cx,
         );
+        self.rows.views.ensure(&self.project, self.theme, cx);
+        let big = self.rows.ui();
         // Die Master Zeile steht fest unter der Kopfzeile, die Zeitleiste hat dafür eine leere
         // Spur gleicher Höhe (siehe `song::master_row`).
-        let master_row = master_row_view::row(
-            &self.project,
-            &self.master,
-            &t,
-            self.insert_window,
-            cols,
-            cx,
-        );
+        let master_row = if self.master_is_low() {
+            let chevron =
+                (!self.compact).then(|| master_row_view::chevron(true, &t, cx).into_any_element());
+            master_row_view::row(
+                &self.project,
+                &self.master,
+                &t,
+                self.insert_window,
+                cols,
+                chevron,
+                cx,
+            )
+        } else {
+            let chevron = master_row_view::chevron(false, &t, cx).into_any_element();
+            crate::song::big_row::master_row(
+                &self.project,
+                &self.master,
+                &t,
+                self.insert_window,
+                cols,
+                &big,
+                chevron,
+                cx,
+            )
+        };
         let master_menu = master_row_view::menu(&self.project, &self.master, &t, cx);
         let master_auto_menu =
             master_row_view::automation_menu(&self.master, self.lanes_shown.master(), &t, cx);
@@ -2494,8 +2490,13 @@ impl Render for SongPage {
             volume_bounds: Some(&self.volume_bounds),
             frozen: Some(&self.frozen_ids),
             monitored: Some(&self.monitored),
+            inputs: Some(&self.inputs),
             lanes: Some(&self.lanes_shown),
             params: Some(&self.plugin_params),
+            big: Some(&big),
+            // Sichtbarer Bereich der Liste, großzügig nach der Höhe des Fensters.
+            visible: Some((self.scroll.y(), window.viewport_size().height.as_f32())),
+            keep: self.rows.busy(),
         };
         let rows = track_list::rows_with_ui(
             &self.project,
@@ -2522,8 +2523,12 @@ impl Render for SongPage {
                     .project
                     .track(track)
                     .is_some_and(|t| t.kind != TrackKind::Bus && !t.clips.is_empty());
+                let audio = self
+                    .project
+                    .track(track)
+                    .is_some_and(crate::monitor::has_monitor_button);
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, bounce, &t, cx,
+                    at, frozen, blocked, lanes, takes, bounce, audio, &t, cx,
                 ))
             }
             _ => None,
@@ -2545,7 +2550,7 @@ impl Render for SongPage {
         let dragging = self.col_drag.map(|d| d.border);
         let mut handles = Vec::new();
         let mut separators = Vec::new();
-        for &border in borders(self.shown_view().shown()) {
+        for &border in borders(self.drawn_columns()) {
             let id = match border {
                 Border::TrackInserts => "track-col-handle-1",
                 Border::InsertsSends => "track-col-handle-2",
@@ -2610,7 +2615,7 @@ impl Render for SongPage {
             .child(if self.compact {
                 track_sidebar::empty_controls(&t)
             } else {
-                track_sidebar::view_controls(&t, self.view, cols.total(), cx)
+                track_sidebar::view_controls(&t, self.toggle_view(), cols.total(), cx)
             })
             .child(header)
             .child(master_row)
@@ -2656,6 +2661,7 @@ impl Render for SongPage {
             OpenMenu::Insert(m) => track_list::insert_menu(&self.project, &m, &t, cx),
             _ => None,
         };
+        let row_menu = self.row_menu_view(cx);
         let sidebar = self
             .sidebar_track()
             .and_then(|id| track_sidebar::sidebar(self, id, &send_ui, cx));
@@ -2703,6 +2709,7 @@ impl Render for SongPage {
             )
             // Werkzeugleiste über die ganze Breite.
             .children(menu)
+            .children(row_menu)
             .children(master_menu)
             .child(self.toolstrip.clone())
             .child(
@@ -2712,11 +2719,23 @@ impl Render for SongPage {
                     .flex_1()
                     .min_h_0()
                     .child({
-                        let page_bounds = self.page_bounds.clone();
+                        let page = cx.entity();
                         // Misst die Breite der Seite, an ihr hängt die größte Spurliste.
-                        canvas(move |bounds, _, _| page_bounds.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full()
+                        canvas(
+                            move |bounds, window, cx| {
+                                let window_w = window.viewport_size().width.as_f32();
+                                let changed =
+                                    page.update(cx, |page, _| page.measured(bounds, window_w));
+                                if changed {
+                                    // Erst nach dem Zeichnen, sonst ginge die Meldung verloren.
+                                    let id = page.entity_id();
+                                    cx.defer(move |cx| cx.notify(id));
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full()
                     })
                     .children(sidebar)
                     .child(left)

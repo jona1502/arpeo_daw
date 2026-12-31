@@ -36,6 +36,7 @@ pub mod export;
 pub mod file_search;
 pub mod freeze;
 pub mod input_channels;
+pub mod input_tap;
 #[cfg(feature = "gui")]
 pub mod insert_model;
 pub mod insert_params;
@@ -58,6 +59,7 @@ pub mod midi_files;
 pub mod midi_input;
 pub mod midi_surface;
 pub mod migrate;
+pub mod multi_take;
 pub mod offline;
 #[cfg(all(test, feature = "gui"))]
 mod old_tune_tests;

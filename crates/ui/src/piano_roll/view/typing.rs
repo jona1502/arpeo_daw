@@ -2,6 +2,8 @@
 //! Aufnahme in den offenen Clip geschrieben. Die Logik steht in [`super::super::typing`], hier
 //! ist nur die Verdrahtung mit der Ansicht.
 
+use std::time::Instant;
+
 use gpui::Context;
 use rustdaw_model::Tick;
 
@@ -169,6 +171,7 @@ impl PianoRollView {
         cx.emit(PianoRollEvent::LiveNote {
             pitch: on.pitch,
             velocity: on.velocity,
+            at: Instant::now(),
         });
         self.sync_recording();
         if let (Some(open), Some(session)) = (self.open.as_mut(), self.record.as_mut()) {
@@ -196,6 +199,7 @@ impl PianoRollView {
         cx.emit(PianoRollEvent::LiveNote {
             pitch: off.pitch,
             velocity: 0,
+            at: Instant::now(),
         });
         cx.notify();
         true
@@ -209,6 +213,7 @@ impl PianoRollView {
             cx.emit(PianoRollEvent::LiveNote {
                 pitch: off.pitch,
                 velocity: 0,
+                at: Instant::now(),
             });
         }
         if !offs.is_empty() {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, Hsla, InteractiveElement, IntoElement, MouseDownEvent, ParentElement,
-    StatefulInteractiveElement, Styled, anchored, div, point, px,
+    StatefulInteractiveElement, Styled, anchored, div, px,
 };
 
 use super::menu::{Menu, MenuItem, shortcut_text};
@@ -102,6 +102,7 @@ pub fn view(
     }
     let panel = div()
         .id("menu-dropdown")
+        .debug_selector(|| "menu-dropdown".into())
         .min_w(px(MIN_W))
         .py(px(4.0))
         .rounded(px(FIELD_RADIUS))
@@ -120,11 +121,10 @@ pub fn view(
             }
         }))
         .children(rows);
-    // Ohne `position` hängt `anchored` am Menünamen. Es sitzt unter der Titelleiste und bleibt
-    // mit Rand im Fenster, auch beim letzten Menü am rechten Rand.
+    // Ohne `position` hängt `anchored` an seinem Platz im Baum, den die Titelleiste an die
+    // Unterkante des Menünamens legt. Es bleibt mit Rand im Fenster, auch am rechten Rand.
     anchored()
         .anchor(gpui::Anchor::TopLeft)
-        .offset(point(px(0.0), px(TITLEBAR_H - 1.0)))
         .snap_to_window_with_margin(px(8.0))
         .child(panel)
 }

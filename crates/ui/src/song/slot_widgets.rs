@@ -213,15 +213,28 @@ pub fn insert_chip<H: SlotHost>(
     t: &Theme,
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
+    let mut c = chip_in(name, fit, t);
+    if bypassed {
+        c = c.text_color(Hsla::from(t.text_dim));
+    }
+    wire_insert_chip(c, track, slot, name, t, cx)
+}
+
+/// Hängt Klicks, Ziehen und Ablegen eines belegten Insert Platzes an `face`.
+pub fn wire_insert_chip<H: SlotHost>(
+    face: Div,
+    track: TrackId,
+    slot: usize,
+    name: &str,
+    t: &Theme,
+    cx: &mut Context<H>,
+) -> Stateful<Div> {
     let tc = *t;
-    let mut c = chip_in(name, fit, t)
+    let c = face
         .id(format!("insert-chip-{}-{slot}", track.0))
         .debug_selector(move || format!("insert-chip-{}-{slot}", track.0))
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)));
-    if bypassed {
-        c = c.text_color(Hsla::from(t.text_dim));
-    }
     let drag = FxDrag {
         source: FxSource::Slot {
             owner: FxOwner::Track(track),
@@ -249,9 +262,21 @@ pub fn insert_plus<H: SlotHost>(
     t: &Theme,
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
+    wire_insert_plus(plus(t), track, slot, t, cx)
+}
+
+/// Hängt Klick und Ablegen eines freien Insert Platzes an `face`.
+pub fn wire_insert_plus<H: SlotHost>(
+    face: Div,
+    track: TrackId,
+    slot: usize,
+    t: &Theme,
+    cx: &mut Context<H>,
+) -> Stateful<Div> {
     let tc = *t;
-    let zone = plus(t)
+    let zone = face
         .id(format!("insert-plus-{}-{slot}", track.0))
+        .debug_selector(move || format!("insert-plus-{}-{slot}", track.0))
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(tc.control)));
     slot_drop_zone(zone, track, slot, &tc, cx).on_click(cx.listener(
@@ -274,9 +299,7 @@ pub fn send_chip<H: SlotHost>(
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
     let slot = send.slot;
-    div()
-        .id(format!("send-chip-{}-{slot}", track.0))
-        .relative()
+    let face = div()
         .flex()
         .flex_shrink_1()
         .min_w(px(SEND_CHIP_MIN_W))
@@ -290,7 +313,6 @@ pub fn send_chip<H: SlotHost>(
         .border_color(Hsla::from(if selected { t.accent } else { t.border }))
         .bg(Hsla::from(t.control))
         .whitespace_nowrap()
-        .cursor_pointer()
         .child(
             div()
                 .min_w_0()
@@ -304,7 +326,22 @@ pub fn send_chip<H: SlotHost>(
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_muted))
                 .child(send.level.clone()),
-        )
+        );
+    wire_send_chip(face, track, slot, bounds, cx)
+}
+
+/// Hängt Lagemessung und Klicks eines belegten Send Platzes an `face`.
+pub fn wire_send_chip<H: SlotHost>(
+    face: Div,
+    track: TrackId,
+    slot: usize,
+    bounds: &ChipBounds,
+    cx: &mut Context<H>,
+) -> Stateful<Div> {
+    face.id(format!("send-chip-{}-{slot}", track.0))
+        .debug_selector(move || format!("send-chip-{}-{slot}", track.0))
+        .relative()
+        .cursor_pointer()
         .child(bounds.measure(track, slot))
         .on_click(cx.listener(move |host, _, window, cx| {
             host.open_send_window(track, slot, window, cx);
@@ -325,9 +362,21 @@ pub fn send_plus<H: SlotHost>(
     t: &Theme,
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
+    wire_send_plus(plus(t), track, slot, bounds, t, cx)
+}
+
+/// Hängt Lagemessung und Klick eines freien Send Platzes an `face`.
+pub fn wire_send_plus<H: SlotHost>(
+    face: Div,
+    track: TrackId,
+    slot: usize,
+    bounds: &ChipBounds,
+    t: &Theme,
+    cx: &mut Context<H>,
+) -> Stateful<Div> {
     let t = *t;
-    plus(&t)
-        .id(format!("send-plus-{}-{slot}", track.0))
+    face.id(format!("send-plus-{}-{slot}", track.0))
+        .debug_selector(move || format!("send-plus-{}-{slot}", track.0))
         .relative()
         .cursor_pointer()
         .hover(|s| s.bg(Hsla::from(t.control)))

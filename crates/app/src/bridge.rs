@@ -1159,8 +1159,8 @@ impl BridgeCore {
     }
 
     /// Setzt die Spur (Index der Plan Spur), die der MIDI Eingang spielt.
-    pub fn set_live_target(&self, track: Option<usize>) {
-        self.midi.set_target(track);
+    pub fn set_live_targets(&self, tracks: &[usize]) {
+        self.midi.set_targets(tracks);
     }
 
     /// Sieht nach dem MIDI Port (siehe [`MidiHub::poll`]).
@@ -1202,7 +1202,7 @@ impl BridgeCore {
     }
 
     /// Noten, die der MIDI Eingang gespielt hat (Tonhöhe, Anschlag, 0 beim Loslassen).
-    pub fn take_midi_played(&mut self) -> Vec<(u8, u8)> {
+    pub fn take_midi_played(&mut self) -> Vec<crate::midi_input::Played> {
         self.midi.take_played()
     }
 
@@ -1225,6 +1225,22 @@ impl BridgeCore {
         }
         if let Some(ctl) = &self.monitor {
             ctl.set_track(track, on);
+        }
+    }
+
+    /// Welche Kanäle des Geräts die Plan Spuren hören: die aus `routes` ihre, jede andere
+    /// mitgehörte `global`. Jede Spur wird nur einmal gesetzt, sonst hörte die Engine dazwischen
+    /// kurz den falschen Eingang.
+    pub fn set_monitor_sources(&self, global: (u16, u16), routes: &[(usize, (u16, u16))]) {
+        let Some(ctl) = &self.monitor else {
+            return;
+        };
+        let routed = |t: &usize| routes.iter().any(|(index, _)| index == t);
+        for &track in self.monitored.iter().filter(|t| !routed(t)) {
+            ctl.set_source(track, global.0, global.1);
+        }
+        for &(track, (left, right)) in routes {
+            ctl.set_source(track, left, right);
         }
     }
 
@@ -2178,21 +2194,64 @@ impl EngineBridge {
 impl EngineBridge {
     /// Öffnet oder schließt den Eingabestream nur zum Mithören (ADR 0027).
     fn sync_monitor_stream(&mut self) {
+        use crate::input_tap::{global_input, route_input, sides};
         let Some(host) = self.host.as_deref() else {
             return;
         };
         let core = self.core.borrow();
+        let input = core.record_input().map(str::to_owned);
+        let channels = core.record_channels();
+        // Scharfe und mitgehörte Spuren halten den Eingang offen, ihre Pegel laufen mit.
+        let routed = !self.record.routes().is_empty();
+        if routed {
+            self.record.ensure_ports(host, input.clone());
+        }
+        let known = self.record.ports_of(input.as_deref());
+        let global = sides(global_input(channels, known.as_ref()));
+        let routes: Vec<_> = self
+            .record
+            .routes()
+            .iter()
+            .map(|r| {
+                let used = route_input(r.input, channels, known.as_ref());
+                (r.index, sides(used))
+            })
+            .collect();
+        core.set_monitor_sources(global, &routes);
+        let need = self.record.route_need(input.as_deref());
         self.record.sync_monitor(
             host,
             crate::record_port::MonitorKey {
-                input: core.record_input().map(str::to_owned),
-                channels: core.record_channels(),
+                input,
+                channels,
+                need,
                 rate: core.sample_rate(),
                 generation: core.engine_generation(),
             },
-            core.any_monitored(),
+            routed || core.any_monitored(),
         );
     }
+}
+
+/// Wohin eine Aufnahme vom Eingang gehört: je Spur ihre Datei oder eine auf alle scharfen.
+#[cfg(all(feature = "audio", feature = "gui"))]
+fn landing_of(files: Vec<crate::multi_take::TrackTake>) -> rustdaw_ui::link::Landing {
+    use crate::multi_take::Heard as Found;
+    use rustdaw_ui::link::{Heard, Landing, TrackFile};
+    if files.is_empty() {
+        return Landing::Armed;
+    }
+    let files = files.into_iter().map(|f| TrackFile {
+        track: f.track,
+        path: f.path,
+        name: f.name,
+        heard: match f.heard {
+            Found::Signal => Heard::Signal,
+            Found::Silence => Heard::Silence,
+            Found::OneSide { side, input } => Heard::OneSide { side, input },
+        },
+    });
+    Landing::Tracks(files.collect())
 }
 
 /// Das Live Ereignis der Oberfläche als das der Engine (ADR 0045).
@@ -2240,7 +2299,7 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow_mut().send(cmd);
     }
 
-    fn start_recording(&mut self) {
+    fn start_recording(&mut self, tracks: Vec<rustdaw_ui::link::RecordTrack>) {
         let Some(host) = self.host.as_deref() else {
             return;
         };
@@ -2252,6 +2311,15 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
             core.sample_rate(),
             (core.position_tick(), core.position_reader()),
             core.output_clock(),
+            tracks
+                .into_iter()
+                .map(|t| crate::multi_take::Wanted {
+                    track: t.track,
+                    name: t.name,
+                    input: t.input,
+                    number: t.number,
+                })
+                .collect(),
         );
         drop(core);
         self.core.borrow_mut().set_input_take(true);
@@ -2288,15 +2356,66 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.sync_monitor_stream();
     }
 
+    fn set_inputs(&mut self, routes: &[rustdaw_ui::link::InputRoute]) {
+        let routes = routes.iter().map(|r| crate::input_tap::Route {
+            index: r.index,
+            track: r.track,
+            input: r.input,
+        });
+        self.record.set_routes(routes.collect());
+        self.sync_monitor_stream();
+    }
+
+    fn take_input_peaks(&mut self) -> Vec<rustdaw_ui::link::InputPeak> {
+        use crate::input_tap::{route_input, sides};
+        if self.record.routes().is_empty() {
+            return Vec::new();
+        }
+        let core = self.core.borrow();
+        let known = self.record.ports_of(core.record_input());
+        let peaks = self.record.take_peaks();
+        let at = |c: u16| peaks.get(usize::from(c)).copied().unwrap_or(0.0);
+        self.record
+            .routes()
+            .iter()
+            .map(|r| {
+                let used = route_input(r.input, core.record_channels(), known.as_ref());
+                let (left, right) = sides(used);
+                rustdaw_ui::link::InputPeak {
+                    track: r.track,
+                    left: at(left),
+                    right: at(right),
+                }
+            })
+            .collect()
+    }
+
+    fn request_input_ports(&mut self) {
+        if let Some(host) = self.host.as_deref() {
+            let input = self.core.borrow().record_input().map(str::to_owned);
+            self.record.request_ports(host, input);
+        }
+    }
+
+    fn input_ports(&self) -> Option<rustdaw_ui::link::InputPorts> {
+        let core = self.core.borrow();
+        let known = self.record.ports_of(core.record_input())?;
+        Some(rustdaw_ui::link::InputPorts {
+            count: known.count,
+            names: Vec::new(),
+            global: crate::input_tap::global_input(core.record_channels(), Some(&known)),
+        })
+    }
+
     fn live_note(&mut self, msg: rustdaw_ui::link::LiveMsg) {
         self.core.borrow().live_note(live_of(msg));
     }
 
-    fn set_live_target(&mut self, track: Option<usize>) {
-        self.core.borrow().set_live_target(track);
+    fn set_live_targets(&mut self, tracks: &[usize]) {
+        self.core.borrow().set_live_targets(tracks);
     }
 
-    fn take_played_notes(&mut self) -> Vec<(u8, u8)> {
+    fn take_played_notes(&mut self) -> Vec<crate::midi_input::Played> {
         self.core.borrow_mut().take_midi_played()
     }
 
@@ -2332,17 +2451,26 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         self.core.borrow_mut().save_audio_log();
     }
 
-    fn poll_live_take(&mut self) -> Option<rustdaw_ui::link::LiveTake> {
-        let b = self.record.poll_live()?;
-        Some(rustdaw_ui::link::LiveTake {
+    fn poll_live_takes(&mut self) -> Vec<rustdaw_ui::link::LiveTake> {
+        let take = |b: &crate::record_port::LiveBatch, track| rustdaw_ui::link::LiveTake {
+            track,
             start: rustdaw_model::Tick(b.start_tick),
             lead_micros: b.lead_micros,
             wait_micros: b.wait_micros,
             sample_rate: b.sample_rate,
             frames_per_peak: b.frames_per_peak,
-            peaks: b.peaks,
+            peaks: b.peaks.clone(),
             lost: b.lost,
-        })
+        };
+        let batches = self.record.poll_live();
+        batches
+            .iter()
+            .flat_map(|b| {
+                let shared = b.tracks.is_empty().then(|| take(b, None));
+                let own = b.tracks.iter().map(move |&t| take(b, Some(t)));
+                shared.into_iter().chain(own)
+            })
+            .collect()
     }
 
     fn set_analyzer(
@@ -2458,7 +2586,7 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
                 lead_micros: t.lead_micros,
                 wait_micros: t.wait_micros,
                 note: t.note,
-                landing: Landing::Armed,
+                landing: landing_of(t.files),
             })
             .chain(logged)
             .chain(resampled)

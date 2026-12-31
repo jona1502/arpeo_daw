@@ -109,6 +109,7 @@ mod typing_tests;
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -160,6 +161,8 @@ pub enum PianoRollEvent {
         pitch: u8,
         /// Anschlagstärke, 0 beim Loslassen.
         velocity: u8,
+        /// Wann die Taste ankam.
+        at: Instant,
     },
     /// Das Tastaturklavier hat aufgehört (aus, Fokus weg, anderer Clip): alle Stimmen der Spur
     /// sollen ausklingen, auch wenn ein Loslassen unterwegs verloren ging (ADR 0045).

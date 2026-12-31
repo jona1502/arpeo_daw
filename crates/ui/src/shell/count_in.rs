@@ -48,8 +48,9 @@ impl Shell {
             self.count_in.keys = None;
         } else if self.count_in.keys.is_none() {
             let shell = cx.weak_entity();
-            self.count_in.keys = Some(cx.intercept_keystrokes(move |event, _, cx| {
-                if event.keystroke.key != "escape" {
+            self.count_in.keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
+                // Bei offener Rückfrage gehört Escape ihr.
+                if event.keystroke.key != "escape" || window.has_active_prompt() {
                     return;
                 }
                 cx.stop_propagation();

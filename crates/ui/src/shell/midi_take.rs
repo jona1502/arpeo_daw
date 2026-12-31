@@ -3,7 +3,7 @@
 //! für Rückgängig anlegen.
 
 use super::*;
-use crate::song::midi_take::{MidiTake, MidiTakeEdit, Moment, TrackChange, status_text};
+use crate::song::midi_take::{MidiTake, MidiTakeEdit, TrackChange, status_text};
 use rustdaw_model::{Rgb, TrackId};
 
 /// Name des wachsenden Clips.
@@ -37,13 +37,17 @@ impl Shell {
     }
 
     /// Eine live gespielte Note für die laufende Aufnahme.
-    pub(super) fn midi_take_note(&mut self, pitch: u8, velocity: u8, cx: &mut Context<Self>) {
-        if self.midi_take.is_none() {
-            return;
-        }
-        let now = self.take_moment(cx);
+    pub(super) fn midi_take_note(
+        &mut self,
+        pitch: u8,
+        velocity: u8,
+        struck: Moment,
+        cx: &mut Context<Self>,
+    ) {
+        let looped = self.looped(cx);
         if let Some(take) = &mut self.midi_take {
-            take.note(pitch, velocity, now);
+            take.set_loop(looped);
+            take.note(pitch, velocity, struck);
         }
     }
 
@@ -53,11 +57,7 @@ impl Shell {
             return;
         }
         let now = self.take_moment(cx);
-        let looped = self
-            .chrome
-            .looping
-            .then(|| self.song_page.read(cx).loop_range(cx))
-            .flatten();
+        let looped = self.looped(cx);
         let Some(take) = &mut self.midi_take else {
             return;
         };
@@ -78,11 +78,14 @@ impl Shell {
             .update(cx, |page, cx| page.set_live_midi(shown, cx));
     }
 
-    /// Ein Sprung: gehaltene Noten enden dort, wo sie waren.
-    pub(super) fn midi_take_seek(&mut self) {
+    /// Ein Sprung: was bis hier gespielt wurde, gehört zur alten Stelle, gehaltene Noten enden
+    /// dort.
+    pub(super) fn midi_take_seek(&mut self, cx: &mut Context<Self>) {
+        self.sync_midi(cx);
         if let Some(take) = &mut self.midi_take {
             take.cut();
         }
+        self.trail.clear();
     }
 
     /// Beendet die MIDI Aufnahme und legt ihre Clips an. Vor dem Stopp des Transports

@@ -90,6 +90,11 @@ impl TimelineView {
     /// damit die Zeilen der Spurliste (mit der Master Zeile) bündig bleiben.
     pub fn set_master_lane(&mut self, on: bool, cx: &mut Context<Self>) {
         let h = if on { crate::design::TRACK_ROW_H } else { 0.0 };
+        self.set_master_lane_h(h, cx);
+    }
+
+    /// Wie [`TimelineView::set_master_lane`] mit der Höhe der Master Zeile, 0 schaltet sie aus.
+    pub fn set_master_lane_h(&mut self, h: f32, cx: &mut Context<Self>) {
         if self.master_lane_h != h {
             self.master_lane_h = h;
             self.scroll_y = self.clamped_scroll(self.scroll_y);
