@@ -89,7 +89,7 @@ use std::sync::Arc;
 
 use chrome::AudioInfo;
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, TaskExt, TitlebarOptions, WindowBounds, WindowDecorations,
+    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
 use gpui_platform::application;
@@ -274,6 +274,7 @@ pub fn run_with_detector(
             chains: Arc::new(fx_presets::MemoryStore::default()),
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
+            on_ready: None,
         },
     );
 }
@@ -328,6 +329,9 @@ pub struct Ports {
     pub file_search: Arc<dyn relink::FileSearch>,
     /// Projekte, die von außen geöffnet werden sollen (ADR 0099).
     pub open_requests: persist::OpenRequests,
+    /// Läuft einmal, wenn das Fenster mit seinem ersten Bild steht. Scheitert das Öffnen, endet
+    /// dann das Programm: nach einem Update kommt so die alte Version zurück.
+    pub on_ready: Option<Box<dyn FnOnce()>>,
 }
 
 impl Default for Ports {
@@ -357,6 +361,7 @@ impl Default for Ports {
             chains: Arc::new(fx_presets::MemoryStore::default()),
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
+            on_ready: None,
         }
     }
 }
@@ -392,6 +397,7 @@ pub fn run_with_ports(
         store,
         file_search,
         open_requests,
+        on_ready,
     } = ports;
     application()
         .with_assets(assets::Assets)
@@ -403,7 +409,7 @@ pub fn run_with_ports(
             timeline::actions::bind_keys(cx);
             song::track_actions::bind_keys(cx);
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-            cx.open_window(
+            let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(main_window_bounds(bounds)),
                     app_id: Some("arpeo".into()),
@@ -450,8 +456,21 @@ pub fn run_with_ports(
                     window.focus(&focus, cx);
                     shell
                 },
-            )
-            .detach_and_log_err(cx);
+            );
+            cx.spawn(async move |cx| match window.await {
+                Ok(_) => {
+                    if let Some(ready) = on_ready {
+                        ready();
+                    }
+                }
+                Err(e) => {
+                    eprintln!("arpeo: das Fenster lässt sich nicht öffnen: {e:#}");
+                    if on_ready.is_some() {
+                        cx.update(|cx| cx.quit());
+                    }
+                }
+            })
+            .detach();
             cx.activate(true);
         });
 }

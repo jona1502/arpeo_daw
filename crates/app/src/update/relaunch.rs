@@ -20,7 +20,8 @@ use super::install::{Layout, fall_back};
 
 /// `--watch-restart`: nur Aufpasser sein.
 pub const WATCH: &str = "--watch-restart";
-/// `--restarted=<Datei>`: nach einem Update gestartet, die Datei anlegen, sobald das Fenster steht.
+/// `--restarted=<Datei>`: nach einem Update gestartet, die Datei anlegen, sobald das Fenster
+/// steht. Ohne Datei nur neu gestartet.
 pub const RESTARTED: &str = "--restarted";
 /// `--update-failed=<Version>`: diese Version ließ sich nicht starten.
 pub const FAILED: &str = "--update-failed";
@@ -74,8 +75,9 @@ pub fn exec_watcher(exe: &Path, project: Option<&Path>) -> io::Error {
 /// Ersetzt diesen Prozess durch ein normales Arpeo aus `exe`, mit `failed` samt der Meldung.
 /// Kehrt nur bei einem Fehler zurück.
 pub fn exec_arpeo(exe: &Path, project: Option<&Path>, failed: Option<&Version>) -> io::Error {
-    let note = failed.map(|v| switch(FAILED, v.to_string()));
-    Command::new(exe).args(args(note, project)).exec()
+    // Beide Schalter verhindern, dass der Aufruf an eine andere Instanz geht (ADR 0099).
+    let note = failed.map_or_else(|| RESTARTED.into(), |v| switch(FAILED, v.to_string()));
+    Command::new(exe).args(args(Some(note), project)).exec()
 }
 
 /// Wie der Start der neuen Version ausging.
