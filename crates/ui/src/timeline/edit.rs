@@ -494,6 +494,10 @@ pub enum ClipEditKind {
     Align,
     /// Aus der Zwischenablage eingefügt.
     Paste,
+    /// Rückwärts umgeschaltet (ADR 0088).
+    Reverse,
+    /// Tonhöhe geändert (ADR 0088).
+    Transpose,
     /// Von selbst gesetzte oder gelöste Überblendung, Teil eines anderen Schritts
     /// (siehe [`super::autofade`]).
     AutoFade,
@@ -651,6 +655,8 @@ impl Edit for ReplaceClipEdit {
             ClipEditKind::Stretch => "an Projekt Tempo anpassen",
             ClipEditKind::Align => "auf Takt ausrichten",
             ClipEditKind::Paste => "einfügen",
+            ClipEditKind::Reverse => "rückwärts",
+            ClipEditKind::Transpose => "Tonhöhe ändern",
             ClipEditKind::AutoFade => "Blende ändern",
             ClipEditKind::Range(op) => return op.label().to_owned(),
         };
