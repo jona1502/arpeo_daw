@@ -50,8 +50,9 @@ pub(super) struct RowsState {
 
 impl RowsState {
     /// Was die Zeilen davon zeichnen.
-    pub(super) fn ui(&self) -> BigUi<'_> {
+    pub(super) fn ui(&self, row_h: f32) -> BigUi<'_> {
         BigUi {
+            row_h,
             views: &self.views,
             typing: self
                 .typing
@@ -101,7 +102,7 @@ impl SongPage {
         if self.master_is_low() {
             TRACK_ROW_H
         } else {
-            TRACK_BIG_ROW_H
+            self.collapsed.big_row_h()
         }
     }
 

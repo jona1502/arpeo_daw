@@ -12,7 +12,7 @@ use super::lane_rows::LanesShown;
 use super::track_list::{ListRow, list_rows_with};
 use crate::design::{
     INSERTS_W, LANE_ADD_ROW_H, LANE_ROW_H, SENDS_W, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BIG_ROW_H,
-    TRACK_NAME_W, TRACK_ROW_H,
+    TRACK_NAME_W, TRACK_ROW_H, TRACK_TALL_ROW_H,
 };
 use crate::timeline::rows::RowLayout;
 
@@ -35,6 +35,8 @@ pub struct Collapsed {
     tracks: HashSet<TrackId>,
     /// Die ganze Spurliste zeigt die niedrigen Zeilen (Beat Seite) statt der großen.
     low: bool,
+    /// Eine Spalte zeigt "A-J": die großen Zeilen brauchen Platz für zehn Plätze.
+    tall: bool,
 }
 
 impl Collapsed {
@@ -53,12 +55,29 @@ impl Collapsed {
         self.low = low;
     }
 
+    /// Macht die großen Zeilen hoch genug für zehn Plätze oder wieder normal. Gibt zurück, ob
+    /// sich etwas geändert hat.
+    pub fn set_tall(&mut self, tall: bool) -> bool {
+        let changed = self.tall != tall;
+        self.tall = tall;
+        changed
+    }
+
+    /// Höhe einer großen Zeile, auch wenn gerade die niedrigen gezeigt werden.
+    pub fn big_row_h(&self) -> f32 {
+        if self.tall {
+            TRACK_TALL_ROW_H
+        } else {
+            TRACK_BIG_ROW_H
+        }
+    }
+
     /// Höhe einer offenen Spurzeile.
     pub fn open_row_h(&self) -> f32 {
         if self.low {
             TRACK_ROW_H
         } else {
-            TRACK_BIG_ROW_H
+            self.big_row_h()
         }
     }
 

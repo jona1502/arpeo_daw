@@ -174,8 +174,7 @@ impl SongPage {
         self.lanes_shown = LanesShown::default();
         self.sidebar = Sidebar::default();
         self.sends = SendsView::default();
-        self.insert_window = SlotWindow::default();
-        self.send_window = SlotWindow::default();
+        self.reset_slot_windows();
         self.chord_choice = None;
         self.pad_panel = pads::PadPanel::default();
         *self.assets.borrow_mut() = assets;

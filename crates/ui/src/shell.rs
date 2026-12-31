@@ -2867,6 +2867,11 @@ impl Shell {
             Change::AudioLog(minutes) => self.state.set_audio_log(*minutes),
             // Das Fenster scannt selbst neu, die Shell hat nichts anzuwenden.
             Change::AddPluginDir(_) | Change::RemovePluginDir(_) => {}
+            Change::InsertSlotsAll(_) | Change::SendSlotsAll(_) => {
+                let view = self.prefs.track_view();
+                self.song_page
+                    .update(cx, |page, cx| page.set_track_view(view, cx));
+            }
         }
         cx.notify();
     }

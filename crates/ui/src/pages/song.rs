@@ -129,6 +129,7 @@ mod project;
 mod record;
 mod rows;
 mod sample;
+mod slots;
 mod stems;
 mod takes;
 mod tempo;
@@ -1255,32 +1256,6 @@ impl SongPage {
         self.timeline.read(cx).playhead_at(now)
     }
 
-    /// Fenster der Insert Spalte (A-E oder F-J).
-    pub fn insert_window(&self) -> SlotWindow {
-        self.insert_window
-    }
-
-    /// Fenster der Send Spalte (A-E oder F-J).
-    pub fn send_window(&self) -> SlotWindow {
-        self.send_window
-    }
-
-    /// Schaltet die Insert Spalte auf ein anderes Fenster um.
-    pub fn set_insert_window(&mut self, window: SlotWindow, cx: &mut Context<Self>) {
-        if self.insert_window != window {
-            self.insert_window = window;
-            cx.notify();
-        }
-    }
-
-    /// Schaltet die Send Spalte auf ein anderes Fenster um.
-    pub fn set_send_window(&mut self, window: SlotWindow, cx: &mut Context<Self>) {
-        if self.send_window != window {
-            self.send_window = window;
-            cx.notify();
-        }
-    }
-
     /// Übernimmt Eingänge und Eingangspegel von der Shell.
     pub(crate) fn set_inputs(
         &mut self,
@@ -1615,12 +1590,16 @@ impl SongPage {
         }
     }
 
-    /// Setzt die Ansicht der Spurliste (gemerkte Einstellung beim Start), ohne Meldung.
+    /// Setzt die Ansicht der Spurliste (gemerkte Einstellung), ohne Meldung.
     pub fn set_track_view(&mut self, view: TrackView, cx: &mut Context<Self>) {
         if self.view != view {
-            self.view = view;
+            let old = std::mem::replace(&mut self.view, view);
             self.sidebar.set_mode(view.mode);
-            self.auto.dragged = None;
+            // Die Wahl der Plätze lässt von Hand gezogene Breiten stehen.
+            if old.shown() != view.shown() {
+                self.auto.dragged = None;
+            }
+            self.follow_slot_choice(old, cx);
             cx.notify();
         }
     }
@@ -2467,8 +2446,9 @@ impl Render for SongPage {
             self.pad_playing(),
             cx,
         );
-        self.rows.views.ensure(&self.project, self.theme, cx);
-        let big = self.rows.ui();
+        let row_h = self.collapsed.big_row_h();
+        self.rows.views.ensure(&self.project, self.theme, row_h, cx);
+        let big = self.rows.ui(row_h);
         // Die Master Zeile steht fest unter der Kopfzeile, die Zeitleiste hat dafür eine leere
         // Spur gleicher Höhe (siehe `song::master_row`).
         let master_row = if self.master_is_low() {

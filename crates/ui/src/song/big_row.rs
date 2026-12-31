@@ -28,13 +28,13 @@ use crate::song::big_cells::{ValueField, input_text, value_text};
 use crate::song::lane_rows::LanesShown;
 use crate::song::master_row::{self, MASTER_LABEL};
 use crate::song::master_row_view::{self, MasterState};
-use crate::song::row_meter::{HEAD_METER_H, LevelBars, MeterViews};
+use crate::song::row_meter::{LevelBars, MeterViews, head_meter_h};
 use crate::song::row_view::{mode_of, view_label};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::can_have_sends;
 use crate::song::slot_widgets;
 use crate::song::track_layout::ColumnWidths;
-use crate::song::track_list::{self, SlotWindow};
+use crate::song::track_list::{self, SlotWindow, VISIBLE_SLOTS};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_volume_view;
 use crate::theme::Theme;
@@ -86,9 +86,28 @@ pub struct BigUi<'a> {
     pub typing: Option<(Option<TrackId>, ValueField, &'a str, &'a FocusHandle)>,
     /// Der Wert, an dem gerade gezogen wird.
     pub dragging: Option<(Option<TrackId>, ValueField)>,
+    /// Höhe jeder großen Zeile, mit "A-J" höher.
+    pub row_h: f32,
 }
 
-/// Die große Zeile einer Spur, [`TRACK_BIG_ROW_H`] hoch.
+impl BigUi<'_> {
+    /// Wie viel die Zeile über die normale hinausgeht. Was nicht mitwächst, lässt diesen
+    /// Platz unten frei und bleibt so oben.
+    fn extra(&self) -> f32 {
+        (self.row_h - TRACK_BIG_ROW_H).max(0.0)
+    }
+
+    /// Freier Platz unter den Plätzen von `window`: zehn füllen die Zeile.
+    fn slot_space(&self, window: SlotWindow) -> f32 {
+        if window.range().len() > VISIBLE_SLOTS {
+            0.0
+        } else {
+            self.extra()
+        }
+    }
+}
+
+/// Die große Zeile einer Spur, [`BigUi::row_h`] hoch.
 // Wie bei der niedrigen Zeile: ein Bündel nur für diesen Aufrufer lohnt nicht.
 #[allow(clippy::too_many_arguments)]
 pub fn row(
@@ -107,8 +126,13 @@ pub fn row(
     let cols = ui.cols;
     let frozen = ui.is_frozen(id);
 
-    let head = head(project, track, &t, ui, cx);
-    let meter = meter_column(format!("track-meter-{}", id.0), big.views.track(id), &t);
+    let head = head(project, track, &t, ui, big, cx);
+    let meter = meter_column(
+        format!("track-meter-{}", id.0),
+        big.views.track(id),
+        big.row_h,
+        &t,
+    );
     let head_cell = head_cell(format!("track-head-{}", id.0), cols.track, &t)
         .child(color_bar(project, track, &t, ui, cx))
         .child(head)
@@ -120,7 +144,7 @@ pub fn row(
         .flex()
         .flex_none()
         .w(px(cols.total()))
-        .h(px(TRACK_BIG_ROW_H))
+        .h(px(big.row_h))
         .border_b_1()
         .border_color(Hsla::from(t.row_separator))
         .text_color(Hsla::from(t.text))
@@ -136,7 +160,7 @@ pub fn row(
             head_cell
         })
         .when(cols.inserts > 0.0, |d| {
-            d.child(insert_column(track, inserts, frozen, &t, cols, cx))
+            d.child(insert_column(track, inserts, frozen, &t, cols, big, cx))
         })
         .when(cols.sends > 0.0, |d| {
             d.child(send_column(
@@ -178,7 +202,12 @@ fn color_bar(
 }
 
 /// Die Spalte mit dem senkrechten Pegel.
-fn meter_column(selector: String, bars: Option<&gpui::Entity<LevelBars>>, t: &Theme) -> Div {
+fn meter_column(
+    selector: String,
+    bars: Option<&gpui::Entity<LevelBars>>,
+    row_h: f32,
+    t: &Theme,
+) -> Div {
     div()
         .debug_selector(move || selector.clone())
         .flex()
@@ -191,7 +220,8 @@ fn meter_column(selector: String, bars: Option<&gpui::Entity<LevelBars>>, t: &Th
         .child(
             div()
                 .flex_none()
-                .h(px(HEAD_METER_H))
+                .debug_selector(|| "track-meter-bars".into())
+                .h(px(head_meter_h(row_h)))
                 .children(bars.cloned()),
         )
 }
@@ -301,6 +331,7 @@ fn head(
     track: &Track,
     t: &Theme,
     ui: &RowUi,
+    big: &BigUi,
     cx: &mut Context<SongPage>,
 ) -> Div {
     let id = track.id;
@@ -378,15 +409,16 @@ fn head(
     let width = (ui.cols.track - BAR_W - METER_W - 2.0 * HEAD_PAD).max(0.0);
     let bounds = ui.volume_bounds.cloned().unwrap_or_default();
     // Scharfe und mitgehörte Spuren zeigen unten ihren Eingangspegel.
+    let extra = big.extra();
     let input_meter = ui.inputs.and_then(|i| i.meter(id)).map(|meter| {
         div()
             .absolute()
-            .bottom(px(INPUT_METER_GAP))
+            .bottom(px(INPUT_METER_GAP + extra))
             .left(px(HEAD_PAD))
             .right(px(HEAD_PAD))
             .child(meter)
     });
-    head_column()
+    head_column(extra)
         .relative()
         .children(input_meter)
         .child(name_row)
@@ -398,8 +430,8 @@ fn head(
         ))
 }
 
-/// Die Spalte im Spurkopf, in der die Teile untereinander stehen.
-fn head_column() -> Div {
+/// Die Spalte im Spurkopf, in der die Teile untereinander stehen. `extra` bleibt unten frei.
+fn head_column(extra: f32) -> Div {
     div()
         .flex()
         .flex_col()
@@ -407,13 +439,14 @@ fn head_column() -> Div {
         .min_w_0()
         .h_full()
         .px(px(HEAD_PAD))
-        .py(px(2.0))
+        .pt(px(2.0))
+        .pb(px(2.0 + extra))
         .justify_center()
         .gap(px(HEAD_GAP))
 }
 
-/// Eine Spalte mit Plätzen untereinander.
-fn slot_column(width: f32, t: &Theme) -> Div {
+/// Eine Spalte mit Plätzen untereinander, `below` bleibt unten frei.
+fn slot_column(width: f32, below: f32, t: &Theme) -> Div {
     div()
         .flex()
         .flex_col()
@@ -423,6 +456,7 @@ fn slot_column(width: f32, t: &Theme) -> Div {
         .w(px(width))
         .h_full()
         .px(px(CELL_PAD_X))
+        .pb(px(below))
         .overflow_hidden()
         .border_r_1()
         .border_color(Hsla::from(t.row_separator))
@@ -476,17 +510,18 @@ fn bypass_mark(t: &Theme) -> Div {
         .border_color(Hsla::from(t.text_dim))
 }
 
-/// Die Spalte INSERTS: fünf Plätze des Fensters untereinander.
+/// Die Spalte INSERTS: die Plätze des Fensters untereinander.
 fn insert_column(
     track: &Track,
     window: SlotWindow,
     frozen: bool,
     t: &Theme,
     cols: ColumnWidths,
+    big: &BigUi,
     cx: &mut Context<SongPage>,
 ) -> Div {
     let id = track.id;
-    let mut column = slot_column(cols.inserts, t)
+    let mut column = slot_column(cols.inserts, big.slot_space(window), t)
         .debug_selector(move || format!("insert-cell-{}", id.0))
         .on_mouse_down(
             MouseButton::Left,
@@ -525,7 +560,7 @@ fn send_column(
     cx: &mut Context<SongPage>,
 ) -> Div {
     let id = track.id;
-    let mut column = slot_column(cols.sends, t)
+    let mut column = slot_column(cols.sends, big.slot_space(window), t)
         .debug_selector(move || format!("send-cell-{}", id.0))
         .on_mouse_down(
             MouseButton::Left,
@@ -602,7 +637,7 @@ fn io_column(
             cx,
         ))
         .child(value_row(Some(id), ValueField::Pan, track.pan, t, big, cx));
-    io_cell(format!("io-cell-{}", id.0), ui.cols.io, t, cx)
+    io_cell(format!("io-cell-{}", id.0), ui.cols.io, big.extra(), t, cx)
         .child(input_field(track, ui, t, cx))
         .child(output)
         .child(values)
@@ -638,8 +673,8 @@ fn input_field(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>)
         }))
 }
 
-/// Der Rahmen der Zelle I/O.
-fn io_cell(selector: String, width: f32, t: &Theme, cx: &mut Context<SongPage>) -> Div {
+/// Der Rahmen der Zelle I/O, `extra` bleibt unten frei.
+fn io_cell(selector: String, width: f32, extra: f32, t: &Theme, cx: &mut Context<SongPage>) -> Div {
     div()
         .debug_selector(move || selector.clone())
         .relative()
@@ -651,7 +686,8 @@ fn io_cell(selector: String, width: f32, t: &Theme, cx: &mut Context<SongPage>) 
         .w(px(width))
         .h_full()
         .px(px(CELL_PAD_X))
-        .py(px(CELL_PAD_Y))
+        .pt(px(CELL_PAD_Y))
+        .pb(px(CELL_PAD_Y + extra))
         .overflow_hidden()
         .border_r_1()
         .border_color(Hsla::from(t.row_separator))
@@ -827,7 +863,7 @@ pub fn master_row(
         );
     let mode = mode_of(project, LaneOwner::Master, AutoTarget::MasterVolume);
     let width = (cols.track - BAR_W - METER_W - 2.0 * HEAD_PAD).max(0.0);
-    let column = head_column()
+    let column = head_column(big.extra())
         .child(name_row)
         // Ohne Knöpfe, ihr Platz bleibt: so stehen die Felder wie bei den Spuren.
         .child(div().flex_none().h(px(BUTTON_H)))
@@ -853,10 +889,11 @@ pub fn master_row(
         .child(meter_column(
             "track-meter-master".to_owned(),
             big.views.master(),
+            big.row_h,
             &t,
         ));
 
-    let mut inserts = slot_column(cols.inserts, &t);
+    let mut inserts = slot_column(cols.inserts, big.slot_space(window), &t);
     if cols.inserts > 0.0 {
         for cell in master_row::cells(project, window) {
             let slot = cell.slot;
@@ -894,7 +931,7 @@ pub fn master_row(
     let output = field(&t)
         .debug_selector(|| "io-output-master".into())
         .child(div().min_w_0().truncate().child(state.output.clone()));
-    let io = io_cell("io-cell-master".to_owned(), cols.io, &t, cx)
+    let io = io_cell("io-cell-master".to_owned(), cols.io, big.extra(), &t, cx)
         .child(output)
         .child(value_box(&t).child(value_row(None, ValueField::Volume, state.db, &t, big, cx)))
         .children(value_drag_listener(None, big, cx));
@@ -905,12 +942,14 @@ pub fn master_row(
         .flex()
         .flex_none()
         .w(px(cols.total()))
-        .h(px(TRACK_BIG_ROW_H))
+        .h(px(big.row_h))
         .border_b_1()
         .border_color(Hsla::from(t.border_strong))
         .text_color(Hsla::from(t.text))
         .child(head)
         .when(cols.inserts > 0.0, |d| d.child(inserts))
-        .when(cols.sends > 0.0, |d| d.child(slot_column(cols.sends, &t)))
+        .when(cols.sends > 0.0, |d| {
+            d.child(slot_column(cols.sends, 0.0, &t))
+        })
         .when(cols.io > 0.0, |d| d.child(io))
 }
