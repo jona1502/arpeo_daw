@@ -389,6 +389,10 @@ impl Playback {
         let Plan {
             regions, streams, ..
         } = plan;
+        for cell in streams.iter_mut() {
+            cell.begin_preseek();
+        }
+        // Nach Beginn sortiert: der erste Bereich eines Stroms, der noch nicht vorbei ist, zaehlt.
         for region in regions.iter() {
             if !region.audio.is_streamed() {
                 continue;
@@ -398,7 +402,9 @@ impl Playback {
                 continue;
             }
             let src = region.source_offset_samples + pos.saturating_sub(region.start_sample);
-            if let Some(cell) = stream_cell(streams, region) {
+            if let Some(cell) = stream_cell(streams, region)
+                && cell.claim_preseek()
+            {
                 cell.preseek(src, pos > region.start_sample);
             }
         }
