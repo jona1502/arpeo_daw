@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 use std::process::Command as Process;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -220,8 +221,13 @@ fn vst3_gain(instance: u64) -> PluginRef {
     let dir = bundle.join(format!("Contents/{}-linux", std::env::consts::ARCH));
     std::fs::create_dir_all(&dir).expect("Ordner");
     let link = dir.join("Presets.so");
-    let _ = std::fs::remove_file(&link);
-    std::os::unix::fs::symlink(built().join("examples/libtest_vst3.so"), link).expect("Link");
+    // Mehrere Tests legen denselben Link gleichzeitig an: unter eigenem Namen anlegen und
+    // umbenennen, dann fehlt er nie und steht nie im Weg.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let fresh = dir.join(format!("Presets.{}-{n}.tmp", std::process::id()));
+    std::os::unix::fs::symlink(built().join("examples/libtest_vst3.so"), &fresh).expect("Link");
+    std::fs::rename(&fresh, &link).expect("Link umbenennen");
     PluginRef {
         id: "417270656F546573744761696E000001".to_owned(),
         path: bundle,
