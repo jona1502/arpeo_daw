@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Projektdateien von Arpeo (ADR 0099), *.rustdaw stammt von älteren Versionen. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-arpeo">
+    <comment>Arpeo project</comment>
+    <comment xml:lang="de">Arpeo Projekt</comment>
+    <icon name="application-x-arpeo"/>
+    <glob pattern="*.arpeo"/>
+    <glob pattern="*.rustdaw"/>
+  </mime-type>
+</mime-info>

@@ -10,6 +10,8 @@
 //! Alle fünf Minuten geht ein geänderter Stand als Sicherung an den Store, nach einem Absturz
 //! bietet die Shell beim Start die neueste an (ADR 0051).
 
+mod open_requests;
+
 use std::path::{Path, PathBuf};
 
 use gpui::{AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, WeakEntity};
@@ -1079,6 +1081,7 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
                 .and_then(Path::parent)
                 .and_then(Path::parent)
                 .map_or_else(|| store.folder(), Path::to_path_buf);
+            let name = store.suggested_name(&name);
             let Ok(chosen) = cx.update(|_, cx| cx.prompt_for_new_path(&folder, Some(&name))) else {
                 return false;
             };

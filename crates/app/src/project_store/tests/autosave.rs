@@ -4,7 +4,13 @@ use super::*;
 use crate::{backup, running};
 
 fn backups(folder: &Path, name: &str) -> Vec<PathBuf> {
-    backup::list(&folder.join(BACKUP), name)
+    // Gespeicherte Projekte dieser Tests sind alte `.rustdaw`, neue Sitzungen `.arpeo`.
+    let ext = if name == "Unbenannt" {
+        "arpeo"
+    } else {
+        "rustdaw"
+    };
+    backup::list(&folder.join(BACKUP), name, ext)
 }
 
 #[test]

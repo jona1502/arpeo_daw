@@ -5,6 +5,7 @@
 //! ausdrücklich billigen, laufen in einem Hintergrund Task.
 
 pub mod document;
+mod open_requests;
 pub mod recent;
 
 use std::path::{Path, PathBuf};
@@ -12,10 +13,12 @@ use std::path::{Path, PathBuf};
 use crate::midi_learn::MidiMap;
 use rustdaw_model::ProjectDocument;
 
+pub use open_requests::OpenRequests;
+
 /// Wohin ein gewählter Pfad führt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
-    /// Die Projektdatei `<Ordner>/<Name>.rustdaw`.
+    /// Die Projektdatei, ihr Ordner ist der Projekt Ordner.
     pub file: PathBuf,
     /// Rückfrage, weil dort schon etwas Fremdes liegt, `None` wenn frei.
     pub question: Option<String>,
@@ -96,6 +99,12 @@ pub type AutosaveJob = Box<dyn FnOnce() -> Result<(), String> + Send>;
 pub trait ProjectStore: Send + Sync {
     /// Ordner, in dem die Dateiauswahl beginnt. Kehrt sofort zurück.
     fn folder(&self) -> PathBuf;
+
+    /// Der Dateiname, den der Dialog "Speichern unter" für das Projekt `name` vorschlägt. Kehrt
+    /// sofort zurück.
+    fn suggested_name(&self, name: &str) -> String {
+        name.to_owned()
+    }
 
     /// Prüft den gewählten Pfad, bevor etwas geschrieben wird. `current` ist die Datei des
     /// laufenden Projekts.

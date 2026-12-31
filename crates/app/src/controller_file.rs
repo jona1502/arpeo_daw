@@ -1,6 +1,9 @@
 //! Die MIDI Zuweisungen eines Projekts in `<Name>.controller.json` neben der Projektdatei
 //! (ADR 0071).
 //!
+//! `x.rustdaw` und `x.arpeo` im selben Ordner sind zwei Projekte (ADR 0099): dann behält das
+//! alte `x.controller.json`, das neue schreibt `x.arpeo.controller.json`.
+//!
 //! ```json
 //! { "version": 1, "controllers": [
 //!   { "channel": 1, "cc": 21, "target": "volume", "track": 3 },
@@ -23,13 +26,34 @@ use rustdaw_ui::midi_learn::{ControlTarget, MidiControl, MidiMap, PITCH};
 use rustdaw_ui::popup::effect_logic::InsertOwner;
 use serde_json::{Value, json};
 
+use crate::project_file::{EXTENSION, LEGACY_EXTENSION, extension_of};
+
 const VERSION: u64 = 1;
 /// So groß darf die Datei höchstens sein, weit mehr als alle Controller aller Kanäle brauchen.
 const MAX_BYTES: u64 = 1024 * 1024;
 
 /// Die Datei zur Projektdatei `project`.
 pub fn path_for(project: &Path) -> PathBuf {
-    project.with_extension("controller.json")
+    let plain = project.with_extension("controller.json");
+    if extension_of(project) != Some(EXTENSION) {
+        return plain;
+    }
+    let own = project.with_extension("arpeo.controller.json");
+    if own.exists() || has_legacy_twin(project) {
+        own
+    } else {
+        plain
+    }
+}
+
+/// Ob neben `project` ein altes Projekt desselben Namens liegt.
+fn has_legacy_twin(project: &Path) -> bool {
+    let Some(entries) = project.parent().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return false;
+    };
+    entries.flatten().map(|e| e.path()).any(|other| {
+        other.file_stem() == project.file_stem() && extension_of(&other) == Some(LEGACY_EXTENSION)
+    })
 }
 
 /// Schreibt die Zuweisungen, ohne welche entfernt es die Datei. Liegt dort eine, die nicht die

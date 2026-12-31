@@ -702,6 +702,7 @@ fn closing_during_an_export_asks_and_lets_it_clean_up(cx: &mut TestAppContext) {
 }
 
 mod autosave;
+mod open_requests;
 
 /// Eine laufende Instanz, deren neuester Zustand erst nach dem Abholen bekannt ist.
 #[derive(Default)]

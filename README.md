@@ -32,7 +32,11 @@ cargo build --workspace --no-default-features
 cd packaging/arch && makepkg -si
 ```
 
-Das Paket bringt `arpeo`, den Plugin Scanner, den Plugin Host und einen Eintrag im Startmenü mit.
+Das Paket bringt `arpeo`, den Plugin Scanner, den Plugin Host, einen Eintrag im Startmenü und den Dateityp für Projekte mit.
+
+## Projektdateien
+
+Projekte heißen `*.arpeo`, ein Doppelklick im Dateimanager öffnet sie, ebenso `arpeo <Pfad>`. Läuft Arpeo schon, öffnet das laufende Fenster das Projekt. Dateien `*.rustdaw` älterer Versionen öffnen weiter und werden beim Speichern nicht umbenannt.
 
 ## Release vorbereiten
 
