@@ -571,7 +571,11 @@ fn link_shares(
 ) -> io::Result<()> {
     let shares = |version: &Version| {
         let dir = layout.version_dir(version);
-        files_below(&dir, Path::new("share"))
+        if dir.join("share").is_dir() {
+            files_below(&dir, Path::new("share"))
+        } else {
+            Ok(Vec::new())
+        }
     };
     let files = shares(version)?;
     for file in &files {
@@ -579,10 +583,7 @@ fn link_shares(
         let inside = Path::new("lib/arpeo/current").join(file);
         link(layout, &layout.prefix.join(file), &inside)?;
     }
-    let gone = match old {
-        Some(old) if layout.version_dir(old).join("share").is_dir() => shares(old)?,
-        _ => Vec::new(),
-    };
+    let gone = old.map(shares).transpose()?.unwrap_or_default();
     for file in gone.iter().filter(|f| !files.contains(f)) {
         let path = layout.prefix.join(file);
         let inside = Path::new("lib/arpeo/current").join(file);
