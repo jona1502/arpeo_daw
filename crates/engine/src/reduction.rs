@@ -18,6 +18,8 @@
 //! Dazu kommt je Platz die Verzoegerung, die sein Effekt gerade meldet, gebaut wie die Absenkung.
 //! Auch sie gilt ohne Wiedergabe.
 
+mod bands;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 

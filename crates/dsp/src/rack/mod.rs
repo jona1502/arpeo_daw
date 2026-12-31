@@ -517,6 +517,11 @@ mod tests {
     }
 
     #[test]
+    fn an_effect_without_bands_reports_none() {
+        assert_eq!(Level(1.0).band_readings(), None);
+    }
+
+    #[test]
     fn every_kind_is_found_by_its_name_and_builds_its_table() {
         for &kind in RackKind::ALL {
             assert_eq!(RackKind::from_name(kind.name()), Some(kind));
