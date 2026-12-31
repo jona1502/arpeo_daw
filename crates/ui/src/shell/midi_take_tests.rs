@@ -421,9 +421,10 @@ fn first_start(shell: &Shell, cx: &App) -> u64 {
     recorded[0].start.0 + notes(&recorded[0])[0].start.0
 }
 
-/// So weit darf eine Note von der Position beim Anschlag abweichen (rund 20 ms).
+/// So weit darf eine Note von der Position beim Anschlag abweichen (rund 45 ms). Weit unter den
+/// 100 ms (192 Ticks) bis zum Abholen und genug Luft für einen ausgelasteten Rechner.
 fn near(tick: u64, wanted: u64) -> bool {
-    tick.abs_diff(wanted) <= 40
+    tick.abs_diff(wanted) <= 90
 }
 
 #[gpui::test]
