@@ -20,11 +20,12 @@ use std::time::{Duration, Instant};
 
 use rustdaw_engine::{Plan, PlanTrackValue};
 use rustdaw_model::TrackId;
-use rustdaw_ui::song::publish::{CountIn, SongSink, SongSnapshot};
+use rustdaw_ui::song::publish::{AssetSource, CountIn, SongSink, SongSnapshot};
 
 use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS};
 use crate::clip_status::LoadStatus;
 use crate::clip_sync::ClipSync;
+use crate::clip_variant::resolve::LiveVariants;
 use crate::insert_model::model_inserts;
 use crate::insert_sync::TrackInserts;
 use crate::master_model::master_slots;
@@ -102,6 +103,8 @@ pub struct SongOwner {
     ids: PlanIds,
     /// Welche Ströme schon an ihrer Stelle laufen.
     heads: PlayHeads,
+    /// Die gerechneten Fassungen für Rückwärts und Tonhöhe.
+    variants: LiveVariants,
     /// Die zuletzt an die Brücke geschickten Inserts.
     inserts: Option<Vec<TrackInserts>>,
     /// Die zuletzt an die Brücke geschickten Master Plätze.
@@ -120,6 +123,7 @@ impl SongOwner {
             baseline: None,
             ids: PlanIds::new(),
             heads: PlayHeads::default(),
+            variants: LiveVariants::default(),
             inserts: None,
             master: None,
             rack: None,
@@ -135,26 +139,57 @@ impl SongOwner {
     /// Übernimmt einen neuen Stand und gleicht den Lader damit ab. Gibt die Zahl der neu
     /// gestarteten Ladevorgänge zurück.
     pub fn receive(&mut self, snapshot: SongSnapshot) -> usize {
-        let started = self.sync.sync(
-            snapshot
-                .assets
-                .iter()
-                .map(|asset| (asset.id, asset.path.as_path())),
-        );
         if let Some(rack) = &self.rack {
             rack.sync(&snapshot.project);
         }
         self.latest = Some(snapshot);
-        started
+        self.request_sources()
+    }
+
+    /// Verlangt beim Lader alle Dateien des letzten Stands samt den fertigen Fassungen.
+    fn request_sources(&mut self) -> usize {
+        let Some(latest) = &self.latest else {
+            return 0;
+        };
+        let rate = self.sync.loader().sample_rate();
+        let variants = self.variants.sources(&latest.project, &latest.assets, rate);
+        self.sync.sync(
+            latest
+                .assets
+                .iter()
+                .chain(variants)
+                .map(|asset| (asset.id, asset.path.as_path())),
+        )
+    }
+
+    /// Legt die gerechneten Fassungen nach `dir`, für Tests.
+    pub fn use_variant_dir(&mut self, dir: std::path::PathBuf) {
+        self.variants.use_dir(dir);
+    }
+
+    /// Ob nichts geladen und nichts gerechnet wird.
+    fn is_idle(&self) -> bool {
+        self.sync.loader().is_idle() && !self.variants.busy()
     }
 
     /// Holt fertige Ladevorgänge ab. Gibt neue Fehler zurück, jeden einmal.
     pub fn poll(&mut self) -> Vec<String> {
-        self.sync.poll()
+        let lines = self.sync.poll();
+        if self.variants.poll() {
+            self.request_sources();
+        }
+        lines
     }
 
     /// Wie [`SongOwner::poll`], wartet aber, bis nichts mehr lädt. Für Tests.
     pub fn wait_idle(&mut self, timeout: Duration) -> Vec<String> {
+        let deadline = Instant::now() + timeout;
+        while self.variants.busy() && Instant::now() < deadline {
+            if self.variants.poll() {
+                self.request_sources();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         self.sync.wait_idle(timeout)
     }
 
@@ -178,6 +213,7 @@ impl SongOwner {
         }
         self.planned = None;
         self.heads.clear();
+        self.request_sources();
     }
 
     /// Der Stand, wenn sich seit dem letzten Aufruf Song (Revision) oder bereite Puffer
@@ -253,21 +289,22 @@ impl SongOwner {
     /// der die Köpfe an der Spielposition altern ([`PlayHeads::begin`]).
     fn build(&mut self, now: Instant) -> Option<(Box<Plan>, Vec<TrackId>)> {
         let snapshot = self.plan_due()?.clone();
-        let timings: Vec<AssetTiming> = snapshot
-            .assets
-            .iter()
-            .map(|a| AssetTiming {
-                id: a.id,
-                duration_seconds: a.duration_seconds,
-                nominal_ticks: a.nominal_ticks,
-            })
-            .collect();
+        let timings: Vec<AssetTiming> = snapshot.assets.iter().map(timing).collect();
         let loader = self.sync.loader();
         let playing = snapshot.playing.map(|p| (p.tick, p.at));
+        let (project, variants) =
+            self.variants
+                .resolve(&snapshot.project, &snapshot.assets, |id| {
+                    loader.source(id).is_some()
+                });
+        let timings: Vec<AssetTiming> = timings
+            .into_iter()
+            .chain(variants.iter().map(timing))
+            .collect();
         let mut plan = build_live_plan(
             self.ids.next_id(),
             loader.sample_rate(),
-            &snapshot.project,
+            &project,
             &timings,
             |asset| loader.source(asset),
             self.heads.begin(playing, now),
@@ -290,6 +327,15 @@ impl SongOwner {
         let tracks = plan_track_ids(&snapshot.project);
         self.baseline = Some(snapshot);
         Some((Box::new(plan), tracks))
+    }
+}
+
+/// Was der Plan Bauer über eine Quelle wissen muss.
+fn timing(a: &AssetSource) -> AssetTiming {
+    AssetTiming {
+        id: a.id,
+        duration_seconds: a.duration_seconds,
+        nominal_ticks: a.nominal_ticks,
     }
 }
 
@@ -329,7 +375,7 @@ pub fn spawn(
 /// alle Sender weg sind.
 fn run(owner: &mut SongOwner, rx: &Receiver<SongMessage>, plans: &PlanOutbox, status: &LoadStatus) {
     loop {
-        let message = if owner.sync().loader().is_idle() {
+        let message = if owner.is_idle() {
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
             rx.recv_timeout(LOAD_POLL)
@@ -388,7 +434,7 @@ mod tests {
     use std::sync::Arc;
 
     use rustdaw_model::{AssetId, Project, Tick};
-    use rustdaw_ui::song::publish::{AssetSource, ClickSettings};
+    use rustdaw_ui::song::publish::ClickSettings;
 
     use crate::clip_loader::LoadState;
     use crate::clip_sync::tests::{WAIT, temp_dir, write_fixture};

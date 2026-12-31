@@ -316,6 +316,7 @@ mod port {
     use super::{InsertSetting, default_dir, insert_settings, render_track};
     use crate::bounce::{CANCELLED, render_span};
     use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS, LoadState};
+    use crate::clip_variant::resolve::materialize;
     use crate::insert_model::insert_kind;
     use crate::plan_build::AssetTiming;
     use crate::plugin_rack::{PluginRack, REFRESH};
@@ -474,12 +475,36 @@ mod port {
             .unwrap_or(path)
     }
 
+    impl FileFreezer {
+        /// Der Auftrag mit den gerechneten Fassungen für Rückwärts und Tonhöhe der Spur.
+        fn rendered_variants(
+            &self,
+            request: &FreezeRequest,
+            progress: &FreezeProgress,
+        ) -> Result<FreezeRequest, String> {
+            let (project, assets) = materialize(
+                &request.project,
+                &request.assets,
+                self.dir.as_deref(),
+                engine_rate().unwrap_or(FALLBACK_RATE),
+                |t| t == request.track,
+                &|| progress.cancelled(),
+            )?;
+            Ok(FreezeRequest {
+                project,
+                assets,
+                ..request.clone()
+            })
+        }
+    }
+
     impl TrackFreezer for FileFreezer {
         fn freeze(
             &self,
             request: &FreezeRequest,
             progress: &FreezeProgress,
         ) -> Result<FrozenFile, String> {
+            let request = &self.rendered_variants(request, progress)?;
             let loaded = self.load(request, progress)?;
             let buffer = render_track(
                 &request.project,
@@ -504,7 +529,7 @@ mod port {
             request: &BounceRequest,
             progress: &FreezeProgress,
         ) -> Result<FrozenFile, String> {
-            let job = &request.render;
+            let job = &self.rendered_variants(&request.render, progress)?;
             let loaded = self.load(job, progress)?;
             let buffer = render_span(
                 &job.project,
