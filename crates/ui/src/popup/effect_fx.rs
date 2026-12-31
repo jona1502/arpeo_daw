@@ -53,7 +53,7 @@ use crate::widgets::checkbox::checkbox;
 use crate::widgets::dropdown::{Dropdown, DropdownEvent};
 use crate::widgets::field_bg;
 use crate::widgets::knob::{
-    KNOB_H, KNOB_LARGE, KNOB_SIZE, KNOB_STAR, KNOB_STAR_H, Knob, KnobEvent,
+    KNOB_H, KNOB_LARGE, KNOB_SIZE, KNOB_STAR, KNOB_STAR_H, Knob, KnobEvent, KnobStyle,
 };
 use crate::widgets::segmented::segmented_sized;
 
@@ -255,7 +255,7 @@ impl KnobSet {
                 .filter_map(|i| kind.param(i))
                 .collect();
             let faces = knobs.clone();
-            let view = cx.new(|_| BandWindow::new(*theme, layout, params, values, faces));
+            let view = cx.new(|cx| BandWindow::new(*theme, layout, params, values, faces, cx));
             subscriptions.push(cx.subscribe(
                 &view,
                 move |shell: &mut Shell, _, event: &BandEvent, cx| match *event {
@@ -339,7 +339,6 @@ impl KnobSet {
     pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Shell>) {
         self.advanced = advanced;
         let simple = self.simple();
-        let short = self.band_names();
         for (index, knob) in self.knobs.iter().enumerate() {
             let (Some(knob), Some(param)) = (knob, self.kind.param(index)) else {
                 continue;
@@ -353,12 +352,13 @@ impl KnobSet {
                 (None, Some(item)) => (KNOB_SIZE, item.size.1, item.label),
                 (None, None) => (KNOB_SIZE, KNOB_H, param.name),
             };
-            // Im Bandfenster steht das Band über den Reglern, sie brauchen nur ihren Namen.
-            let (face, height, label) = match short.iter().find(|(i, _)| *i == index) {
-                Some(&(_, name)) => (KNOB_SIZE, KNOB_H, name),
-                None => (face, height, label),
-            };
-            knob.update(cx, |k, cx| k.dress(face, height, label, cx));
+            knob.update(cx, |k, cx| {
+                k.set_style(KnobStyle::default(), cx);
+                k.dress(face, height, label, cx);
+            });
+        }
+        if let Some(bands) = self.bands.as_ref().filter(|_| self.bands_shown()) {
+            bands.update(cx, |b, cx| b.dress(cx));
         }
         if let Some(sample) = &self.sample {
             let width = match simple {
@@ -375,24 +375,6 @@ impl KnobSet {
             let simple = simple.is_some();
             loudness.update(cx, |l, cx| l.set_simple(simple, cx));
         }
-    }
-
-    /// Die kurzen Namen der Regler im Bandfenster, solange es gezeigt wird.
-    fn band_names(&self) -> Vec<(usize, &'static str)> {
-        if !self.bands_shown() {
-            return Vec::new();
-        }
-        let Some(layout) = BandLayout::of(self.kind) else {
-            return Vec::new();
-        };
-        let common = layout.common.iter();
-        let common = common.filter_map(|&i| Some((i, self.kind.param(i)?.name)));
-        layout
-            .bands
-            .iter()
-            .flat_map(|b| b.knobs())
-            .chain(common)
-            .collect()
     }
 
     /// Ob gerade das grafische Fenster mit den Bändern steht.
@@ -427,7 +409,10 @@ impl KnobSet {
     /// Breite und Höhe des Fensters.
     pub fn size(&self) -> (f32, f32) {
         match (self.kind, self.simple()) {
-            _ if self.bands_shown() => band_window::window_size(),
+            _ if self.bands_shown() => {
+                let bands = BandLayout::of(self.kind).map_or(0, |l| l.bands.len());
+                band_window::window_size(bands)
+            }
             (FxKind::Eq, _) => (EQ_WINDOW_W, EQ_WINDOW_H),
             (_, Some(simple)) => simple.size(),
             (_, None) => self.plan.size(),

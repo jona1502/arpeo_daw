@@ -1,10 +1,11 @@
 //! Das grafische Fenster der Kompressoren mit mehreren Bändern (ADR 0095).
 //!
 //! [`BandWindow`] ist eine eigene Ansicht: oben die Bänder als farbige Flächen über den
-//! Frequenzen mit Spektrum, Gesamtkurve, Trennlinien, Bereich und Schwelle, darunter je Band ein
-//! Feld mit Solo und Bypass, dann die Regler des gewählten Bandes samt Kennlinie und die Regler
-//! für alle. Welche Bänder es gibt, sagt die [`BandLayout`], die Rechnung steht in
-//! [`crate::band_view`], Achsen, Spektrum und Zeichenhilfen kommen vom EQ Fenster.
+//! Frequenzen mit Spektrum, Gesamtkurve, Trennlinien, Bereich und Schwelle, darunter alle
+//! Bänder als Spalten nebeneinander, jede mit Pegel und Schwelle, ihren Reglern, der Kennlinie
+//! und der aktuellen Änderung. Links davon die Regler für alle Bänder, darunter Schwelle und
+//! Gain als gemeinsamer Versatz. Welche Bänder es gibt, sagt die [`BandLayout`], die Rechnung
+//! steht in [`crate::band_view`], Achsen, Spektrum und Zeichenhilfen kommen vom EQ Fenster.
 //!
 //! Die Regler sind die des Effektfensters, damit Ziehen, Doppelklick, Mausrad, MIDI,
 //! Automation und Undo wie überall gelten. Die Ansicht hält keine eigene Wahrheit: jede
@@ -15,10 +16,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, BorderStyle, Bounds, Context, DispatchPhase, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyElement, AppContext as _, BorderStyle, Bounds, Context, DispatchPhase, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta,
-    StatefulInteractiveElement as _, Styled, Window, canvas, div, fill, point,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, fill, point,
     prelude::FluentBuilder as _, px, quad, size,
 };
 
@@ -26,60 +27,83 @@ use crate::band_view::{
     BandLayout, Curve, GRIP_H, GRIP_W, Grab, Handle, LEVEL_MAX_DB, LEVEL_MIN_DB, Scene,
     effective_ratio, knob_spec, transfer_db, y_of_level,
 };
-use crate::design::{FONT_CHIP, FONT_SMALL, FONT_VALUE};
+use crate::design::{FONT_CHIP, FONT_SMALL, FONT_VALUE, TRACK_BUTTON};
 use crate::eq_curve::{CURVE_MAX_HZ, CURVE_MIN_HZ, CURVE_RATE};
 use crate::eq_view::{
     FREQ_GRID, GAIN_GRID, SPEC_MIN_DB, SpectrumSmoother, bins_to_columns, q_after_drag,
     q_after_wheel, x_of_freq, y_of_gain, y_of_spec,
 };
-use crate::fx_look::{CARD_PAD, FOOTER_H, GAP, ITEM_GAP, PAD, TITLE_H};
+use crate::fx_look::{FOOTER_H, GAP, PAD};
 use crate::fx_params::FxParam;
 use crate::link::{BandLevel, BandLevels, SpectrumFrame};
 use crate::popup::effect_logic::EFFECT_TITLE_H;
 use crate::popup::eq_plot::{area, stroke};
-use crate::popup::fx_layout::{CARD_RADIUS, on_accent, small, surface};
+use crate::popup::fx_layout::{on_accent, small, surface};
 use crate::theme::Theme;
 use crate::widgets::field_bg;
 use crate::widgets::knob::{
-    FINE_FACTOR, KNOB_H, KNOB_W, Knob, KnobSpec, Mapping, Unit, WHEEL_STEP,
+    FINE_FACTOR, KNOB_BARE_H, KNOB_TEXT_H, Knob, KnobEvent, KnobSpec, KnobStyle, Mapping, Unit,
+    WHEEL_STEP,
 };
 
-/// Breite des Inhalts in Pixeln, mit ihr passt das Fenster auf 1280 mal 720.
-pub const BODY_W: f32 = 920.0;
+/// Breite der Spalte "Alle Bänder" und jeder Bandspalte in Pixeln, dazwischen der Abstand.
+/// Mit sechs Bändern ist das Fenster 1238 Pixel breit.
+const COMMON_W: f32 = 128.0;
+const COLUMN_W: f32 = 174.0;
+const COLUMN_GAP: f32 = 6.0;
+const COLUMN_PAD: f32 = 5.0;
+/// Breite von Pegel und Kennlinie links in der Spalte, Breite eines Reglers und Abstand.
+const STRIP_W: f32 = 48.0;
+const CELL_W: f32 = 55.0;
+const CELL_GAP: f32 = 2.0;
+/// Scheibe eines Reglers, wie die kompakten Regler im Mixer, und seine Höhe samt Text.
+const SMALL_FACE: f32 = 30.0;
+const SMALL_KNOB_H: f32 = SMALL_FACE + KNOB_TEXT_H;
+/// Zahlen für Frequenz und Güte freier Bänder.
+const FREQ_W: f32 = 64.0;
+const Q_W: f32 = 40.0;
+/// Kopf der Spalte mit zwei Zeilen, die Regler in drei Reihen und die Änderung darunter.
+const LINE_H: f32 = TRACK_BUTTON;
+const GRID_H: f32 = 3.0 * SMALL_KNOB_H + 2.0 * CELL_GAP;
+const CHANGE_H: f32 = 14.0;
+const SECTION_GAP: f32 = 4.0;
+const COLUMN_H: f32 = 2.0 + 2.0 * COLUMN_PAD + 2.0 * LINE_H + 2.0 * SECTION_GAP + GRID_H + CHANGE_H;
+/// Seite der kleinen Kennlinie und Höhe des Pegels darüber.
+const CURVE_SIDE: f32 = 44.0;
+const METER_H: f32 = GRID_H - KNOB_BARE_H - CURVE_SIDE - 2.0 * CELL_GAP;
 /// Höhe der großen Anzeige samt Beschriftung.
-const GRAPH_H: f32 = 250.0;
-/// Höhe der Felder je Band.
-const CHIP_H: f32 = 46.0;
-/// Höhe der Karten mit Reglern.
-const CARD_H: f32 = TITLE_H + KNOB_H + 2.0 * CARD_PAD + 2.0;
+const GRAPH_H: f32 = 216.0;
 /// Ränder der Anzeige: links Gain, rechts Pegel der Schwellen, unten Frequenz.
 const MARGIN_L: f32 = 34.0;
 const MARGIN_R: f32 = 30.0;
 const MARGIN_T: f32 = 8.0;
 const MARGIN_B: f32 = 18.0;
-/// Innere Fläche der Anzeige.
-const PLOT_W: f32 = BODY_W - MARGIN_L - MARGIN_R;
+/// Innere Höhe der Anzeige.
 const PLOT_H: f32 = GRAPH_H - MARGIN_T - MARGIN_B;
 /// Stützpunkte der Kurven und Spalten des Spektrums.
 const COLUMNS: usize = 300;
 /// Beschriftete Pegel der Schwellen.
 const LEVEL_GRID: [(f32, &str); 3] = [(-10.0, "-10"), (-30.0, "-30"), (-50.0, "-50")];
-/// Seite der kleinen Kennlinie in Pixeln.
-const CURVE_SIDE: f32 = CARD_H - 2.0 * CARD_PAD - 2.0;
 /// Ab so vielen Sekunden ohne Bild fällt das Spektrum auf den Boden.
 const IDLE_S: f32 = 0.25;
 /// Kleinere Änderungen der Messwerte zeichnen nicht neu.
 const LEVEL_STEP_DB: f32 = 0.05;
-/// Volle Länge des Balkens der Änderung im Feld eines Bandes und sein Ausschlag.
-const BAR_W: f32 = 30.0;
+/// Volle Länge des Balkens der Änderung einer Spalte und sein Ausschlag.
+const BAR_W: f32 = 84.0;
 const BAR_DB: f32 = 18.0;
 const WHEEL_PIXELS_PER_NOTCH: f32 = 20.0;
 
-/// Breite und Höhe des Effektfensters mit dieser Ansicht.
-pub fn window_size() -> (f32, f32) {
-    let body = GRAPH_H + GAP + CHIP_H + GAP + CARD_H;
+/// Breite des Inhalts bei `bands` Bändern.
+fn body_w(bands: usize) -> f32 {
+    COMMON_W + bands as f32 * (COLUMN_W + COLUMN_GAP)
+}
+
+/// Breite und Höhe des Effektfensters mit dieser Ansicht bei `bands` Bändern, mit vier wie mit
+/// sechs passt es auf 1280 mal 720.
+pub fn window_size(bands: usize) -> (f32, f32) {
+    let body = GRAPH_H + GAP + COLUMN_H;
     let height = EFFECT_TITLE_H + 2.0 * PAD + body + GAP + FOOTER_H + 2.0;
-    (BODY_W + 2.0 * PAD + 2.0, height)
+    (body_w(bands) + 2.0 * PAD + 2.0, height)
 }
 
 /// Was die Ansicht der Shell meldet.
@@ -103,6 +127,27 @@ pub enum BandEvent {
 
 impl EventEmitter<BandEvent> for BandWindow {}
 
+/// Fläche, in der gezogen wird.
+#[derive(Clone, Copy, Debug)]
+enum Surface {
+    /// Die große Anzeige.
+    Graph,
+    /// Der Pegel in der Spalte eines Bandes.
+    Meter(usize),
+}
+
+/// Schwelle oder Gain für alle Bänder: der Regler zeigt, um wie viel sie seit der letzten
+/// einzelnen Änderung gemeinsam verschoben sind.
+struct Offset {
+    name: &'static str,
+    knob: Entity<Knob>,
+    /// Der Wert jedes Bandes.
+    indices: Vec<usize>,
+    /// Die Werte vor dem Versatz, solange er gilt.
+    base: Option<Vec<f32>>,
+    _subscription: Subscription,
+}
+
 /// Die Ansicht.
 pub struct BandWindow {
     theme: Theme,
@@ -118,7 +163,10 @@ pub struct BandWindow {
     columns: Vec<f32>,
     since_frame: f32,
     pending_dt: f32,
-    grab: Option<Grab>,
+    grab: Option<(Surface, Grab)>,
+    offsets: Vec<Offset>,
+    /// Die Grenzen der Pegel je Band aus dem letzten Zeichnen.
+    meters: Vec<Rc<Cell<Bounds<Pixels>>>>,
     /// Mausstelle und Güte beim Beginn des Alt Ziehens an einem Knoten.
     alt: Option<(f32, f32)>,
     hover: Option<Handle>,
@@ -134,12 +182,46 @@ impl BandWindow {
         params: Vec<FxParam>,
         values: &[f32],
         knobs: Vec<Option<Entity<Knob>>>,
+        cx: &mut Context<Self>,
     ) -> Self {
         let mut all: Vec<f32> = params.iter().map(FxParam::default_value).collect();
         for (dst, src) in all.iter_mut().zip(values) {
             *dst = *src;
         }
-        Self {
+        let shared: [(&'static str, f32, Vec<usize>); 2] = [
+            (
+                "Schwelle",
+                24.0,
+                layout.bands.iter().map(|b| b.threshold).collect(),
+            ),
+            ("Gain", 12.0, layout.bands.iter().map(|b| b.gain).collect()),
+        ];
+        let offsets = shared
+            .into_iter()
+            .enumerate()
+            .map(|(which, (name, reach, indices))| {
+                let spec = KnobSpec::new(-reach, reach, 0.0, Mapping::Linear, Unit::Db);
+                let knob = cx.new(|_| {
+                    let mut knob = Knob::new(spec, name, theme);
+                    // Hinter den Reglern des Effekts, damit die Kennung eigen bleibt.
+                    knob.set_typable(params.len() + which);
+                    knob
+                });
+                let subscription = cx.subscribe(&knob, move |this, _, event: &KnobEvent, cx| {
+                    let KnobEvent::Changed(by) = *event;
+                    this.shift(which, by, cx);
+                });
+                Offset {
+                    name,
+                    knob,
+                    indices,
+                    base: None,
+                    _subscription: subscription,
+                }
+            })
+            .collect();
+        let meters = layout.bands.iter().map(|_| Rc::default()).collect();
+        let view = Self {
             theme,
             layout: Rc::new(layout),
             params: Rc::new(params),
@@ -153,9 +235,94 @@ impl BandWindow {
             since_frame: 0.0,
             pending_dt: 0.0,
             grab: None,
+            offsets,
+            meters,
             alt: None,
             hover: None,
             bounds: Rc::new(Cell::new(Bounds::default())),
+        };
+        view.dress(cx);
+        view
+    }
+
+    /// Gibt den Reglern des Effekts das Aussehen für die Spalten.
+    pub fn dress(&self, cx: &mut Context<Self>) {
+        let knobs = &self.knobs;
+        let restyle =
+            |index: usize, style: KnobStyle, name: Option<&'static str>, cx: &mut Context<Self>| {
+                if let Some(Some(knob)) = knobs.get(index) {
+                    knob.update(cx, |k, cx| {
+                        if let Some(name) = name {
+                            k.dress(SMALL_FACE, SMALL_KNOB_H, name, cx);
+                        }
+                        k.set_style(style, cx);
+                    });
+                }
+            };
+        let round = |tint| KnobStyle {
+            width: Some(CELL_W),
+            tint,
+            bare: false,
+        };
+        let number = |width| KnobStyle {
+            width: Some(width),
+            tint: None,
+            bare: true,
+        };
+        for (i, band) in self.layout.bands.iter().enumerate() {
+            for (index, name) in band.knobs() {
+                if index == band.threshold {
+                    restyle(index, number(STRIP_W), None, cx);
+                } else {
+                    restyle(index, round(Some(i)), Some(name), cx);
+                }
+            }
+            if let Some((freq, q)) = band.free {
+                restyle(freq, number(FREQ_W), None, cx);
+                restyle(q, number(Q_W), None, cx);
+            }
+        }
+        for &index in &self.layout.common {
+            let name = self.params.get(index).map(|p| p.name);
+            restyle(index, round(None), name, cx);
+        }
+        for offset in &self.offsets {
+            offset.knob.update(cx, |k, cx| {
+                k.dress(SMALL_FACE, SMALL_KNOB_H, offset.name, cx);
+                k.set_style(round(None), cx);
+            });
+        }
+    }
+
+    /// Verschiebt alle Werte des gemeinsamen Reglers `which` um `by` gegen ihren Ausgang.
+    fn shift(&mut self, which: usize, by: f32, cx: &mut Context<Self>) {
+        let Some(offset) = self.offsets.get_mut(which) else {
+            return;
+        };
+        let values = &self.values;
+        let indices = offset.indices.clone();
+        let base = offset
+            .base
+            .get_or_insert_with(|| {
+                let now = |&i: &usize| values.get(i).copied().unwrap_or(0.0);
+                indices.iter().map(now).collect()
+            })
+            .clone();
+        for (index, from) in indices.into_iter().zip(base) {
+            let value = self.clamp(index, from + by);
+            if self.store(index, value) {
+                cx.emit(BandEvent::Param { index, value });
+            }
+        }
+        cx.notify();
+    }
+
+    /// Ein Wert hat sich einzeln geändert: der gemeinsame Versatz beginnt von vorn.
+    fn forget(&mut self, index: usize, cx: &mut Context<Self>) {
+        for offset in &mut self.offsets {
+            if offset.indices.contains(&index) && offset.base.take().is_some() {
+                offset.knob.update(cx, |k, cx| k.set_value(0.0, cx));
+            }
         }
     }
 
@@ -188,6 +355,9 @@ impl BandWindow {
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
+            for offset in &self.offsets {
+                offset.knob.update(cx, |k, cx| k.set_theme(theme, cx));
+            }
             cx.notify();
         }
     }
@@ -195,6 +365,7 @@ impl BandWindow {
     /// Ein Wert hat sich geändert (Regler, MIDI, Undo, Preset): die Ansicht folgt.
     pub fn set_value(&mut self, index: usize, value: f32, cx: &mut Context<Self>) {
         if self.store(index, value) {
+            self.forget(index, cx);
             cx.notify();
         }
     }
@@ -277,7 +448,7 @@ impl BandWindow {
         if b.size.width <= px(0.0) {
             return None;
         }
-        let (x, y) = self.scene().handle_pos(handle, PLOT_W, PLOT_H)?;
+        let (x, y) = self.scene().handle_pos(handle, self.plot_w(), PLOT_H)?;
         Some(b.origin + point(px(MARGIN_L + x), px(MARGIN_T + y)))
     }
 
@@ -293,25 +464,53 @@ impl BandWindow {
         self.value(index) >= 0.5
     }
 
-    fn local(&self, p: Point<Pixels>) -> (f32, f32) {
-        let b = self.bounds.get();
+    /// Innere Breite der großen Anzeige.
+    fn plot_w(&self) -> f32 {
+        body_w(self.layout.bands.len()) - MARGIN_L - MARGIN_R
+    }
+
+    /// Größe der Fläche.
+    fn area(&self, surface: Surface) -> (f32, f32) {
+        match surface {
+            Surface::Graph => (self.plot_w(), PLOT_H),
+            Surface::Meter(_) => (STRIP_W, METER_H),
+        }
+    }
+
+    /// Die Stelle `p` des Hauptfensters in der Fläche.
+    fn local(&self, surface: Surface, p: Point<Pixels>) -> (f32, f32) {
+        let (origin, left, top) = match surface {
+            Surface::Graph => (self.bounds.get().origin, MARGIN_L, MARGIN_T),
+            Surface::Meter(band) => {
+                let bounds = self.meters.get(band).map(|b| b.get());
+                (bounds.unwrap_or_default().origin, 0.0, 0.0)
+            }
+        };
         (
-            f32::from(p.x - b.origin.x) - MARGIN_L,
-            f32::from(p.y - b.origin.y) - MARGIN_T,
+            f32::from(p.x - origin.x) - left,
+            f32::from(p.y - origin.y) - top,
         )
     }
 
     /// Übernimmt den Wert und meldet ihn, wenn er sich geändert hat.
     fn set_and_emit(&mut self, index: usize, value: f32, cx: &mut Context<Self>) {
         if self.store(index, value) {
+            self.forget(index, cx);
             cx.emit(BandEvent::Param { index, value });
             cx.notify();
         }
     }
 
+    fn set_default(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(value) = self.params.get(index).map(FxParam::default_value) {
+            self.set_and_emit(index, value, cx);
+        }
+    }
+
     fn on_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
-        let pos = self.local(e.position);
-        let Some(handle) = self.scene().hit(pos, PLOT_W, PLOT_H) else {
+        let pos = self.local(Surface::Graph, e.position);
+        let w = self.plot_w();
+        let Some(handle) = self.scene().hit(pos, w, PLOT_H) else {
             return;
         };
         if let Some(band) = handle.band() {
@@ -319,11 +518,8 @@ impl BandWindow {
         }
         if e.click_count >= 2 {
             self.grab = None;
-            if let Some(index) = self.scene().main_param(handle)
-                && let Some(param) = self.params.get(index)
-            {
-                let value = param.default_value();
-                self.set_and_emit(index, value, cx);
+            if let Some(index) = self.scene().main_param(handle) {
+                self.set_default(index, cx);
             }
             return;
         }
@@ -339,15 +535,34 @@ impl BandWindow {
         if matches!(handle, Handle::Band(_)) {
             return;
         }
-        if let Some(start) = self.scene().handle_pos(handle, PLOT_W, PLOT_H) {
-            self.grab = Some(Grab::new(handle, start, pos));
+        if let Some(start) = self.scene().handle_pos(handle, w, PLOT_H) {
+            self.grab = Some((Surface::Graph, Grab::new(handle, start, pos)));
             cx.notify();
         }
     }
 
+    /// Maustaste auf dem Pegel eines Bandes: die Schwelle folgt dem Weg, ohne zu springen.
+    fn on_meter_down(&mut self, band: usize, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.select(band, cx);
+        let Some(index) = self.layout.bands.get(band).map(|b| b.threshold) else {
+            return;
+        };
+        if e.click_count >= 2 {
+            self.grab = None;
+            self.set_default(index, cx);
+            return;
+        }
+        let surface = Surface::Meter(band);
+        let start = (0.0, y_of_level(self.value(index), METER_H));
+        let mouse = self.local(surface, e.position);
+        self.grab = Some((surface, Grab::new(Handle::Threshold(band), start, mouse)));
+        cx.notify();
+    }
+
     fn on_right_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
         let scene = self.scene();
-        let handle = scene.hit(self.local(e.position), PLOT_W, PLOT_H);
+        let pos = self.local(Surface::Graph, e.position);
+        let handle = scene.hit(pos, self.plot_w(), PLOT_H);
         if let Some(index) = handle.and_then(|h| scene.main_param(h)) {
             cx.stop_propagation();
             cx.emit(BandEvent::Menu {
@@ -357,19 +572,23 @@ impl BandWindow {
         }
     }
 
+    /// Die Maus über der großen Anzeige ohne Zug: der Griff darunter wird hervorgehoben.
+    fn hover_at(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+        let pos = self.local(Surface::Graph, p);
+        let w = self.plot_w();
+        let inside = (0.0..=w).contains(&pos.0) && (0.0..=PLOT_H).contains(&pos.1);
+        let over = self
+            .scene()
+            .hit(pos, w, PLOT_H)
+            .filter(|h| inside && !matches!(h, Handle::Band(_)));
+        if over != self.hover {
+            self.hover = over;
+            cx.notify();
+        }
+    }
+
     fn on_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let pos = self.local(e.position);
-        let Some(mut grab) = self.grab else {
-            let over = self
-                .scene()
-                .hit(pos, PLOT_W, PLOT_H)
-                .filter(|h| !matches!(h, Handle::Band(_)));
-            let inside = (0.0..=PLOT_W).contains(&pos.0) && (0.0..=PLOT_H).contains(&pos.1);
-            let over = over.filter(|_| inside);
-            if over != self.hover {
-                self.hover = over;
-                cx.notify();
-            }
+        let Some((surface, mut grab)) = self.grab else {
             return;
         };
         if e.pressed_button != Some(MouseButton::Left) {
@@ -377,6 +596,8 @@ impl BandWindow {
             cx.notify();
             return;
         }
+        let pos = self.local(surface, e.position);
+        let area = self.area(surface);
         // Alt stellt am Knoten eines freien Bandes die Güte, wie beim EQ.
         if e.modifiers.alt
             && let Handle::Node(band) = grab.handle
@@ -386,21 +607,17 @@ impl BandWindow {
             let value = self.clamp(q, q_after_drag(anchor_q, pos.1 - anchor_y));
             self.set_and_emit(q, value, cx);
             // Danach zählt der Weg ab hier, der Knoten springt nicht.
-            if let Some(start) = self.scene().handle_pos(grab.handle, PLOT_W, PLOT_H) {
-                self.grab = Some(Grab::new(grab.handle, start, pos));
+            if let Some(start) = self.scene().handle_pos(grab.handle, area.0, area.1) {
+                self.grab = Some((surface, Grab::new(grab.handle, start, pos)));
             }
             return;
         }
         self.alt = None;
         let target = grab.to(pos, e.modifiers.shift);
-        self.grab = Some(grab);
-        let changes = self.scene().drag(
-            grab.handle,
-            grab.origin(),
-            target,
-            (PLOT_W, PLOT_H),
-            &self.params,
-        );
+        self.grab = Some((surface, grab));
+        let changes = self
+            .scene()
+            .drag(grab.handle, grab.origin(), target, area, &self.params);
         for (index, value) in changes {
             self.set_and_emit(index, value, cx);
         }
@@ -416,11 +633,8 @@ impl BandWindow {
         knob_spec(&self.params, index).map_or(value, |s| s.clamp(value))
     }
 
-    fn on_scroll(&mut self, e: &gpui::ScrollEvent, cx: &mut Context<Self>) {
-        let scene = self.scene();
-        let Some(handle) = scene.hit(self.local(e.position), PLOT_W, PLOT_H) else {
-            return;
-        };
+    /// Das Mausrad über einem Griff oder Pegel stuft seinen Wert wie an einem Regler.
+    fn wheel(&mut self, handle: Handle, e: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         let notches = match e.delta {
             ScrollDelta::Lines(l) => l.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / WHEEL_PIXELS_PER_NOTCH,
@@ -432,7 +646,7 @@ impl BandWindow {
             }
             return;
         }
-        let Some(index) = scene.main_param(handle) else {
+        let Some(index) = self.scene().main_param(handle) else {
             return;
         };
         let Some(spec) = knob_spec(&self.params, index) else {
@@ -445,6 +659,13 @@ impl BandWindow {
             value = self.scene().clamp_split(i, value, &self.params);
         }
         self.set_and_emit(index, value, cx);
+    }
+
+    fn on_scroll(&mut self, e: &gpui::ScrollEvent, cx: &mut Context<Self>) {
+        let pos = self.local(Surface::Graph, e.position);
+        if let Some(handle) = self.scene().hit(pos, self.plot_w(), PLOT_H) {
+            self.wheel(handle, e, cx);
+        }
     }
 
     /// Farbe des Bandes aus der Spurpalette.
@@ -497,6 +718,8 @@ fn label(text: impl Into<gpui::SharedString>, color: Hsla) -> gpui::Div {
 /// Was die Anzeige zum Zeichnen braucht.
 struct Paint {
     theme: Theme,
+    /// Innere Breite.
+    plot_w: f32,
     /// Je Band Ausschnitt, Farbe, gehört, gewählt.
     bands: Vec<((f32, f32), Hsla, bool, bool)>,
     set: Vec<f32>,
@@ -520,6 +743,7 @@ struct Marks {
 impl Paint {
     fn draw(&self, bounds: Bounds<Pixels>, window: &mut Window) {
         let t = &self.theme;
+        let plot_w = self.plot_w;
         let (ox, oy) = (
             f32::from(bounds.origin.x) + MARGIN_L,
             f32::from(bounds.origin.y) + MARGIN_T,
@@ -546,7 +770,7 @@ impl Paint {
         for (hz, _) in FREQ_GRID {
             rect(
                 window,
-                x_of_freq(hz, PLOT_W),
+                x_of_freq(hz, plot_w),
                 0.0,
                 1.0,
                 PLOT_H,
@@ -555,9 +779,9 @@ impl Paint {
         }
         for (db, _) in GAIN_GRID {
             let c = if db == 0.0 { grid } else { grid.opacity(0.45) };
-            rect(window, 0.0, y_of_gain(db, PLOT_H), PLOT_W, 1.0, c);
+            rect(window, 0.0, y_of_gain(db, PLOT_H), plot_w, 1.0, c);
         }
-        let x = |i: usize| ox + PLOT_W * i as f32 / (COLUMNS - 1) as f32;
+        let x = |i: usize| ox + plot_w * i as f32 / (COLUMNS - 1) as f32;
         let line = |curve: &[f32]| -> Vec<(f32, f32)> {
             let points = curve.iter().enumerate();
             points
@@ -660,6 +884,7 @@ impl Paint {
 impl BandWindow {
     fn paint_data(&self) -> Paint {
         let scene = self.scene();
+        let plot_w = self.plot_w();
         let span = (CURVE_MAX_HZ / CURVE_MIN_HZ).ln();
         let curve = |gains: Vec<f32>| -> Vec<f32> {
             (0..COLUMNS)
@@ -674,11 +899,11 @@ impl BandWindow {
         let changes: Option<Vec<f32>> = self
             .levels
             .map(|l| l.bands().iter().map(|b| b.change_db).collect());
-        let shown = self.grab.map(|g| g.handle).or(self.hover);
+        let shown = self.grab.map(|(_, g)| g.handle).or(self.hover);
         let bands = (0..count)
             .map(|b| {
                 (
-                    scene.span_x(b, PLOT_W),
+                    scene.span_x(b, plot_w),
                     self.color(b),
                     scene.heard(b) && !scene.bypassed(b),
                     b == self.selected,
@@ -687,7 +912,7 @@ impl BandWindow {
             .collect();
         let marks = (0..count)
             .map(|b| {
-                let at = |h| scene.handle_pos(h, PLOT_W, PLOT_H);
+                let at = |h| scene.handle_pos(h, plot_w, PLOT_H);
                 Marks {
                     threshold: at(Handle::Threshold(b)).unwrap_or_default(),
                     level: self.reading(b).map(|r| r.level_db),
@@ -704,6 +929,7 @@ impl BandWindow {
             .collect();
         Paint {
             theme: self.theme,
+            plot_w,
             bands,
             set: curve(scene.gains(Curve::Set)),
             range: any_range.then(|| curve(scene.gains(Curve::Range))),
@@ -711,7 +937,7 @@ impl BandWindow {
             spectrum: self.spectrum.levels().to_vec(),
             splits: (0..self.layout.splits.len())
                 .filter_map(|i| {
-                    let x = x_of_freq(scene.split_hz(i)?, PLOT_W);
+                    let x = x_of_freq(scene.split_hz(i)?, plot_w);
                     Some((x, shown == Some(Handle::Split(i))))
                 })
                 .collect(),
@@ -721,9 +947,9 @@ impl BandWindow {
 
     /// Der Hinweis am gegriffenen oder überfahrenen Griff.
     fn tip(&self) -> Option<(f32, f32, String)> {
-        let handle = self.grab.map(|g| g.handle).or(self.hover)?;
+        let handle = self.grab.map(|(_, g)| g.handle).or(self.hover)?;
         let scene = self.scene();
-        let (x, y) = scene.handle_pos(handle, PLOT_W, PLOT_H)?;
+        let (x, y) = scene.handle_pos(handle, self.plot_w(), PLOT_H)?;
         let band = handle.band().map(|b| self.band_title(b));
         let text = |index: usize| {
             knob_spec(&self.params, index).map_or_else(String::new, |s| s.format(self.value(index)))
@@ -741,6 +967,8 @@ impl BandWindow {
 
     fn graph(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
+        let plot_w = self.plot_w();
+        let body = body_w(self.layout.bands.len());
         let (muted, dim) = (Hsla::from(t.text_muted), Hsla::from(t.text_dim));
         let paint = self.paint_data();
         let bounds_cell = Rc::clone(&self.bounds);
@@ -776,7 +1004,7 @@ impl BandWindow {
             .debug_selector(|| "band-graph".into())
             .relative()
             .flex_none()
-            .w(px(BODY_W))
+            .w(px(body))
             .h(px(GRAPH_H))
             .on_mouse_down(
                 MouseButton::Left,
@@ -786,7 +1014,13 @@ impl BandWindow {
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| this.on_right_down(e, cx)),
             )
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.on_move(e, cx)))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if this.grab.is_some() {
+                    this.on_move(e, cx);
+                } else {
+                    this.hover_at(e.position, cx);
+                }
+            }))
             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| this.on_scroll(e, cx)))
             .on_hover(cx.listener(|this, inside: &bool, _, cx| {
                 if !inside && this.hover.take().is_some() {
@@ -797,7 +1031,7 @@ impl BandWindow {
         for (hz, text) in FREQ_GRID {
             root = root.child(
                 label(text, muted)
-                    .left(px(MARGIN_L + x_of_freq(hz, PLOT_W) - 10.0))
+                    .left(px(MARGIN_L + x_of_freq(hz, plot_w) - 10.0))
                     .top(px(GRAPH_H - MARGIN_B + 2.0)),
             );
         }
@@ -811,12 +1045,12 @@ impl BandWindow {
         for (db, text) in LEVEL_GRID {
             root = root.child(
                 label(text, dim)
-                    .left(px(BODY_W - MARGIN_R + 6.0))
+                    .left(px(body - MARGIN_R + 6.0))
                     .top(px(MARGIN_T + y_of_level(db, PLOT_H) - 7.0)),
             );
         }
         for band in 0..=self.layout.splits.len() {
-            let (low, high) = self.scene().span_x(band, PLOT_W);
+            let (low, high) = self.scene().span_x(band, plot_w);
             if high - low < 48.0 || band >= self.layout.bands.len() {
                 continue;
             }
@@ -829,7 +1063,7 @@ impl BandWindow {
         }
         // Freie Bänder tragen ihren Namen neben dem Knoten.
         for (i, band) in self.layout.bands.iter().enumerate() {
-            let Some((x, y)) = self.scene().handle_pos(Handle::Node(i), PLOT_W, PLOT_H) else {
+            let Some((x, y)) = self.scene().handle_pos(Handle::Node(i), plot_w, PLOT_H) else {
                 continue;
             };
             root = root.child(
@@ -853,16 +1087,16 @@ impl BandWindow {
                 .text_color(Hsla::from(t.text))
                 .whitespace_nowrap()
                 .child(tip);
-            root = root.child(if x < PLOT_W * 0.6 {
+            root = root.child(if x < plot_w * 0.6 {
                 chip.left(px(MARGIN_L + x + 14.0))
             } else {
-                chip.right(px(BODY_W - MARGIN_L - x + 14.0))
+                chip.right(px(body - MARGIN_L - x + 14.0))
             });
         }
         root.into_any_element()
     }
 
-    /// Kleiner Schalter "S" oder "B" im Feld eines Bandes.
+    /// Schalter "S" oder "B" im Kopf einer Spalte.
     fn band_switch(
         &self,
         name: &'static str,
@@ -881,8 +1115,8 @@ impl BandWindow {
             .flex_none()
             .items_center()
             .justify_center()
-            .w(px(20.0))
-            .h(px(17.0))
+            .w(px(TRACK_BUTTON))
+            .h(px(TRACK_BUTTON))
             .rounded(px(3.0))
             .border_1()
             .border_color(if on { color } else { Hsla::from(t.border) })
@@ -917,92 +1151,6 @@ impl BandWindow {
             .into_any_element()
     }
 
-    fn chips(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = self.theme;
-        let count = self.layout.bands.len().max(1);
-        let width = (BODY_W - (count - 1) as f32 * GAP) / count as f32;
-        let chips: Vec<AnyElement> = (0..self.layout.bands.len())
-            .map(|i| {
-                let band = self.layout.bands[i].clone();
-                let color = self.color(i);
-                let chosen = i == self.selected;
-                let change = self.reading(i).map(|r| r.change_db);
-                let bar = change.map_or(0.0, |c| (c.abs() / BAR_DB).min(1.0) * BAR_W);
-                let solo = self.band_switch("band-solo", "S", i, band.solo, color, cx);
-                let bypass = self.band_switch("band-bypass", "B", i, band.bypass, color, cx);
-                let top = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .overflow_hidden()
-                    .child(div().flex_none().size(px(8.0)).rounded_full().bg(color))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(FONT_VALUE))
-                            .font_weight(FontWeight::BOLD)
-                            .child(band.name.clone()),
-                    )
-                    .child(small(self.range_text(i), &t));
-                let bottom = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(BAR_W))
-                            .h(px(4.0))
-                            .rounded_full()
-                            .bg(Hsla::from(t.meter_bg))
-                            .child(div().w(px(bar)).h_full().rounded_full().bg(color)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .children(change.map(|c| small(db_text(c), &t))),
-                    )
-                    .child(solo)
-                    .child(bypass);
-                div()
-                    .id(("band-chip", i))
-                    .debug_selector(move || format!("band-chip-{i}"))
-                    .flex()
-                    .flex_none()
-                    .flex_col()
-                    .justify_between()
-                    .w(px(width))
-                    .h(px(CHIP_H))
-                    .px(px(7.0))
-                    .py(px(4.0))
-                    .rounded(px(CARD_RADIUS))
-                    .border_1()
-                    .border_color(if chosen { color } else { Hsla::from(t.border) })
-                    .bg(if chosen {
-                        color.opacity(0.14)
-                    } else {
-                        field_bg(&t)
-                    })
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| this.select(i, cx)),
-                    )
-                    .child(top)
-                    .child(bottom)
-                    .into_any_element()
-            })
-            .collect();
-        div()
-            .flex()
-            .flex_none()
-            .gap(px(GAP))
-            .children(chips)
-            .into_any_element()
-    }
-
     /// Ein Regler des Effektfensters, rechts geklickt öffnet er "MIDI zuweisen".
     fn knob(&self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let knob = self.knobs.get(index)?.clone()?;
@@ -1024,92 +1172,249 @@ impl BandWindow {
         )
     }
 
-    fn card(&self, name: &'static str, title: String, width: f32) -> gpui::Div {
+    /// Der Pegel des Detektors mit der Schwelle darauf, ziehbar.
+    fn meter(&self, band: usize, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
-        surface(width, CARD_H, &t).p(px(CARD_PAD)).child(
-            div()
-                .debug_selector(move || name.into())
-                .flex_none()
-                .h(px(TITLE_H))
-                .whitespace_nowrap()
-                .text_size(px(FONT_SMALL))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(Hsla::from(t.text_muted))
-                .child(title),
+        let Some(index) = self.layout.bands.get(band).map(|b| b.threshold) else {
+            return div().into_any_element();
+        };
+        let threshold = self.value(index);
+        let level = self.reading(band).map(|r| r.level_db);
+        let bounds_cell = self.meters.get(band).cloned().unwrap_or_default();
+        let (track, ok, over, knob) = (
+            Hsla::from(t.meter_bg),
+            Hsla::from(t.meter_ok),
+            Hsla::from(t.meter_warn),
+            Hsla::from(t.text),
+        );
+        let surface = canvas(
+            |_, _, _| (),
+            move |bounds, (), window: &mut Window, _| {
+                bounds_cell.set(bounds);
+                let (x0, y0) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+                let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                let rect = |window: &mut Window, x: f32, y: f32, w: f32, h: f32, c: Hsla| {
+                    let r = Bounds::new(point(px(x0 + x), px(y0 + y)), size(px(w), px(h)));
+                    window.paint_quad(fill(r, c).corner_radii(px(3.0)));
+                };
+                let (bar_x, bar_w) = (w / 2.0 - 9.0, 18.0);
+                rect(window, bar_x, 0.0, bar_w, h, track);
+                let mark = y_of_level(threshold, h);
+                if let Some(level) = level {
+                    let top = y_of_level(level, h);
+                    // Unter der Schwelle grün, was darüber steht, hell abgesetzt.
+                    rect(window, bar_x, top.max(mark), bar_w, h - top.max(mark), ok);
+                    if top < mark {
+                        rect(window, bar_x, top, bar_w, mark - top, over);
+                    }
+                }
+                let y = mark.clamp(3.0, h - 3.0);
+                rect(window, w / 2.0 - 16.0, y - 3.0, 32.0, 6.0, knob);
+            },
         )
-    }
-
-    /// Die Karten mit den Reglern des gewählten Bandes und für alle Bänder.
-    fn cards(&self, cx: &mut Context<Self>) -> AnyElement {
-        let n = self.layout.common.len();
-        let common_w = n as f32 * KNOB_W + n.saturating_sub(1) as f32 * ITEM_GAP;
-        let common_w = common_w + 2.0 * CARD_PAD + 2.0;
-        let band_w = BODY_W - common_w - GAP;
-        let row =
-            |knobs: Vec<AnyElement>| div().flex().flex_none().gap(px(ITEM_GAP)).children(knobs);
-        let indices = self
-            .layout
-            .bands
-            .get(self.selected)
-            .map(|b| b.knobs().map(|(index, _)| index));
-        let band_knobs: Vec<AnyElement> = indices
-            .into_iter()
-            .flatten()
-            .filter_map(|i| self.knob(i, cx))
-            .collect();
-        let common: Vec<AnyElement> = self
-            .layout
-            .common
-            .clone()
-            .into_iter()
-            .filter_map(|i| self.knob(i, cx))
-            .collect();
-        let inner = band_w - 2.0 * CARD_PAD - 2.0;
-        let band = surface(band_w, CARD_H, &self.theme)
-            .debug_selector(|| "band-card".into())
-            .p(px(CARD_PAD))
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .w(px(inner))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_none()
-                            .child(
-                                div()
-                                    .h(px(TITLE_H))
-                                    .whitespace_nowrap()
-                                    .text_size(px(FONT_SMALL))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(self.color(self.selected))
-                                    .child(self.band_title(self.selected)),
-                            )
-                            .child(row(band_knobs)),
-                    )
-                    .child(self.transfer()),
-            );
-        let all = self
-            .card("band-common", "Alle Bänder".to_owned(), common_w)
-            .child(row(common));
+        .size_full();
         div()
-            .flex()
+            .id(("band-meter", band))
+            .debug_selector(move || format!("band-meter-{band}"))
             .flex_none()
-            .gap(px(GAP))
-            .child(band)
-            .child(all)
+            .w(px(STRIP_W))
+            .h(px(METER_H))
+            .cursor_ns_resize()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.on_meter_down(band, e, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(BandEvent::Menu {
+                        index,
+                        at: e.position,
+                    });
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.on_move(e, cx)))
+            .on_scroll(cx.listener(move |this, e: &gpui::ScrollEvent, _, cx| {
+                this.wheel(Handle::Threshold(band), e, cx);
+            }))
+            .child(surface)
             .into_any_element()
     }
 
-    /// Die kleine Kennlinie des gewählten Bandes mit dem laufenden Punkt.
-    fn transfer(&self) -> AnyElement {
+    /// Die Spalte eines Bandes in seiner Farbe.
+    fn column(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
-        let Some(b) = self.layout.bands.get(self.selected) else {
+        let Some(band) = self.layout.bands.get(i).cloned() else {
             return div().into_any_element();
         };
-        let color = self.color(self.selected);
+        let color = self.color(i);
+        let chosen = i == self.selected;
+        let head = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.0))
+            .h(px(LINE_H))
+            .child(div().flex_none().size(px(8.0)).rounded_full().bg(color))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(FONT_VALUE))
+                    .font_weight(FontWeight::BOLD)
+                    .child(band.name.clone()),
+            )
+            .child(self.band_switch("band-solo", "S", i, band.solo, color, cx))
+            .child(self.band_switch("band-bypass", "B", i, band.bypass, color, cx));
+        let place = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(4.0))
+            .h(px(LINE_H));
+        // Freie Bänder stellen Frequenz und Güte hier, die anderen zeigen ihren Ausschnitt.
+        let place = match band.free {
+            Some((freq, q)) => place
+                .children(self.knob(freq, cx))
+                .child(small("Q", &t))
+                .children(self.knob(q, cx)),
+            None => place.child(small(self.range_text(i), &t)),
+        };
+        let strip = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .gap(px(CELL_GAP))
+            .w(px(STRIP_W))
+            .child(self.meter(i, cx))
+            .children(self.knob(band.threshold, cx))
+            .child(self.transfer(i));
+        let pairs = [
+            [band.gain, band.range],
+            [band.attack, band.release],
+            [band.ratio, band.knee],
+        ];
+        let body = div()
+            .flex()
+            .flex_none()
+            .gap(px(CELL_GAP))
+            .h(px(GRID_H))
+            .child(strip)
+            .child(self.grid(pairs.map(|pair| pair.map(|index| self.knob(index, cx)))));
+        let change = self.reading(i).map(|r| r.change_db);
+        let bar = change.map_or(0.0, |c| (c.abs() / BAR_DB).min(1.0) * BAR_W);
+        let change = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(CHANGE_H))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(BAR_W))
+                    .h(px(5.0))
+                    .rounded_full()
+                    .bg(Hsla::from(t.meter_bg))
+                    .child(div().w(px(bar)).h_full().rounded_full().bg(color)),
+            )
+            .children(change.map(|c| small(db_text(c), &t)));
+        surface(COLUMN_W, COLUMN_H, &t)
+            .id(("band-col", i))
+            .debug_selector(move || format!("band-col-{i}"))
+            .relative()
+            .p(px(COLUMN_PAD))
+            .gap(px(SECTION_GAP))
+            .when(chosen, |d| d.border_color(color).bg(color.opacity(0.12)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| this.select(i, cx)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h(px(2.0))
+                    .bg(color),
+            )
+            .child(div().flex().flex_col().flex_none().child(head).child(place))
+            .child(body)
+            .child(change)
+            .into_any_element()
+    }
+
+    /// Regler in zwei Spalten.
+    fn grid(&self, rows: [[Option<AnyElement>; 2]; 3]) -> gpui::Div {
+        let cell = |knob: Option<AnyElement>| {
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(px(CELL_W))
+                .h(px(SMALL_KNOB_H))
+                .children(knob)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(CELL_GAP))
+            .children(rows.map(|row| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(CELL_GAP))
+                    .children(row.map(cell))
+            }))
+    }
+
+    /// Die Spalte "Alle Bänder": Versatz von Schwelle und Gain und die gemeinsamen Regler.
+    fn common(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.theme;
+        let shared = self.offsets.iter().zip(["all-threshold", "all-gain"]);
+        let shared = shared.map(|(offset, id)| {
+            div()
+                .debug_selector(move || format!("knob-{id}"))
+                .flex_none()
+                .child(offset.knob.clone())
+                .into_any_element()
+        });
+        let own = self.layout.common.iter();
+        let own = own.filter_map(|&i| self.knob(i, cx));
+        let mut knobs = shared.chain(own);
+        let rows = std::array::from_fn(|_| [knobs.next(), knobs.next()]);
+        surface(COMMON_W, COLUMN_H, &t)
+            .debug_selector(|| "band-common".into())
+            .p(px(COLUMN_PAD))
+            .gap(px(SECTION_GAP))
+            .items_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(LINE_H))
+                    .text_size(px(FONT_CHIP))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Alle Bänder"),
+            )
+            .child(self.grid(rows))
+            .into_any_element()
+    }
+
+    /// Die kleine Kennlinie eines Bandes mit dem laufenden Punkt.
+    fn transfer(&self, band: usize) -> AnyElement {
+        let t = self.theme;
+        let Some(b) = self.layout.bands.get(band) else {
+            return div().into_any_element();
+        };
+        let color = self.color(band);
         let (threshold, range, knee) = (
             self.value(b.threshold),
             self.value(b.range),
@@ -1127,7 +1432,7 @@ impl BandWindow {
             };
             level + change + gain
         };
-        let dot = self.reading(self.selected).map(|r| {
+        let dot = self.reading(band).map(|r| {
             let change = if bypassed { 0.0 } else { r.change_db };
             (r.level_db, r.level_db + change + gain)
         });
@@ -1146,13 +1451,13 @@ impl BandWindow {
                 window.paint_quad(fill(at, grid));
                 let ends = [LEVEL_MIN_DB, LEVEL_MAX_DB];
                 stroke(window, 1.0, ends.map(|d| (x_of(d), y_of(d))), grid);
-                let curve = (0..=60).map(|i| {
-                    let level = LEVEL_MIN_DB + span * i as f32 / 60.0;
+                let curve = (0..=40).map(|i| {
+                    let level = LEVEL_MIN_DB + span * i as f32 / 40.0;
                     (x_of(level), y_of(out(level)))
                 });
                 stroke(window, 1.5, curve, color);
                 if let Some((level, result)) = dot {
-                    let r = 3.5;
+                    let r = 3.0;
                     let dot = Bounds::new(
                         point(px(x_of(level) - r), px(y_of(result) - r)),
                         size(px(2.0 * r), px(2.0 * r)),
@@ -1170,18 +1475,24 @@ impl BandWindow {
 impl Render for BandWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let graph = self.graph(cx);
-        let chips = self.chips(cx);
-        let cards = self.cards(cx);
+        let columns: Vec<AnyElement> = (0..self.layout.bands.len())
+            .map(|i| self.column(i, cx))
+            .collect();
+        let columns = div()
+            .flex()
+            .flex_none()
+            .gap(px(COLUMN_GAP))
+            .child(self.common(cx))
+            .children(columns);
         div()
             .debug_selector(|| "band-window".into())
             .flex()
             .flex_none()
             .flex_col()
             .gap(px(GAP))
-            .w(px(BODY_W))
+            .w(px(body_w(self.layout.bands.len())))
             .when(self.grab.is_some(), |d| d.cursor_grabbing())
             .child(graph)
-            .child(chips)
-            .child(cards)
+            .child(columns)
     }
 }

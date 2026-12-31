@@ -69,8 +69,10 @@ pub const EQ_WINDOW_H: f32 = 650.0;
 pub fn window_size(kind: Option<FxKind>) -> (f32, f32) {
     match kind {
         Some(FxKind::Eq) => (EQ_WINDOW_W, EQ_WINDOW_H),
-        Some(kind) if BandLayout::of(kind).is_some() => band_window::window_size(),
-        Some(kind) => Plan::of(kind).size(),
+        Some(kind) => match BandLayout::of(kind) {
+            Some(layout) => band_window::window_size(layout.bands.len()),
+            None => Plan::of(kind).size(),
+        },
         None => (EFFECT_W, EFFECT_TITLE_H),
     }
 }
