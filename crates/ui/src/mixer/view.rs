@@ -609,6 +609,8 @@ impl MixerView {
         self.slot_window = match self.slot_window {
             SlotWindow::AE => SlotWindow::FJ,
             SlotWindow::FJ => SlotWindow::AE,
+            // Der Mixer bietet "A-J" nicht an.
+            SlotWindow::All => SlotWindow::AE,
         };
         self.menu = None;
         cx.notify();

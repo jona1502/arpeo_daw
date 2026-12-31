@@ -49,6 +49,10 @@ pub struct TrackView {
     pub sends: bool,
     /// Spalten oder Seitenleiste.
     pub mode: TrackViewMode,
+    /// Die großen Zeilen zeigen alle Insert Plätze A bis J statt A bis E (ADR 0092).
+    pub inserts_all: bool,
+    /// Die großen Zeilen zeigen alle Send Plätze A bis J statt A bis E.
+    pub sends_all: bool,
 }
 
 impl Default for TrackView {
@@ -57,6 +61,8 @@ impl Default for TrackView {
             inserts: true,
             sends: true,
             mode: TrackViewMode::Columns,
+            inserts_all: false,
+            sends_all: false,
         }
     }
 }
@@ -67,6 +73,8 @@ impl TrackView {
         inserts: false,
         sends: false,
         mode: TrackViewMode::Columns,
+        inserts_all: false,
+        sends_all: false,
     };
 
     /// Die Spalten, die neben TRACK gezeichnet werden. In der Seitenleiste keine.
@@ -269,6 +277,7 @@ mod tests {
                 inserts,
                 sends,
                 mode: TrackViewMode::Columns,
+                ..TrackView::default()
             };
             assert_eq!(v.shown(), Shown { inserts, sends });
         }
@@ -281,6 +290,7 @@ mod tests {
                 inserts,
                 sends,
                 mode: TrackViewMode::Sidebar,
+                ..TrackView::default()
             };
             assert_eq!(
                 v.shown(),

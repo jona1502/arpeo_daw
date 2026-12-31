@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use crate::bpm_ask::BpmAnswer;
 use crate::prefs::Preferences;
+use crate::song::track_list::SlotWindow;
+use crate::song::track_view::TrackView;
 use crate::theme::ThemeMode;
 use crate::timeline::viewport::Snap;
 
@@ -33,6 +35,10 @@ pub struct Settings {
     pub audio_log: u32,
     /// Eigene Plugin Ordner in ihrer Reihenfolge, nach den Standardordnern durchsucht.
     pub plugin_dirs: Vec<PathBuf>,
+    /// Die Spurliste zeigt alle Insert Plätze A bis J.
+    pub insert_slots_all: bool,
+    /// Die Spurliste zeigt alle Send Plätze A bis J.
+    pub send_slots_all: bool,
 }
 
 /// Eine Änderung im Fenster.
@@ -60,6 +66,10 @@ pub enum Change {
     AddPluginDir(PathBuf),
     /// Den eigenen Plugin Ordner an dieser Stelle entfernen.
     RemovePluginDir(usize),
+    /// Insert Plätze der Spurliste: A-J (`true`) oder A-E.
+    InsertSlotsAll(bool),
+    /// Send Plätze der Spurliste: A-J (`true`) oder A-E.
+    SendSlotsAll(bool),
 }
 
 /// Die Längen zur Wahl für den Audio Logger in Minuten, 0 ist aus (Speicher je Minute: rund
@@ -89,6 +99,8 @@ impl Settings {
             favorites: prefs.favorites(),
             audio_log: prefs.audio_log_minutes(),
             plugin_dirs: prefs.plugin_dirs(),
+            insert_slots_all: prefs.track_view().inserts_all,
+            send_slots_all: prefs.track_view().sends_all,
         }
     }
 
@@ -142,6 +154,20 @@ impl Settings {
                 self.plugin_dirs.remove(*ix);
                 prefs.set_plugin_dirs(&self.plugin_dirs);
             }
+            Change::InsertSlotsAll(on) if *on != self.insert_slots_all => {
+                self.insert_slots_all = *on;
+                prefs.set_track_view(TrackView {
+                    inserts_all: *on,
+                    ..prefs.track_view()
+                });
+            }
+            Change::SendSlotsAll(on) if *on != self.send_slots_all => {
+                self.send_slots_all = *on;
+                prefs.set_track_view(TrackView {
+                    sends_all: *on,
+                    ..prefs.track_view()
+                });
+            }
             _ => return false,
         }
         true
@@ -162,6 +188,15 @@ pub fn bpm_answer_choices() -> [(Option<BpmAnswer>, &'static str); 3] {
         (Some(BpmAnswer::Skip), "Nie erkennen"),
         (None, "Jedes Mal fragen"),
     ]
+}
+
+/// Beschriftung der Wahl der Plätze in der Spurliste.
+pub fn slot_choice_label(all: bool) -> &'static str {
+    if all {
+        SlotWindow::All.label()
+    } else {
+        SlotWindow::AE.label()
+    }
 }
 
 /// Beschriftung des Themes.

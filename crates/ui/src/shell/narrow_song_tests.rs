@@ -121,3 +121,23 @@ fn the_transport_fits_at_1280(cx: &mut TestAppContext) {
         assert!(right <= px(w - 8.0), "{w}: {right:?}");
     }
 }
+
+#[gpui::test]
+fn the_setting_and_the_header_toggle_mean_the_same_value(cx: &mut TestAppContext) {
+    use crate::song::track_list::SlotWindow;
+    let (shell, cx) = open(cx);
+    resize(cx, 1920.0, 1080.0);
+    let window_of = |cx: &mut VisualTestContext| {
+        shell.read_with(cx, |s, cx| s.song_page.read(cx).insert_window())
+    };
+    let stored =
+        |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.prefs.track_view().inserts_all);
+    shell.update_in(cx, |shell, window, cx| shell.toggle_settings(window, cx));
+    cx.run_until_parked();
+    click(cx, "settings-insert-slots-1");
+    assert_eq!((window_of(cx), stored(cx)), (SlotWindow::All, true));
+    shell.update_in(cx, |shell, window, cx| shell.toggle_settings(window, cx));
+    cx.run_until_parked();
+    click(cx, "inserts-window-A-E");
+    assert_eq!((window_of(cx), stored(cx)), (SlotWindow::AE, false));
+}

@@ -21,7 +21,8 @@ use crate::design::{FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_POPUP_TITLE, POPUP
 use crate::plugin_settings::{PluginPort, PluginSettings};
 use crate::prefs::Preferences;
 use crate::settings::{
-    AUDIO_LOG_CHOICES, Change, Settings, audio_log_label, bpm_answer_choices, theme_label,
+    AUDIO_LOG_CHOICES, Change, Settings, audio_log_label, bpm_answer_choices, slot_choice_label,
+    theme_label,
 };
 use crate::theme::{Theme, ThemeMode};
 
@@ -451,6 +452,29 @@ impl Render for SettingsWindow {
             );
         }
 
+        let insert_slots = [false, true]
+            .into_iter()
+            .enumerate()
+            .map(|(ix, all)| {
+                let label = slot_choice_label(all);
+                let on = s.insert_slots_all == all;
+                chip(("settings-insert-slots", ix), label, on, &t).on_click(
+                    cx.listener(move |this, _, _, cx| this.change(Change::InsertSlotsAll(all), cx)),
+                )
+            })
+            .collect();
+        let send_slots = [false, true]
+            .into_iter()
+            .enumerate()
+            .map(|(ix, all)| {
+                let label = slot_choice_label(all);
+                let on = s.send_slots_all == all;
+                chip(("settings-send-slots", ix), label, on, &t).on_click(
+                    cx.listener(move |this, _, _, cx| this.change(Change::SendSlotsAll(all), cx)),
+                )
+            })
+            .collect();
+
         let mut answers = Vec::new();
         for (ix, (answer, label)) in bpm_answer_choices().into_iter().enumerate() {
             answers.push(
@@ -520,6 +544,8 @@ impl Render for SettingsWindow {
             .flex_col()
             .child(section("Allgemein", &t))
             .child(labeled("Theme", themes, &t))
+            .child(labeled("Insert Plätze in der Spurliste", insert_slots, &t))
+            .child(labeled("Send Plätze in der Spurliste", send_slots, &t))
             .child(
                 check_line(
                     "settings-auto-bpm",

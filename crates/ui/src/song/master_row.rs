@@ -19,7 +19,7 @@ use crate::design::{RULER_H, TRACK_HEADER_H, TRACK_ROW_H};
 use crate::mixer::master::{self, SetMasterSlotEdit};
 use crate::mixer::{InsertChoice, choice_label};
 use crate::song::plugin_choice::{choice, choices};
-use crate::song::track_list::{SlotWindow, VISIBLE_SLOTS};
+use crate::song::track_list::SlotWindow;
 
 /// Höhe der Master Zeile, so hoch wie eine Spurzeile.
 pub const MASTER_ROW_H: f32 = TRACK_ROW_H;
@@ -107,11 +107,10 @@ pub struct MasterCell<'a> {
     pub bypassed: bool,
 }
 
-/// Die [`VISIBLE_SLOTS`] Plätze im Fenster, wie `track_list::insert_cells` für Spuren.
+/// Die Plätze im Fenster, wie `track_list::insert_cells` für Spuren.
 pub fn cells(project: &Project, window: SlotWindow) -> Vec<MasterCell<'_>> {
     window
         .range()
-        .take(VISIBLE_SLOTS)
         .map(|slot| match project.master_inserts.get(slot) {
             Some(Slot::Plugin { name, bypass, .. }) => MasterCell {
                 slot,
@@ -134,6 +133,7 @@ mod tests {
     use crate::history::{Edit, History};
     use crate::song::inserts::EFFECTS;
     use crate::song::track_layout::{COLLAPSED_ROW_H, Collapsed, row_layout};
+    use crate::song::track_list::VISIBLE_SLOTS;
     use crate::song::wiring::{LIST_ROWS_TOP, list_row_top};
     use crate::timeline::chordlane::header_height;
     use crate::timeline::geometry::row_top;

@@ -13,7 +13,7 @@ use rustdaw_model::{
 use crate::design::{TRACK_BIG_ROW_H, TRACK_ROW_H, TRACK_TALL_ROW_H};
 use crate::layout_tests::{assert_apart, assert_inside, bounds};
 use crate::pages::song::{SongEvent, SongPage};
-use crate::persist::document::AssetTable;
+use crate::song::import::AssetTable;
 use crate::song::track_layout::COLLAPSED_ROW_H;
 use crate::song::track_list::SlotWindow;
 use crate::song::track_view::{TrackView, TrackViewMode};
@@ -222,7 +222,7 @@ fn tall_rows_stay_flush_after_scrolling_to_the_end(cx: &mut TestAppContext) {
     let last = *ids(&page, cx).last().expect("Spur");
     page.update(cx, |p, cx| p.select_track(Some(last), cx));
     let at = bounds(cx, "master-row").bottom_left() + gpui::point(px(20.0), px(40.0));
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Pixels(gpui::Point::new(px(0.0), px(-5000.0))),
         ..Default::default()
@@ -415,7 +415,7 @@ fn a_remembered_choice_applies_and_survives_a_new_project(cx: &mut TestAppContex
     });
     page.update(cx, |p, cx| {
         p.set_send_window(SlotWindow::FJ, cx);
-        let document = p.project_document(cx);
+        let document = p.project_document(&Default::default(), Vec::new(), 0.0, 120.0, cx);
         p.replace_document(&document, AssetTable::default(), cx);
     });
     cx.run_until_parked();

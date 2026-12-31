@@ -7,7 +7,8 @@
 //! Plugin Ordner, nach den Standardordnern durchsucht) und die Einstellungen `theme` (`dark`, `light`),
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
-//! (`columns`, `sidebar`), sowie `mixer_inspector` (`on`, `off`) für den Inspektor im Vollbild Mixer und `audio_log`
+//! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
+//! sowie `mixer_inspector` (`on`, `off`) für den Inspektor im Vollbild Mixer und `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
 //! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll.
 //! Fehlt ein Schlüssel oder ist er leer, gilt der Standard. Zeilen unbekannter Schlüssel bleiben
@@ -146,6 +147,10 @@ pub struct UiConf {
     pub track_inserts: Option<bool>,
     /// Spalte SENDS der Spurliste (`track_sends=on` oder `off`), `None` heißt an.
     pub track_sends: Option<bool>,
+    /// Die Spurliste zeigt Inserts A bis J (`track_inserts_all=on` oder `off`), `None` heißt A bis E.
+    pub track_inserts_all: Option<bool>,
+    /// Die Spurliste zeigt Sends A bis J (`track_sends_all=on` oder `off`), `None` heißt A bis E.
+    pub track_sends_all: Option<bool>,
     /// Art der Spurliste (`track_view=`), `None` heißt Spalten.
     pub track_mode: Option<TrackModeSetting>,
     /// Inspektor im Vollbild Mixer aufgeklappt (`mixer_inspector=on` oder `off`), `None` heißt an.
@@ -242,6 +247,16 @@ pub fn parse(text: &str) -> Loaded {
             }
             "track_sends" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| &mut c.track_sends);
+            }
+            "track_inserts_all" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| {
+                    &mut c.track_inserts_all
+                });
+            }
+            "track_sends_all" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| {
+                    &mut c.track_sends_all
+                });
             }
             "mixer_inspector" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| {
@@ -416,6 +431,12 @@ pub fn render(conf: &UiConf) -> String {
     }
     if let Some(on) = conf.track_sends {
         text.push_str(&format!("track_sends={}\n", switch(on)));
+    }
+    if let Some(on) = conf.track_inserts_all {
+        text.push_str(&format!("track_inserts_all={}\n", switch(on)));
+    }
+    if let Some(on) = conf.track_sends_all {
+        text.push_str(&format!("track_sends_all={}\n", switch(on)));
     }
     if let Some(mode) = conf.track_mode {
         let name = match mode {
@@ -685,6 +706,8 @@ mod file_prefs {
                     Some(TrackModeSetting::Columns) => TrackViewMode::Columns,
                     None => default.mode,
                 },
+                inserts_all: conf.track_inserts_all.unwrap_or(default.inserts_all),
+                sends_all: conf.track_sends_all.unwrap_or(default.sends_all),
             }
         }
 
@@ -692,6 +715,8 @@ mod file_prefs {
             self.update(|conf| {
                 conf.track_inserts = Some(view.inserts);
                 conf.track_sends = Some(view.sends);
+                conf.track_inserts_all = Some(view.inserts_all);
+                conf.track_sends_all = Some(view.sends_all);
                 conf.track_mode = Some(match view.mode {
                     TrackViewMode::Columns => TrackModeSetting::Columns,
                     TrackViewMode::Sidebar => TrackModeSetting::Sidebar,
@@ -1149,6 +1174,8 @@ mod tests {
         UiConf {
             track_inserts: Some(false),
             track_sends: Some(true),
+            track_inserts_all: Some(true),
+            track_sends_all: Some(false),
             track_mode: Some(TrackModeSetting::Sidebar),
             ..UiConf::default()
         }
