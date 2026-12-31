@@ -493,6 +493,10 @@ pub enum ClipEditKind {
     Align,
     /// Aus der Zwischenablage eingefügt.
     Paste,
+    /// Ein Schritt am Zeitbereich (ADR 0084), nur als Art eines [`GroupClipEdit`].
+    ///
+    /// [`GroupClipEdit`]: super::group::GroupClipEdit
+    Range(super::timerange::RangeOp),
 }
 
 /// Ersetzt einen Clip durch einen anderen: `before` fliegt raus, `after` kommt hinein. Mit nur
@@ -642,6 +646,7 @@ impl Edit for ReplaceClipEdit {
             ClipEditKind::Stretch => "an Projekt Tempo anpassen",
             ClipEditKind::Align => "auf Takt ausrichten",
             ClipEditKind::Paste => "einfügen",
+            ClipEditKind::Range(op) => return op.label().to_owned(),
         };
         if name.is_empty() {
             format!("Clip {what}")
