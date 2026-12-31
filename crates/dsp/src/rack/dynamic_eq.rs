@@ -13,7 +13,7 @@
 use super::util::{
     Knobs, Steps, aim, db_gain, follow, level_db, linked_peak, smoothstep, valid_rate,
 };
-use super::{Param, RackEffect, Unit};
+use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
 use crate::biquad::{Biquad, FilterKind};
 use crate::effect::Effect;
 use crate::sanitize::{flush_denormal, sanitize};
@@ -202,6 +202,20 @@ impl RackEffect for DynamicEq {
         let deepest = self.bands.iter().fold(0.0f32, |m, b| m.min(b.dynamic));
         Some(-deepest)
     }
+
+    fn band_readings(&self) -> Option<BandReadings> {
+        let mut out = BandReadings {
+            len: BANDS as u8,
+            bands: [BandReading::default(); MAX_BANDS],
+        };
+        for (reading, band) in out.bands.iter_mut().zip(&self.bands) {
+            *reading = BandReading {
+                change_db: band.dynamic,
+                level_db: level_db(band.env),
+            };
+        }
+        Some(out)
+    }
 }
 
 #[cfg(test)]
@@ -314,9 +328,12 @@ mod tests {
             let got = eq.band_readings().unwrap();
             assert!((got.bands[2].change_db - range).abs() < 0.3, "{got:?}");
             assert!((got.bands[2].level_db + 8.0).abs() < 1.0, "{got:?}");
-            // Die anderen Baender stehen still und hoeren den Ton weit leiser.
+            // Die anderen Baender stehen still. Die davor hoeren den Ton weit leiser, Band 4
+            // liegt dahinter und hoert ihn schon veraendert.
             for i in [0, 1, 3] {
                 assert_eq!(got.bands[i].change_db, 0.0, "{i}: {got:?}");
+            }
+            for i in [0, 1] {
                 assert!(got.bands[i].level_db < -14.0, "{i}: {got:?}");
             }
             eq.reset();
