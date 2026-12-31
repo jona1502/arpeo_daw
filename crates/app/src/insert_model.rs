@@ -126,4 +126,23 @@ mod tests {
         assert_eq!(got[1].track, TrackId(2));
         assert!(got[1].slots.iter().all(Option::is_none));
     }
+
+    #[test]
+    fn a_layer_has_no_slots_of_its_own() {
+        let mut p = Project::new("t");
+        let mut a = Track::new(TrackId(1), "a", Rgb(1, 2, 3), TrackKind::Audio);
+        a.inserts[0] = Slot::Plugin {
+            name: "EQ".into(),
+            bypass: false,
+            external: None,
+            sidechain: None,
+        };
+        let mut layer = a.clone();
+        layer.id = TrackId(2);
+        layer.parent = Some(a.id);
+        p.tracks = vec![a, layer];
+        let got = model_inserts(&p);
+        assert!(got[0].slots[0].is_some());
+        assert!(got[1].slots.iter().all(Option::is_none));
+    }
 }

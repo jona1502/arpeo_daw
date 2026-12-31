@@ -578,6 +578,48 @@ mod tests {
         p
     }
 
+    /// Das Projekt mit der Unterspur 4 direkt hinter der Spur `main` (ADR 0096).
+    fn with_layer(p: &Project, main: u32) -> Project {
+        let mut p = p.clone();
+        let mut layer = Track::new(TrackId(4), "lage", Rgb(1, 2, 3), TrackKind::Audio);
+        layer.parent = Some(TrackId(main));
+        layer.clips = vec![audio_clip(9, 0, 960, 6)];
+        let at = p.tracks.iter().position(|t| t.id == TrackId(main)).unwrap();
+        p.tracks.insert(at + 1, layer);
+        p
+    }
+
+    #[test]
+    fn a_family_cannot_be_frozen() {
+        let p = with_layer(&project(), 2);
+        for id in [2, 4] {
+            let why = freeze_blocker(&p, TrackId(id), |_| true).unwrap();
+            assert!(why.contains("Unterspur"), "{why}");
+            assert!(why.contains("nicht einfrieren"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_frozen_track_that_gets_a_layer_runs_live_with_its_inserts() {
+        let p = project();
+        let frozen = frozen_for(&p, 1);
+        let before = frozen.frozen_ids(&p, 120.0);
+        let layered = with_layer(&p, 1);
+        assert!(!frozen.is_frozen(&layered, TrackId(1), 120.0));
+        assert!(frozen.is_stale(&layered, TrackId(1), 120.0));
+        // Auch mit dem Stand von davor läuft die Familie nie ohne Inserts.
+        let mut q = layered.clone();
+        let mut assets = Vec::new();
+        assert!(apply(&mut q, &mut assets, &frozen, &before).is_empty());
+        assert_eq!((q, assets.len()), (layered.clone(), 0));
+        assert!(frozen.is_frozen(&p, TrackId(1), 120.0), "Undo");
+        assert_eq!(
+            lost_text(&layered, &[TrackId(1)]),
+            "Spur a hat Unterspuren: läuft wieder live"
+        );
+        assert!(lost_text(&p, &[TrackId(1)]).starts_with("Spur a bearbeitet"));
+    }
+
     fn frozen_for(p: &Project, id: u32) -> FrozenTracks {
         let mut f = FrozenTracks::new();
         f.insert(
