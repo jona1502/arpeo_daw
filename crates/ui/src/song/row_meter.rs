@@ -14,6 +14,7 @@ use crate::chrome::state::{LevelZone, level_zone};
 use crate::mixer::db_to_position;
 use crate::mixer::meters::{MixerMeters, StripMeter};
 use crate::song::big_cells::send_meter_db;
+use crate::song::latency::LatencyViews;
 use crate::theme::Theme;
 
 /// Höhe des Pegels im Spurkopf einer großen Zeile der Höhe `row_h`. Niedrige Zeilen lassen
@@ -35,6 +36,8 @@ const SEND_BAR_W: f32 = 3.0;
 /// Die Pegel aller Spurzeilen: Meter des Mixers und je gezeigtem Balken eine Ansicht.
 #[derive(Default)]
 pub struct MeterViews {
+    /// Die Zeilen mit der Latenz je Spur, sie leben wie die Pegel neben der Zeile.
+    pub latency: LatencyViews,
     /// Ballistik und Haltezeit, wie im Mixer.
     pub levels: MixerMeters,
     tracks: HashMap<TrackId, Entity<LevelBars>>,
@@ -111,6 +114,7 @@ impl MeterViews {
         let head_h = head_meter_h(row_h(None));
         self.master
             .get_or_insert_with(|| cx.new(|_| LevelBars::new(theme, head_h, HEAD_BAR_W, true)));
+        self.latency.ensure(project, theme, cx);
         self.refresh(project, theme, cx);
     }
 

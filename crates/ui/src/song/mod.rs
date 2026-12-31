@@ -35,6 +35,7 @@ pub mod insert_fit;
 pub mod inserts;
 pub mod lane_rows;
 pub mod lane_rows_view;
+pub mod latency;
 pub mod loop_takes;
 pub mod master_row;
 pub mod master_row_view;

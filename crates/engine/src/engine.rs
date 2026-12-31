@@ -735,6 +735,7 @@ impl Engine {
         let (tracks, saturated) = self.playback.update_latency();
         self.latency = self.limiter.latency_samples() + tracks + self.master_inserts.latency();
         self.latency_out.publish(self.latency, saturated);
+        self.master_inserts.publish_latency();
     }
 
     /// Schaltet wartende Latenzen um, wo gerade nichts davon zu hoeren ist, und rechnet dann den

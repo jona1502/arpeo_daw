@@ -46,6 +46,7 @@ use crate::mixer::{clamp_pan, full::rows::first_free_send};
 use crate::monitor::has_monitor_button;
 use crate::popup::effect_logic::{InsertOwner, Key};
 use crate::song::inserts::ChipAction;
+use crate::song::latency::{self, LatencyLine};
 use crate::song::sends::{can_have_sends, send_targets};
 use crate::song::slot_widgets::{SlotHost, insert_slot_row};
 use crate::song::track_input::input_label;
@@ -115,6 +116,8 @@ pub struct InspectorState {
     /// Zwischengespeicherte EQ Kurve des offenen Reiters.
     eq: EqPlot,
     knobs: Option<TabKnobs>,
+    /// Die Latenz der gewählten Spur, angelegt beim ersten Stand der Engine.
+    latency: Option<Entity<LatencyLine>>,
 }
 
 /// Breite der Spalte, die der Mixer für den Inspektor freihält.
@@ -142,6 +145,36 @@ impl FullMixerView {
             self.inspector.nav.open = open;
             cx.notify();
         }
+    }
+
+    /// Gibt der Latenzzeile unter Input und Output den Stand der gewählten Spur.
+    pub fn sync_latency(
+        &mut self,
+        ms: &dyn Fn(Key) -> f32,
+        project_ms: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.inspector.nav.open {
+            return;
+        }
+        let project = self.project_rc();
+        let Some(track) = self.selected().and_then(|id| project.track(id)) else {
+            return;
+        };
+        let live = track.rec_arm || self.is_monitored(track.id);
+        let owner = InsertOwner::Track(track.id);
+        let data = latency::read(&track.inserts, owner, ms, project_ms, live);
+        let theme = self.theme();
+        let line = match &self.inspector.latency {
+            Some(line) => line.clone(),
+            None => {
+                let line = cx.new(|_| LatencyLine::new(theme, "latency-inspector".into()));
+                self.inspector.latency = Some(line.clone());
+                cx.notify();
+                line
+            }
+        };
+        line.update(cx, |line, cx| line.set(data, theme, cx));
     }
 
     /// Übernimmt die Effektwerte der gewählten Spur und stellt die Regler des offenen Reiters
@@ -620,6 +653,7 @@ fn io_section(
         .pt(px(6.0))
         .child(row("Input", input))
         .child(row("Output", io_field(output, t).into_any_element()))
+        .children(mixer.inspector.latency.clone())
 }
 
 /// Alle zehn Insert Plätze: Griff zum Ziehen, dann die Zeile aus den Slot Bausteinen

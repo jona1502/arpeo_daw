@@ -26,6 +26,7 @@ use crate::palette::OpenCommandPalette;
 use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
 use crate::song::big_cells::{ValueField, input_text, value_text};
 use crate::song::lane_rows::LanesShown;
+use crate::song::latency;
 use crate::song::master_row::{self, MASTER_LABEL};
 use crate::song::master_row_view::{self, MasterState};
 use crate::song::row_meter::{LevelBars, MeterViews, head_meter_h};
@@ -794,7 +795,18 @@ fn io_column(
         }
         cell = cell.child(values);
     }
-    cell.children(value_drag_listener(Some(id), big, cx))
+    cell.children(latency_line(Some(id), ui.cols.io, big))
+        .children(value_drag_listener(Some(id), big, cx))
+}
+
+/// Die Latenz der Effekte unter den Werten, nur wo sie nichts verdrängt.
+fn latency_line(
+    owner: Option<TrackId>,
+    column_w: f32,
+    big: &BigUi,
+) -> Option<gpui::Entity<latency::LatencyLine>> {
+    let fits = latency::fits(column_w, big.row_h);
+    big.views.latency.get(owner).filter(|_| fits).cloned()
 }
 
 /// Das Feld Eingang. Bei Audio Spuren öffnet ein Klick die Wahl der Shell (ADR 0082), MIDI
@@ -1137,7 +1149,9 @@ pub fn master_row(
             cx,
         )));
     }
-    let io = io.children(value_drag_listener(None, big, cx));
+    let io = io
+        .children(latency_line(None, cols.io, big))
+        .children(value_drag_listener(None, big, cx));
 
     div()
         .id("master-row")
