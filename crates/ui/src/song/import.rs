@@ -232,12 +232,9 @@ impl AssetTable {
         self.retain_assets(&keep)
     }
 
-    /// Trägt eine Datei ein und gibt ihre Kennung zurück. Steht der Pfad schon drin, bleibt es
-    /// bei der alten Kennung. Zu viele Spitzenwerte werden auf [`MAX_ASSET_PEAKS`] gekürzt.
-    pub fn register(&mut self, mut info: AssetInfo) -> AssetId {
-        if let Some((id, _)) = self.assets.iter().find(|(_, a)| a.path == info.path) {
-            return *id;
-        }
+    /// Wie [`AssetTable::register`], aber immer unter einer neuen Kennung, auch wenn der Pfad
+    /// schon drin steht (neu verbundene Datei am alten Ort, ADR 0083).
+    pub fn add(&mut self, mut info: AssetInfo) -> AssetId {
         info.peaks = limit_peaks(&info.peaks, MAX_ASSET_PEAKS);
         let id = AssetId(self.next);
         self.next = self.next.saturating_add(1);
@@ -247,6 +244,15 @@ impl AssetTable {
         }
         self.assets.insert(id, info);
         id
+    }
+
+    /// Trägt eine Datei ein und gibt ihre Kennung zurück. Steht der Pfad schon drin, bleibt es
+    /// bei der alten Kennung. Zu viele Spitzenwerte werden auf [`MAX_ASSET_PEAKS`] gekürzt.
+    pub fn register(&mut self, info: AssetInfo) -> AssetId {
+        if let Some((id, _)) = self.assets.iter().find(|(_, a)| a.path == info.path) {
+            return *id;
+        }
+        self.add(info)
     }
 }
 
