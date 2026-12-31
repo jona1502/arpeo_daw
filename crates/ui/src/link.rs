@@ -282,6 +282,29 @@ pub trait EngineLink: 'static {
         None
     }
 
+    /// Schaltet Mono und Dim des Abhörens (ADR 0098). Wirkt nur auf den Live Ausgang. Wer
+    /// keinen hat, ignoriert es (Voreinstellung).
+    fn set_listen(&mut self, mono: bool, dim: bool) {
+        let _ = (mono, dim);
+    }
+
+    /// Schaltet das Spektrum des Master Ausgangs, `true` nur, solange die Master Spalte zu sehen
+    /// ist. Unabhängig von [`Self::set_analyzer`].
+    fn set_master_spectrum(&mut self, on: bool) {
+        let _ = on;
+    }
+
+    /// Das neue Spektrum des Master Ausgangs (hinter Fader und Begrenzer), `None` ohne neues
+    /// Bild. Eingang und Ausgang sind darin gleich.
+    fn poll_master_spectrum(&mut self) -> Option<SpectrumFrame> {
+        None
+    }
+
+    /// Korrelation des Master Ausgangs von -1 bis +1, `None` bei Stille oder ohne Messung.
+    fn master_correlation(&self) -> Option<f32> {
+        None
+    }
+
     /// Die Absenkung des Insert Platzes im letzten Block in dB als positive Zahl (ADR 0067). 0
     /// ohne Wiedergabe, im Bypass und bei Effekten ohne Absenkung. Wer nichts misst, ignoriert es
     /// (Voreinstellung).

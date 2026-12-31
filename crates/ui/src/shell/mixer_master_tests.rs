@@ -257,7 +257,7 @@ fn the_master_spectrum_runs_without_a_plugin_and_only_while_the_column_shows(
 #[gpui::test]
 fn the_stereo_image_marks_the_correlation(cx: &mut TestAppContext) {
     let mut t = open(cx, 0);
-    let mut mark = |t: &mut Setup<'_>, value| {
+    let mark = |t: &mut Setup<'_>, value| {
         t.link.set_correlation(value);
         t.tick();
         t.cx.run_until_parked();

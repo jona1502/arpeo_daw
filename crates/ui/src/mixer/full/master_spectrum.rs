@@ -1,13 +1,18 @@
-//! Das Spektrum in der Master Spalte, gespeist vom Abgriff der Engine (ADR 0050) hinter dem
-//! letzten Master Effekt, also vor Master Lautstärke und Begrenzer.
+//! Spektrum und Stereobild in der Master Spalte, beide vom Ausgang des Masters (ADR 0098): das
+//! Spektrum hinter Fader und Begrenzer, das Stereobild als Korrelation beider Seiten.
 //!
 //! Eine eigene Ansicht: ein neues Bild zeichnet nur sie neu, nicht den ganzen Mixer. Achsen,
 //! Glättung und Abbildung der Bins kommen aus [`crate::eq_view`].
 
-use gpui::{Context, Hsla, IntoElement, Pixels, Render, Styled, Window, canvas, fill, point, px};
+use gpui::{
+    Context, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Styled, Window,
+    canvas, div, fill, point, px, relative,
+};
 
+use crate::design::FONT_SMALL;
 use crate::eq_view::{SPEC_MIN_DB, SpectrumSmoother, bins_to_columns, y_of_spec};
 use crate::link::SpectrumFrame;
+use crate::mixer::full::master_panel::title;
 use crate::theme::Theme;
 use crate::widgets::field_bg;
 
@@ -17,14 +22,26 @@ const COLUMNS: usize = 140;
 const IDLE_S: f32 = 0.25;
 /// Deckkraft der Fläche unter der Kurve.
 const AREA_ALPHA: f32 = 0.35;
+/// Abstand zwischen Kurve und Stereobild.
+const STEREO_GAP: f32 = 10.0;
+/// Höhe des Balkens des Stereobilds.
+const BAR_H: f32 = 10.0;
+/// Breite der Marke darin.
+const MARK_W: f32 = 12.0;
+/// Überschrift, Balken und Zahlen darunter.
+const TITLE_H: f32 = 18.0;
+const SCALE_H: f32 = 14.0;
+/// Was das Stereobild samt Abstand zur Höhe der Spalte beiträgt.
+pub const STEREO_H: f32 = STEREO_GAP + TITLE_H + BAR_H + SCALE_H;
 
-/// Die Spektrum Kurve des Masters.
+/// Die Spektrum Kurve des Masters, darunter das Stereobild.
 pub struct MasterSpectrum {
     theme: Theme,
     height: f32,
     smoother: SpectrumSmoother,
     columns: Vec<f32>,
     since_frame: f32,
+    correlation: Option<f32>,
 }
 
 impl MasterSpectrum {
@@ -36,6 +53,7 @@ impl MasterSpectrum {
             smoother: SpectrumSmoother::new(COLUMNS),
             columns: vec![SPEC_MIN_DB; COLUMNS],
             since_frame: 0.0,
+            correlation: None,
         }
     }
 
@@ -46,6 +64,80 @@ impl MasterSpectrum {
             self.height = height;
             cx.notify();
         }
+    }
+
+    /// Das neue Stereobild von -1 bis +1, `None` bei Stille. Kleine Änderungen zeichnen nicht.
+    pub fn set_correlation(&mut self, value: Option<f32>, cx: &mut Context<Self>) {
+        let moved = match (self.correlation, value) {
+            (Some(a), Some(b)) => (a - b).abs() > 0.005,
+            (a, b) => a.is_some() != b.is_some(),
+        };
+        if moved {
+            self.correlation = value;
+            cx.notify();
+        }
+    }
+
+    /// Der Balken mit Strich bei 0 und der Marke, darunter -1 und +1.
+    fn stereo(&self) -> impl IntoElement {
+        let t = self.theme;
+        let mark = self.correlation.map(|value| {
+            let at = 0.5 * (value.clamp(-1.0, 1.0) + 1.0);
+            let color = if value < 0.0 {
+                t.meter_warn
+            } else {
+                t.meter_ok
+            };
+            div()
+                .debug_selector(|| "fm-master-stereo-mark".into())
+                .absolute()
+                .top(px(0.0))
+                .left(relative(at))
+                .ml(px(-MARK_W * at))
+                .w(px(MARK_W))
+                .h(px(BAR_H))
+                .rounded_full()
+                .bg(Hsla::from(color))
+        });
+        let number = |text: &'static str| {
+            div()
+                .text_size(px(FONT_SMALL))
+                .text_color(Hsla::from(t.text_dim))
+                .child(text)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .mt(px(STEREO_GAP))
+            .child(title("Stereobild", &t))
+            .child(
+                div()
+                    .debug_selector(|| "fm-master-stereo".into())
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .h(px(BAR_H))
+                    .rounded_full()
+                    .bg(field_bg(&t))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(relative(0.5))
+                            .w(px(1.0))
+                            .h(px(BAR_H))
+                            .bg(Hsla::from(t.border_strong)),
+                    )
+                    .children(mark),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .h(px(SCALE_H))
+                    .child(number("\u{2212}1"))
+                    .child(number("+1")),
+            )
     }
 
     /// Ein Takt nach `dt` Sekunden, mit einem neuen Bild oder ohne. Gezeichnet wird nur, wenn
@@ -78,7 +170,7 @@ impl Render for MasterSpectrum {
         let levels = self.smoother.levels().to_vec();
         let bg = field_bg(&self.theme);
         let line = Hsla::from(self.theme.meter_ok);
-        canvas(
+        let curve = canvas(
             |_, _, _| (),
             move |bounds: gpui::Bounds<Pixels>, (), window: &mut Window, _| {
                 window.paint_quad(fill(bounds, bg));
@@ -111,6 +203,17 @@ impl Render for MasterSpectrum {
             },
         )
         .w_full()
-        .h(px(self.height))
+        .h(px(self.height));
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                div()
+                    .debug_selector(|| "fm-master-curve".into())
+                    .w_full()
+                    .child(curve),
+            )
+            .child(self.stereo())
     }
 }

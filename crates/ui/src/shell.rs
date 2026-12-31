@@ -85,7 +85,6 @@ use crate::meter::MeterState;
 use crate::metering_view::MeteringView;
 use crate::mixer::InsertChoice;
 use crate::mixer::full::inspector_state::FxSnapshot;
-use crate::mixer::full::master_panel::spectrum_slot;
 use crate::mixer::full::view::{FullMixerEvent, FullMixerView};
 use crate::mixer::view::{MixerEvent, MixerView};
 use crate::mixer::wiring::MixerEdit;
@@ -790,6 +789,26 @@ impl ShellState {
         self.link.poll_spectrum()
     }
 
+    /// Schaltet Mono und Dim des Abhörens, siehe [`EngineLink::set_listen`].
+    pub fn set_listen(&mut self, mono: bool, dim: bool) {
+        self.link.set_listen(mono, dim);
+    }
+
+    /// Schaltet das Spektrum des Master Ausgangs, siehe [`EngineLink::set_master_spectrum`].
+    pub fn set_master_spectrum(&mut self, on: bool) {
+        self.link.set_master_spectrum(on);
+    }
+
+    /// Das neue Spektrum des Master Ausgangs, siehe [`EngineLink::poll_master_spectrum`].
+    pub fn poll_master_spectrum(&mut self) -> Option<crate::link::SpectrumFrame> {
+        self.link.poll_master_spectrum()
+    }
+
+    /// Korrelation des Master Ausgangs, siehe [`EngineLink::master_correlation`].
+    pub fn master_correlation(&self) -> Option<f32> {
+        self.link.master_correlation()
+    }
+
     /// Die Absenkung des Effekts im Platz in dB, siehe [`EngineLink::insert_reduction`].
     pub fn insert_reduction(&self, key: Key) -> f32 {
         self.link.insert_reduction(key)
@@ -1386,6 +1405,10 @@ impl Shell {
         let browser_pick = cx.subscribe(&browser, |shell, _browser, pick: &PickEffect, cx| {
             shell.insert_picked(pick.0, cx);
         });
+        // Nach dem Start ist die Abhörstufe aus.
+        cx.set_global(crate::listen::Listen::default());
+        cx.observe_global::<crate::listen::Listen>(Self::listen_changed)
+            .detach();
         let poller = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
@@ -3415,16 +3438,11 @@ impl Shell {
     }
 
     /// Gleicht den Abgriff der Engine mit dem obersten offenen EQ Fenster ab und gibt dessen
-    /// Kurve das neue Spektrum. Ohne EQ Fenster bekommt die Master Spalte des offenen Vollbild
-    /// Mixers den Abgriff, sonst ist er aus und nichts rechnet (ADR 0050).
+    /// Kurve das neue Spektrum, ohne EQ Fenster ist er aus (ADR 0050). Davon unabhängig misst die
+    /// Engine den Master Ausgang für Spektrum und Stereobild der Master Spalte, solange der
+    /// Vollbild Mixer offen ist (ADR 0098).
     fn sync_spectrum(&mut self, dt: f32, cx: &mut Context<Self>) {
-        let window = self.effects.spectrum_key();
-        let master = self.full_mixer_open.then(|| {
-            let project = self.song_page.read(cx).project();
-            spectrum_slot(&project.master_inserts)
-        });
-        let master = master.flatten().map(|slot| (InsertOwner::Master, slot));
-        let wanted = window.or(master);
+        let wanted = self.effects.spectrum_key();
         if wanted != self.analyzed {
             if let Some(old) = self.analyzed {
                 self.effects.clear_spectrum(old, cx);
@@ -3432,16 +3450,27 @@ impl Shell {
             self.analyzed = wanted;
             self.state.set_analyzer(wanted);
         }
-        let frame = wanted.and_then(|_| self.state.poll_spectrum());
-        if let Some(key) = window {
+        if let Some(key) = wanted {
+            let frame = self.state.poll_spectrum();
             self.effects.tick_spectrum(key, frame.as_ref(), dt, cx);
         }
-        if master.is_some() {
-            // Das EQ Fenster hat Vorrang, dann fällt die Kurve des Masters auf den Boden.
-            let frame = frame.as_ref().filter(|_| wanted == master);
-            self.full_mixer
-                .update(cx, |mixer, cx| mixer.tick_spectrum(frame, dt, cx));
+        self.state.set_master_spectrum(self.full_mixer_open);
+        if self.full_mixer_open {
+            let frame = self.state.poll_master_spectrum();
+            let correlation = self.state.master_correlation();
+            self.full_mixer.update(cx, |mixer, cx| {
+                mixer.tick_spectrum(frame.as_ref(), dt, cx);
+                mixer.set_correlation(correlation, cx);
+            });
         }
+    }
+
+    /// Reicht Mono und Dim an die Engine und zeichnet Knöpfe und Anzeige neu.
+    fn listen_changed(&mut self, cx: &mut Context<Self>) {
+        let listen = crate::listen::current(cx);
+        self.state.set_listen(listen.mono, listen.dim);
+        self.full_mixer.update(cx, |_, cx| cx.notify());
+        cx.notify();
     }
 
     /// Ein Regler eines Effekts außerhalb seines Fensters hat einen neuen Wert: wie im Effektfenster,

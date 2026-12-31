@@ -1,11 +1,12 @@
 //! Die feste Master Spalte rechts im Vollbild Mixer: Audiogerät, Lautheit, Fader mit breitem
-//! Stereo Pegel, alle zehn Master Plätze, Spektrum und Export.
+//! Stereo Pegel, alle zehn Master Plätze, Spektrum, Stereobild, Mono, Dim und Export.
 //!
 //! Die Höhen rechnet [`heights`]: reicht der Platz nicht für alle zehn Plätze, scrollt deren
 //! Liste, mehr Platz geht an den Fader und das Spektrum.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, div, px,
 };
 use rustdaw_model::Slot;
@@ -13,9 +14,11 @@ use rustdaw_model::Slot;
 use super::view::{FaderKey, FullMixerEvent, FullMixerView, LoudnessTip, SlotOwner};
 use crate::design::{CHIP_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, TITLEBAR_H, TRANSPORT_H};
 use crate::fxdrop::FxTarget;
+use crate::listen::{self, Listen};
 use crate::master_loudness::{LoudnessView, true_peak_over};
 use crate::mixer::full::filter::Rows;
 use crate::mixer::full::layout::{INSERT_ROW_H, ROW_GAP, SUBBAR_H, list_height};
+use crate::mixer::full::master_spectrum::STEREO_H;
 use crate::mixer::full::rows::{db_label, lufs_text, true_peak_text};
 use crate::mixer::layout::slot_letter;
 use crate::theme::Theme;
@@ -43,7 +46,7 @@ const DB_H: f32 = 24.0;
 const TITLE_H: f32 = 18.0;
 /// Kleinste und größte Höhe des Spektrums.
 const SPECTRUM_H: (f32, f32) = (72.0, 160.0);
-/// Knopf Export.
+/// Knöpfe Mono, Dim und Export.
 const EXPORT_H: f32 = 28.0;
 /// Breite der Buchstaben vor den Plätzen.
 const LETTER_W: f32 = 14.0;
@@ -71,8 +74,9 @@ pub fn panel_height(viewport_h: f32) -> f32 {
 
 /// Aufteilung der Spalte: erst alle zehn Plätze, dann der Fader, dann das Spektrum.
 pub fn heights(panel_h: f32) -> MasterHeights {
-    // Ränder, Kopf, Feld dB, zwei Überschriften, Export und die Abstände dazwischen.
-    let fixed = 2.0 * PAD + HEAD_H + DB_H + 2.0 * TITLE_H + EXPORT_H + 4.0 * GAP + FIELD_GAP;
+    // Ränder, Kopf, Feld dB, zwei Überschriften, Stereobild, Knöpfe und die Abstände dazwischen.
+    let fixed =
+        2.0 * PAD + HEAD_H + DB_H + 2.0 * TITLE_H + STEREO_H + EXPORT_H + 4.0 * GAP + FIELD_GAP;
     let rest = panel_h - fixed - SPECTRUM_H.0;
     let all = list_height(Rows::All, INSERT_ROW_H);
     let least = list_height(Rows::Compact(MIN_SLOTS), INSERT_ROW_H);
@@ -86,10 +90,10 @@ pub fn heights(panel_h: f32) -> MasterHeights {
     }
 }
 
-/// Der Platz, hinter dem das Spektrum abgegriffen wird: der letzte belegte. Ohne Master Effekt
-/// hat die Engine dort keinen Abgriff (ADR 0050).
+/// Die Stelle, an der das Spektrum abgegriffen wird: hinter allen Plätzen, am Ausgang
+/// (ADR 0098). Immer `Some`, die Spalte hat die Kurve auch ohne Master Effekt.
 pub fn spectrum_slot(master_inserts: &[Slot]) -> Option<usize> {
-    master_inserts.iter().rposition(|s| *s != Slot::Empty)
+    Some(master_inserts.len())
 }
 
 impl FullMixerView {
@@ -286,7 +290,7 @@ impl FullMixerView {
             .flex()
             .flex_col()
             .flex_none()
-            .child(title("Plugins", None, &t))
+            .child(title("Plugins", &t))
             .child(
                 div()
                     .id("fm-master-plugins")
@@ -302,77 +306,94 @@ impl FullMixerView {
             )
     }
 
-    /// Das Spektrum, oder ohne Master Effekt der Grund, warum keines da ist.
+    /// Spektrum und Stereobild des Master Ausgangs.
     fn master_spectrum_block(&self) -> impl IntoElement {
         let t = self.theme();
-        let slots = &self.project().master_inserts;
-        let after = spectrum_slot(slots).map(|slot| match &slots[slot] {
-            Slot::Plugin { name, .. } => format!("nach {} {name}", slot_letter(slot)),
-            Slot::Empty => String::new(),
-        });
-        let body: AnyElement = match (&after, self.spectrum()) {
-            (Some(_), Some(view)) => div().w_full().child(view).into_any_element(),
-            _ => div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(SPECTRUM_H.0))
-                .rounded(px(CHIP_RADIUS))
-                .border_1()
-                .border_color(Hsla::from(t.border))
-                .text_size(px(FONT_SMALL))
-                .text_color(Hsla::from(t.text_dim))
-                .child("Braucht ein Plugin auf dem Master")
-                .into_any_element(),
-        };
         div()
             .debug_selector(|| "fm-master-spectrum".into())
             .flex()
             .flex_col()
             .flex_none()
-            .child(title("Spektrum", after, &t))
-            .child(body)
+            .child(title("Spektrum", &t))
+            .children(self.spectrum())
     }
 
+    /// Das neue Stereobild, `None` bei Stille.
+    pub(crate) fn set_correlation(&mut self, value: Option<f32>, cx: &mut Context<Self>) {
+        if let Some(view) = self.spectrum() {
+            view.update(cx, |view, cx| view.set_correlation(value, cx));
+        }
+    }
+
+    /// Mono, Dim und Export nebeneinander.
     fn master_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme();
+        let Listen { mono, dim } = listen::current(cx);
+        let export = self
+            .master_button("fm-master-export", "Export \u{2026}", None)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(FullMixerEvent::Export)));
         div()
-            .id("fm-master-export")
-            .debug_selector(|| "fm-master-export".into())
             .flex()
             .flex_none()
+            .gap(px(FIELD_GAP))
+            .child(
+                self.master_button(
+                    "fm-master-mono",
+                    "Mono",
+                    mono.then_some("fm-master-mono-on"),
+                )
+                .on_click(|_, _, cx| listen::change(cx, |l| l.mono = !l.mono)),
+            )
+            .child(
+                self.master_button("fm-master-dim", "Dim", dim.then_some("fm-master-dim-on"))
+                    .on_click(|_, _, cx| listen::change(cx, |l| l.dim = !l.dim)),
+            )
+            .child(export)
+    }
+
+    /// Ein Knopf der unteren Reihe, `on` ist eingeschaltet und leuchtet im Akzent.
+    fn master_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        on: Option<&'static str>,
+    ) -> Stateful<Div> {
+        let t = self.theme();
+        let (bg, hover, text) = match on {
+            Some(_) => (t.accent, t.accent, t.on_accent),
+            None => (t.control, t.border, t.text),
+        };
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .flex()
+            .flex_1()
             .items_center()
             .justify_center()
             .h(px(EXPORT_H))
             .rounded(px(CHIP_RADIUS))
-            .bg(Hsla::from(t.control))
+            .bg(Hsla::from(bg))
+            .text_color(Hsla::from(text))
             .cursor_pointer()
-            .hover(move |s| s.bg(Hsla::from(t.border)))
+            .hover(move |s| s.bg(Hsla::from(hover)))
             .text_size(px(FONT_CHIP))
-            .child("Export …")
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(FullMixerEvent::Export)))
+            .child(
+                div()
+                    .when_some(on, |d, on| d.debug_selector(move || on.into()))
+                    .child(label),
+            )
     }
 }
 
-/// Überschrift eines Blocks, rechts wahlweise ein Zusatz.
-fn title(text: &'static str, extra: Option<String>, t: &Theme) -> impl IntoElement {
+/// Überschrift eines Blocks.
+pub(super) fn title(text: &'static str, t: &Theme) -> impl IntoElement {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .justify_between()
-        .gap(px(8.0))
         .h(px(TITLE_H))
         .text_size(px(FONT_CHIP))
+        .text_color(Hsla::from(t.text))
         .child(text)
-        .children(extra.map(|extra| {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(FONT_SMALL))
-                .text_color(Hsla::from(t.text_dim))
-                .child(extra)
-        }))
 }
 
 #[cfg(test)]
@@ -405,11 +426,10 @@ mod tests {
     }
 
     #[test]
-    fn the_spectrum_sits_behind_the_last_master_effect() {
+    fn the_spectrum_sits_behind_all_master_slots() {
         let mut slots = vec![Slot::Empty; 10];
-        assert_eq!(spectrum_slot(&slots), None);
+        assert_eq!(spectrum_slot(&slots), Some(10));
         slots[1] = Slot::built_in("EQ");
-        slots[6] = Slot::built_in("Limiter");
-        assert_eq!(spectrum_slot(&slots), Some(6));
+        assert_eq!(spectrum_slot(&slots), Some(10));
     }
 }
