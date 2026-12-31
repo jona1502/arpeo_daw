@@ -269,14 +269,13 @@ impl ClipDrag {
     }
 
     fn moved_clip(&self, id: ClipId) -> Clip {
+        let target = &self.target;
         Clip {
             id,
-            start: self.target.start,
-            length: self.target.length,
-            offset: self.target.offset,
-            ..self.origin.clone()
+            ..self
+                .origin
+                .with_span(target.start, target.length, target.offset)
         }
-        .clamp_fades()
     }
 
     fn into_edit(self, copy: bool, new_id: impl FnOnce() -> ClipId) -> Option<ReplaceClipEdit> {
@@ -805,7 +804,14 @@ mod tests {
                 asset: rustdaw_model::AssetId(1),
                 gain_db: 0.0,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 

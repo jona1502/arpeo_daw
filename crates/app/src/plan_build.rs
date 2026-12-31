@@ -267,9 +267,12 @@ fn region_fade(
     end: u64,
 ) -> RegionFade {
     let fades = fades.clamped(clip.length);
-    let shape = match fades.curve {
-        rustdaw_model::FadeCurve::Linear => FadeShape::Linear,
+    // Die Engine kennt eine Form je Bereich und die neuen noch nicht (ADR 0080).
+    let shape = match fades.curve_in {
         rustdaw_model::FadeCurve::EqualPower => FadeShape::EqualPower,
+        rustdaw_model::FadeCurve::Linear
+        | rustdaw_model::FadeCurve::Exponential
+        | rustdaw_model::FadeCurve::SCurve => FadeShape::Linear,
     };
     let in_end = tempo.tick_to_sample(clip.start.0.saturating_add(fades.fade_in.0));
     let out_start = tempo.tick_to_sample(clip.end().0.saturating_sub(fades.fade_out.0));
@@ -519,7 +522,14 @@ pub(crate) mod tests {
                 asset: AssetId(asset),
                 gain_db,
                 fades: rustdaw_model::Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
     }
 
@@ -551,6 +561,10 @@ pub(crate) mod tests {
                     })
                     .collect(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
     }
 
@@ -604,8 +618,12 @@ pub(crate) mod tests {
             fades: rustdaw_model::Fades {
                 fade_in: Tick(96),
                 fade_out: Tick(480),
-                curve: rustdaw_model::FadeCurve::EqualPower,
+                curve_in: rustdaw_model::FadeCurve::EqualPower,
+                curve_out: rustdaw_model::FadeCurve::EqualPower,
             },
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         };
         let plan = plan_with(&p, &[], 96_000);
         let f = one_region(&plan).fade;

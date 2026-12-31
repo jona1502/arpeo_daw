@@ -215,6 +215,10 @@ mod tests {
                     notes: notes.to_vec(),
                 },
                 comp_of: None,
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
         }
         p.tracks.push(track);

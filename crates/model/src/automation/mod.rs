@@ -53,6 +53,22 @@ pub enum AutoTarget {
     },
 }
 
+impl AutoTarget {
+    /// Dasselbe Ziel auf der Spur `track`, `None` für Ziele am Master. So liest man Ziele der
+    /// Clip Automation ([`crate::Clip::lanes`]): es gilt die Spur, auf der der Clip liegt.
+    #[must_use]
+    pub fn on_track(self, track: TrackId) -> Option<Self> {
+        match self {
+            Self::TrackVolume(_) => Some(Self::TrackVolume(track)),
+            Self::TrackPan(_) => Some(Self::TrackPan(track)),
+            Self::TrackMute(_) => Some(Self::TrackMute(track)),
+            Self::Send { slot, .. } => Some(Self::Send { track, slot }),
+            Self::Insert { slot, param, .. } => Some(Self::Insert { track, slot, param }),
+            Self::MasterVolume | Self::MasterInsert { .. } => None,
+        }
+    }
+}
+
 /// Verlauf vom Punkt zum nächsten Punkt.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

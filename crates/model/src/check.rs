@@ -11,7 +11,7 @@ use std::fmt;
 
 use crate::automation::{AutoPoint, AutoTarget, LaneId, PointCurve};
 use crate::chord::{PITCH_CLASSES, tidy_chords, tidy_keys};
-use crate::clip::ClipContent;
+use crate::clip::{Clip, ClipContent, MAX_TRANSPOSE_CENTS};
 use crate::document::{InsertValues, ProjectDocument};
 use crate::id::{
     AssetId, ChordId, ClipId, MarkerId, PadId, SectionId, TakeGroupId, TakeId, TrackId,
@@ -20,7 +20,7 @@ use crate::instrument::{Instrument, InstrumentKind};
 use crate::project::Project;
 use crate::time::{DEFAULT_BPM, MAX_BPM, MIN_BPM, Tick};
 use crate::track::{INSERT_SLOTS, SEND_SLOTS, Send, TrackKind};
-use crate::warp::Warp;
+use crate::warp::{Warp, tidy_markers};
 
 /// Größte Zeitposition oder Länge. Weit jenseits jedes Songs, klein genug, dass Rechnungen
 /// mit Ticks nicht überlaufen.
@@ -118,6 +118,14 @@ pub enum Repair {
     ActivePad,
     /// Das Original Tempo des Clips lag außerhalb des erlaubten Bereichs.
     Warp(ClipId),
+    /// Die Schleife des Clips hatte die Länge 0 oder die Phase lag außerhalb.
+    ClipLoop(ClipId),
+    /// Die Tonhöhe des Clips lag außerhalb von ±2400 Cent.
+    Transpose(ClipId),
+    /// Warp Marker stiegen nicht in beiden Werten oder waren nur einer.
+    WarpMarkers(ClipId),
+    /// Automation im Clip ohne gültiges, eindeutiges Ziel oder Kennung wurde bereinigt.
+    ClipLane(ClipId),
     /// Das Comp der Gruppe wurde sortiert und auf das Material zugeschnitten.
     Comp(TakeGroupId),
     /// Der Clip verwies auf eine fehlende Take Gruppe und ist jetzt ein normaler Clip.
@@ -155,6 +163,10 @@ impl fmt::Display for Repair {
             Self::Pad(id) => write!(f, "Scratch Pad {} aufgeräumt", id.0),
             Self::ActivePad => f.write_str("das gewählte Scratch Pad fehlt"),
             Self::Warp(id) => write!(f, "Original Tempo von Clip {} begrenzt", id.0),
+            Self::ClipLoop(id) => write!(f, "Schleife von Clip {} berichtigt", id.0),
+            Self::Transpose(id) => write!(f, "Tonhöhe von Clip {} begrenzt", id.0),
+            Self::WarpMarkers(id) => write!(f, "Warp Marker von Clip {} aufgeräumt", id.0),
+            Self::ClipLane(id) => write!(f, "Automation in Clip {} aufgeräumt", id.0),
             Self::Comp(id) => write!(f, "Comp der Take Gruppe {} zugeschnitten", id.0),
             Self::CompOf(id) => write!(f, "Clip {} gehört zu keiner Take Gruppe mehr", id.0),
             Self::Marker(id) => write!(f, "doppelten Marker {} entfernt", id.0),
@@ -192,6 +204,7 @@ impl ProjectDocument {
         repair_routing(&mut self.project, &mut repairs);
         repair_lanes(&mut self.project, &mut repairs);
         repair_notes(&mut self.project, &mut repairs);
+        repair_clips(&mut self.project, &mut repairs);
         repair_takes(&mut self.project, &mut repairs);
         repair_chords(&mut self.project, &mut repairs);
         repair_warp(&mut self.project, &mut repairs);
@@ -232,6 +245,13 @@ impl ProjectDocument {
         });
         if warps(&mut copy.project).any(|w| !w.source_bpm.is_finite()) {
             bad = bad.or(Some("Original Tempo"));
+        }
+        let mut clips = self.project.tracks.iter().flat_map(|t| &t.clips);
+        if clips.any(|c| {
+            matches!(&c.content, ClipContent::Audio { markers, .. }
+                if markers.iter().any(|m| !m.source_seconds.is_finite()))
+        }) {
+            bad = bad.or(Some("Warp Marker"));
         }
         bad.map_or(Ok(()), |what| Err(ProjectError::NotFinite(what)))
     }
@@ -310,7 +330,10 @@ fn visit_numbers(doc: &mut ProjectDocument, mut f: impl FnMut(&mut f32, Number, 
             }
         }
     }
-    let lanes = p.tracks.iter_mut().flat_map(|t| &mut t.lanes);
+    let lanes = p.tracks.iter_mut().flat_map(|t| {
+        let clips = t.clips.iter_mut().flat_map(|c| &mut c.lanes);
+        t.lanes.iter_mut().chain(clips)
+    });
     for point in lanes.chain(&mut p.master_lanes).flat_map(|l| &mut l.points) {
         f(&mut point.value, Number::Plain, "Automation Wert");
         if let PointCurve::Bend(bend) = &mut point.curve {
@@ -406,6 +429,72 @@ fn repair_notes(project: &mut Project, repairs: &mut Vec<Repair>) {
             repairs.push(Repair::Note(clip.id));
         }
     }
+}
+
+/// Schleife, Tonhöhe, Warp Marker und Automation der Clips (ADR 0080).
+fn repair_clips(project: &mut Project, repairs: &mut Vec<Repair>) {
+    for track in &mut project.tracks {
+        for clip in &mut track.clips {
+            if repair_loop(clip) {
+                repairs.push(Repair::ClipLoop(clip.id));
+            }
+            if let ClipContent::Audio {
+                transpose_cents,
+                markers,
+                ..
+            } = &mut clip.content
+            {
+                let limited = (*transpose_cents).clamp(-MAX_TRANSPOSE_CENTS, MAX_TRANSPOSE_CENTS);
+                if limited != *transpose_cents {
+                    *transpose_cents = limited;
+                    repairs.push(Repair::Transpose(clip.id));
+                }
+                if tidy_markers(markers) {
+                    repairs.push(Repair::WarpMarkers(clip.id));
+                }
+            }
+            if repair_clip_lanes(clip, track.id) {
+                repairs.push(Repair::ClipLane(clip.id));
+            }
+        }
+    }
+}
+
+fn repair_loop(clip: &mut Clip) -> bool {
+    let before = (clip.loop_len, clip.loop_phase);
+    clip.loop_len = clip.loop_len.filter(|&len| len > Tick::ZERO);
+    clip.loop_phase = clip
+        .loop_len
+        .map_or(Tick::ZERO, |len| Tick(clip.loop_phase.0 % len.0));
+    before != (clip.loop_len, clip.loop_phase)
+}
+
+/// Die Spur im Ziel folgt stillschweigend der des Clips, sie zählt ohnehin nicht.
+fn repair_clip_lanes(clip: &mut Clip, track: TrackId) -> bool {
+    let mut changed = false;
+    let mut targets = HashSet::new();
+    let mut free = clip.next_lane_id().0;
+    let mut ids = HashSet::new();
+    clip.lanes.retain_mut(|lane| {
+        let target = lane.target.on_track(track).filter(|t| match *t {
+            AutoTarget::Send { slot, .. } => usize::from(slot) < SEND_SLOTS,
+            AutoTarget::Insert { slot, .. } => usize::from(slot) < INSERT_SLOTS,
+            _ => true,
+        });
+        let Some(target) = target.filter(|t| targets.insert(*t)) else {
+            changed = true;
+            return false;
+        };
+        lane.target = target;
+        if !ids.insert(lane.id) {
+            lane.id = LaneId(free);
+            free = free.saturating_add(1);
+            changed = true;
+        }
+        tidy_points(&mut lane.points);
+        true
+    });
+    changed
 }
 
 /// Entfernt Pad Einträge ohne Abschnitt und die Wahl eines fehlenden Pads.
@@ -634,9 +723,17 @@ fn within(ticks: &[Tick], what: &'static str) -> Result<(), ProjectError> {
 fn check_positions(p: &Project) -> Result<(), ProjectError> {
     for clip in p.tracks.iter().flat_map(|t| &t.clips) {
         within(&[clip.start, clip.length, clip.offset], "Clip")?;
+        let looped = [clip.loop_len.unwrap_or_default(), clip.loop_phase];
+        within(&looped, "Clip Schleife")?;
+        for point in clip.lanes.iter().flat_map(|l| &l.points) {
+            within(&[point.tick], "Clip Automation")?;
+        }
         match &clip.content {
-            ClipContent::Audio { fades, .. } => {
+            ClipContent::Audio { fades, markers, .. } => {
                 within(&[fades.fade_in, fades.fade_out], "Blende")?;
+                for marker in markers {
+                    within(&[marker.tick], "Warp Marker")?;
+                }
             }
             ClipContent::Midi { notes } => {
                 for note in notes {

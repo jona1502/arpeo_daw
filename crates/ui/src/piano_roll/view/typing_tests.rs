@@ -35,6 +35,10 @@ fn view(cx: &mut TestAppContext) -> (Entity<PianoRollView>, Edits) {
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
             comp_of: None,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         };
         view.set_clip(Some((TrackId(1), clip)), cx);
         view.set_typing_mode(true, cx);

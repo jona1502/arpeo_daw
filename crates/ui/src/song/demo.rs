@@ -122,6 +122,9 @@ pub fn demo_project() -> Project {
                         asset: AssetId(asset),
                         gain_db: 0.0,
                         fades: rustdaw_model::Fades::NONE,
+                        reversed: false,
+                        transpose_cents: 0,
+                        markers: Vec::new(),
                     }
                 }
             };
@@ -134,6 +137,10 @@ pub fn demo_project() -> Project {
                 name: format!("{} {}", spec.name, n + 1),
                 color: None,
                 content,
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
         }
         project.tracks.push(track);

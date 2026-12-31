@@ -19,6 +19,8 @@ pub mod autorec;
 pub mod canvas;
 pub mod chordlane;
 pub mod chordtrack;
+#[cfg(test)]
+mod clip_fields_tests;
 pub mod clipboard;
 pub mod edit;
 pub mod editmode;

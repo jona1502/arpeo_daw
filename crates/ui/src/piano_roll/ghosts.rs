@@ -189,6 +189,10 @@ mod tests {
             name: "C".into(),
             color: None,
             content: ClipContent::Midi { notes },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 

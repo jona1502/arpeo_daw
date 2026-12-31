@@ -90,6 +90,10 @@ mod tests {
             name: String::new(),
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         }
     }
 

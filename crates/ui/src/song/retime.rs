@@ -10,8 +10,8 @@ use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 
 use rustdaw_model::{
-    AssetId, Clip, ClipContent, ClipId, Project, Take, TakeGroup, TakeId, TempoMap, Tick, Track,
-    TrackId,
+    AssetId, AutoLane, Clip, ClipContent, ClipId, Project, Take, TakeGroup, TakeId, TempoMap, Tick,
+    Track, TrackId,
 };
 
 use crate::history::{Commands, Edit};
@@ -38,12 +38,17 @@ pub fn nominal_ticks(map: &TempoMap, seconds: f64) -> Tick {
     ticks_from(map, Tick::ZERO, seconds).max(Tick(1))
 }
 
+/// Schleife, Phase und Automation eines Clips (ADR 0080).
+type Inner = (Option<Tick>, Tick, Vec<AutoLane>);
+
 /// Ein Clip vor und nach dem Tempo Wechsel.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct ClipRetime {
     clip: ClipId,
     before: Ticks,
     after: Ticks,
+    /// Davor und danach, nur wenn sich daran etwas ändert.
+    inner: Option<Box<[Inner; 2]>>,
 }
 
 /// Eine Spur mit Takes: Gruppen und deren Clips vor und nach dem Tempo Wechsel.
@@ -81,6 +86,24 @@ fn set_ticks(clip: &mut Clip, [length, offset, fade_in, fade_out]: Ticks) {
     }
 }
 
+fn inner_of(clip: &Clip) -> Inner {
+    (clip.loop_len, clip.loop_phase, clip.lanes.clone())
+}
+
+/// Schleife und Clip Automation bleiben in Sekunden gleich, wie Länge und Offset.
+fn retimed_inner(clip: &Clip, before: &TempoMap, after: &TempoMap) -> Option<Box<[Inner; 2]>> {
+    if clip.loop_len.is_none() && clip.lanes.is_empty() {
+        return None;
+    }
+    let mut moved = clip.clone();
+    moved.map_inner_ticks(|t| {
+        let seconds = seconds_between(before, clip.start, clip.start.saturating_add(t));
+        ticks_from(after, clip.start, seconds)
+    });
+    let pair = [inner_of(clip), inner_of(&moved)];
+    (pair[0] != pair[1]).then(|| Box::new(pair))
+}
+
 /// Ersetzt auf der Spur die Gruppe und ihre Clips, die Plätze in den Listen bleiben.
 fn swap_group(
     project: &mut Project,
@@ -113,14 +136,19 @@ impl Retime {
         &self.after
     }
 
-    fn set_clips(&self, project: &mut Project, pick: impl Fn(&ClipRetime) -> Ticks) {
+    /// Setzt die Clips auf den Stand davor (`side` 0) oder danach (1).
+    fn set_clips(&self, project: &mut Project, side: usize) {
         if self.clips.is_empty() {
             return;
         }
-        let ticks: HashMap<ClipId, Ticks> = self.clips.iter().map(|c| (c.clip, pick(c))).collect();
+        let changed: HashMap<ClipId, &ClipRetime> =
+            self.clips.iter().map(|c| (c.clip, c)).collect();
         for clip in project.tracks.iter_mut().flat_map(|t| &mut t.clips) {
-            if let Some(ticks) = ticks.get(&clip.id) {
-                set_ticks(clip, *ticks);
+            if let Some(change) = changed.get(&clip.id) {
+                set_ticks(clip, [change.before, change.after][side]);
+                if let Some(inner) = &change.inner {
+                    (clip.loop_len, clip.loop_phase, clip.lanes) = inner[side].clone();
+                }
             }
         }
     }
@@ -128,7 +156,7 @@ impl Retime {
     /// Setzt Karte und Audio auf den Stand nach dem Wechsel.
     pub fn apply(&self, project: &mut Project) {
         project.tempo_map.clone_from(&self.after);
-        self.set_clips(project, |c| c.after);
+        self.set_clips(project, 1);
         for g in &self.groups {
             swap_group(project, g.track, &g.clips, &g.new_group, &g.new_clips);
         }
@@ -137,7 +165,7 @@ impl Retime {
     /// Setzt Karte und Audio auf den Stand davor.
     pub fn revert(&self, project: &mut Project) {
         project.tempo_map.clone_from(&self.before);
-        self.set_clips(project, |c| c.before);
+        self.set_clips(project, 0);
         for g in &self.groups {
             swap_group(project, g.track, &g.new_clips, &g.group, &g.clips);
         }
@@ -148,8 +176,15 @@ impl Retime {
         self.after.clone_from(&next.after);
         for n in &next.clips {
             match self.clips.iter_mut().find(|c| c.clip == n.clip) {
-                Some(c) => c.after = n.after,
-                None => self.clips.push(*n),
+                Some(c) => {
+                    c.after = n.after;
+                    match (&mut c.inner, &n.inner) {
+                        (Some(own), Some(next)) => own[1].clone_from(&next[1]),
+                        (None, Some(next)) => c.inner = Some(next.clone()),
+                        _ => {}
+                    }
+                }
+                None => self.clips.push(n.clone()),
             }
         }
         for n in &next.groups {
@@ -350,11 +385,13 @@ impl Retimer {
                     seconds: [length, offset, fade_in, fade_out],
                 },
             );
-            if new != old {
+            let inner = retimed_inner(clip, map, new_map);
+            if new != old || inner.is_some() {
                 retime.clips.push(ClipRetime {
                     clip: clip.id,
                     before: old,
                     after: new,
+                    inner,
                 });
             }
         }

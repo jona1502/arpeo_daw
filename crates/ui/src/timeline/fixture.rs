@@ -119,6 +119,9 @@ pub fn night_passage() -> Project {
                     asset: AssetId(clip_id.0),
                     gain_db: 0.0,
                     fades: rustdaw_model::Fades::NONE,
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 },
             };
             track.clips.push(Clip {
@@ -130,6 +133,10 @@ pub fn night_passage() -> Project {
                 name: name.to_owned(),
                 color: None,
                 content,
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
         }
         p.tracks.push(track);
@@ -179,6 +186,9 @@ pub fn stress(tracks: usize, clips_per_track: usize) -> Project {
                     asset: AssetId(clip_id.0),
                     gain_db: 0.0,
                     fades: rustdaw_model::Fades::NONE,
+                    reversed: false,
+                    transpose_cents: 0,
+                    markers: Vec::new(),
                 }
             };
             track.clips.push(Clip {
@@ -190,6 +200,10 @@ pub fn stress(tracks: usize, clips_per_track: usize) -> Project {
                 name: String::new(),
                 color: None,
                 content,
+                muted: false,
+                loop_len: None,
+                loop_phase: Tick::ZERO,
+                lanes: Vec::new(),
             });
         }
         p.tracks.push(track);

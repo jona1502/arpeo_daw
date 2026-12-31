@@ -37,6 +37,10 @@ fn clip(id: u32, content: ClipContent) -> Clip {
         name: String::new(),
         color: None,
         content,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 
@@ -62,6 +66,9 @@ fn audio(id: u32, asset: u32) -> Clip {
             asset: AssetId(asset),
             gain_db: 0.0,
             fades: Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
     )
 }
@@ -516,4 +523,116 @@ fn a_new_warp_is_within_the_limits() {
     assert_eq!(bpm(1.0), Some(20.0));
     assert_eq!(bpm(128.0), Some(128.0));
     assert_eq!(bpm(f64::INFINITY), None);
+}
+
+#[test]
+fn broken_clip_fields_are_repaired_and_reported() {
+    use crate::{MAX_TRANSPOSE_CENTS, WarpMarker};
+    let mut broken = audio(5, 1);
+    broken.loop_len = Some(Tick::ZERO);
+    broken.loop_phase = Tick(7);
+    if let ClipContent::Audio {
+        transpose_cents,
+        markers,
+        ..
+    } = &mut broken.content
+    {
+        *transpose_cents = 9000;
+        let marker = |source_seconds: f64, tick: u64| WarpMarker {
+            source_seconds,
+            tick: Tick(tick),
+        };
+        *markers = vec![
+            marker(2.0, 960),
+            marker(0.0, 0),
+            marker(1.0, 960),
+            marker(f64::NAN, 1000),
+            marker(1.5, 1920),
+            marker(3.0, 2880),
+        ];
+    }
+    let lane = |id: u32, target| {
+        let mut lane = AutoLane::new(LaneId(id), target);
+        lane.points = vec![
+            AutoPoint {
+                tick: Tick(10),
+                value: 4.0,
+                curve: PointCurve::Linear,
+            },
+            AutoPoint {
+                tick: Tick(0),
+                value: 0.5,
+                curve: PointCurve::Linear,
+            },
+        ];
+        lane
+    };
+    broken.lanes = vec![
+        lane(0, AutoTarget::TrackVolume(TrackId(99))),
+        lane(0, AutoTarget::TrackPan(TrackId(1))),
+        lane(1, AutoTarget::MasterVolume),
+        lane(2, AutoTarget::TrackVolume(TrackId(1))),
+        lane(
+            3,
+            AutoTarget::Send {
+                track: TrackId(1),
+                slot: 200,
+            },
+        ),
+    ];
+    let mut phase = audio(6, 1);
+    phase.loop_len = Some(Tick(100));
+    phase.loop_phase = Tick(250);
+    let mut track = Track::new(TrackId(1), "A", Rgb(0, 0, 0), TrackKind::Audio);
+    track.clips = vec![broken, phase];
+    let mut doc = ProjectDocument::default();
+    doc.project.tracks = vec![track];
+
+    let repairs = doc.repair();
+    for want in [
+        Repair::ClipLoop(ClipId(5)),
+        Repair::Transpose(ClipId(5)),
+        Repair::WarpMarkers(ClipId(5)),
+        Repair::ClipLane(ClipId(5)),
+        Repair::ClipLoop(ClipId(6)),
+    ] {
+        assert!(repairs.contains(&want), "{want}: {repairs:?}");
+    }
+    let clips = &doc.project.tracks[0].clips;
+    assert_eq!((clips[0].loop_len, clips[0].loop_phase), (None, Tick::ZERO));
+    assert_eq!(clips[1].loop_phase, Tick(50));
+    let ClipContent::Audio {
+        transpose_cents,
+        markers,
+        ..
+    } = &clips[0].content
+    else {
+        panic!("Audio")
+    };
+    assert_eq!(*transpose_cents, MAX_TRANSPOSE_CENTS);
+    let ticks: Vec<_> = markers.iter().map(|m| m.tick.0).collect();
+    assert_eq!(ticks, [0, 960, 2880]);
+    let lanes: Vec<_> = clips[0].lanes.iter().map(|l| (l.id, l.target)).collect();
+    assert_eq!(
+        lanes,
+        [
+            (LaneId(0), AutoTarget::TrackVolume(TrackId(1))),
+            (LaneId(4), AutoTarget::TrackPan(TrackId(1))),
+        ]
+    );
+    let points = &clips[0].lanes[0].points;
+    assert_eq!((points[0].tick, points[1].value), (Tick(0), 1.0));
+    assert_eq!(doc.repair(), [], "einmal reicht");
+    assert_eq!(doc.check(), Ok(()));
+}
+
+#[test]
+fn clip_fields_out_of_range_are_an_error() {
+    let mut clip = audio(1, 1);
+    clip.loop_len = Some(Tick(MAX_TICK.0 + 1));
+    let mut track = Track::new(TrackId(1), "A", Rgb(0, 0, 0), TrackKind::Audio);
+    track.clips = vec![clip];
+    let mut doc = ProjectDocument::default();
+    doc.project.tracks = vec![track];
+    assert_eq!(doc.check(), Err(ProjectError::OutOfRange("Clip Schleife")));
 }

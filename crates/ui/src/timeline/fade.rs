@@ -13,7 +13,7 @@
 
 use rustdaw_model::{Clip, ClipContent, ClipId, FadeCurve, Fades, Project, Tick};
 
-use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of, snap_at};
+use super::edit::{ClipEditKind, ReplaceClipEdit, placement_of, snap_at};
 use super::geometry::Rect;
 use super::group::GroupClipEdit;
 use super::viewport::Snap;
@@ -39,6 +39,8 @@ pub fn curve_gain(curve: FadeCurve, x: f32) -> f32 {
     match curve {
         FadeCurve::Linear => x,
         FadeCurve::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
+        // Die Engine kennt sie noch nicht (ADR 0080), gezeichnet wird die Form des Modells.
+        FadeCurve::Exponential | FadeCurve::SCurve => curve.gain(x),
     }
 }
 
@@ -187,31 +189,15 @@ impl FadeDrag {
 /// `None` bei MIDI, unbekanntem Clip oder wenn sich nichts ändert.
 pub fn fades_edit(project: &Project, clip: ClipId, fades: Fades) -> Option<ReplaceClipEdit> {
     let before = placement_of(project, clip)?;
-    let ClipContent::Audio {
-        asset,
-        gain_db,
-        fades: old,
-        warp,
-    } = before.clip.content
-    else {
+    let fades = fades.clamped(before.clip.length);
+    let mut after = before.clone();
+    let ClipContent::Audio { fades: old, .. } = &mut after.clip.content else {
         return None;
     };
-    let fades = fades.clamped(before.clip.length);
-    if fades == old {
+    if fades == *old {
         return None;
     }
-    let after = ClipPlacement {
-        clip: rustdaw_model::Clip {
-            content: ClipContent::Audio {
-                warp,
-                asset,
-                gain_db,
-                fades,
-            },
-            ..before.clip.clone()
-        },
-        ..before.clone()
-    };
+    *old = fades;
     Some(ReplaceClipEdit {
         kind: ClipEditKind::Fade,
         before: Some(before),
@@ -239,6 +225,10 @@ mod tests {
             name: String::new(),
             color: None,
             content,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         });
         p.tracks.push(t);
         p
@@ -250,6 +240,9 @@ mod tests {
             asset: AssetId(1),
             gain_db: -2.0,
             fades: Fades::NONE,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         }
     }
 
@@ -263,7 +256,8 @@ mod tests {
         let want = Fades {
             fade_in: Tick(800),
             fade_out: Tick(800),
-            curve: FadeCurve::EqualPower,
+            curve_in: FadeCurve::EqualPower,
+            curve_out: FadeCurve::EqualPower,
         };
         let edit = fades_edit(&p, ClipId(1), want).expect("edit");
         edit.apply_project(&mut p);
@@ -290,6 +284,9 @@ mod tests {
             gain_db: 0.0,
             fades: Fades::NONE,
             warp: tempo,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         });
         let want = Fades {
             fade_in: Tick(100),
@@ -322,8 +319,12 @@ mod tests {
             fades: Fades {
                 fade_in: Tick(400),
                 fade_out: Tick(400),
-                curve: FadeCurve::Linear,
+                curve_in: FadeCurve::Linear,
+                curve_out: FadeCurve::Linear,
             },
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         });
         let edit = resize_edit(&p, ClipId(1), Tick(500)).expect("edit");
         edit.apply_project(&mut p);
@@ -341,7 +342,8 @@ mod tests {
         Fades {
             fade_in: Tick(i),
             fade_out: Tick(o),
-            curve: FadeCurve::Linear,
+            curve_in: FadeCurve::Linear,
+            curve_out: FadeCurve::Linear,
         }
     }
 
@@ -407,7 +409,14 @@ mod tests {
                 asset: AssetId(1),
                 gain_db: 0.0,
                 fades: Fades::NONE,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
         };
         (c, Project::default())
     }

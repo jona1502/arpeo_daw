@@ -358,6 +358,10 @@ pub fn plan_clip(
         content: ClipContent::Midi {
             notes: phrase.notes.clone(),
         },
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     };
     Some(ImportAudioEdit {
         entries: vec![ImportEntry {

@@ -19,8 +19,15 @@ fn audio(p: &mut Project, start: u64, length: u64) -> Clip {
             asset: AssetId(0),
             gain_db: 0.0,
             fades: Fades::default(),
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 

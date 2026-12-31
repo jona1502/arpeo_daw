@@ -56,6 +56,15 @@ impl Rng {
         Tick(self.below(1 << 30))
     }
 
+    fn fade_curve(&mut self) -> FadeCurve {
+        match self.below(4) {
+            0 => FadeCurve::Linear,
+            1 => FadeCurve::EqualPower,
+            2 => FadeCurve::Exponential,
+            _ => FadeCurve::SCurve,
+        }
+    }
+
     fn curve(&mut self) -> PointCurve {
         match self.below(6) {
             0 => PointCurve::Hold,
@@ -116,12 +125,12 @@ fn random_clip(r: &mut Rng, project: &mut Project) -> Clip {
             fades: Fades {
                 fade_in: r.tick(),
                 fade_out: r.tick(),
-                curve: if r.flag() {
-                    FadeCurve::Linear
-                } else {
-                    FadeCurve::EqualPower
-                },
+                curve_in: r.fade_curve(),
+                curve_out: r.fade_curve(),
             },
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         }
     } else {
         ClipContent::Midi {
@@ -144,6 +153,10 @@ fn random_clip(r: &mut Rng, project: &mut Project) -> Clip {
         name: r.name(),
         color: r.flag().then(|| r.color()),
         content,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     }
 }
 
@@ -415,14 +428,14 @@ fn missing_fields_get_defaults_and_unknown_ones_are_ignored() {
 
 #[test]
 fn newer_versions_and_foreign_files_are_named_clearly() {
-    let newer = r#"{"format":"arpeo-project","version":3,"project":{"tracks":"anders"}}"#;
+    let newer = r#"{"format":"arpeo-project","version":4,"project":{"tracks":"anders"}}"#;
     let error = decode(newer.as_bytes(), &root()).unwrap_err();
     assert!(
         matches!(
             error,
             ProjectFileError::Newer {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             }
         ),
         "{error:?}"
@@ -865,4 +878,72 @@ fn the_hash_of_a_frozen_track_survives_the_round_trip() {
             );
         }
     }
+}
+
+/// Ein Clip ohne die Felder aus ADR 0080 hat überall die Standardwerte.
+fn assert_plain(clip: &Clip) {
+    assert!(!clip.muted && clip.lanes.is_empty(), "{clip:?}");
+    assert_eq!((clip.loop_len, clip.loop_phase), (None, Tick::ZERO));
+    if let ClipContent::Audio {
+        reversed,
+        transpose_cents,
+        markers,
+        ..
+    } = &clip.content
+    {
+        assert!(!reversed && *transpose_cents == 0 && markers.is_empty());
+    }
+}
+
+#[test]
+fn version_1_and_2_clips_load_with_defaults_and_the_old_curve_for_both_fades() {
+    for version in [1, 2] {
+        let text = format!(
+            r#"{{"format":"arpeo-project","version":{version},"project":{{"tracks":[{{"id":1,
+                "clips":[{{"id":1,"length":960,"content":{{"audio":{{"asset":1,
+                    "fades":{{"fade_in":10,"fade_out":20,"curve":"equal_power"}}}}}}}},
+                {{"id":2,"start":960,"length":960,"content":{{"midi":{{}}}}}}]}}]}}}}"#
+        );
+        let loaded = decode(text.as_bytes(), &root()).expect("loads");
+        assert_eq!(loaded.repairs, [], "Version {version}");
+        let clips = &loaded.document.project.tracks[0].clips;
+        clips.iter().for_each(assert_plain);
+        let fades = clips[0].fades().expect("Audio");
+        assert_eq!(
+            (fades.curve_in, fades.curve_out),
+            (FadeCurve::EqualPower, FadeCurve::EqualPower),
+            "Version {version}"
+        );
+        let saved = encode(&loaded.document, &root()).expect("encode");
+        assert!(saved.contains(r#""version": 3"#), "{saved}");
+        let again = decode(saved.as_bytes(), &root()).expect("decode");
+        assert_eq!(again.document, loaded.document, "Version {version}");
+    }
+    let old = decode(FIXTURE_V1.as_bytes(), &root()).expect("fixture");
+    let tracks = old.document.project.tracks.iter();
+    tracks.flat_map(|t| &t.clips).for_each(assert_plain);
+}
+
+#[test]
+fn the_new_clip_fields_survive_the_round_trip() {
+    let mut p = Project::new("x");
+    let mut track = Track::new(TrackId(1), "A", Rgb(1, 2, 3), TrackKind::Audio);
+    let text = r#"{"id":5,"start":960,"length":3840,"offset":10,"name":"L","muted":true,
+        "loop_len":960,"loop_phase":100,
+        "content":{"audio":{"asset":2,"reversed":true,"transpose_cents":-1200,
+            "markers":[{"source_seconds":0.0,"tick":0},{"source_seconds":1.5,"tick":960}],
+            "fades":{"fade_in":10,"fade_out":20,"curve_in":"exponential","curve_out":"s_curve"}}},
+        "lanes":[{"id":0,"target":{"track_volume":1},"mode":"read",
+            "points":[{"tick":0,"value":0.25},{"tick":960,"value":1.0,"curve":"hold"}]}]}"#;
+    let clip: Clip = serde_json::from_str(text).expect("Clip");
+    track.clips.push(clip.clone());
+    p.tracks.push(track);
+    let doc = ProjectDocument {
+        project: p,
+        ..ProjectDocument::default()
+    };
+    let saved = encode(&doc, &root()).expect("encode");
+    let loaded = decode(saved.as_bytes(), &root()).expect("decode");
+    assert_eq!(loaded.repairs, []);
+    assert_eq!(loaded.document.project.tracks[0].clips[0], clip);
 }
