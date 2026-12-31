@@ -1005,6 +1005,14 @@ mod tests {
         cables.sidechain = Some(other);
         plug(&mut p, 1, cables.clone());
         assert!(freeze_blocker(&p, own, has).unwrap().contains("Sidechain"));
+        // Auch der Sidechain eines eingebauten Effekts.
+        p.tracks[1].inserts[2] = Slot::Plugin {
+            name: "Multi 6".into(),
+            bypass: false,
+            external: None,
+            sidechain: Some(other),
+        };
+        assert!(freeze_blocker(&p, own, has).unwrap().contains("Sidechain"));
         cables.sidechain = None;
         cables.set_output(2, Some(other));
         plug(&mut p, 1, cables.clone());
