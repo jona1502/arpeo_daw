@@ -26,7 +26,7 @@ fn one_clip() -> (Arc<Project>, ClipId) {
 
 struct Song {
     view: gpui::Entity<TimelineView>,
-    edits: Rc<RefCell<Vec<Box<ReplaceClipEdit>>>>,
+    edits: Rc<RefCell<Vec<ReplaceClipEdit>>>,
     clip: ClipId,
 }
 
@@ -59,7 +59,7 @@ fn open(cx: &mut TestAppContext) -> (Song, &mut VisualTestContext) {
     cx.update(|_, cx| {
         cx.subscribe(&view, move |_, event: &TimelineEvent, _| {
             if let TimelineEvent::Edit(edit) = event {
-                sink.borrow_mut().push(edit.clone());
+                sink.borrow_mut().push((**edit).clone());
             }
         })
         .detach();
