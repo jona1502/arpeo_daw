@@ -234,9 +234,9 @@ fn a_send_track_has_no_send_slots_and_its_name_as_input(cx: &mut TestAppContext)
     page.read_with(cx, |p, _| {
         use crate::song::big_cells::input_text;
         let project = p.project();
-        assert_eq!(input_text(&project.tracks[2]), "Hall");
-        assert_eq!(input_text(&project.tracks[0]), "Wie global");
-        assert_eq!(input_text(&project.tracks[1]), "MIDI");
+        assert_eq!(input_text(&project.tracks[2], None), "Hall");
+        assert_eq!(input_text(&project.tracks[0], None), "Wie global");
+        assert_eq!(input_text(&project.tracks[1], None), "MIDI");
     });
 }
 
@@ -462,4 +462,26 @@ fn the_master_output_names_the_audio_device(cx: &mut TestAppContext) {
     page.read_with(cx, |p, _| assert_eq!(p.master_output(), "Systemstandard"));
     page.update(cx, |p, cx| p.set_master_output("Volt 1".into(), cx));
     page.read_with(cx, |p, _| assert_eq!(p.master_output(), "Volt 1"));
+}
+
+#[gpui::test]
+fn the_input_field_opens_the_choice_only_for_audio_tracks(cx: &mut TestAppContext) {
+    let (page, events, cx) = open(project(), 1920.0, cx);
+    let ids = ids(&page, cx);
+    let asked = |events: &Events| {
+        events
+            .borrow()
+            .iter()
+            .filter_map(|e| match e {
+                SongEvent::InputMenu { track, .. } => Some(*track),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // MIDI und Send Spuren haben keinen Audio Eingang.
+    click(cx, &format!("io-input-{}", ids[1].0));
+    click(cx, &format!("io-input-{}", ids[2].0));
+    assert!(asked(&events).is_empty());
+    click(cx, &format!("io-input-{}", ids[0].0));
+    assert_eq!(asked(&events), [ids[0]]);
 }

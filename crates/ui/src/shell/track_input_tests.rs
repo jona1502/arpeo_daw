@@ -219,3 +219,13 @@ fn the_peak_of_an_input_reaches_the_meter_of_its_track(cx: &mut TestAppContext) 
         assert!(!clipped(voice));
     });
 }
+
+#[gpui::test]
+fn an_armed_track_shows_its_input_level_in_the_big_row(cx: &mut TestAppContext) {
+    let (shell, _, [voice, _], cx) = open(cx);
+    assert!(cx.debug_bounds("input-meter").is_none());
+    arm(&shell, &[(voice, None)], cx);
+    let meter = crate::layout_tests::bounds(cx, "input-meter");
+    let row = crate::layout_tests::bounds(cx, &format!("track-head-{}", voice.0));
+    assert!(meter.origin.y >= row.origin.y && meter.bottom_left().y <= row.bottom_left().y);
+}
