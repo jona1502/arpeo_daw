@@ -7,8 +7,7 @@
 //! bei üblichem Material etwa so laut ist wie ohne sie, ein Test in `app` misst das.
 //!
 //! Jede Kette beginnt mit Tune und Denoise. Bei Schlagzeug, Bass, Gitarre und Summe stehen beide
-//! umgangen bereit, bei Sprache nur Tune ([`FactoryChain::off`]). Auch bei "Adlibs tief" sind beide
-//! umgangen: vor `Pitch` eine Oktave tiefer bringen sie kleine Kanten in den Klang.
+//! umgangen bereit, bei Sprache nur Tune ([`FactoryChain::off`]).
 //!
 //! Tune nennt schon die Regler "Modus", "Flex" und "Vibrato", die der Umbau der Tonhöhen Korrektur
 //! mitbringt. Solange seine Tabelle sie nicht kennt, zählen sie nicht, es wirken "Tempo" und
@@ -530,7 +529,9 @@ const CHAINS: [FactoryChain; 14] = [
                     ("Peak 3 Gain", 2.0),
                 ],
             ),
-            ("V Comp", &[("Stärke", 0.45), ("Output", -3.0)]),
+            // Stärke bleibt auf der Vorgabe: mit mehr Ausgleich treibt der V Comp Einsätze der
+            // tiefen Stimme über die Decke seines Schutzes, und der kappt sie hart.
+            ("V Comp", &[("Output", -3.0)]),
             (
                 "Sat",
                 &[
@@ -551,7 +552,7 @@ const CHAINS: [FactoryChain; 14] = [
             ),
             ("Raum", &[("Raum", 1.0), ("Hochpass", 200.0), ("Mix", 0.18)]),
         ],
-        off: READY,
+        off: &[],
     },
     FactoryChain {
         name: "Adlibs hoch",
