@@ -1494,6 +1494,10 @@ impl MixerView {
                 });
                 let item = div()
                     .id(format!("mixer-insert-{key}-{slot}"))
+                    .debug_selector({
+                        let key = key.clone();
+                        move || format!("mixer-insert-{key}-{slot}")
+                    })
                     .flex()
                     .flex_none()
                     .items_center()

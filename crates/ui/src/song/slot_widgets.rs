@@ -388,8 +388,10 @@ pub fn wire_send_plus<H: SlotHost>(
 
 /// Gerüst einer Zeile: Buchstabe des Platzes, dann der Inhalt.
 fn slot_row(id: String, slot: usize, t: &Theme) -> Stateful<Div> {
+    let selector = id.clone();
     div()
         .id(id)
+        .debug_selector(move || selector)
         .flex()
         .flex_none()
         .items_center()

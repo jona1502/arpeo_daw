@@ -336,7 +336,9 @@ fn insert_chip(
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let tc = *t;
-    let mut c = slot_widgets::chip_in(name, fit, t).id(format!("master-insert-chip-{slot}"));
+    let mut c = slot_widgets::chip_in(name, fit, t)
+        .id(format!("master-insert-chip-{slot}"))
+        .debug_selector(move || format!("master-insert-chip-{slot}"));
     if bypassed {
         c = c.text_color(Hsla::from(t.text_dim));
     }
@@ -374,7 +376,9 @@ pub(crate) fn wire_insert_chip(
 
 /// Das "+" eines freien Master Platzes, es öffnet die Effektauswahl.
 fn insert_plus(slot: usize, t: &Theme, cx: &mut Context<SongPage>) -> Stateful<Div> {
-    let face = slot_widgets::plus(t).id(format!("master-insert-plus-{slot}"));
+    let face = slot_widgets::plus(t)
+        .id(format!("master-insert-plus-{slot}"))
+        .debug_selector(move || format!("master-insert-plus-{slot}"));
     wire_insert_plus(face, slot, t, cx)
 }
 

@@ -871,6 +871,8 @@ mod font_tests;
 mod full_mixer_tests;
 mod insert_move;
 mod insert_open;
+#[cfg(test)]
+mod insert_remove_tests;
 mod instrument;
 #[cfg(test)]
 mod loop_record_tests;

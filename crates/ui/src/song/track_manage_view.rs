@@ -277,6 +277,7 @@ pub fn context_menu(
         anchored().position(at).snap_to_window().child(
             div()
                 .id("track-menu")
+                .debug_selector(|| "track-menu".into())
                 .w(px(MENU_W))
                 .py_1()
                 .occlude()

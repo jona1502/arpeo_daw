@@ -1316,7 +1316,8 @@ impl FullMixerView {
         let items = insert_rows_of(slots, rows).into_iter().map(|row| {
             let base = |key: String| {
                 div()
-                    .id(SharedString::from(key))
+                    .id(SharedString::from(key.clone()))
+                    .debug_selector(move || key)
                     .flex()
                     .flex_none()
                     .items_center()
