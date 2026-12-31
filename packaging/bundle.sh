@@ -27,4 +27,6 @@ python3 packaging/third-party.py "$stage/share/licenses/arpeo/THIRD-PARTY.txt"
 install -m755 packaging/install.sh "$stage/install.sh"
 tar --zstd --owner=0 --group=0 -C "$out" -cf "$out/$name.tar.zst" "$name"
 (cd "$out" && sha256sum "$name.tar.zst" >"$name.tar.zst.sha256")
+# Das Manifest signiert packaging/sign-release.sh, nicht dieses Skript (ADR 0100).
+python3 -I packaging/manifest.py write "$out/$name.tar.zst" "$version"
 echo "$out/$name.tar.zst"
