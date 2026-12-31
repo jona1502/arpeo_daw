@@ -120,3 +120,48 @@ fn a_manifest_whose_parts_do_not_fit_is_refused() {
         );
     }
 }
+
+/// Was `packaging/manifest.py` schreibt, liest dieser Parser.
+#[test]
+fn the_manifest_of_bundle_sh_is_understood() {
+    let dir = crate::update::testkit::TempDir::new("bundle");
+    let archive = dir.path().join("arpeo-9.9.9-x86_64-linux.tar.zst");
+    std::fs::write(&archive, b"archiv").unwrap();
+    let script =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/manifest.py");
+    let run = |args: &[&std::ffi::OsStr]| {
+        std::process::Command::new("python3")
+            .arg("-I")
+            .arg(&script)
+            .args(args)
+            .status()
+    };
+    let write = run(&["write".as_ref(), archive.as_os_str(), "9.9.9".as_ref()]);
+    let Ok(write) = write else {
+        eprintln!("ohne python3 nicht geprüft");
+        return;
+    };
+    assert!(write.success());
+
+    let path = dir.path().join("arpeo-9.9.9-x86_64-linux.manifest.json");
+    let manifest = Manifest::parse(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(manifest.version, v("9.9.9"));
+    assert_eq!(manifest.size, 6);
+    assert_eq!(manifest.project_format, crate::project_file::VERSION);
+    let expected: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(b"archiv").into();
+    assert_eq!(manifest.sha256, expected);
+
+    let check = |version: &str| {
+        let args = [
+            "check".as_ref(),
+            path.as_os_str(),
+            archive.as_os_str(),
+            version.as_ref(),
+        ];
+        run(&args).unwrap().success()
+    };
+    assert!(check("9.9.9"));
+    assert!(!check("9.9.8"));
+    std::fs::write(&archive, b"Archiv").unwrap();
+    assert!(!check("9.9.9"));
+}
