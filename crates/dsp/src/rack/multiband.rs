@@ -466,12 +466,12 @@ mod tests {
                 ("Bypass", 0.0, 1.0, 0.0, Map::Toggle),
             ];
             for (knob, (name, min, max, default, map)) in want.into_iter().enumerate() {
-                let p = PARAMS.iter().nth(at(band, knob)).unwrap();
+                let p = PARAMS.get(at(band, knob)).unwrap();
                 assert_eq!(p.name, format!("{} {name}", band + 1));
                 assert_eq!((p.min, p.max, p.default, p.map), (min, max, default, map));
             }
         }
-        let out = PARAMS.iter().nth(OUTPUT_DB).unwrap();
+        let out = PARAMS.get(OUTPUT_DB).unwrap();
         assert_eq!(
             (out.name, out.min, out.max, out.default),
             ("Output", -12.0, 12.0, 0.0)
@@ -577,13 +577,15 @@ mod tests {
         tail_gain(&input, &run(&mut m, &input))
     }
 
+    /// Name, Pegel, Regler, erwartete Aenderung in dB.
+    type Case = (&'static str, f32, Vec<(usize, f32)>, f32);
+
     #[test]
     fn the_curve_follows_knee_range_and_ratio_in_both_directions() {
         let knee = |k| (at(1, KNIE), k);
         let range = |r| (at(1, BEREICH), r);
         let ratio = |r| (at(1, BAND_RATIO), r);
-        // Name, Pegel, Regler, erwartete Aenderung in dB.
-        let cases: [(&str, f32, Vec<(usize, f32)>, f32); 14] = [
+        let cases: [Case; 14] = [
             ("unter der Schwelle", -45.0, vec![], 0.0),
             ("2:1", -10.0, vec![], -10.0),
             ("Band 4:1", -10.0, vec![ratio(4.0)], -15.0),
