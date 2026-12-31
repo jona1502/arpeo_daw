@@ -5,7 +5,9 @@
 //! Ergebnis über den Trait [`AudioProbe`] hinein. Das Lesen läuft in einem Hintergrund Task der
 //! Oberfläche, nie im Audio Thread. Die Dekodierung weiterer Formate (symphonia) ist Spur A.
 
-use std::path::Path;
+use std::fs::File;
+use std::io::{BufReader, BufWriter};
+use std::path::{Path, PathBuf};
 
 use rustdaw_ui::song::import::{AudioInfo, AudioProbe, MAX_ASSET_PEAKS, ProbeError};
 
@@ -66,6 +68,77 @@ fn block_peaks(
         peaks.push(peak.min(1.0));
     }
     Ok(peaks)
+}
+
+/// Eine noch freie Datei "<Name> mono.wav" neben `path`, sonst mit `-2`, `-3`, neu angelegt.
+fn new_mono_file(path: &Path) -> Result<(PathBuf, File), String> {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Spur");
+    for n in 1u32..1000 {
+        let tail = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let out = path.with_file_name(format!("{stem} mono{tail}.wav"));
+        match File::create_new(&out) {
+            Ok(file) => return Ok((out, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{}: {e}", out.display())),
+        }
+    }
+    Err("kein freier Dateiname".to_owned())
+}
+
+/// Kopiert jedes `channels`te Sample ab `side`.
+fn copy_side<S: hound::Sample>(
+    reader: &mut hound::WavReader<BufReader<File>>,
+    writer: &mut hound::WavWriter<BufWriter<File>>,
+    side: usize,
+    channels: usize,
+) -> Result<(), hound::Error> {
+    for (i, sample) in reader.samples::<S>().enumerate() {
+        let sample = sample?;
+        if i % channels == side {
+            writer.write_sample(sample)?;
+        }
+    }
+    Ok(())
+}
+
+/// Schreibt den Kanal `side` der WAV Datei als einkanalige Datei im selben Format daneben
+/// ("Als Mono", ADR 0082). Die Aufnahme bleibt, wie sie ist.
+pub fn mono_copy(path: &Path, side: u16) -> Result<PathBuf, String> {
+    let fail = |e: hound::Error| format!("{}: {e}", path.display());
+    let mut reader = hound::WavReader::open(path).map_err(fail)?;
+    let spec = reader.spec();
+    if side >= spec.channels {
+        return Err(format!("{}: diese Seite gibt es nicht", path.display()));
+    }
+    let (out, file) = new_mono_file(path)?;
+    let mono = hound::WavSpec {
+        channels: 1,
+        ..spec
+    };
+    let (side, channels) = (usize::from(side), usize::from(spec.channels));
+    let written = hound::WavWriter::new(BufWriter::new(file), mono).and_then(|mut writer| {
+        match spec.sample_format {
+            hound::SampleFormat::Float => {
+                copy_side::<f32>(&mut reader, &mut writer, side, channels)?;
+            }
+            hound::SampleFormat::Int => {
+                copy_side::<i32>(&mut reader, &mut writer, side, channels)?;
+            }
+        }
+        writer.finalize()
+    });
+    match written {
+        Ok(()) => Ok(out),
+        Err(e) => {
+            // Eine halbe Datei nützt niemandem. Geht das Löschen nicht, bleibt sie liegen.
+            let _ = std::fs::remove_file(&out);
+            Err(fail(e))
+        }
+    }
 }
 
 impl AudioProbe for HoundProbe {
@@ -151,6 +224,23 @@ mod tests {
             }
         }
         w.finalize().unwrap();
+    }
+
+    #[test]
+    fn a_side_of_a_stereo_take_becomes_its_own_mono_file() {
+        let file = TempWav::new("sides");
+        write_i16(&file, 8000, 100, &[16_384, -8_192]);
+        let mono = mono_copy(&file.0, 1).unwrap();
+        let again = mono_copy(&file.0, 1).unwrap();
+        assert_ne!(mono, again, "nichts wird überschrieben");
+        assert_ne!(mono, file.0);
+        let mut reader = hound::WavReader::open(&mono).unwrap();
+        assert_eq!(reader.spec().channels, 1);
+        let got: Vec<i16> = reader.samples().map(Result::unwrap).collect();
+        assert_eq!(got, [-8_192; 100]);
+        assert!(mono_copy(&file.0, 2).is_err(), "die Seite gibt es nicht");
+        let _ = std::fs::remove_file(mono);
+        let _ = std::fs::remove_file(again);
     }
 
     #[test]

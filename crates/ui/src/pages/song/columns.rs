@@ -86,7 +86,7 @@ impl SongPage {
         };
         ColumnWidths { io, ..self.cols }
             .clamped_shown(shown, self.avail_w())
-        .visible(shown)
+            .visible(shown)
     }
 
     /// Welche Spalten gerade zu sehen sind.

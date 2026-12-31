@@ -9,18 +9,23 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 use rustdaw_engine::{MonitorInput, Motion, PositionReader};
+use rustdaw_model::TrackId;
 
 use crate::bridge::StreamHealth;
-use crate::input_channels::{Extractor, InputChannels};
+use crate::input_channels::InputChannels;
+use crate::input_tap::{ChannelPeaks, KnownPorts, PEAK_CHANNELS, Route};
 use crate::latency::{OutputTiming, frames_to_micros, lead_micros, output_lag_micros};
-use crate::record::{self, Format, Recording, StartMark};
-use crate::stream_host::{InputCallback, StreamHost, open_input};
+use crate::multi_take::{self, MultiRecording, Outcome, TrackTake, Wanted};
+use crate::record::{self, StartMark};
+use crate::stream_host::{InputCallback, StreamHost, input_channel_counts, open_input};
 
 /// Eine beendete Aufnahme oder ihr Fehler.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Take {
-    /// Die Datei, `None` bei einem Fehler.
+    /// Die Datei, bei mehreren die erste, `None` bei einem Fehler.
     pub path: Option<PathBuf>,
+    /// Je Spur ihre Datei (ADR 0082), leer, wenn die eine auf alle scharfen Spuren gehört.
+    pub files: Vec<TrackTake>,
     /// Songposition beim Start in Ticks.
     pub start_tick: u64,
     /// Latenzausgleich: um so viele Mikrosekunden früher soll der Clip beginnen.
@@ -32,14 +37,7 @@ pub struct Take {
     pub note: Option<String>,
 }
 
-/// Frames, die der Extraktor im Callback auf einmal bearbeitet (der Puffer entsteht vorab,
-/// größere Blöcke gehen in Stücken).
-const EXTRACT_FRAMES: usize = 4096;
-
-/// Größe des Rings in Samples: zwei Sekunden, genug für einen blockierten Schreiber.
-pub fn ring_capacity(rate: u32, channels: u16) -> usize {
-    (rate as usize).saturating_mul(usize::from(channels.max(1))) * 2
-}
+pub use crate::record::ring_capacity;
 
 /// Der Hinweis zu einer beendeten Aufnahme: verlorene Samples und ein Fehler des Eingabestreams.
 pub fn note_of(dropped: u64, stream_failed: bool) -> Option<String> {
@@ -174,8 +172,10 @@ pub fn monitor_stream(recording: bool, wanted: bool, open: bool, stale: bool) ->
 pub struct MonitorKey {
     /// Eingabegerät, `None` ist der Systemstandard.
     pub input: Option<String>,
-    /// Gewählte Eingangskanäle.
+    /// Gewählte Eingangskanäle (global).
     pub channels: Option<InputChannels>,
+    /// So viele Kanäle brauchen die Wahlen der Spuren, siehe [`RecordPort::route_need`].
+    pub need: u16,
     /// Rate der Engine.
     pub rate: u32,
     /// Welche Engine gerade am Eingang hängt (zählt bei jedem Wechsel hoch).
@@ -191,6 +191,7 @@ pub fn take_of(
     match result {
         Ok(done) => Take {
             path: Some(done.path),
+            files: Vec::new(),
             start_tick,
             lead_micros: 0,
             wait_micros: Some(0),
@@ -198,6 +199,7 @@ pub fn take_of(
         },
         Err(err) => Take {
             path: None,
+            files: Vec::new(),
             start_tick,
             lead_micros: 0,
             wait_micros: Some(0),
@@ -225,29 +227,40 @@ pub fn mark_input(
 }
 
 /// Die [`Take`] einer beendeten Aufnahme mit dem, was der erste Callback und die Beobachtung der
-/// Position festgehalten haben.
+/// Position festgehalten haben. Alle Dateien beginnen mit demselben Block, ihre Zeitlage ist
+/// dieselbe.
 pub fn finish_take(
-    result: Result<record::Finished, String>,
+    out: Outcome,
     mark: &StartMark,
     fallback_tick: u64,
     clock: &OutputClock,
     stream_failed: bool,
 ) -> Take {
-    let mut take = take_of(result, fallback_tick, stream_failed);
-    take.start_tick = mark.tick().unwrap_or(fallback_tick);
-    take.lead_micros = lead_micros(
-        mark.input_micros(),
-        mark.lag_micros().unwrap_or_else(|| clock.lag_micros()),
-    );
-    take.wait_micros = mark
-        .waited_frames()
-        .map(|frames| frames_to_micros(frames, clock.rate));
-    take
+    let lost = out
+        .path
+        .is_some()
+        .then(|| note_of(out.dropped, stream_failed));
+    let notes: Vec<String> = lost.flatten().into_iter().chain(out.problems).collect();
+    Take {
+        path: out.path,
+        files: out.files,
+        start_tick: mark.tick().unwrap_or(fallback_tick),
+        lead_micros: lead_micros(
+            mark.input_micros(),
+            mark.lag_micros().unwrap_or_else(|| clock.lag_micros()),
+        ),
+        wait_micros: mark
+            .waited_frames()
+            .map(|frames| frames_to_micros(frames, clock.rate)),
+        note: (!notes.is_empty()).then(|| notes.join(". ")),
+    }
 }
 
 /// Neue Spitzenwerte der laufenden Aufnahme für die Anzeige (ADR 0027, Nachtrag Live Clip).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveBatch {
+    /// Die Spuren dieser Datei, leer für alle scharfen Audio Spuren.
+    pub tracks: Vec<TrackId>,
     /// Songposition des ersten Callbacks in Ticks (ohne Latenzausgleich).
     pub start_tick: u64,
     /// Um so viele Mikrosekunden beginnt der Clip früher (wie bei [`Take::lead_micros`]).
@@ -264,36 +277,38 @@ pub struct LiveBatch {
     pub lost: u64,
 }
 
-/// Holt die neuen Spitzen von `recording`. `None`, solange der erste Eingabe Callback noch keine
-/// Startposition abgelegt hat (dann gibt es auch noch keine Frames). Nur im Thread der
-/// Oberfläche, nie im Audio Thread.
+/// Holt die neuen Spitzen von `recording`, je Datei. Leer, solange der erste Eingabe Callback
+/// noch keine Startposition abgelegt hat (dann gibt es auch noch keine Frames). Nur im Thread
+/// der Oberfläche, nie im Audio Thread.
 pub fn collect_live(
-    recording: &mut Recording,
+    recording: &mut MultiRecording,
     mark: &StartMark,
     fallback_tick: u64,
     fallback_lag_micros: u64,
     engine_rate: u32,
-) -> Option<LiveBatch> {
+) -> Vec<LiveBatch> {
     if !mark.is_set() {
-        return None;
+        return Vec::new();
     }
-    let rate = recording.format().sample_rate;
-    let mut peaks = Vec::new();
-    let lost = recording.drain_peaks(&mut peaks);
-    Some(LiveBatch {
-        start_tick: mark.tick().unwrap_or(fallback_tick),
-        lead_micros: lead_micros(
-            mark.input_micros(),
-            mark.lag_micros().unwrap_or(fallback_lag_micros),
-        ),
-        wait_micros: mark
-            .waited_frames()
-            .map(|frames| frames_to_micros(frames, engine_rate)),
-        sample_rate: rate,
-        frames_per_peak: crate::live_peaks::FRAMES_PER_PEAK as u32,
-        peaks: peaks.into_iter().map(|p| (p.min, p.max)).collect(),
-        lost,
-    })
+    recording
+        .drain_live()
+        .into_iter()
+        .map(|lane| LiveBatch {
+            tracks: lane.tracks,
+            start_tick: mark.tick().unwrap_or(fallback_tick),
+            lead_micros: lead_micros(
+                mark.input_micros(),
+                mark.lag_micros().unwrap_or(fallback_lag_micros),
+            ),
+            wait_micros: mark
+                .waited_frames()
+                .map(|frames| frames_to_micros(frames, engine_rate)),
+            sample_rate: lane.sample_rate,
+            frames_per_peak: crate::live_peaks::FRAMES_PER_PEAK as u32,
+            peaks: lane.peaks,
+            lost: lane.lost,
+        })
+        .collect()
 }
 
 /// Zustand der Aufnahme auf der Seite der Oberfläche.
@@ -308,7 +323,15 @@ pub struct RecordPort {
     /// Ob ein Stream nur zum Mithören angefordert ist.
     monitor_open: Option<MonitorKey>,
     /// Die laufende Aufnahme, vom Start Auftrag gefüllt, vom Stopp Auftrag geleert.
-    shared: Arc<Mutex<Option<Recording>>>,
+    shared: Arc<Mutex<Option<MultiRecording>>>,
+    /// Die Spuren, deren Eingang gebraucht wird (scharf oder mitgehört).
+    routes: Vec<Route>,
+    /// Spitzenpegel des laufenden Eingabestreams.
+    peaks: Arc<ChannelPeaks>,
+    /// Was über die Eingänge des Geräts bekannt ist.
+    ports: Arc<Mutex<Option<KnownPorts>>>,
+    /// Zu diesem Gerät ist schon eine Abfrage unterwegs.
+    asked: Option<Option<String>>,
     /// Vom Fehler Callback des Eingabestreams gesetzt, ein Atomic, damit der Callback weder
     /// sperrt noch allokiert.
     failed: Arc<AtomicBool>,
@@ -325,6 +348,10 @@ impl Default for RecordPort {
             monitor: Arc::default(),
             monitor_open: None,
             shared: Arc::default(),
+            routes: Vec::new(),
+            peaks: Arc::default(),
+            ports: Arc::default(),
+            asked: None,
             failed: Arc::default(),
             done_tx,
             done,
@@ -341,8 +368,61 @@ impl RecordPort {
         }
     }
 
-    /// Öffnet oder schließt den Stream nur zum Mithören, je nachdem ob eine Spur überwacht wird
-    /// (`wanted`). Während einer Aufnahme liefert deren Stream den Eingang. Nach `stop` noch
+    /// Die Spuren, deren Eingang gebraucht wird, ersetzt den vorigen Aufruf.
+    pub fn set_routes(&mut self, routes: Vec<Route>) {
+        self.routes = routes;
+    }
+
+    /// Siehe [`Self::set_routes`].
+    pub fn routes(&self) -> &[Route] {
+        &self.routes
+    }
+
+    /// So viele Kanäle brauchen die eigenen Wahlen der Spuren an `device`, siehe
+    /// [`multi_take::needed_channels`]. Ohne eigene Wahl 1.
+    pub fn route_need(&self, device: Option<&str>) -> u16 {
+        let count = self.ports_of(device).map_or(u16::MAX, |p| p.count);
+        let choices = self.routes.iter().map(|r| r.input);
+        multi_take::needed_channels(InputChannels::Mono(0), choices, count)
+    }
+
+    /// Was über die Eingänge von `device` bekannt ist.
+    pub fn ports_of(&self, device: Option<&str>) -> Option<KnownPorts> {
+        let known = self.ports.lock().ok()?.clone()?;
+        (known.device.as_deref() == device).then_some(known)
+    }
+
+    /// Die Spitzen je Kanal seit dem letzten Abruf.
+    pub fn take_peaks(&self) -> [f32; PEAK_CHANNELS] {
+        self.peaks.take()
+    }
+
+    /// Fragt die Eingänge von `device` im Thread des Hosts ab. Scheitert das, etwa weil ein
+    /// Stream das Gerät hält, bleibt das Bekannte.
+    pub fn request_ports(&mut self, host: &StreamHost, device: Option<String>) {
+        self.asked = Some(device.clone());
+        let ports = Arc::clone(&self.ports);
+        host.run(move |_| {
+            if let Ok((node, max)) = input_channel_counts(device.as_deref())
+                && let Ok(mut known) = ports.lock()
+            {
+                let count = node.unwrap_or(max);
+                *known = Some(KnownPorts { device, count, max });
+            }
+        });
+    }
+
+    /// Fragt nur, wenn `device` weder bekannt noch schon angefragt ist, etwa nach einem Wechsel
+    /// in den Audio Einstellungen.
+    pub fn ensure_ports(&mut self, host: &StreamHost, device: Option<String>) {
+        let asked = self.asked.as_ref() == Some(&device);
+        if !asked && self.ports_of(device.as_deref()).is_none() {
+            self.request_ports(host, device);
+        }
+    }
+
+    /// Öffnet oder schließt den Stream nur zum Mithören und Messen, je nachdem ob eine Spur ihn
+    /// braucht (`wanted`). Während einer Aufnahme liefert deren Stream den Eingang. Nach `stop` noch
     /// einmal aufrufen, damit das Mithören weiterläuft.
     pub fn sync_monitor(&mut self, host: &StreamHost, key: MonitorKey, wanted: bool) {
         let stale = self.monitor_open.as_ref().is_some_and(|open| *open != key);
@@ -361,33 +441,37 @@ impl RecordPort {
                 let MonitorKey {
                     input,
                     channels,
+                    need,
                     rate,
                     ..
                 } = key.clone();
                 self.monitor_open = Some(key);
                 let monitor = Arc::clone(&self.monitor);
+                let peaks = Arc::clone(&self.peaks);
                 host.run(move |slot| {
                     slot.stop_input();
-                    let make = |actual: u32, device_channels: u16, sel: InputChannels| {
-                        let loan = (actual == rate)
-                            .then(|| MonitorLoan::take(&monitor, sel.out_channels()))
+                    let make = |actual: u32, device_channels: u16, _max: u16| {
+                        // Die Engine bekommt alle Kanäle, jede Spur wählt ihre selbst.
+                        let mut loan = (actual == rate)
+                            .then(|| MonitorLoan::take(&monitor, device_channels))
                             .flatten();
-                        let callback: InputCallback = match loan {
-                            Some(mut loan) => {
-                                let mut extract =
-                                    Extractor::new(sel, device_channels, EXTRACT_FRAMES);
-                                Box::new(move |data, _| {
-                                    extract.for_each_block(data, |block| loan.push(block));
-                                })
+                        let width = usize::from(device_channels);
+                        let callback: InputCallback = Box::new(move |data, _| {
+                            peaks.note(data, width);
+                            if let Some(loan) = &mut loan {
+                                loan.push(data);
                             }
-                            None => Box::new(|_, _| {}),
-                        };
+                        });
                         (callback, ())
                     };
                     // Ein Fehler beim Öffnen lässt das Mithören still: es gibt keine Datei, die
                     // scheitern könnte, und der nächste Schalter versucht es erneut.
+                    let need = |max: u16| {
+                        let global = InputChannels::resolve(channels, max);
+                        global.needed().max(need.min(max))
+                    };
                     if let Ok((stream, ())) =
-                        open_input(input.as_deref(), Some(rate), channels, make, |_| {})
+                        open_input(input.as_deref(), Some(rate), need, make, |_| {})
                     {
                         slot.set_input(stream);
                     }
@@ -402,6 +486,10 @@ impl RecordPort {
     /// `position` ist die Songposition der Engine: der erste Eingabe Callback liest sie (nur
     /// Atomics) und legt sie als Start ab, `start_tick` gilt nur als Rückfall. `output_frames`
     /// ist die Ausgabe Latenz der Engine in Frames.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ein Auftrag an den Thread des Hosts, jede Angabe für sich"
+    )]
     pub fn start(
         &mut self,
         host: &StreamHost,
@@ -410,6 +498,7 @@ impl RecordPort {
         rate: u32,
         (start_tick, position): (u64, PositionReader),
         clock: OutputClock,
+        tracks: Vec<Wanted>,
     ) {
         if self.active.is_some() {
             return;
@@ -423,6 +512,9 @@ impl RecordPort {
         let failed = Arc::clone(&self.failed);
         let shared = Arc::clone(&self.shared);
         let done = self.done_tx.clone();
+        let peaks = Arc::clone(&self.peaks);
+        let ports = Arc::clone(&self.ports);
+        let routes = self.routes.clone();
         host.run(move |slot| {
             // Ein Stream nur zum Mithören weicht, er gibt den Eingang des Monitorings zurück.
             slot.stop_input();
@@ -438,51 +530,62 @@ impl RecordPort {
             let secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            let path = record::unique_path(&dir, secs);
-            let make = |actual_rate: u32, device_channels: u16, sel: InputChannels| {
-                // Die Datei und der Ring haben die Kanäle der Wahl, nicht die des Geräts.
-                let out_channels = sel.out_channels();
-                let format = Format {
-                    channels: out_channels,
-                    sample_rate: actual_rate,
-                };
-                let capacity = ring_capacity(actual_rate, out_channels);
-                match record::start(&path, format, capacity) {
+            let known = ports.lock().ok().and_then(|p| p.clone());
+            let known = known.filter(|k| k.device == input);
+            let choices: Vec<_> = tracks
+                .iter()
+                .map(|t| t.input)
+                .chain(routes.iter().map(|r| r.input))
+                .collect();
+            let need = |max: u16| {
+                let count = known.as_ref().map_or(u16::MAX, |k| k.count.min(max));
+                let global = InputChannels::resolve(channels, max);
+                multi_take::needed_channels(global, choices.iter().copied(), count)
+            };
+            let make = |actual_rate: u32, device_channels: u16, max: u16| {
+                // Was das Gerät hat und was der Stream davon liefert.
+                let count = known.as_ref().map_or(max, |k| k.count);
+                let count = count.min(device_channels);
+                let mut global = InputChannels::resolve(channels, max);
+                if global.needed() > device_channels {
+                    global = InputChannels::resolve(channels, device_channels);
+                }
+                let plan = multi_take::plan(&dir, tracks, global, count, secs);
+                match multi_take::start(plan, actual_rate, device_channels) {
                     Ok((mut sink, recording)) => {
                         let mut loan = (actual_rate == rate)
-                            .then(|| MonitorLoan::take(&monitor, out_channels))
+                            .then(|| MonitorLoan::take(&monitor, device_channels))
                             .flatten();
-                        let mut extract = Extractor::new(sel, device_channels, EXTRACT_FRAMES);
+                        let width = usize::from(device_channels);
                         let mut waiting = true;
-                        // Audio Thread: ein Atomic Lesen und Schreiben, nichts weiter.
+                        // Audio Thread: nur Atomics und Ringe, nichts weiter.
                         let callback: InputCallback = Box::new(move |data, latency| {
                             if waiting {
                                 let micros = latency.map_or(0, |d| d.as_micros() as u64);
                                 waiting = !mark_input(&mark, &position, micros, &clock);
                             }
-                            extract.for_each_block(data, |block| {
-                                sink.push(block);
-                                if let Some(loan) = &mut loan {
-                                    loan.push(block);
-                                }
-                            });
+                            sink.push(data);
+                            peaks.note(data, width);
+                            if let Some(loan) = &mut loan {
+                                loan.push(data);
+                            }
                         });
-                        (callback, Some(recording))
+                        (callback, Ok(recording))
                     }
-                    Err(_) => (Box::new(|_: &[f32], _| {}) as InputCallback, None),
+                    Err(why) => (Box::new(|_: &[f32], _| {}) as InputCallback, Err(why)),
                 }
             };
             // Der Fehler Callback setzt nur ein Flag (kein Text, keine Sperre). Die Oberfläche
             // meldet es mit der fertigen Aufnahme, die Datei enthält, was ankam.
             let on_error = move |_err: cpal::Error| failed.store(true, Ordering::Relaxed);
-            match open_input(input.as_deref(), Some(rate), channels, make, on_error) {
-                Ok((stream, Some(recording))) => {
+            match open_input(input.as_deref(), Some(rate), need, make, on_error) {
+                Ok((stream, Ok(recording))) => {
                     slot.set_input(stream);
                     if let Ok(mut guard) = shared.lock() {
                         *guard = Some(recording);
                     }
                 }
-                Ok((_, None)) => fail(format!("{}: Datei nicht anlegbar", path.display())),
+                Ok((_, Err(why))) => fail(why),
                 Err(why) => fail(why),
             }
         });
@@ -523,13 +626,21 @@ impl RecordPort {
         });
     }
 
-    /// Die seit dem letzten Aufruf neu berechneten Spitzen der laufenden Aufnahme. `None` ohne
-    /// Aufnahme, vor dem ersten Callback und wenn der Schreiber gerade angelegt wird.
-    pub fn poll_live(&mut self) -> Option<LiveBatch> {
-        let (start_tick, clock, _) = self.active.as_ref()?;
-        let mut guard = self.shared.try_lock().ok()?;
+    /// Die seit dem letzten Aufruf neu berechneten Spitzen der laufenden Aufnahme, je Datei.
+    /// Leer ohne Aufnahme, vor dem ersten Callback und wenn die Schreiber gerade angelegt
+    /// werden.
+    pub fn poll_live(&mut self) -> Vec<LiveBatch> {
+        let Some((start_tick, clock, _)) = self.active.as_ref() else {
+            return Vec::new();
+        };
+        let Ok(mut guard) = self.shared.try_lock() else {
+            return Vec::new();
+        };
+        let Some(recording) = guard.as_mut() else {
+            return Vec::new();
+        };
         collect_live(
-            guard.as_mut()?,
+            recording,
             &self.mark,
             *start_tick,
             clock.lag_micros(),
@@ -552,18 +663,16 @@ mod tests {
         use crate::live_peaks::FRAMES_PER_PEAK;
         let dir = std::env::temp_dir().join(format!("arpeo-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let fmt = Format {
-            channels: 1,
-            sample_rate: 48_000,
-        };
-        let (mut sink, mut rec) = record::start(&dir.join("l.wav"), fmt, 1 << 16).unwrap();
+        let plan = multi_take::plan(&dir, Vec::new(), InputChannels::Mono(0), 1, 1);
+        let (mut sink, mut rec) = multi_take::start(plan, 48_000, 1).unwrap();
         let mark = StartMark::default();
-        assert_eq!(collect_live(&mut rec, &mark, 77, 480, 48_000), None);
+        assert!(collect_live(&mut rec, &mark, 77, 480, 48_000).is_empty());
         mark.set_once(Some(960), 3_000, 10_000);
         sink.push(&vec![0.5; FRAMES_PER_PEAK * 2]);
         let mut peaks = Vec::new();
+        let only = |v: Vec<LiveBatch>| v.into_iter().next().unwrap();
         for _ in 0..400 {
-            let b = collect_live(&mut rec, &mark, 77, 480, 48_000).unwrap();
+            let b = only(collect_live(&mut rec, &mark, 77, 480, 48_000));
             assert_eq!(b.start_tick, 960);
             assert_eq!(b.lead_micros, 13_000);
             assert_eq!((b.sample_rate, b.frames_per_peak), (48_000, 256));
@@ -578,12 +687,11 @@ mod tests {
         let blind = StartMark::default();
         blind.set_once(None, 0, 0);
         assert_eq!(
-            collect_live(&mut rec, &blind, 77, 0, 48_000)
-                .unwrap()
-                .start_tick,
+            only(collect_live(&mut rec, &blind, 77, 0, 48_000)).start_tick,
             77
         );
-        rec.finish().unwrap();
+        drop(sink);
+        rec.finish();
         let _ = std::fs::remove_dir_all(dir);
     }
 

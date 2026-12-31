@@ -51,8 +51,8 @@ use crate::song::folders::expand_folders;
 use crate::song::freeze::{FrozenTracks, NoFreezer, TrackFreezer, apply};
 use crate::song::import::{
     Anchor, AssetTable, AudioProbe, DropTarget, ImportAudioEdit, ImportReport, NoProbe,
-    clip_audio_path, drop_log_line, drop_start, plan_import_at, plan_new_track_clip,
-    plan_recording, probe_files, target_rejects_audio, tempo_source_path,
+    clip_audio_path, drop_log_line, drop_start, plan_import_at, plan_new_track_clip, probe_files,
+    target_rejects_audio, tempo_source_path,
 };
 use crate::song::inserts::{self, ChipAction, InsertEdit};
 use crate::song::lane_rows::LanesShown;
@@ -60,10 +60,9 @@ use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
 use crate::song::pads::{PadRequest, READ_ONLY_NOTE, engine_tick};
-use crate::song::page_logic::{RenameKey, clip_name, hover_next, recording_status, rename_key};
+use crate::song::page_logic::{RenameKey, clip_name, hover_next, rename_key};
 use crate::song::plugin_choice;
 use crate::song::publish::{ClickSettings, SongSnapshot, build_snapshot};
-use crate::song::record_place::{TakeTiming, place};
 use crate::song::retime::{Retimed, Retimer};
 use crate::song::send_overlay::SendsView;
 use crate::song::send_track::new_send_edit;
@@ -123,6 +122,7 @@ mod master;
 mod midi;
 mod pads;
 mod project;
+mod record;
 mod rows;
 mod sample;
 mod stems;
@@ -131,6 +131,7 @@ mod tempo;
 mod transients;
 
 pub use align::ClipPlace;
+pub use record::{TakeFiles, TakeJob};
 pub use sample::SampleRead;
 
 /// Ereignis der Song Seite an die Shell.
@@ -143,6 +144,18 @@ pub enum SongEvent {
         /// Die Stelle des Klicks im Fenster.
         at: Point<Pixels>,
     },
+    /// Die Wahl des Eingangs einer Spur wurde verlangt (Rechtsklick auf "I", Kontextmenü). Die
+    /// Shell zeigt die Liste.
+    InputMenu {
+        /// Die Spur.
+        track: TrackId,
+        /// Die Stelle im Fenster.
+        at: Point<Pixels>,
+    },
+    /// Stereo Aufnahmen, bei denen nur eine Seite Signal hatte. Die Shell bietet "Als Mono" an.
+    OneSided(Vec<crate::song::record_status::OneSided>),
+    /// Solche Aufnahmen sind jetzt mono. Schon angewendet, ein Schritt.
+    AsMono(Box<crate::song::as_mono::AsMonoEdit>),
     /// "I" einer Spur im Spurkopf wurde geklickt. Die Shell schaltet den Zustand um.
     ToggleMonitor(TrackId),
     /// Die Seite hat ihr Projekt geändert. Der Edit ist schon angewendet, die Shell zeichnet
@@ -396,6 +409,8 @@ pub struct SongPage {
     frozen_ids: HashSet<TrackId>,
     /// Die Spuren mit "I", von der Shell gesetzt (siehe [`crate::monitor::MonitorState`]).
     monitored: HashSet<TrackId>,
+    /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
+    inputs: crate::widgets::input_meter::InputShow,
     /// Spuren, die gerade gerendert werden.
     freezing: HashSet<TrackId>,
     /// Tempo der Transportleiste, wie es die Shell zuletzt gemeldet hat.
@@ -548,6 +563,7 @@ impl SongPage {
             frozen: FrozenTracks::new(),
             frozen_ids: HashSet::new(),
             monitored: HashSet::new(),
+            inputs: Default::default(),
             freezing: HashSet::new(),
             tempo_bpm: 120.0,
             retimer: Retimer::default(),
@@ -885,32 +901,6 @@ impl SongPage {
             .update(cx, |timeline, cx| timeline.clear_live(cx));
     }
 
-    /// Legt eine fertige Aufnahme (ADR 0027) als Clip auf jede scharfe Audio Spur, ab `start`.
-    /// Wie bei einer Ablage ist das ein Undo Schritt, aber ohne Tempo Frage.
-    pub fn import_recording(
-        &mut self,
-        path: PathBuf,
-        start: Tick,
-        (lead_micros, wait_micros): (u64, u64),
-        punch: Option<(Tick, Tick)>,
-        looped: Option<(Tick, Tick)>,
-        cx: &mut Context<Self>,
-    ) {
-        let probe = self.probe.clone();
-        self.background_job(
-            async move { probe_files(probe.as_ref(), &[path]) },
-            move |page, probed, cx| {
-                let timing = TakeTiming {
-                    start,
-                    lead_micros,
-                    wait_micros,
-                };
-                page.finish_recording(probed, timing, punch, looped, cx)
-            },
-            cx,
-        );
-    }
-
     /// Legt eine fertige Datei als Clip auf eine neue Audio Spur `name` (ein Undo Schritt, ADR
     /// 0030), je nach `anchor` beginnend oder endend an einem Tick.
     pub fn import_on_new_track(
@@ -955,55 +945,6 @@ impl SongPage {
             }
             None => "Datei nicht lesbar, kein Clip angelegt".to_owned(),
         };
-        cx.emit(SongEvent::Status(text));
-        self.project_edited(cx);
-    }
-
-    /// Zweiter Teil von [`SongPage::import_recording`] im UI Thread.
-    fn finish_recording(
-        &mut self,
-        probed: Vec<crate::song::import::Probed>,
-        timing: TakeTiming,
-        punch: Option<(Tick, Tick)>,
-        looped: Option<(Tick, Tick)>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(file) = probed.into_iter().next() else {
-            self.clear_live_take(cx);
-            return;
-        };
-        // Loop Aufnahme (ADR 0038): die Durchgänge werden Takes.
-        if let Some(range) = looped {
-            let looped_timing = crate::song::loop_takes::LoopTiming {
-                range,
-                start: timing.start,
-                lead_seconds: timing.lead_micros as f64 / 1e6,
-                wait_seconds: timing.wait_micros as f64 / 1e6,
-            };
-            if self.finish_loop_recording(&file, looped_timing, punch, cx) {
-                return;
-            }
-        }
-        // Latenzausgleich: der Clip beginnt um Ein plus Ausgabe Latenz früher.
-        let at = place(&self.project, timing);
-        let plan = plan_recording(
-            &mut self.project,
-            &mut self.assets.borrow_mut(),
-            file,
-            at,
-            punch,
-        );
-        let text = match plan.edit {
-            Some(edit) => {
-                let tracks = edit.entries.len();
-                edit.apply_project(&mut self.project);
-                cx.emit(SongEvent::ImportAudio(Box::new(edit)));
-                recording_status(Some(tracks), punch.is_some())
-            }
-            None => recording_status(None, punch.is_some()),
-        };
-        // Der echte Clip steht jetzt am selben Platz (oder es gibt keinen): die Anzeige geht.
-        self.clear_live_take(cx);
         cx.emit(SongEvent::Status(text));
         self.project_edited(cx);
     }
@@ -1281,6 +1222,16 @@ impl SongPage {
             self.send_window = window;
             cx.notify();
         }
+    }
+
+    /// Übernimmt Eingänge und Eingangspegel von der Shell.
+    pub(crate) fn set_inputs(
+        &mut self,
+        inputs: crate::widgets::input_meter::InputShow,
+        cx: &mut Context<Self>,
+    ) {
+        self.inputs = inputs;
+        cx.notify();
     }
 
     /// Übernimmt die Spuren mit "I" von der Shell. Zeichnet nur bei Änderung neu.
@@ -1886,10 +1837,11 @@ impl SongPage {
 
     /// Führt den gewählten Menüeintrag auf der Spur des Menüs aus.
     pub(crate) fn pick_menu_item(&mut self, item: TrackMenuItem, cx: &mut Context<Self>) {
-        let Some((track, _)) = self.menu.take_track() else {
+        let Some((track, at)) = self.menu.take_track() else {
             return;
         };
         match item {
+            TrackMenuItem::Input => self.choose_input(track, at, cx),
             TrackMenuItem::Rename => self.begin_rename(track, cx),
             TrackMenuItem::Duplicate => self.duplicate_track(track, cx),
             TrackMenuItem::Delete => self.delete_track(track, cx),
@@ -2491,6 +2443,7 @@ impl Render for SongPage {
             volume_bounds: Some(&self.volume_bounds),
             frozen: Some(&self.frozen_ids),
             monitored: Some(&self.monitored),
+            inputs: Some(&self.inputs),
             lanes: Some(&self.lanes_shown),
             params: Some(&self.plugin_params),
             big: Some(&big),
@@ -2519,8 +2472,12 @@ impl Render for SongPage {
                 let blocked = !frozen && self.freeze_blocker(track).is_some();
                 let lanes = self.lanes_shown.contains(track);
                 let takes = self.takes_menu_state(track);
+                let audio = self
+                    .project
+                    .track(track)
+                    .is_some_and(crate::monitor::has_monitor_button);
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, &t, cx,
+                    at, frozen, blocked, lanes, takes, audio, &t, cx,
                 ))
             }
             _ => None,

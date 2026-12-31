@@ -346,8 +346,7 @@ fn head(
         )));
     }
     if has_monitor_button(track) {
-        let on = ui.is_monitored(id);
-        buttons = buttons.child(sized(track_list::monitor_button(track, on, t, cx)));
+        buttons = buttons.child(sized(track_list::monitor_button(track, ui, t, cx)));
     } else if let Some(name) = instrument::name(track) {
         buttons = buttons.child(sized(track_list::instrument_button(track, name, t, cx)));
     }

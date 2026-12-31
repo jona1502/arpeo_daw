@@ -5,7 +5,7 @@
 //! der importierten Dateien ist Spur A, hier geht es nur um Dauer und Spitzenwerte für die
 //! Anzeige.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
@@ -177,6 +177,10 @@ impl AudioProbe for SymphoniaProbe {
 pub struct AnyProbe;
 
 impl AudioProbe for AnyProbe {
+    fn mono_copy(&self, path: &Path, side: u16) -> Result<PathBuf, String> {
+        crate::audio_probe::mono_copy(path, side)
+    }
+
     fn probe(&self, path: &Path) -> Result<AudioInfo, ProbeError> {
         let is_wav = path
             .extension()

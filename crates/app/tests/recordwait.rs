@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rustdaw_app::record::{self, Format, StartMark};
+use rustdaw_app::input_channels::InputChannels;
+use rustdaw_app::multi_take::{self, MultiRecording};
+use rustdaw_app::record::StartMark;
 use rustdaw_app::record_port::{OutputClock, Take, collect_live, finish_take, mark_input};
 use rustdaw_engine::{
     AudioRegion, ClipAudio, Command, CommandSender, Engine, Plan, PlanTrack, PositionReader,
@@ -134,15 +136,16 @@ impl Rig {
     }
 
     /// Die Datei der Aufnahme samt ihrem Schreiber, noch offen.
-    fn write(&self, name: &str) -> (PathBuf, Vec<f32>, record::Recording) {
+    fn write(&self, name: &str) -> (PathBuf, Vec<f32>, MultiRecording) {
         let path =
             std::env::temp_dir().join(format!("arpeo-recordwait-{}-{name}", std::process::id()));
         let data = self.captured();
-        let format = Format {
-            channels: 1,
-            sample_rate: SR,
-        };
-        let (mut sink, recording) = record::start(&path, format, data.len() + 1).unwrap();
+        let dir = std::env::temp_dir();
+        let mut plan = multi_take::plan(&dir, Vec::new(), InputChannels::Mono(0), 1, 0);
+        plan.lanes[0].path.clone_from(&path);
+        // Der Test reicht alles auf einmal ein, der Ring muss es fassen.
+        let (mut sink, recording) =
+            multi_take::start_with_ring(plan, SR, 1, data.len() + 1).unwrap();
         sink.push(&data);
         (path, data, recording)
     }
@@ -337,17 +340,19 @@ fn live(rig: &Rig, name: &str) -> (Option<f64>, Tick, Tick) {
     while pairs < data.len() / 256 {
         assert!(started.elapsed() < Duration::from_secs(10), "no peaks");
         std::thread::sleep(Duration::from_millis(5));
-        let Some(b) = collect_live(
+        let batches = collect_live(
             &mut recording,
             &rig.mark,
             0,
             rig.clock.lag_micros(),
             rig.clock.rate,
-        ) else {
+        );
+        let Some(b) = batches.into_iter().next() else {
             continue;
         };
         pairs += b.peaks.len();
         let batch = LiveTake {
+            track: None,
             start: Tick(b.start_tick),
             lead_micros: b.lead_micros,
             wait_micros: b.wait_micros,
@@ -361,7 +366,7 @@ fn live(rig: &Rig, name: &str) -> (Option<f64>, Tick, Tick) {
             None => shown = Some(LiveRecording::new(&batch, None)),
         }
     }
-    recording.finish().unwrap();
+    assert!(recording.finish().problems.is_empty());
     let _ = std::fs::remove_file(path);
     let shown = shown.expect("a live clip");
     let (start, end) = shown.span(&project);

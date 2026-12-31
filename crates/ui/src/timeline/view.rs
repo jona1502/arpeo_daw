@@ -506,7 +506,7 @@ pub struct TimelineView {
 
 impl TimelineView {
     /// Füttert den wachsenden Clip der laufenden Aufnahme mit neuen Spitzen. Der erste Stapel
-    /// legt ihn an, `punch` ist der Bereich beim Start der Aufnahme. Das Projekt bleibt
+    /// legt ihn an (je Spur einen), `punch` ist der Bereich beim Start der Aufnahme. Das Projekt bleibt
     /// unberührt.
     pub fn apply_live_take(
         &mut self,
