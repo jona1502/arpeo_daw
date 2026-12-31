@@ -16,10 +16,10 @@ use crate::assets::{Icon, icon};
 use crate::design::{
     CHIP_GAP, CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL,
     HEADER_INSERTS_TOGGLE_PAD_R, HEADER_LABEL_H, HEADER_SENDS_TOGGLE_PAD_R, HEADER_TRACK_PAD_L,
-    ICON_S, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, MENU_MAX_H,
-    PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET, PICKER_PAD, PICKER_RING,
-    REC_RING, SENDS_PAD_L, TRACK_BUTTON, TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP,
-    TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
+    ICON_S, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X, INSERT_MENU_W, INSERTS_PAD_L, LANE_ADD_ROW_H,
+    LANE_ROW_H, MENU_MAX_H, PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET,
+    PICKER_PAD, PICKER_RING, REC_RING, SENDS_PAD_L, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BUTTON,
+    TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
 };
 use crate::dnd::DragPayload;
 use crate::fx_chains::CHAINS_ENTRY;
@@ -31,7 +31,7 @@ use crate::monitor::has_monitor_button;
 use crate::pages::song::{InsertMenu, SongEvent, SongPage};
 use crate::popup::effect_logic::InsertOwner;
 use crate::song::big_cells::in_window;
-use crate::song::big_row;
+use crate::song::big_row::{self, BigUi};
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
 use crate::song::insert_fit;
@@ -563,6 +563,11 @@ pub fn rows_with_ui(
                     return row(project, track, theme, inserts, sends, ui, send_ui, cx);
                 };
                 let id = track.id;
+                let big = BigUi {
+                    row_h: height,
+                    custom: ui.collapsed.is_some_and(|c| c.is_custom(id)),
+                    ..*big
+                };
                 let needed = in_window(above, height, ui.visible)
                     || ui.keep == Some(id)
                     || ui.selected == Some(id)
@@ -570,21 +575,21 @@ pub fn rows_with_ui(
                     || ui.picker.is_some_and(|(t, _)| t == id)
                     || ui.volume_drag == Some(id);
                 if needed {
-                    big_row::row(project, track, theme, inserts, sends, ui, big, send_ui, cx)
+                    big_row::row(project, track, theme, inserts, sends, ui, &big, send_ui, cx)
                 } else {
                     spacer_row(id, ui.cols.total(), height)
                 }
             }
             ListRow::Take { track, group, take } => {
-                top += TRACK_ROW_H;
+                top += TAKE_ROW_H;
                 take_rows_view::take_row(track, group, take, ui, theme, cx)
             }
             ListRow::TakeFooter { track, group } => {
-                top += TRACK_ROW_H;
+                top += TAKE_FOOT_H;
                 take_rows_view::footer_row(track, group, ui, theme, cx)
             }
             ListRow::Lane { track, lane } => {
-                top += TRACK_ROW_H;
+                top += LANE_ROW_H;
                 lane_rows_view::lane_row(
                     project,
                     LaneOwner::Track(track.id),
@@ -596,15 +601,15 @@ pub fn rows_with_ui(
                 )
             }
             ListRow::AddLane(track) => {
-                top += TRACK_ROW_H;
+                top += LANE_ADD_ROW_H;
                 lane_rows_view::add_lane_row(project, LaneOwner::Track(track.id), ui, theme, cx)
             }
             ListRow::MasterLane(lane) => {
-                top += TRACK_ROW_H;
+                top += LANE_ROW_H;
                 lane_rows_view::lane_row(project, LaneOwner::Master, lane, None, ui, theme, cx)
             }
             ListRow::MasterAddLane => {
-                top += TRACK_ROW_H;
+                top += LANE_ADD_ROW_H;
                 lane_rows_view::add_lane_row(project, LaneOwner::Master, ui, theme, cx)
             }
             ListRow::AddTrack => {

@@ -8,6 +8,8 @@
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
 //! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
+//! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen, das neueste
+//! zuerst, höchstens 50, ADR 0094),
 //! sowie `mixer_inspector` (`on`, `off`) für den Inspektor im Vollbild Mixer und `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
 //! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll.
@@ -131,6 +133,8 @@ pub struct UiConf {
     pub recent: Vec<PathBuf>,
     /// Eigene Plugin Ordner (`plugin_dir=<Pfad>`, eine Zeile je Eintrag), in ihrer Reihenfolge.
     pub plugin_dirs: Vec<PathBuf>,
+    /// Gezogene Zeilenhöhen je Projektdatei (`row_heights=`), neueste zuerst.
+    pub row_heights: Vec<(PathBuf, String)>,
     /// Theme beim Start (`theme=`), `None` heißt dunkel.
     pub theme: Option<ThemeSetting>,
     /// Auto BPM beim Start (`auto_bpm=on` oder `off`), `None` heißt an.
@@ -228,6 +232,7 @@ pub fn parse(text: &str) -> Loaded {
                 parse_path_line(&mut loaded.warnings, &mut list, "plugin_dir", number, value);
                 loaded.conf.plugin_dirs = list;
             }
+            "row_heights" => parse_heights_line(&mut loaded, number + 1, value),
             "theme" => match value {
                 "" => loaded.conf.theme = None,
                 "dark" => loaded.conf.theme = Some(ThemeSetting::Dark),
@@ -351,6 +356,27 @@ fn parse_switch(
     }
 }
 
+/// Nimmt eine Zeile `row_heights=<Höhen>|<Projekt>` auf, das erste je Projekt gilt.
+fn parse_heights_line(loaded: &mut Loaded, line_no: usize, value: &str) {
+    if value.is_empty() {
+        return;
+    }
+    let entry = value
+        .split_once('|')
+        .filter(|(heights, project)| is_heights(heights) && Path::new(project).is_absolute());
+    let Some((heights, project)) = entry else {
+        loaded.warnings.push(format!(
+            "ui.conf Zeile {line_no}: \"row_heights\" braucht Höhen und absoluten Pfad, übergangen"
+        ));
+        return;
+    };
+    let list = &mut loaded.conf.row_heights;
+    let project = PathBuf::from(project);
+    if list.len() < ROW_HEIGHT_PROJECTS && !list.iter().any(|(path, _)| *path == project) {
+        list.push((project, heights.to_owned()));
+    }
+}
+
 /// Nimmt einen Pfad einer Zeile `key=<Pfad>` auf: leer wird übergangen, ein relativer Pfad
 /// ergibt eine Warnung, Doppelte fallen weg.
 fn parse_path_line(
@@ -371,6 +397,26 @@ fn parse_path_line(
         ));
     } else if !list.contains(&path) {
         list.push(path);
+    }
+}
+
+/// So viele Projekte behalten ihre Zeilenhöhen.
+pub const ROW_HEIGHT_PROJECTS: usize = 50;
+
+/// Ob `text` eine Höhenliste ist (`m:180,3:60`).
+fn is_heights(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b':' | b',' | b'm'))
+}
+
+/// Merkt die Höhen zum Projekt als neuesten Eintrag, leere vergessen es.
+pub fn remember_row_heights(list: &mut Vec<(PathBuf, String)>, project: &Path, heights: &str) {
+    list.retain(|(path, _)| path != project);
+    if !heights.is_empty() {
+        list.insert(0, (project.to_path_buf(), heights.to_owned()));
+        list.truncate(ROW_HEIGHT_PROJECTS);
     }
 }
 
@@ -402,6 +448,13 @@ pub fn render(conf: &UiConf) -> String {
         text.push_str("plugin_dir=");
         text.push_str(text_path);
         text.push('\n');
+    }
+    for (project, heights) in &conf.row_heights {
+        if let Some(project) = storable(project)
+            && is_heights(heights)
+        {
+            text.push_str(&format!("row_heights={heights}|{project}\n"));
+        }
     }
     let switch = |on: bool| if on { "on" } else { "off" };
     if let Some(theme) = conf.theme {
@@ -523,7 +576,7 @@ pub fn save(path: &Path, conf: &UiConf) -> std::io::Result<()> {
 #[cfg(feature = "gui")]
 mod file_prefs {
     use std::cell::RefCell;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use rustdaw_ui::bpm_ask::BpmAnswer;
     use rustdaw_ui::prefs::Preferences;
@@ -613,6 +666,23 @@ mod file_prefs {
 
         fn recent_projects(&self) -> Vec<PathBuf> {
             self.conf.borrow().recent.clone()
+        }
+
+        fn row_heights(&self, project: &Path) -> String {
+            let conf = self.conf.borrow();
+            conf.row_heights
+                .iter()
+                .find(|(path, _)| path == project)
+                .map(|(_, heights)| heights.clone())
+                .unwrap_or_default()
+        }
+
+        fn set_row_heights(&self, project: &Path, heights: &str) {
+            if self.row_heights(project) != heights {
+                self.update(|conf| {
+                    super::remember_row_heights(&mut conf.row_heights, project, heights);
+                });
+            }
         }
 
         fn set_recent_projects(&self, projects: &[PathBuf]) {

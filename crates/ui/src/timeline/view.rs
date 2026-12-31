@@ -562,6 +562,8 @@ pub struct TimelineView {
     /// Höhe der Master Spur unter dem Kopf (leere Spur, bündig zur Zeile der Spurliste), 0 wenn
     /// sie aus ist.
     master_lane_h: f32,
+    /// Bis hierher darf beim Ziehen einer Zeilenhöhe gescrollt bleiben (ADR 0094).
+    scroll_hold: Option<f32>,
     /// Gewählte Punkte einer Automation Lane (Lane und Ticks), Zustand der Ansicht.
     lane_sel: Option<(LaneId, Vec<Tick>)>,
     /// Laufender Zug in einer Automation Zeile.
@@ -723,6 +725,7 @@ impl TimelineView {
             transient_map: Arc::new(TransientMap::default()),
             quantize_pct: DEFAULT_STRENGTH,
             master_lane_h: 0.0,
+            scroll_hold: None,
             lane_sel: None,
             lane_drag: None,
             take_drag: None,
@@ -1165,7 +1168,23 @@ impl TimelineView {
     }
 
     fn clamped_scroll(&self, scroll_y: f32) -> f32 {
-        clamp_scroll_y(scroll_y, self.row_count(), &*self.rows, self.view_h())
+        let inside = clamp_scroll_y(scroll_y, self.row_count(), &*self.rows, self.view_h());
+        match self.scroll_hold {
+            Some(hold) if scroll_y > inside => scroll_y.min(hold).max(inside),
+            _ => inside,
+        }
+    }
+
+    /// Lässt die Scroll Position bis `hold` über das Ende der Zeilen hinaus stehen, solange
+    /// eine Zeilenhöhe gezogen wird: sonst spränge die Zeile unter der Maus weg, wenn die Liste
+    /// kürzer wird. `None` klemmt wieder.
+    pub fn set_scroll_hold(&mut self, hold: Option<f32>, cx: &mut Context<Self>) {
+        self.scroll_hold = hold;
+        let clamped = self.clamped_scroll(self.scroll_y);
+        if clamped != self.scroll_y {
+            self.scroll_y = clamped;
+            cx.notify();
+        }
     }
 
     /// Übernimmt die Breite des letzten Frames in den Viewport.
