@@ -7,7 +7,7 @@ use rustdaw_model::{AssetId, ClipContent};
 
 use super::*;
 use crate::history::Edit;
-use crate::song::pitch::{Variant, reverse_edit, transpose_edit};
+use crate::song::pitch::{FileLength, Variant, reverse_edit, transpose_edit};
 use crate::timeline::group::GroupClipEdit;
 
 /// Die Fassungen, die die Seite schon bestellt hat, je Quelle. `true`, solange gerechnet wird.
@@ -63,8 +63,11 @@ impl SongPage {
                     let ClipContent::Audio { asset, .. } = clip.content else {
                         return None;
                     };
-                    let variant = Variant::of(&clip.content)?;
-                    Some((assets.get(asset)?.path.clone(), asset, variant))
+                    let info = assets.get(asset)?;
+                    let map = &self.project.tempo_map;
+                    let file = FileLength::new(info.nominal_ticks, info.duration_seconds, map);
+                    let variant = Variant::for_clip(clip, file, map)?;
+                    Some((info.path.clone(), asset, variant))
                 })
                 .collect()
         };
@@ -72,11 +75,22 @@ impl SongPage {
             if self.variant_jobs.contains_key(&key) {
                 continue;
             }
+            // Gewarpte Fassungen nacheinander: ein Zug am Tempo bestellt sonst je Schritt eine,
+            // und die meisten sind überholt, bevor sie dran sind.
+            let warped = key.2.warp.is_some();
+            if warped
+                && self
+                    .variant_jobs
+                    .iter()
+                    .any(|((_, _, v), running)| *running && v.warp.is_some())
+            {
+                continue;
+            }
             self.variant_jobs.insert(key.clone(), true);
             let name = crate::song::import::name_from_path(&key.0);
             cx.emit(SongEvent::Status(format!("{name} wird berechnet…")));
             let stretcher = self.stretcher.clone();
-            let (source, variant) = (key.0.clone(), key.2);
+            let (source, variant) = (key.0.clone(), key.2.clone());
             let work = async move { stretcher.variant(&source, variant) };
             self.background_job(
                 work,
@@ -88,7 +102,12 @@ impl SongPage {
                         Ok(_) => format!("{name} berechnet"),
                         Err(e) => format!("Berechnen fehlgeschlagen: {e}"),
                     }));
-                    page.show_rendering(cx);
+                    // Die nächste gewarpte Fassung, nach dem Stand von jetzt.
+                    if warped {
+                        page.start_variant_jobs(cx);
+                    } else {
+                        page.show_rendering(cx);
+                    }
                 },
                 cx,
             );
@@ -107,7 +126,7 @@ impl SongPage {
             .variant_jobs
             .iter()
             .filter(|(_, running)| **running)
-            .map(|((_, asset, variant), _)| (*asset, *variant))
+            .map(|((_, asset, variant), _)| (*asset, variant.clone()))
             .collect();
         self.timeline.update(cx, |timeline, cx| {
             timeline.set_rendering(Arc::new(rendering), cx)

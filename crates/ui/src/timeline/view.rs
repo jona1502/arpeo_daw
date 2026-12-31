@@ -141,6 +141,9 @@ mod tempolane;
 mod timerange;
 mod tools;
 mod transients;
+mod warpmarkers;
+#[cfg(test)]
+mod warpmarkers_tests;
 
 /// Tastaturkontext der Zeitleiste: beim Tippen in der Eingabe nur `ArrangeInput`, sonst
 /// [`KEY_CONTEXT`] mit den Clip Kürzeln. So greifen Entf, Rücktaste, Strg+D und Escape der Clip
@@ -234,6 +237,10 @@ pub enum TimelineEvent {
     /// Eintrag "Einfügen" im Clip Menü. Der Besitzer kennt die gewählte Spur und ruft
     /// [`TimelineView::paste_clipboard`].
     PasteRequest,
+    /// Warp Marker ändern (ADR 0090), die Seite rechnet den Edit mit den Angaben zur Datei.
+    Warp(crate::timeline::warpmarkers::WarpRequest),
+    /// Irgendein Clip zeigt Warp Marker (oder keiner mehr).
+    WarpShown(bool),
     /// Das Comp einer Take Gruppe wurde in den Take Zeilen geändert (ADR 0038). Die Zeitleiste
     /// ändert nichts selbst, der Besitzer baut den Edit.
     Comp {
@@ -398,6 +405,15 @@ enum MenuTarget {
         clip: ClipId,
         group: Option<usize>,
     },
+    /// Untermenü "Warp Marker" eines Clips.
+    Warp {
+        clip: ClipId,
+    },
+    /// Ein Warp Marker.
+    WarpMarker {
+        clip: ClipId,
+        index: usize,
+    },
     /// Wahl der Form einer Blende.
     FadeCurve {
         clip: ClipId,
@@ -477,6 +493,12 @@ pub struct TimelineView {
     /// Die Clips, deren Kurve zum Bearbeiten offen liegt, mit dem Ziel (ADR 0089). Nur
     /// Ansicht, nicht im Projekt.
     clip_lanes: std::collections::HashMap<ClipId, rustdaw_model::AutoTarget>,
+    /// Clips, deren Warp Marker gezeigt werden (ADR 0090).
+    warp_shown: std::collections::HashSet<ClipId>,
+    /// Laufender Zug an einem Warp Marker.
+    warp_drag: Option<warpmarkers::WarpDrag>,
+    /// Der Zeiger steht auf dem Griff eines Warp Markers.
+    hover_warp: bool,
     /// Laufender Zug an einem Blendengriff.
     fade_drag: Option<crate::timeline::fade::FadeDrag>,
     /// Laufender Rahmen der Rahmenauswahl.
@@ -671,6 +693,9 @@ impl TimelineView {
             hover_fade: false,
             fade_drag: None,
             clip_lanes: Default::default(),
+            warp_shown: Default::default(),
+            warp_drag: None,
+            hover_warp: false,
             marquee: None,
             time_range: None,
             range_drag: None,
@@ -806,6 +831,7 @@ impl TimelineView {
         let project = crate::timeline::inline_lanes::blank_rows(&full, &self.inline);
         self.drag.cancel();
         self.take_drag = None;
+        self.warp_drag = None;
         self.tempo_drag = None;
         self.marker_drag = None;
         self.chord_drag = None;
@@ -1308,6 +1334,7 @@ impl TimelineView {
     pub fn is_dragging(&self) -> bool {
         self.drag.is_dragging()
             || self.content_slip.is_some()
+            || self.warp_drag.is_some()
             || self.gain_drag.is_some()
             || self.fade_drag.is_some()
             || self.eraser.is_some()
@@ -1378,6 +1405,10 @@ impl TimelineView {
             self.on_range_move(event, cx);
             return;
         }
+        if self.warp_drag.is_some() {
+            self.warp_move(event, cx);
+            return;
+        }
         if self.content_slip.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
                 let pointer = self.pointer(event.position, false);
@@ -1437,10 +1468,12 @@ impl TimelineView {
         }
         let gain_hover = self.update_gain_hover(x, y);
         let fade_hover = self.update_fade_hover(x, y);
+        let warp_hover = self.update_warp_hover(x, y);
         let chord_hover = self.update_chord_hover(x, y);
         let lane_hover = self.update_lane_hover(x, y);
         let loop_hover = self.update_loop_hover(x, y);
         if edge != self.hover_edge
+            || warp_hover
             || gain_hover
             || fade_hover
             || chord_hover
@@ -1501,6 +1534,10 @@ impl TimelineView {
         }
         if self.range_drag.is_some() {
             self.finish_range_drag(event.modifiers.control, cx);
+            return;
+        }
+        if self.warp_drag.is_some() {
+            self.finish_warp_drag(cx);
             return;
         }
         if let Some(slip) = self.content_slip.take() {
@@ -1774,6 +1811,9 @@ impl TimelineView {
                 self.begin_marquee((x, y), event.modifiers, Some(clip));
             }
             Hit::Clip { track, clip }
+                if self.tool == Tool::Select
+                    && self.warp_down(track, clip, x, y, event.click_count, cx) => {}
+            Hit::Clip { track, clip }
                 if self.tool == Tool::Select && self.fade_hit(clip, x, y).is_some() =>
             {
                 if let Some(edge) = self.fade_hit(clip, x, y) {
@@ -1977,6 +2017,10 @@ impl TimelineView {
                 at: event.position,
                 target: MenuTarget::Marker(id),
             });
+            cx.notify();
+            return;
+        }
+        if self.warp_right(x, y, event.position) {
             cx.notify();
             return;
         }
@@ -2288,6 +2332,7 @@ impl TimelineView {
             }
             ClipMenuItem::Crossfade => self.crossfade_clip(clip, cx),
             ClipMenuItem::Automation => self.open_automation_menu(at, clip, None),
+            ClipMenuItem::Warp => self.open_warp_menu(at, clip, cx),
             ClipMenuItem::FadeInCurve => self.open_fade_menu(at, clip, FadeEdge::In),
             ClipMenuItem::FadeOutCurve => self.open_fade_menu(at, clip, FadeEdge::Out),
             ClipMenuItem::ToggleTransients => self.toggle_transients(cx),
@@ -2385,8 +2430,12 @@ impl Render for TimelineView {
             window.request_animation_frame();
         }
         self.follow_playhead(cx);
+        let shown = self.warp_preview_project();
+        let warp_transients = self.warp_preview_transients(&shown);
         let input = TimelineInput {
-            project: self.project.clone(),
+            warp_shown: self.warp_shown.clone(),
+            warp_transients: warp_transients.clone(),
+            project: shown,
             viewport: self.viewport,
             theme: self.theme,
             playhead: self.playhead,
@@ -2398,7 +2447,15 @@ impl Render for TimelineView {
             header_h: self.header_h(),
             master_lane_h: self.master_lane_h,
             arrange: self.arrange_drag.as_ref().and_then(|d| d.preview.clone()),
-            previews: self.drag_previews(),
+            // Beim Schieben gewarpter Clips zeigt das Projekt die Vorschau schon selbst.
+            previews: self
+                .drag_previews()
+                .into_iter()
+                .filter(|p| {
+                    let slip = self.content_slip.as_ref().and_then(ContentSlip::warped);
+                    slip.is_none_or(|c| c.id != p.clip)
+                })
+                .collect(),
             marquee: self.marquee_rect(),
             time_range: self.range_rects(),
             time_range_ghost: self.range_ghost_rects(),
@@ -2418,7 +2475,7 @@ impl Render for TimelineView {
             loads: self.clip_loads.clone(),
             rendering: self.rendering.clone(),
             load_phase: load_phase(self.load_epoch.elapsed()),
-            transients: self.transient_on.then(|| self.transient_map.clone()),
+            transients: self.transient_on.then_some(warp_transients),
             chords: self.chord_input(),
             tempo: self.tempo_input(),
             lanes: self.lane_input(),
@@ -2446,7 +2503,11 @@ impl Render for TimelineView {
             .key_context(key_context_for(self.editing.is_some()))
             .track_focus(&focus)
             .when(
-                self.hover_edge || resizing || self.hover_fade || self.fade_drag.is_some(),
+                self.hover_edge
+                    || resizing
+                    || self.hover_fade
+                    || self.fade_drag.is_some()
+                    || self.warp_cursor(),
                 |d| d.cursor_ew_resize(),
             )
             .when(loop_cursor, |d| d.cursor(CursorStyle::DragCopy))
@@ -2647,6 +2708,12 @@ impl Render for TimelineView {
                     split,
                     ..
                 } => root.child(self.render_clip_menu(menu.at, clip, playhead, split, cx)),
+                MenuTarget::Warp { clip } => {
+                    root.child(self.render_warp_menu(menu.at, clip, None, cx))
+                }
+                MenuTarget::WarpMarker { clip, index } => {
+                    root.child(self.render_warp_menu(menu.at, clip, Some(index), cx))
+                }
             };
         }
         root
@@ -2751,6 +2818,9 @@ impl TimelineView {
             .position(|i| *i == ClipMenuItem::Delete)
             .unwrap_or(items.len());
         items.insert(at_delete, ClipMenuItem::Automation);
+        if is_audio {
+            items.insert(at_delete, ClipMenuItem::Warp);
+        }
         for (ix, item) in items.into_iter().enumerate() {
             menu = menu.child(
                 div()
@@ -2759,6 +2829,7 @@ impl TimelineView {
                     .when_some(
                         match item {
                             ClipMenuItem::Automation => Some("clip-menu-automation"),
+                            ClipMenuItem::Warp => Some("clip-menu-warp"),
                             ClipMenuItem::FadeOutCurve => Some("clip-menu-fade-out"),
                             _ => None,
                         },

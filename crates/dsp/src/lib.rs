@@ -72,6 +72,8 @@ pub mod timestretch;
 pub mod timestretch_pv;
 /// Stimmen Verwaltung mit fester Groesse und Stimmen Klau.
 pub mod voices;
+/// Stückweises Dehnen für Warp Marker.
+pub mod warpstretch;
 
 #[cfg(test)]
 mod testutil;

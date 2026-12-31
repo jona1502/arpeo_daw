@@ -133,6 +133,9 @@ mod stems;
 mod takes;
 mod tempo;
 mod transients;
+mod warp;
+#[cfg(test)]
+mod warp_tests;
 
 pub use align::ClipPlace;
 pub use record::{TakeFiles, TakeJob};
@@ -523,6 +526,8 @@ pub struct SongPage {
     transient_cache: Rc<RefCell<TransientCache>>,
     /// Die Transienten Anzeige ist an (Spiegel der Zeitleiste).
     transient_on: bool,
+    /// Die Zeitleiste zeigt Warp Marker eines Clips.
+    warp_shown: bool,
     /// Empfindlichkeit der Erkennung (Spiegel der Zeitleiste).
     transient_sensitivity: f32,
     /// Erkennt die Akkorde der Bezugsspur, dieselbe Erkennung wie das Akkord Panel.
@@ -648,6 +653,7 @@ impl SongPage {
             transient_detector: Arc::new(NoTransientDetector),
             transient_cache: Rc::new(RefCell::new(TransientCache::default())),
             transient_on: false,
+            warp_shown: false,
             chord_analyzer: Arc::new(crate::chords::NoAnalyzer),
             chord_jobs: Rc::new(RefCell::new(crate::song::chord_feed::LaneJobs::new())),
             chord_on: false,
@@ -2274,6 +2280,8 @@ impl SongPage {
             }
             // Die Zeitleiste steht schon dort, nur die Spurliste muss folgen.
             TimelineEvent::OpenClip { .. } => cx.emit(SongEvent::OpenPianoRoll),
+            TimelineEvent::Warp(request) => self.on_warp(request, cx),
+            TimelineEvent::WarpShown(shown) => self.set_warp_shown(*shown, cx),
             TimelineEvent::DetectTempo { clip } => {
                 let path = clip_audio_path(&self.project, &self.assets.borrow(), *clip);
                 cx.emit(SongEvent::DetectTempo(path));

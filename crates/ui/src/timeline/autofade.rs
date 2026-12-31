@@ -23,6 +23,7 @@ use rustdaw_model::{Clip, ClipContent, ClipId, FadeCurve, Fades, Project, Tick, 
 use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
 use super::group::GroupClipEdit;
 use super::timerange::RangeOp;
+use super::warpmarkers::same_warp;
 use crate::history::Edit;
 
 /// Ob ein Edit dieser Art Überlappungen ändern kann. Teilen, Gain, Name, Farbe, Blenden und
@@ -182,7 +183,16 @@ fn same_cut(left: &Clip, right: &Clip) -> bool {
                 markers: mb,
                 ..
             },
-        ) => a == b && wa == wb && ra == rb && ta == tb && ma.is_empty() && mb.is_empty(),
+        ) => {
+            // Mit Warp Markern zählen diese statt des Versatzes.
+            let same = a == b && wa == wb && ra == rb && ta == tb;
+            if same && (!ma.is_empty() || !mb.is_empty()) {
+                return left.loop_len.is_none()
+                    && right.loop_len.is_none()
+                    && same_warp(left, right);
+            }
+            same
+        }
         _ => false,
     };
     // Mit Schleife oder Warp Markern sagt der Versatz nichts über die Stelle im Material.

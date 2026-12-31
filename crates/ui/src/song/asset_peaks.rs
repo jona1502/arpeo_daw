@@ -10,6 +10,7 @@ use std::rc::Rc;
 use rustdaw_model::{Clip, ClipContent, TempoMap, Tick};
 
 use super::import::{AssetInfo, AssetTable};
+use crate::song::warp_curve::{markers_of, source_at_tick};
 use crate::timeline::peaks::{PeakSource, PlaceholderPeaks};
 
 /// Spitzenwerte aus den Dateien der [`AssetTable`], sonst der Platzhalter.
@@ -78,10 +79,20 @@ impl<'a> Shares<'a> {
     }
 
     fn linear(&self) -> bool {
-        self.map.is_none()
+        self.map.is_none() && markers_of(self.clip).is_none()
     }
 
     fn at(&self, share: f64) -> f64 {
+        // Mit Warp Markern bestimmen sie allein die Stelle im Material.
+        if let Some(markers) = markers_of(self.clip)
+            && self.info.duration_seconds > 0.0
+        {
+            // Bei einer Schleife ist `clip` ein Durchlauf ab seiner Phase.
+            let phase = self.clip.loop_len.map_or(0, |_| self.clip.loop_phase.0);
+            let tick = phase as f64 + share * self.clip.length.0 as f64;
+            let source = source_at_tick(markers, tick).unwrap_or(0.0);
+            return source / self.info.duration_seconds;
+        }
         let total = self.info.nominal_ticks.0 as f64;
         let offset = self.clip.offset.0 as f64;
         let ticks = share * self.clip.length.0 as f64;
@@ -137,6 +148,11 @@ impl PeakSource for AssetPeaks {
                     for c in 0..columns {
                         let (from, to) = shares.column(0.0, 1.0, c, columns);
                         let (from, to) = in_file(from, to, reversed);
+                        // Vor und hinter der Datei ist es still (Warp Marker).
+                        if from.max(to) <= 0.0 || from.min(to) >= 1.0 {
+                            out.push(0.0);
+                            continue;
+                        }
                         resample(&info.peaks, from, to, 1, &mut one);
                         out.extend(&one);
                     }
