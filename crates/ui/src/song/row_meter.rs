@@ -11,14 +11,15 @@ use gpui::{
 use rustdaw_model::{Project, TrackId};
 
 use crate::chrome::state::{LevelZone, level_zone};
-use crate::design::TRACK_BIG_ROW_H;
 use crate::mixer::db_to_position;
 use crate::mixer::meters::{MixerMeters, StripMeter};
 use crate::song::big_cells::send_meter_db;
 use crate::theme::Theme;
 
-/// Höhe des Pegels im Spurkopf.
-pub const HEAD_METER_H: f32 = TRACK_BIG_ROW_H - 16.0;
+/// Höhe des Pegels im Spurkopf einer großen Zeile der Höhe `row_h`.
+pub const fn head_meter_h(row_h: f32) -> f32 {
+    row_h - 16.0
+}
 /// Breite eines Balkens im Spurkopf.
 const HEAD_BAR_W: f32 = 6.0;
 /// Höhe des kleinen Pegels eines Sends.
@@ -34,6 +35,8 @@ pub struct MeterViews {
     tracks: HashMap<TrackId, Entity<LevelBars>>,
     sends: HashMap<(TrackId, usize), Entity<LevelBars>>,
     master: Option<Entity<LevelBars>>,
+    /// Höhe der Balken im Spurkopf, folgt der Zeilenhöhe.
+    head_h: f32,
 }
 
 /// Die Spitzenpegel links und rechts in dB, stumm ohne Meter.
@@ -60,8 +63,24 @@ impl MeterViews {
     }
 
     /// Legt fehlende Balken an (je Spur, je belegtem Send, Master), entfernt die verschwundener
-    /// Spuren und führt alle nach.
-    pub fn ensure<V: 'static>(&mut self, project: &Project, theme: Theme, cx: &mut Context<V>) {
+    /// Spuren und führt alle nach. `row_h` ist die Höhe einer großen Zeile.
+    pub fn ensure<V: 'static>(
+        &mut self,
+        project: &Project,
+        theme: Theme,
+        row_h: f32,
+        cx: &mut Context<V>,
+    ) {
+        let head_h = head_meter_h(row_h);
+        if self.head_h != head_h {
+            self.head_h = head_h;
+            for view in self.tracks.values().chain(&self.master) {
+                view.update(cx, |bars, cx| {
+                    bars.set_height(head_h);
+                    cx.notify();
+                });
+            }
+        }
         self.tracks.retain(|id, _| project.track(*id).is_some());
         self.sends.retain(|(id, slot), _| {
             project
@@ -70,9 +89,9 @@ impl MeterViews {
                 .is_some_and(|s| s.target.is_some())
         });
         for track in &project.tracks {
-            self.tracks.entry(track.id).or_insert_with(|| {
-                cx.new(|_| LevelBars::new(theme, HEAD_METER_H, HEAD_BAR_W, true))
-            });
+            self.tracks
+                .entry(track.id)
+                .or_insert_with(|| cx.new(|_| LevelBars::new(theme, head_h, HEAD_BAR_W, true)));
             for (slot, send) in track.sends.iter().enumerate() {
                 if send.target.is_some() {
                     self.sends.entry((track.id, slot)).or_insert_with(|| {
@@ -81,9 +100,8 @@ impl MeterViews {
                 }
             }
         }
-        self.master.get_or_insert_with(|| {
-            cx.new(|_| LevelBars::new(theme, HEAD_METER_H, HEAD_BAR_W, true))
-        });
+        self.master
+            .get_or_insert_with(|| cx.new(|_| LevelBars::new(theme, head_h, HEAD_BAR_W, true)));
         self.refresh(project, theme, cx);
     }
 
@@ -135,6 +153,11 @@ impl LevelBars {
             stereo,
             fill: [0, 0],
         }
+    }
+
+    /// Ändert die Höhe, die Füllung setzt der nächste [`LevelBars::set`].
+    fn set_height(&mut self, height: f32) {
+        self.height = height;
     }
 
     /// Übernimmt Pegel in dB und das Farbschema. `true`, wenn neu zu zeichnen ist.

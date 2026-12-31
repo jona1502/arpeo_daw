@@ -21,6 +21,9 @@ pub const TRACK_HEADER_H: f32 = HEADER_H - RULER_H;
 pub const TRACK_ROW_H: f32 = 54.0;
 /// Höhe der großen Spurzeile der Song Seite, die Standardansicht jeder Spur (ADR 0086).
 pub const TRACK_BIG_ROW_H: f32 = 128.0;
+/// Höhe der großen Spurzeile mit zehn Plätzen untereinander (Wahl "A-J", ADR 0092): fünf
+/// Plätze von 20 px samt 3 px Abstand mehr.
+pub const TRACK_TALL_ROW_H: f32 = TRACK_BIG_ROW_H + 5.0 * 23.0;
 /// Höhe der aufgeklappten Spur (Lead Vocal mit Hüllkurven Zeile).
 pub const TRACK_ROW_EXPANDED_H: f32 = 86.0;
 

@@ -186,7 +186,7 @@ pub fn row(
             .count();
         insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
     } else if cols.inserts > 0.0 {
-        let cells = cells(project, window);
+        let cells = cells(project, window.five());
         let names: Vec<_> = cells.iter().map(|c| c.name).collect();
         let fit = insert_fit::fit(&names, cols.inserts);
         if let Some(fit) = fit {

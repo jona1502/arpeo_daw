@@ -53,10 +53,11 @@ use crate::timeline::arrange::{SECTION_HINT, SECTION_LANE_LABEL};
 use crate::timeline::lane_target::LaneOwner;
 use crate::widgets::floating::Floating;
 
-/// Anzahl der Plätze, die eine Spalte auf einmal zeigt.
+/// Anzahl der Plätze einer Hälfte, so viele zeigt eine Spalte, wenn nicht "A-J" gewählt ist.
 pub const VISIBLE_SLOTS: usize = 5;
 
-/// Welche Hälfte der zehn Plätze eine Spalte zeigt: A bis E oder F bis J.
+/// Welche der zehn Plätze eine Spalte zeigt: A bis E, F bis J oder alle (nur in der großen
+/// Zeile, ADR 0092).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SlotWindow {
     /// Plätze A bis E (Index 0 bis 4), die Voreinstellung.
@@ -64,25 +65,38 @@ pub enum SlotWindow {
     AE,
     /// Plätze F bis J (Index 5 bis 9).
     FJ,
+    /// Alle Plätze A bis J.
+    All,
 }
 
 impl SlotWindow {
-    /// Beide Fenster in der Reihenfolge des Umschalters.
-    pub const ALL: [SlotWindow; 2] = [SlotWindow::AE, SlotWindow::FJ];
+    /// Alle Fenster in der Reihenfolge des Umschalters.
+    pub const ALL: [SlotWindow; 3] = [SlotWindow::AE, SlotWindow::FJ, SlotWindow::All];
 
     /// Indizes der gezeigten Plätze.
     pub const fn range(self) -> Range<usize> {
         match self {
             Self::AE => 0..VISIBLE_SLOTS,
             Self::FJ => VISIBLE_SLOTS..2 * VISIBLE_SLOTS,
+            Self::All => 0..2 * VISIBLE_SLOTS,
         }
     }
 
-    /// Beschriftung im Umschalter, "A-E" oder "F-J".
+    /// Das Fenster, wo nur fünf Plätze nebeneinander passen (niedrige Zeile): "A-J" zeigt
+    /// dort A bis E.
+    pub const fn five(self) -> Self {
+        match self {
+            Self::All => Self::AE,
+            other => other,
+        }
+    }
+
+    /// Beschriftung im Umschalter, "A-E", "F-J" oder "A-J".
     pub const fn label(self) -> &'static str {
         match self {
             Self::AE => "A-E",
             Self::FJ => "F-J",
+            Self::All => "A-J",
         }
     }
 }
@@ -290,10 +304,10 @@ pub fn toggle_edit(project: &Project, track: TrackId, flag: TrackFlag) -> Option
 
 // ---- Ansicht ----------------------------------------------------------------------------
 
-/// Kopfzeile der Spurliste: TRACK, INSERTS und SENDS mit je einem Umschalter A-E / F-J.
+/// Kopfzeile der Spurliste: TRACK, INSERTS und SENDS mit je einem Umschalter A-E / F-J / A-J.
 ///
-/// Der Titel der Spalten folgt dem gewählten Fenster ("INSERTS F-J"). Ein Klick auf A-E oder
-/// F-J schaltet das Fenster der Spalte in der Seite um.
+/// Der Titel breiter Spalten folgt dem gewählten Fenster ("INSERTS F-J"). Ein Klick auf einen
+/// Eintrag schaltet das Fenster der Spalte in der Seite um.
 pub fn header(
     theme: &Theme,
     height: f32,
@@ -324,6 +338,7 @@ pub fn header(
             .child(text)
     };
     // Schmale Spalten der großen Zeile: der Titel klein und dicht am Rand.
+    let row_h = HEADER_LABEL_H.min(height);
     let title = |column: &'static str, text: String, width: f32, pad_l: f32| {
         let (pad_l, size) = if width < HEADER_SHORT_TITLE_W {
             (CELL_TITLE_PAD_L, FONT_SMALL)
@@ -363,7 +378,7 @@ pub fn header(
                         inserts,
                         HEADER_INSERTS_TOGGLE_PAD_R,
                         cols.inserts < HEADER_SHORT_TITLE_W,
-                        HEADER_LABEL_H.min(height),
+                        row_h,
                         &t,
                         cx,
                         SongPage::set_insert_window,
@@ -382,7 +397,7 @@ pub fn header(
                         sends,
                         HEADER_SENDS_TOGGLE_PAD_R,
                         cols.sends < HEADER_SHORT_TITLE_W,
-                        HEADER_LABEL_H.min(height),
+                        row_h,
                         &t,
                         cx,
                         SongPage::set_send_window,
@@ -434,8 +449,8 @@ fn section_lane_label(
         .hint(move || NameTip(SECTION_HINT.into(), t))
 }
 
-/// Der Umschalter "A-E | F-J": das aktive Fenster in Akzentfarbe und unterstrichen, das
-/// andere gedämpft. `pick` setzt das Fenster in der Seite.
+/// Der Umschalter "A-E | F-J | A-J": das aktive Fenster in Akzentfarbe und unterstrichen, die
+/// anderen gedämpft. `pick` setzt das Fenster in der Seite.
 // Alles Maße und Zustand eines Umschalters, ein Bündel hätte nur diesen Aufrufer.
 #[allow(clippy::too_many_arguments)]
 fn window_toggle(
@@ -451,9 +466,9 @@ fn window_toggle(
 ) -> Div {
     let t = *t;
     let (pad_r, gap, size) = if tight {
-        (CELL_TITLE_PAD_L, 4.0, FONT_SMALL)
+        (CELL_TITLE_PAD_L, 3.0, FONT_SMALL)
     } else {
-        (pad_r, 8.0, FONT_LABEL)
+        (pad_r, 6.0, FONT_LABEL)
     };
     let mut row = div()
         .debug_selector(move || id.to_string())
@@ -477,6 +492,7 @@ fn window_toggle(
         let selected = window == active;
         let item = div()
             .id(format!("{id}-{}", window.label()))
+            .debug_selector(move || format!("{id}-{}", window.label()))
             .cursor_pointer()
             .whitespace_nowrap()
             .pb(px(1.0))
@@ -777,6 +793,8 @@ fn row(
     cx: &mut Context<SongPage>,
 ) -> Stateful<Div> {
     let t = *theme;
+    // Nebeneinander passen nur fünf Plätze.
+    let (inserts, sends) = (inserts.five(), sends.five());
     let id = track.id;
     let cols = ui.cols;
     let collapsed = ui.is_collapsed(id);
@@ -1042,14 +1060,14 @@ pub(crate) const CHEVRON_W: f32 = 16.0;
 /// Abstand zwischen Pfeil und Farbquadrat.
 pub(crate) const CHEVRON_GAP: f32 = 4.0;
 /// Ab dieser Spaltenbreite steht der Titel mit Fenster ("INSERTS A-E"), darunter gekürzt.
-const HEADER_FULL_TITLE_W: f32 = 200.0;
+const HEADER_FULL_TITLE_W: f32 = 216.0;
 
-/// Ab dieser Breite steht der kurze Titel ("INS") neben dem Umschalter, darunter kein Titel.
+/// Ab dieser Breite steht der kurze Titel ("INS") neben dem Umschalter in normaler Größe.
 const HEADER_SHORT_TITLE_W: f32 = 150.0;
-/// Ab dieser Breite steht der Titel klein neben dem Umschalter (Spalten der großen Zeile).
-const HEADER_TIGHT_TITLE_W: f32 = 112.0;
+/// Ab dieser Breite steht der lange Titel klein neben dem Umschalter.
+const HEADER_TIGHT_TITLE_W: f32 = 136.0;
 /// Ab dieser Breite steht noch der kurze Titel klein neben dem Umschalter.
-const HEADER_NARROW_TITLE_W: f32 = 80.0;
+const HEADER_NARROW_TITLE_W: f32 = 110.0;
 /// Abstand eines kleinen Titels vom linken Rand seiner Spalte.
 const CELL_TITLE_PAD_L: f32 = 5.0;
 
@@ -1482,13 +1500,15 @@ mod tests {
             header_label("INSERTS", "INS", w, HEADER_SHORT_TITLE_W),
             Some("INS".to_string())
         );
-        // Schmale Spalten der großen Zeile behalten den kurzen Titel.
-        assert_eq!(
-            header_label("INSERTS", "INS", w, 90.0),
-            Some("INS".to_string())
-        );
+        // Die Standardbreite der großen Zeile und ihr Minimum behalten den kurzen Titel.
+        for width in [118.0, 110.0] {
+            assert_eq!(
+                header_label("INSERTS", "INS", w, width),
+                Some("INS".to_string())
+            );
+        }
         // Darunter passt neben dem Umschalter kein Titel mehr, er fällt weg.
-        assert_eq!(header_label("INSERTS", "INS", w, 70.0), None);
+        assert_eq!(header_label("INSERTS", "INS", w, 90.0), None);
     }
 
     #[test]
@@ -1528,7 +1548,10 @@ mod tests {
         assert_eq!(SlotWindow::AE.label(), "A-E");
         assert_eq!(SlotWindow::FJ.label(), "F-J");
         assert_eq!(SlotWindow::default(), SlotWindow::AE);
-        assert_eq!(SlotWindow::ALL, [SlotWindow::AE, SlotWindow::FJ]);
+        assert_eq!(
+            SlotWindow::ALL,
+            [SlotWindow::AE, SlotWindow::FJ, SlotWindow::All]
+        );
     }
 
     #[test]
