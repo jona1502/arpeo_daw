@@ -44,6 +44,8 @@ Plan, Export und Rendern (`app`): Der Export macht aus einer Familie einen Stem 
 
 In der Oberfläche ist das Anlegen schon beim Start der Aufnahme ein Schritt der Historie, der beim Landen um die Clips ergänzt und bei einem Abbruch wieder entfernt wird. Was während der Aufnahme geschieht, liegt so darüber und rechnet mit der Unterspur, und Undo während der Aufnahme verliert nichts: die fertige Datei legt das Zurückgenommene wieder an. Ein Schritt, der Plätze in der Spurliste zählt, kann durch die spätere Ergänzung oder den Abbruch verrutschen; Undo und Redo stellen deshalb jede Unterspur wieder hinter ihre Hauptspur. Verschieben nimmt eine Familie als Block mit, eine Unterspur bleibt darin, und "Zur eigenen Spur machen" (`SongPage::detach_layer`) stellt sie dahinter.
 
+Ansicht: Eine Unterspur steht eingerückt und niedriger direkt unter ihrer Hauptspur, mit einer Linie in deren Farbe; statt der Plätze steht "über <Hauptspur>", Sends und Ausgang fehlen. Im Mixer ist sie ein schmaler Zug neben der Hauptspur, und wer sie wählt, sieht in der Plugin Reihe die Kette der Hauptspur. Der Pfeil der Hauptspur klappt ihre Unterspuren in Spurliste, Zeitleiste, Übersicht und beiden Mixern zugleich ein. Das ist Zustand der Ansicht wie das übrige Einklappen: nicht gespeichert, kein Undo. Zeitleisten Werkzeuge wie der Zeitbereich erfassen nur, was sichtbar ist, die Liedlänge zählt verdeckte Clips mit. Nimmt eine verdeckte Unterspur auf, klappt die Familie auf.
+
 ## Folgen
 
 * Effekte gelten für alle Lagen, kein Plugin läuft doppelt.
