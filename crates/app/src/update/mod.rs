@@ -1,8 +1,12 @@
 //! Updates aus signierten GitHub Releases (ADR 0100), nur unter Linux.
+//!
+//! Ablauf: [`releases::check`], [`releases::download`], [`unpack::unpack`]. Alles blockiert und
+//! gehört in einen Hintergrund Thread, nie in den Audio Thread.
 
 pub mod fetch;
 pub mod manifest;
 pub mod releases;
+pub mod unpack;
 pub mod verify;
 
 #[cfg(test)]
