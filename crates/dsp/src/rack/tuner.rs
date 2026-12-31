@@ -47,6 +47,8 @@ mod live;
 mod melody;
 #[cfg(test)]
 pub(super) mod probe;
+#[cfg(test)]
+mod rough;
 pub(super) mod track;
 
 /// Vorschlag fuer den Grundton einer Datei.
