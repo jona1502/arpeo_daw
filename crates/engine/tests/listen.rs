@@ -166,7 +166,13 @@ fn the_output_spectrum_tap_needs_no_master_plugin_and_takes_nothing_from_the_eq(
     let mut pairs = vec![0.0f32; 2 * 4_096];
     assert_eq!(output.read(&mut pairs), 1_000);
     assert_eq!(master.read(&mut buf), 1_000);
-    for (p, f) in pairs.chunks_exact(2).zip(buf.chunks_exact(2)).take(1_000) {
+    for (p, f) in pairs
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(buf.as_chunks::<2>().0)
+        .take(1_000)
+    {
         assert_eq!(p[1], 0.5 * (f[0] + f[1]), "Mittel des Master Ausgangs");
     }
 

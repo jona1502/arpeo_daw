@@ -9,7 +9,6 @@ use gpui::{
     AnyElement, Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, div, px,
 };
-use rustdaw_model::Slot;
 
 use super::view::{FaderKey, FullMixerEvent, FullMixerView, LoudnessTip, SlotOwner};
 use crate::design::{CHIP_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, TITLEBAR_H, TRANSPORT_H};
@@ -88,12 +87,6 @@ pub fn heights(panel_h: f32) -> MasterHeights {
         plugins,
         spectrum,
     }
-}
-
-/// Die Stelle, an der das Spektrum abgegriffen wird: hinter allen Plätzen, am Ausgang
-/// (ADR 0098). Immer `Some`, die Spalte hat die Kurve auch ohne Master Effekt.
-pub fn spectrum_slot(master_inserts: &[Slot]) -> Option<usize> {
-    Some(master_inserts.len())
 }
 
 impl FullMixerView {
@@ -425,13 +418,5 @@ mod tests {
         assert_eq!(none.fader, FADER_H.0);
         assert_eq!(heights(f32::NAN).fader, FADER_H.0);
         assert_eq!(panel_height(10.0), 0.0);
-    }
-
-    #[test]
-    fn the_spectrum_sits_behind_all_master_slots() {
-        let mut slots = vec![Slot::Empty; 10];
-        assert_eq!(spectrum_slot(&slots), Some(10));
-        slots[1] = Slot::built_in("EQ");
-        assert_eq!(spectrum_slot(&slots), Some(10));
     }
 }

@@ -48,7 +48,7 @@ use crate::mixer::full::layout::{
     PAN_KNOB, READOUT_H, ROW_GAP, SECTION_GAP, SECTION_LABEL_H, SEND_ROW_H, STRIP_GAP, STRIP_PAD,
     STRIP_W, SUBBAR_H, area_height, demand, fader_ticks, fit, fixed_height, list_height,
 };
-use crate::mixer::full::master_panel::{METER_W, heights, panel_height, spectrum_slot};
+use crate::mixer::full::master_panel::{METER_W, heights, panel_height};
 use crate::mixer::full::master_spectrum::MasterSpectrum;
 use crate::mixer::full::rows::{
     InsertRow, SendLine, db_label, first_free_send, insert_rows_of, pan_label, send_lines,
@@ -2109,14 +2109,10 @@ impl Render for FullMixerView {
         let master = heights(panel_h);
         self.master_fader_h = master.fader;
         self.sync_meter_views(&visible, cx);
-        if spectrum_slot(&project.master_inserts).is_some() {
-            let view = self
-                .spectrum
-                .get_or_insert_with(|| cx.new(|_| MasterSpectrum::new(t, master.spectrum)));
-            view.update(cx, |s, cx| s.set_look(t, master.spectrum, cx));
-        } else {
-            self.spectrum = None;
-        }
+        let view = self
+            .spectrum
+            .get_or_insert_with(|| cx.new(|_| MasterSpectrum::new(t, master.spectrum)));
+        view.update(cx, |s, cx| s.set_look(t, master.spectrum, cx));
         let strips: Vec<AnyElement> = visible
             .into_iter()
             .filter_map(|id| project.track(id))
