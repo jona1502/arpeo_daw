@@ -422,7 +422,7 @@ fn waiting(r: &mut Rig, s: &mut Streams) -> usize {
 
 #[test]
 fn the_ring_stays_as_short_as_the_blocks_allow() {
-    for block in [64, 256, 1024] {
+    for block in [64, 128, 256, 1024] {
         for jitter in [0, 48, 240] {
             let mut r = rig(dry());
             let mut s = Streams::new(block, jitter);
@@ -594,13 +594,13 @@ fn what_you_hear_of_yourself_does_not_depend_on_the_busses() {
             (t[0].output, t[0].layer) = (Some(2), true);
         }),
     ];
-    println!("Weg (langsame Spur laeuft mit) | Live aus 64 256 1024 | Live an 64 256 1024");
+    println!("Weg (langsame Spur laeuft mit) | Live aus 64 128 256 1024 | Live an 64 128 256 1024");
     let mut flat = Vec::new();
     let mut wrong = Vec::new();
     for (name, route) in routes {
         let mut row = Vec::new();
         for live in [false, true] {
-            for block in [64, 256, 1024] {
+            for block in [64, 128, 256, 1024] {
                 let setup = Setup {
                     live,
                     echo: true,
@@ -611,7 +611,7 @@ fn what_you_hear_of_yourself_does_not_depend_on_the_busses() {
                 row.push(delay_of(&mut r, &mut Streams::new(block, 0)));
             }
         }
-        println!("{name:26} | {:?} | {:?}", &row[..3], &row[3..]);
+        println!("{name:26} | {:?} | {:?}", &row[..4], &row[4..]);
         if flat.is_empty() {
             flat = row;
         } else if row != flat {
