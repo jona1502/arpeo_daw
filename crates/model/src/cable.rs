@@ -125,11 +125,16 @@ impl Project {
         Ok(())
     }
 
-    /// Ob das Signal der Spur `from` bei `to` ankommt: über Ausgänge, Sends und Kabel. Ein Kabel
-    /// gegen den Strom der Ausgänge und Sends wirkt nicht und zählt nicht mit.
+    /// Ob das Signal der Spur `from` bei `to` ankommt: über Ausgänge, Sends, die Hauptspur einer
+    /// Unterspur und Kabel. Ein Kabel gegen den Strom der anderen wirkt nicht und zählt nicht mit.
     #[must_use]
     pub fn feeds(&self, from: TrackId, to: TrackId) -> bool {
-        self.reaches(from, to, |from, to| !self.reaches(to, from, |_, _| false))
+        self.reaches(from, to, |from, to| !self.routes_to(to, from))
+    }
+
+    /// Wie [`Project::feeds`], ohne die Kabel.
+    pub(crate) fn routes_to(&self, from: TrackId, to: TrackId) -> bool {
+        self.reaches(from, to, |_, _| false)
     }
 
     /// Wie [`Project::feeds`], über die Kabel, für die `counts` mit Anfang und Ende gilt.
@@ -152,6 +157,7 @@ impl Project {
             let counts = |to: &TrackId| counts(id, *to);
             if let Some(t) = self.track(id) {
                 open.extend(t.output);
+                open.extend(t.parent);
                 open.extend(t.sends.iter().filter_map(|s| s.target));
                 for (_, cables) in t.cables() {
                     open.extend(cables.targets().map(|(_, t)| t).filter(counts));

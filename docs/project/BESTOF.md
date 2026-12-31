@@ -7,8 +7,8 @@ Dieses Dokument ist die Grundlage für ROADMAP.md. Was hier als gesetzt oder als
 ## So entscheiden wir
 
 ### Status
-* gesetzt, vom Team entschieden
-* Vorschlag, wartet auf Zustimmung beider
+* gesetzt, entschieden
+* Vorschlag, noch nicht entschieden
 * offen, es fehlt eine Entscheidung oder mehr Wissen
 * später, gut aber nicht jetzt
 * verworfen, mit Grund im Entscheidungslog
@@ -19,7 +19,7 @@ Dieses Dokument ist die Grundlage für ROADMAP.md. Was hier als gesetzt oder als
 * P3 ist eine spätere Idee
 
 ### Bewertung
-Jede Person bewertet unabhängig von 1 bis 5 den Nutzen, den Aufwand (5 ist wenig Aufwand), die Alleinstellung und die Passung zu rustdaw. Weicht die Bewertung um mehr als 2 Punkte ab, wird am Integrationstag darüber gesprochen. Die Zuständigkeit steht jeweils dabei, Spur A ist der Audio Kern, Spur B die Oberfläche.
+Bewertet werden von 1 bis 5 der Nutzen, der Aufwand (5 ist wenig Aufwand), die Alleinstellung und die Passung zu rustdaw. Die Spur steht jeweils dabei, Spur A ist der Audio Kern, Spur B die Oberfläche.
 
 ## Wer ist worin am besten
 

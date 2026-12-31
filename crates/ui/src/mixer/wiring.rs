@@ -92,7 +92,7 @@ impl MixerEdit {
             MixerEvent::ToggleMonitor { .. }
             | MixerEvent::InputMenu { .. }
             | MixerEvent::OpenChains { .. }
-            | MixerEvent::RemoveInsert { .. }
+            | MixerEvent::InsertContext { .. }
             | MixerEvent::MidiMenu { .. }
             | MixerEvent::OpenEffect { .. }
             | MixerEvent::FxDrop { .. }

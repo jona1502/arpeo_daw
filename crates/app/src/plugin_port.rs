@@ -223,6 +223,10 @@ impl PluginInstances for UiPluginInstances {
     fn copy_state(&self, from: u64, to: &PluginRef) {
         self.0.copy_state(from, to);
     }
+
+    fn hold(&self, instance: u64) {
+        self.0.hold(instance);
+    }
 }
 
 // Der falsche Scanner ist ein Shell Skript, und gescannt wird nur unter Linux (ADR 0078).
