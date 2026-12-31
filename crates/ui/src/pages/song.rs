@@ -111,6 +111,7 @@ use crate::transients::{
 use crate::widgets::slider::{Scale, SliderState};
 
 mod align;
+mod bounce;
 mod chords;
 mod clipboard;
 mod freeze;
@@ -144,6 +145,17 @@ pub enum SongEvent {
     /// Die Seite hat ihr Projekt geändert. Der Edit ist schon angewendet, die Shell zeichnet
     /// ihn nur noch in der Historie auf.
     Edit(TrackFlagEdit),
+    /// "In neue Spur rendern" (ADR 0085): die Shell liefert die Reglerwerte der Inserts und ruft
+    /// [`SongPage::start_bounce`].
+    BounceRequest {
+        /// Die Spur.
+        track: TrackId,
+        /// Die Clips, die hinein sollen.
+        clips: Vec<ClipId>,
+    },
+    /// Die Seite hat die gerenderte Spur angelegt und das Original stumm geschaltet. Schon
+    /// angewendet.
+    Bounced(Box<crate::song::bounce::BounceTrackEdit>),
     /// Die Seite hat eine Spur angelegt (Audio, MIDI oder Send). Der Edit ist schon angewendet.
     AddTrack(Box<AddTrackEdit>),
     /// Die Seite hat die Farbe einer Spur geändert, eventuell mit Tausch. Der Edit ist schon
@@ -384,6 +396,8 @@ pub struct SongPage {
     monitored: HashSet<TrackId>,
     /// Spuren, die gerade gerendert werden.
     freezing: HashSet<TrackId>,
+    /// Der laufende Render von "Clips verbinden" und "In neue Spur rendern" (ADR 0085).
+    bounce: Option<bounce::BounceJob>,
     /// Tempo der Transportleiste, wie es die Shell zuletzt gemeldet hat.
     tempo_bpm: f32,
     /// Führt Audio bei einem Tempo Wechsel nach.
@@ -528,6 +542,7 @@ impl SongPage {
             frozen_ids: HashSet::new(),
             monitored: HashSet::new(),
             freezing: HashSet::new(),
+            bounce: None,
             tempo_bpm: 120.0,
             retimer: Retimer::default(),
             import_note: None,
@@ -1908,6 +1923,7 @@ impl SongPage {
             TrackMenuItem::Delete => self.delete_track(track, cx),
             TrackMenuItem::Settings => cx.emit(SongEvent::OpenTrackSettings(track)),
             TrackMenuItem::Freeze => self.request_freeze(track, cx),
+            TrackMenuItem::Bounce => self.request_bounce_track(track, cx),
             TrackMenuItem::Unfreeze => self.unfreeze(track, cx),
             TrackMenuItem::ShowAutomation | TrackMenuItem::HideAutomation => {
                 self.toggle_lanes(track, cx);
@@ -2280,6 +2296,8 @@ impl SongPage {
                 let path = clip_audio_path(&self.project, &self.assets.borrow(), *clip);
                 cx.emit(SongEvent::DetectTempo(path));
             }
+            TimelineEvent::JoinClips { clips } => self.join_clips(clips, cx),
+            TimelineEvent::BounceClips { clips } => self.request_bounce(clips, cx),
             TimelineEvent::AlignClips { clips } => {
                 if !self.refuse_comp_clips(clips, cx) {
                     cx.emit(SongEvent::AlignRequest(clips.clone()));
@@ -2499,8 +2517,12 @@ impl Render for SongPage {
                 let blocked = !frozen && self.freeze_blocker(track).is_some();
                 let lanes = self.lanes_shown.contains(track);
                 let takes = self.takes_menu_state(track);
+                let bounce = self
+                    .project
+                    .track(track)
+                    .is_some_and(|t| t.kind != TrackKind::Bus && !t.clips.is_empty());
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, &t, cx,
+                    at, frozen, blocked, lanes, takes, bounce, &t, cx,
                 ))
             }
             _ => None,
@@ -2717,6 +2739,7 @@ impl Render for SongPage {
                             .when(self.overview_on, |d| d.child(self.overview.clone())),
                     ),
             )
+            .children(self.bounce_overlay(cx))
             .children(track_menu)
             .children(master_auto_menu)
             .children(lane_menu)

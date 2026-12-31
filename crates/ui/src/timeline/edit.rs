@@ -471,6 +471,8 @@ pub enum ClipEditKind {
     Create,
     /// In zwei Clips geteilt (Taste S oder Kontextmenü).
     Split,
+    /// Mehrere Clips zu einem verbunden (Kontextmenü, ADR 0085).
+    Join,
     /// Umbenannt (Kontextmenü).
     Rename,
     /// Eigene Farbe gesetzt oder entfernt (Kontextmenü).
@@ -634,6 +636,7 @@ impl Edit for ReplaceClipEdit {
             ClipEditKind::Copy => "kopieren",
             ClipEditKind::Create => "anlegen",
             ClipEditKind::Split => "teilen",
+            ClipEditKind::Join => "verbinden",
             ClipEditKind::Rename => "umbenennen",
             ClipEditKind::Recolor => "umfärben",
             ClipEditKind::Gain => "Gain ändern",

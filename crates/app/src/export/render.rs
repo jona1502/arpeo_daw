@@ -40,7 +40,7 @@ const LEAD_IN: usize = 512;
 /// Blockgröße beim Rendern in Frames.
 const BLOCK_FRAMES: usize = 512;
 /// So lange Stille beendet den Ausklang, länger als die längste Pause zwischen zwei Echos.
-const SILENCE_SECONDS: f32 = 2.5;
+pub(crate) const SILENCE_SECONDS: f32 = 2.5;
 /// Ab diesem Betrag zählt ein Sample als hörbar (etwa -100 dBFS).
 const AUDIBLE: f32 = 1e-5;
 /// Ausblendung eines am Bereichsende abgeschnittenen Clips in Frames.
