@@ -169,7 +169,11 @@ impl Theme {
             };
             theme.accent = green;
             theme.on_accent = Color::hex(0xffffff);
-            theme.playhead = green;
+            // Im dunklen Theme heller: die erste Spurfarbe ist dasselbe Grün.
+            theme.playhead = match mode {
+                ThemeMode::Dark => green.mix(Color::hex(0xffffff), 60),
+                ThemeMode::Light => green,
+            };
         }
         theme
     }
@@ -603,7 +607,6 @@ mod tests {
         let dark = Theme::new(ThemeMode::Dark, Accent::Green);
         let light = Theme::new(ThemeMode::Light, Accent::Green);
         assert_eq!(dark.accent, Color::hex(0x549893));
-        assert_eq!(dark.playhead, dark.accent);
         assert_eq!(light.accent, Color::hex(0x2f7a74));
         assert_eq!(light.playhead, light.accent);
     }
@@ -650,6 +653,17 @@ mod tests {
                     assert!(c >= 2.0, "{mode:?} {accent:?} {track:?}: {c:.2}");
                 }
             }
+        }
+    }
+
+    /// Der Abspielkopf läuft über die Wellenform jeder Spur, auch der in der Akzentfarbe.
+    #[test]
+    fn the_green_playhead_stands_out_on_the_waveform_of_a_green_track() {
+        for mode in MODES {
+            let t = Theme::new(mode, Accent::Green);
+            // Wellenformen zeichnen auch im hellen Theme mit der dunklen Palette.
+            let c = Theme::contrast_ratio(t.playhead, Theme::dark().track_palette[0]);
+            assert!(c >= 1.5, "{mode:?}: {c:.2}");
         }
     }
 
