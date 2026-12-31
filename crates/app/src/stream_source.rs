@@ -237,6 +237,42 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    #[test]
+    fn a_looped_streamed_clip_wraps_from_the_head_like_the_memory_plan() {
+        let dir = temp_dir("cliploop");
+        let path = write_fixture(&dir, "long.wav", SR, FRAMES);
+        let mut p = project(120.0);
+        // Zwei Sekunden Clip, Schleife von einem Viertel ab Offset 480 Ticks: Nähte alle
+        // 24 000 Frames, alle Durchläufe teilen sich einen Strom.
+        add_clip(&mut p, 0, 1, (0, 3840, 480), 0.0);
+        p.tracks[0].clips[0].loop_len = Some(rustdaw_model::Tick(960));
+        let render = |threshold: f64| {
+            let l = loaded(&path, threshold);
+            let plan = build_plan(1, SR, &p, &[], |a| l.source(a));
+            assert_eq!(plan.regions.len(), 4);
+            assert_eq!(plan.streams.len(), usize::from(threshold < 10.0));
+            let (mut e, mut tx) = demo_engine(SR as f32);
+            tx.send(Command::SetMaster(1.0)).unwrap();
+            tx.set_plan(Box::new(plan)).unwrap();
+            e.render(&mut [0.0; 2]);
+            std::thread::sleep(Duration::from_millis(300));
+            tx.send(Command::Play).unwrap();
+            let mut out = vec![0.0f32; 2 * 95_000];
+            for b in out.chunks_mut(2 * 256) {
+                e.render(b);
+                // Etwa in Echtzeit, der Lese Thread braucht Zeit für seine Suchen.
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            out
+        };
+        let mem = render(100.0);
+        let streamed = render(1.0);
+        assert!(mem.iter().map(|v| v.abs()).sum::<f32>() > 100.0);
+        let first = mem.iter().zip(&streamed).position(|(a, b)| a != b);
+        assert_eq!(first, None, "first difference (sample index)");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     /// Fixtures der io: vier Sekunden Stereo bei 44,1 kHz.
     fn io_fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
