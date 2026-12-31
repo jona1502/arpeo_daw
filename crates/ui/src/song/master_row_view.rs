@@ -14,7 +14,7 @@ use gpui::{
     Point, ScrollEvent, Stateful, StatefulInteractiveElement, Styled, anchored, canvas, deferred,
     div, prelude::FluentBuilder, px,
 };
-use rustdaw_model::Project;
+use rustdaw_model::{Project, Slot};
 
 use crate::assets::{Icon, icon};
 use crate::design::{
@@ -34,8 +34,8 @@ use crate::song::effect_menu::EffectMenu;
 use crate::song::insert_fit::{self, Fit};
 use crate::song::master_row::{MASTER_LABEL, MASTER_ROW_H, MenuItem, cells, menu_label};
 use crate::song::slot_widgets;
-use crate::song::track_layout::ColumnWidths;
-use crate::song::track_list::{CHEVRON_GAP, CHEVRON_PAD_L, CHEVRON_W, SlotWindow};
+use crate::song::track_layout::{ColumnWidths, MIN_INSERTS_W};
+use crate::song::track_list::{CHEVRON_GAP, CHEVRON_PAD_L, CHEVRON_W, SlotWindow, count_label};
 use crate::song::track_volume::slider_width;
 use crate::song::track_volume_view::HIT_H;
 use crate::theme::Theme;
@@ -178,7 +178,14 @@ pub fn row(
         .h_full()
         .pl(px(INSERTS_PAD_L))
         .overflow_hidden();
-    if cols.inserts > 0.0 {
+    if cols.inserts > 0.0 && cols.inserts < MIN_INSERTS_W {
+        let used = project
+            .master_inserts
+            .iter()
+            .filter(|s| matches!(s, Slot::Plugin { .. }))
+            .count();
+        insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
+    } else if cols.inserts > 0.0 {
         let cells = cells(project, window);
         let names: Vec<_> = cells.iter().map(|c| c.name).collect();
         let fit = insert_fit::fit(&names, cols.inserts);

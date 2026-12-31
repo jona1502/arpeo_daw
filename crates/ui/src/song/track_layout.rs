@@ -449,6 +449,16 @@ impl BorderDrag {
         }
     }
 
+    /// Die Spalten, die beim Greifen zu sehen waren.
+    pub fn shown(&self) -> Shown {
+        self.shown
+    }
+
+    /// Ob sich die Maus seit dem Greifen bewegt hat.
+    pub fn moved(&self, mouse_x: f32) -> bool {
+        mouse_x != self.start_mouse_x
+    }
+
     /// Die Breiten, wenn die Maus bei `mouse_x` steht (Fensterbreite `avail`).
     pub fn widths_at(&self, mouse_x: f32, avail: f32) -> ColumnWidths {
         if !mouse_x.is_finite() {

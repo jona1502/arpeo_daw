@@ -15,7 +15,7 @@ use gpui::{
 use super::volume::{color_at, db_text, db_to_pos};
 use crate::design::{
     FONT_CHIP, VOLUME_HANDLE, VOLUME_HIT_H, VOLUME_TRACK_H, VOLUME_TRACK_W, VOLUME_TRACK_W_COMPACT,
-    VOLUME_VALUE_W,
+    VOLUME_TRACK_W_TIGHT, VOLUME_VALUE_W,
 };
 use crate::midi_learn::ControlTarget;
 use crate::shell::Shell;
@@ -37,12 +37,16 @@ pub struct VolumeProps<'a> {
     pub theme: &'a Theme,
     /// Schmale Ausführung für kleine Fenster.
     pub compact: bool,
+    /// Noch schmaler für die engste Transportleiste.
+    pub tight: bool,
 }
 
 /// Zeichnet Bahn, Griff und Wert.
 pub fn view(props: VolumeProps<'_>, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
     let t = *props.theme;
-    let width = if props.compact {
+    let width = if props.tight {
+        VOLUME_TRACK_W_TIGHT
+    } else if props.compact {
         VOLUME_TRACK_W_COMPACT
     } else {
         VOLUME_TRACK_W

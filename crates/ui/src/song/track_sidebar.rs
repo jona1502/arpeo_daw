@@ -148,6 +148,7 @@ fn column_toggle(
     };
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .flex()
         .flex_none()
         .items_center()
