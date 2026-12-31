@@ -111,7 +111,7 @@ use crate::insert::InsertKind;
 use crate::lane_eval::{lane_value, lane_value_before, next_step};
 use crate::lane_window::window_of;
 use crate::meter::{ChunkStats, MeterWriter};
-use crate::monitor::{MonitorFrames, MonitorMask, mask_clear, mask_has, mask_set, mask_tracks};
+use crate::monitor::{MonitorFrames, MonitorMask, mask_clear, mask_has, mask_tracks};
 use crate::notes::NOTE_BLOCK;
 use crate::plan::{
     LANE_MAX_DB, LANE_SILENT_DB, MAX_SENDS, MAX_TRACK_GAIN, PLAN_MAX_CABLES, PLAN_MAX_LANES, Plan,
@@ -313,7 +313,9 @@ pub(crate) struct PlanMixer {
     /// Spuren, deren Clips vor statt hinter der Kette auf den Ausgleich warten, damit der Eingang
     /// des Monitorings ohne Warten durchlaeuft (ADR 0074). Mitgehoerte stehen sofort darin,
     /// danach bleiben sie, bis die Spur still ist: sonst spraenge ihr Clip beim Abschalten.
-    held: MonitorMask,
+    held: Box<[bool]>,
+    /// Zwischenspeicher zum Umlegen von `held` nach einem Planwechsel.
+    held_was: Box<[bool]>,
     /// Unterspuren und die Tore ihrer Hauptspuren.
     layers: Layers,
 }
@@ -380,7 +382,8 @@ impl PlanMixer {
             old_plan: false,
             latency_dirty: true,
             switching: false,
-            held: MonitorMask::default(),
+            held: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
+            held_was: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
             layers: Layers::new(ramp),
             faders_was: vec![(Ramp::new(0.0, ramp), Ramp::new(0.0, ramp)); PLAN_MIX_TRACKS]
                 .into_boxed_slice(),
@@ -783,6 +786,7 @@ impl PlanMixer {
             comp.follow(&mut self.sweep, &mut self.sweep_was, 1);
             comp.follow(&mut self.gates, &mut self.gates_was, 1);
             comp.follow(&mut self.layers.gates, &mut self.layers.gates_was, 1);
+            comp.remap(&mut self.held, &mut self.held_was, 1);
         }
         (self.comp.longest(), self.comp.saturated())
     }
@@ -1128,12 +1132,7 @@ impl PlanMixer {
         let frames = at.map_or(0, |(_, frames)| usize::try_from(frames).unwrap_or(0));
         for (i, chain) in (0..).zip(plan.tracks.iter().map(|t| t.inserts)) {
             if let Some(chain) = chain.and_then(|c| self.chains.get_mut(c)) {
-                chain.set_transport(
-                    transport,
-                    self.comp
-                        .content_delay(i, mask_has(&self.held, self.layers.root(i))),
-                    frames,
-                );
+                chain.set_transport(transport, self.comp.content_delay(i), frames);
             }
         }
         // Die Kette des Masters schlaeft nie.
@@ -1270,10 +1269,11 @@ impl PlanMixer {
         Some((l, r))
     }
 
-    /// Belegt die Busse der mitgehoerten Spuren und haelt fest, welche warten muessen. Liefert
-    /// die Spuren, auf denen nur der Eingang klingt, kein Clip: wer dort singt, hoert die
+    /// Belegt die Busse der mitgehoerten Spuren und merkt, dass sie nicht warten. Liefert die
+    /// Spuren, auf denen nur der Eingang klingt, kein Clip: wer dort singt, hoert die
     /// Leitmelodie aus dem Lautsprecher. `n` sind die Frames des Stuecks.
     fn claim_inputs(&mut self, mask: MonitorMask, n: usize) -> MonitorMask {
+        // Vor dem Eingang: in welchen Familien ein Clip klingt.
         if self.layers.any() {
             self.layers.note_clips(&self.used);
         }
@@ -1284,23 +1284,8 @@ impl PlanMixer {
                 mask_clear(&mut sung, track);
             }
             self.bus(track, n);
-            mask_set(&mut self.held, track);
-        }
-        // Eine abgeschaltete Spur wartet erst wieder hinter der Kette, wenn nichts mehr klingt:
-        // kein Clip im Bus, nichts in der Leitung davor und die Fahne der Kette aus.
-        let held = self.held;
-        for track in mask_tracks(held) {
-            let chain = self.route.get(track).copied().flatten();
-            let quiet = chain.is_none_or(|c| {
-                self.asleep.get(c).copied().unwrap_or(true)
-                    || self.chains.get(c).is_none_or(InsertChain::is_idle)
-            });
-            if !mask_has(&mask, track)
-                && !self.used.get(track).is_some_and(|used| *used)
-                && self.comp.content_is_empty(track)
-                && quiet
-            {
-                mask_clear(&mut self.held, track);
+            if let Some(held) = self.held.get_mut(track) {
+                *held = true;
             }
         }
         if self.layers.any() {
@@ -1308,6 +1293,24 @@ impl PlanMixer {
             self.layers.hear(&mut heard, &mut sung);
         }
         sung
+    }
+
+    /// Nach dem Stueck: eine abgeschaltete Spur wartet erst wieder hinter der Kette, wenn nichts
+    /// mehr klingt.
+    fn release_inputs(&mut self, monitored: MonitorMask) {
+        let (route, asleep, chains, used) = (&self.route, &self.asleep, &self.chains, &self.used);
+        let busy = |i: usize| {
+            let chain = route.get(i).copied().flatten();
+            let ringing = chain.is_some_and(|c| {
+                !asleep.get(c).copied().unwrap_or(true)
+                    && chains
+                        .get(c)
+                        .is_some_and(|c| !c.is_idle() && !c.only_meters())
+            });
+            used.get(i).copied().unwrap_or(false) || ringing
+        };
+        self.comp
+            .release(&mut self.held, |i| mask_has(&monitored, i), busy);
     }
 
     /// Fuehrt jeden benutzten Bus durch seine Insert Kette und ueber seinen Fader, in der
@@ -1385,6 +1388,7 @@ impl PlanMixer {
             gates_was: _,
             switching: _,
             held,
+            held_was: _,
             layers,
         } = self;
         let frames_per_ms = *frames_per_ms;
@@ -1394,19 +1398,7 @@ impl PlanMixer {
             let route = send_to.get(i * MAX_SENDS + k).copied().flatten();
             route.map(|(_, pre)| pre)
         };
-        // Wer sich hoert, wartet nicht auf die anderen Spuren, seine Unterspuren auch nicht.
-        let mut roots = *held;
-        for i in mask_tracks(*held) {
-            mask_set(&mut roots, layers.root(i));
-        }
-        let mut waitless = roots;
-        for i in 0..*span {
-            if mask_has(&roots, layers.root(i)) {
-                mask_set(&mut waitless, i);
-            }
-        }
-        let live = |i: usize| mask_has(&waitless, i);
-        let delays = comp.begin(*span, n, pre, live);
+        let delays = comp.begin(*span, n, pre, held);
         if delays {
             if let (Some(l), Some(r)) = (out_l.get_mut(..n), out_r.get_mut(..n)) {
                 comp.delay_direct(l, r);
@@ -1606,7 +1598,7 @@ impl PlanMixer {
                 let late = if mask_has(&sung, i) {
                     heard
                 } else {
-                    comp.content_delay(i, live(i))
+                    comp.content_delay(i)
                 };
                 let mut wired = TrackCables {
                     cables,
@@ -1740,6 +1732,7 @@ impl PlanMixer {
             }
             *stale_pending = cut;
         }
+        self.release_inputs(monitored);
     }
 
     /// Schreibt die seit dem letzten Aufruf gesammelten Werte in die Meter der Plan Spuren, als

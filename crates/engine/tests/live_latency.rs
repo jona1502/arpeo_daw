@@ -311,7 +311,7 @@ fn a_monitored_track_does_not_wait_for_other_tracks() {
 }
 
 #[test]
-fn a_monitored_track_with_live_still_waits_in_its_group() {
+fn a_monitored_track_does_not_wait_in_its_group_either() {
     let mut plan = pair(0, &[0.0]);
     plan.tracks.push(track(1.0, 2));
     plan.tracks[1].output = Some(2);
@@ -319,8 +319,8 @@ fn a_monitored_track_with_live_still_waits_in_its_group() {
     let (mut input, ctl) = e.take_monitor().unwrap();
     ctl.set_track(1, true);
     live(&mut tx, TUNE, true);
-    // Die Gruppe traegt auch andere Spuren, ihr Ausgang wartet weiter.
-    assert_eq!(heard_after(&mut e, &mut input), WAIT);
+    // Die anderen Spuren warten stattdessen vor der Gruppe.
+    assert_eq!(heard_after(&mut e, &mut input), 0);
 }
 
 /// Wer sich hoert, wartet auch nicht auf die Quelle seines Sidechains.

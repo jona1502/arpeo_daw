@@ -21,6 +21,8 @@ pub(crate) struct TapDelays {
     goals: [usize; PLAN_MAX_CABLES],
     /// Leitung je Abgriff des Plans.
     line_of: [usize; PLAN_MAX_CABLES],
+    /// Abgriffe des Plans.
+    count: usize,
 }
 
 impl TapDelays {
@@ -33,6 +35,7 @@ impl TapDelays {
             ids: [None; PLAN_MAX_CABLES],
             goals: [0; PLAN_MAX_CABLES],
             line_of: [0; PLAN_MAX_CABLES],
+            count: 0,
         }
     }
 
@@ -44,6 +47,7 @@ impl TapDelays {
         wanted: impl Fn(usize) -> Option<(TapId, usize)>,
     ) {
         let count = count.min(PLAN_MAX_CABLES);
+        self.count = count;
         let mut kept = [false; PLAN_MAX_CABLES];
         let mut placed = [false; PLAN_MAX_CABLES];
         // Erst wer genau passt. Danach reicht derselbe Ausgang: bekommt das Ziel eine Kette oder
@@ -93,13 +97,33 @@ impl TapDelays {
         }
     }
 
-    /// Stellt die Abgriffe auf ihre Ziele ein, `set` wie in `Compensation::begin`. Ob einer
-    /// verzoegert.
-    pub(crate) fn begin(&mut self, set: impl Fn(&mut Tap, usize, usize)) -> bool {
+    /// Neues Ziel des Abgriffs `k` im Plan. Liefert, wie viel Vorgeschichte seiner Leitung dafuer
+    /// noch fehlt, 0, wenn er nicht waechst.
+    pub(crate) fn aim(&mut self, k: usize, goal: usize) -> usize {
+        let at = self.line_of.get(k).copied().unwrap_or(0);
+        if let Some(kept) = self.goals.get_mut(at) {
+            *kept = goal;
+        }
+        match (self.taps.get(at), self.lines.get(at)) {
+            (Some(tap), Some(line)) if goal > tap.target() => goal.saturating_sub(line.filled()),
+            _ => 0,
+        }
+    }
+
+    /// Stellt die Abgriffe auf ihre Ziele ein: `set(k, tap, ziel, vorgeschichte)` je Abgriff `k`
+    /// im Plan, wie in `Compensation::begin`. Ob einer verzoegert.
+    pub(crate) fn begin(&mut self, mut set: impl FnMut(usize, &mut Tap, usize, usize)) -> bool {
         let mut busy = false;
-        let all = self.taps.iter_mut().zip(&self.lines).zip(&self.goals);
-        for (((tap, line), &goal), _) in all.zip(&self.ids).filter(|(_, id)| id.is_some()) {
-            set(tap, goal, line.filled());
+        for (k, &at) in self.line_of.iter().enumerate().take(self.count) {
+            let (Some(tap), Some(line), Some(&goal), Some(Some(_))) = (
+                self.taps.get_mut(at),
+                self.lines.get(at),
+                self.goals.get(at),
+                self.ids.get(at),
+            ) else {
+                continue;
+            };
+            set(k, tap, goal, line.filled());
             busy |= tap.busy();
         }
         busy
