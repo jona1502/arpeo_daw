@@ -30,7 +30,12 @@ pub struct Variant {
 /// Von Hand: `WarpQuality` aus `model` hat keinen Hash.
 impl std::hash::Hash for Variant {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (self.reversed, self.cents, self.quality == WarpQuality::Beats).hash(state);
+        (
+            self.reversed,
+            self.cents,
+            self.quality == WarpQuality::Beats,
+        )
+            .hash(state);
     }
 }
 

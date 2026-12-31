@@ -84,7 +84,11 @@ fn resample(input: &[f32], ch: usize, out_frames: usize) -> Vec<f32> {
             if x >= ZEROS as f64 {
                 return 0.0;
             }
-            let sinc = if i == 0 { 1.0 } else { (PI * x).sin() / (PI * x) };
+            let sinc = if i == 0 {
+                1.0
+            } else {
+                (PI * x).sin() / (PI * x)
+            };
             let w = PI * x / ZEROS as f64;
             (sinc * (0.42 + 0.5 * w.cos() + 0.08 * (2.0 * w).cos())) as f32
         })

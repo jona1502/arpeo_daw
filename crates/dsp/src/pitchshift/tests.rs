@@ -36,7 +36,10 @@ fn twelve_hundred_cents_are_an_octave_at_the_same_length() {
             let out = shift(&input, 1, SR, cents, 1.0, quality);
             assert_eq!(out.len(), input.len(), "{quality:?} {cents}");
             let got = frequency(&out);
-            assert!((got / want - 1.0).abs() < 0.01, "{quality:?} {cents}: {got}");
+            assert!(
+                (got / want - 1.0).abs() < 0.01,
+                "{quality:?} {cents}: {got}"
+            );
         }
     }
 }
