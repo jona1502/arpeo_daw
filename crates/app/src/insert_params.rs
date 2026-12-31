@@ -477,6 +477,29 @@ mod tests {
         assert_eq!(kind_from_name("Fremdes Plugin"), None);
     }
 
+    /// Eine Lane nennt den Regler am Index und den Wert als Anteil: auf den alten Reglern von
+    /// Multi 4 bedeutet er dasselbe wie vor den Reglern je Band.
+    #[test]
+    fn lanes_on_the_old_multiband_knobs_keep_their_values() {
+        let kind = InsertKind::Rack(RackKind::Multiband);
+        let value = |param, norm| param_scale(kind, param).unwrap().value(norm);
+        for (param, norm, want) in [
+            (3, 0.0, -60.0),
+            (3, 0.5, -30.0),
+            (3, 1.0, 0.0),
+            (0, 0.5, (40.0f32 * 500.0).sqrt()),
+            (11, 0.5, 20.0f32.sqrt()),
+            (12, 0.5, 1.0),
+            (13, 0.25, 0.25),
+        ] {
+            let got = value(param, norm);
+            assert!(
+                (got - want).abs() <= 1e-3 * want.abs(),
+                "{param} {norm}: {got}"
+            );
+        }
+    }
+
     /// Die Tabelle stimmt mit den Reglern der Oberfläche überein (nur mit dem Feature `gui`).
     #[cfg(feature = "gui")]
     mod against_the_ui {

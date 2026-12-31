@@ -269,7 +269,7 @@ impl RackEffect for Multiband {
 mod tests {
     use super::super::util::probe::{self, assert_no_clicks, run, secs, tail_gain, tone};
     use super::*;
-    use crate::rack::checks;
+    use crate::rack::{Map, checks};
     use crate::testutil::{SR, gain_db_at, power_at, rms, to_db};
 
     fn neutral() -> Multiband {
@@ -392,5 +392,157 @@ mod tests {
         let input = probe::scaled(&pink, -16.0 - to_db(rms(&pink)));
         let db = tail_gain(&input, &run(&mut Multiband::new(SR), &input));
         assert!(db.abs() < 3.0, "{db}");
+    }
+
+    /// Signale fuer die Goldwerte, je zwei ungleiche Kanaele.
+    fn golden_signals(sr: f32) -> [(Vec<f32>, Vec<f32>); 3] {
+        let n = (sr * 0.4) as usize;
+        let at = |i: usize| i as f32 / sr;
+        let step = |i: usize| [0.03, 0.5, 0.01, 1.0][(at(i) * 20.0) as usize % 4];
+        let noisy = |seed| {
+            let noise = crate::testutil::noise(n, seed);
+            noise
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| v * step(i))
+                .collect::<Vec<_>>()
+        };
+        let wave = |i: usize, f: f32| (std::f32::consts::TAU * f * at(i)).sin();
+        let tones: Vec<f32> = (0..n)
+            .map(|i| (0.6 * wave(i, 60.0) + 0.3 * wave(i, 2_500.0)) * step(i))
+            .collect();
+        let half = tones.iter().map(|v| v * 0.5).collect();
+        // Bis +12 dBFS, damit auch Absenkungen ueber 60 dB vorkommen.
+        let hot: Vec<f32> = (0..n)
+            .map(|i| 4.0 * wave(i, 400.0) * step(i) + if i % 3_000 == 0 { 2.0 } else { 0.0 })
+            .collect();
+        let low = hot.iter().map(|v| v * -0.25).collect();
+        [(noisy(1), noisy(2)), (tones, half), (hot, low)]
+    }
+
+    /// FNV-1a ueber die Bits von Ausgang und Absenkung fuer alle Raten und Signale. `edits` je
+    /// Zeitpunkt (Drittel des Signals): Regler und Werte.
+    fn golden_hash(edits: &[&[(usize, f32)]; 3], rate_change: bool) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut add = |v: f32| {
+            for b in v.to_bits().to_le_bytes() {
+                hash = (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        for sr in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            for (mut l, mut r) in golden_signals(sr) {
+                let mut m = Multiband::new(sr);
+                let third = l.len().div_ceil(3);
+                for (part, (l, r)) in l.chunks_mut(third).zip(r.chunks_mut(third)).enumerate() {
+                    for &(index, value) in edits[part] {
+                        m.set_param(index, value);
+                    }
+                    if rate_change && part == 2 {
+                        m.set_sample_rate(sr * 0.5);
+                    }
+                    for (l, r) in l.chunks_mut(441).zip(r.chunks_mut(441)) {
+                        m.process(l, r);
+                        add(m.reduction_db().unwrap_or(-1.0));
+                    }
+                }
+                l.into_iter().chain(r).for_each(&mut add);
+            }
+        }
+        hash
+    }
+
+    /// Mit den Vorgaben aller spaeteren Regler klingt Multi 4 wie vor ihnen (ADR 0095). Die Werte
+    /// stammen vom Stand davor. Sie gelten fuer die Mathe Bibliothek von Linux.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_first_fourteen_knobs_sound_as_before() {
+        let heavy: &[(usize, f32)] = &[
+            (3, -60.0),
+            (4, -60.0),
+            (5, -60.0),
+            (6, -60.0),
+            (7, 12.0),
+            (8, -12.0),
+            (9, 5.0),
+            (10, -3.0),
+            (11, 20.0),
+            (12, 4.0),
+        ];
+        let odd: &[(usize, f32)] = &[
+            (0, 500.0),
+            (1, 750.0),
+            (2, 16_000.0),
+            (3, -35.0),
+            (6, -48.0),
+            (11, 8.0),
+            (12, 0.25),
+            (13, 0.4),
+        ];
+        let later: &[(usize, f32)] = &[(0, 60.0), (3, -45.0), (11, 6.0), (12, 2.5), (8, -6.0)];
+        let last: &[(usize, f32)] = &[(2, 9_000.0), (13, 0.7), (11, 1.0), (4, -5.0)];
+        let got = [
+            golden_hash(&[&[], &[], &[]], false),
+            golden_hash(&[heavy, &[], &[]], false),
+            golden_hash(&[odd, &[], &[]], false),
+            golden_hash(&[&[(11, 1.0)], &[], &[]], false),
+            golden_hash(&[&[], later, last], false),
+            golden_hash(&[heavy, later, last], true),
+        ];
+        assert_eq!(got, GOLDEN, "{got:#018x?}");
+    }
+
+    const GOLDEN: [u64; 6] = [
+        0x0447_4a60_1552_4910,
+        0x4fa9_5616_09ab_9ba1,
+        0x36d5_5fd2_ad69_8149,
+        0x464b_d7b3_d6b0_29c7,
+        0x6192_2126_416e_34c3,
+        0x973a_b98f_1c25_7cb3,
+    ];
+
+    /// Projekte, Presets und Automation Lanes nennen Regler am Index: die ersten 14 bleiben.
+    #[test]
+    fn the_first_fourteen_knobs_keep_their_place_and_range() {
+        let want = [
+            ("Trenn 1", 40.0, 500.0, 120.0, Map::Log),
+            ("Trenn 2", 300.0, 4_000.0, 1_000.0, Map::Log),
+            ("Trenn 3", 2_000.0, 16_000.0, 5_000.0, Map::Log),
+            ("1 Schwelle", -60.0, 0.0, -20.0, Map::Linear),
+            ("2 Schwelle", -60.0, 0.0, -20.0, Map::Linear),
+            ("3 Schwelle", -60.0, 0.0, -22.0, Map::Linear),
+            ("4 Schwelle", -60.0, 0.0, -26.0, Map::Linear),
+            ("1 Gain", -12.0, 12.0, 2.0, Map::Linear),
+            ("2 Gain", -12.0, 12.0, 2.0, Map::Linear),
+            ("3 Gain", -12.0, 12.0, 2.0, Map::Linear),
+            ("4 Gain", -12.0, 12.0, 2.0, Map::Linear),
+            ("Ratio", 1.0, 20.0, 2.0, Map::Log),
+            ("Tempo", 0.25, 4.0, 1.0, Map::Log),
+            ("Mix", 0.0, 1.0, 1.0, Map::Linear),
+        ];
+        let got: Vec<_> = PARAMS
+            .iter()
+            .take(14)
+            .map(|p| (p.name, p.min, p.max, p.default, p.map))
+            .collect();
+        assert_eq!(got, want);
+    }
+
+    /// Zeit je Sample bei den Vorgaben, zum Vergleich von Hand (`--release -- --ignored`).
+    #[test]
+    #[ignore = "Messung, kein Test"]
+    fn measure_the_load() {
+        let noise = crate::testutil::noise(512, 9);
+        let mut m = Multiband::new(SR);
+        let mut best = f64::MAX;
+        for _ in 0..15 {
+            let start = std::time::Instant::now();
+            for _ in 0..4_000 {
+                let (mut l, mut r) = (noise.clone(), noise.clone());
+                m.process(&mut l, &mut r);
+                std::hint::black_box((l, r));
+            }
+            best = best.min(start.elapsed().as_secs_f64() * 1e9 / (4_000.0 * 512.0));
+        }
+        println!("Multi 4: {best:.2} ns je Sample");
     }
 }

@@ -531,6 +531,20 @@ mod tests {
         }
     }
 
+    /// Ein eigenes Preset von vor den Reglern je Band: die neuen stehen danach auf der Vorgabe.
+    #[test]
+    fn an_old_multiband_preset_sets_the_new_knobs_to_their_defaults() {
+        let kind = FxKind::from_name("Multi 4").unwrap();
+        let named: Vec<(String, f32)> = [("1 Schwelle", -33.0), ("Ratio", 4.0), ("Mix", 0.5)]
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect();
+        let got = values_of(kind, &named);
+        let mut want = defaults(kind);
+        (want[3], want[11], want[13]) = (-33.0, 4.0, 0.5);
+        assert_eq!(got, want);
+    }
+
     #[test]
     fn the_memory_store_asks_before_it_overwrites() {
         let store = MemoryPresets::default();
