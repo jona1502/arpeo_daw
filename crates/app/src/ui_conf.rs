@@ -1457,4 +1457,30 @@ mod tests {
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
     }
+
+    #[test]
+    fn row_heights_are_kept_for_the_last_fifty_projects() {
+        let mut list = Vec::new();
+        for i in 0..60 {
+            let path = PathBuf::from(format!("/p/{i} a|b.rustdaw"));
+            remember_row_heights(&mut list, &path, "m:180,3:60");
+        }
+        remember_row_heights(&mut list, Path::new("/p/20 a|b.rustdaw"), "1:40");
+        remember_row_heights(&mut list, Path::new("/p/59 a|b.rustdaw"), "");
+        assert_eq!(list.len(), ROW_HEIGHT_PROJECTS - 1);
+        let conf = UiConf {
+            row_heights: list,
+            ..UiConf::default()
+        };
+        let loaded = parse(&render(&conf));
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.conf.row_heights, conf.row_heights);
+        assert_eq!(
+            loaded.conf.row_heights[0],
+            (PathBuf::from("/p/20 a|b.rustdaw"), "1:40".to_owned())
+        );
+        let broken = parse("row_heights=x|/p/a\nrow_heights=1:40|relativ\n");
+        assert!(broken.conf.row_heights.is_empty());
+        assert_eq!(broken.warnings.len(), 2);
+    }
 }

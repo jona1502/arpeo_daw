@@ -55,6 +55,8 @@ pub mod record_takes;
 pub mod retime;
 pub mod row_menu;
 pub mod row_meter;
+#[cfg(test)]
+mod row_resize_tests;
 pub mod row_view;
 pub mod send_overlay;
 pub mod send_track;
