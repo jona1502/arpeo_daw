@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::stream::StreamCell;
 
 use crate::graph::{Edge, Graph, GraphError, NodeId, Ports};
+use crate::fade_shape::FadeShape;
 use crate::guide::Guide;
 use crate::insert::{INSERT_SLOTS, InsertKind};
 use crate::plan_mix::PLAN_MIX_TRACKS;
@@ -595,17 +596,6 @@ pub struct PlanLane {
     pub scale: Option<ParamScale>,
 }
 
-/// Kurvenform einer Blende des Plans (spiegelt `rustdaw_model::FadeCurve`, damit der Plan kein
-/// Modell Typ ist, anders als `PlanPoint::curve`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FadeShape {
-    /// Gerade Linie von 0 nach 1.
-    #[default]
-    Linear,
-    /// Viertelsinus, haelt die Leistung bei Ueberblendungen gleich.
-    EqualPower,
-}
-
 /// Ein und Ausblendung eines Audio Bereichs, in Samples relativ zum Bereichsbeginn.
 ///
 /// Der Gain ist eine reine Funktion der Position im Bereich ([`RegionFade::gain`]), die Engine
@@ -619,8 +609,10 @@ pub struct RegionFade {
     /// Erstes Sample der Ausblendung relativ zum Bereichsbeginn. Der Plan Bau setzt es aus dem
     /// Ende des Clips, auch wenn das Material frueher endet.
     pub out_from: u64,
-    /// Kurvenform beider Blenden.
-    pub shape: FadeShape,
+    /// Kurvenform der Einblendung.
+    pub in_shape: FadeShape,
+    /// Kurvenform der Ausblendung.
+    pub out_shape: FadeShape,
 }
 
 impl RegionFade {
@@ -629,7 +621,8 @@ impl RegionFade {
         in_len: 0,
         out_len: 0,
         out_from: 0,
-        shape: FadeShape::Linear,
+        in_shape: FadeShape::Linear,
+        out_shape: FadeShape::Linear,
     };
 
     /// Ob es nichts zu rechnen gibt.
@@ -645,26 +638,16 @@ impl RegionFade {
     pub fn gain(&self, p: u64) -> f32 {
         let mut g = 1.0;
         if p < self.in_len {
-            g *= self.shape.apply(p as f32 / self.in_len as f32);
+            g *= self.in_shape.apply(p as f32 / self.in_len as f32);
         }
         if self.out_len > 0 && p >= self.out_from {
             let q = p - self.out_from;
             if q >= self.out_len {
                 return 0.0;
             }
-            g *= self.shape.apply(1.0 - q as f32 / self.out_len as f32);
+            g *= self.out_shape.apply(1.0 - q as f32 / self.out_len as f32);
         }
         g
-    }
-}
-
-impl FadeShape {
-    /// Kurve fuer `x` in 0 bis 1: 0 bleibt 0, 1 bleibt 1.
-    fn apply(self, x: f32) -> f32 {
-        match self {
-            Self::Linear => x,
-            Self::EqualPower => (x * std::f32::consts::FRAC_PI_2).sin(),
-        }
     }
 }
 

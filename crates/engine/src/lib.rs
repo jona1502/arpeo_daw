@@ -5,6 +5,7 @@ mod delay_removed;
 mod delay_taps;
 pub mod engine;
 pub mod external;
+mod fade_shape;
 pub mod graph;
 mod guide;
 pub mod insert;
@@ -30,6 +31,7 @@ pub use engine::{
     Track, command_queue, demo_engine,
 };
 pub use external::{ExternalControl, ExternalFx, ExternalInsert, ExternalNote, ExternalTransport};
+pub use fade_shape::FadeShape;
 pub use guide::{Guide, NoteStep};
 pub use insert::{INSERT_SLOTS, InsertChain, InsertFx, InsertKind, InsertTarget};
 pub use live::{LIVE_BLOCK_EVENTS, LIVE_RING_EVENTS, LiveKind, LiveNote, LiveNoteInput};
@@ -38,7 +40,7 @@ pub use meter_fx::SlotMeter;
 pub use monitor::{MONITOR_CHANNELS, MonitorControl, MonitorInput, MonitorStats};
 pub use notes::NOTE_VOICES;
 pub use plan::{
-    AudioRegion, ClipAudio, FadeShape, FrameSource, LANE_MASTER_MAX_DB, LANE_MAX_DB,
+    AudioRegion, ClipAudio, FrameSource, LANE_MASTER_MAX_DB, LANE_MAX_DB,
     LANE_SILENT_DB, MAX_CLICK_FRAMES, MAX_COUNT_IN_SECONDS, MAX_SENDS, NoteEvent, PLAN_MAX_CABLES,
     PLAN_MAX_LANES, PLUGIN_TAPS, ParamScale, Plan, PlanInstrument, PlanKey, PlanLane, PlanPoint,
     PlanSend, PlanTap, PlanTarget, PlanTrack, RegionFade, TempoSegment, TempoTable,

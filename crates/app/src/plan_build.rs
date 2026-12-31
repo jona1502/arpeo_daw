@@ -267,26 +267,24 @@ fn region_fade(
     end: u64,
 ) -> RegionFade {
     let fades = fades.clamped(clip.length);
-    // Die Engine kennt eine Form je Bereich und die neuen noch nicht (ADR 0080).
-    // Der Plan kennt nur eine Form je Clip: die der Einblendung, ohne Einblendung die andere.
-    let curve = if fades.fade_in == rustdaw_model::Tick::ZERO {
-        fades.curve_out
-    } else {
-        fades.curve_in
-    };
-    let shape = match curve {
-        rustdaw_model::FadeCurve::EqualPower => FadeShape::EqualPower,
-        rustdaw_model::FadeCurve::Linear
-        | rustdaw_model::FadeCurve::Exponential
-        | rustdaw_model::FadeCurve::SCurve => FadeShape::Linear,
-    };
     let in_end = tempo.tick_to_sample(clip.start.0.saturating_add(fades.fade_in.0));
     let out_start = tempo.tick_to_sample(clip.end().0.saturating_sub(fades.fade_out.0));
     RegionFade {
         in_len: in_end.saturating_sub(start),
         out_len: end.saturating_sub(out_start),
         out_from: out_start.saturating_sub(start),
-        shape,
+        in_shape: fade_shape(fades.curve_in),
+        out_shape: fade_shape(fades.curve_out),
+    }
+}
+
+/// Die Form des Modells als Form des Plans.
+fn fade_shape(curve: rustdaw_model::FadeCurve) -> FadeShape {
+    match curve {
+        rustdaw_model::FadeCurve::Linear => FadeShape::Linear,
+        rustdaw_model::FadeCurve::EqualPower => FadeShape::EqualPower,
+        rustdaw_model::FadeCurve::Exponential => FadeShape::Exponential,
+        rustdaw_model::FadeCurve::SCurve => FadeShape::SCurve,
     }
 }
 
