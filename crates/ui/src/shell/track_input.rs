@@ -27,7 +27,7 @@ pub(super) struct InputHost {
     /// Zuletzt gemeldete Spuren.
     routes: Vec<InputRoute>,
     /// Was die Ansichten zeigen.
-    show: InputShow,
+    pub(super) show: InputShow,
     /// Spuren, deren fehlender Eingang schon gemeldet ist, damit es nur einmal in der Leiste
     /// steht.
     told: Vec<InputRoute>,
