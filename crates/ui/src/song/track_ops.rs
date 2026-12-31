@@ -529,6 +529,8 @@ pub enum TrackMenuItem {
     ShowTakes,
     /// Die Take Zeilen zuklappen.
     HideTakes,
+    /// Die gezogene Höhe der Zeile wieder auf die übliche setzen (ADR 0094).
+    ResetHeight,
 }
 
 impl TrackMenuItem {
@@ -550,6 +552,7 @@ impl TrackMenuItem {
             Self::HideAutomation => "Automation verbergen",
             Self::ShowTakes => "Takes zeigen",
             Self::HideTakes => "Takes verbergen",
+            Self::ResetHeight => "Höhe zurücksetzen",
         }
     }
 
@@ -570,6 +573,14 @@ impl TrackMenuItem {
             } else {
                 Self::ShowTakes
             });
+        }
+        items
+    }
+
+    /// Hängt für eine Zeile mit gezogener Höhe "Höhe zurücksetzen" an.
+    pub fn with_reset_height(mut items: Vec<TrackMenuItem>, custom: bool) -> Vec<TrackMenuItem> {
+        if custom {
+            items.push(Self::ResetHeight);
         }
         items
     }

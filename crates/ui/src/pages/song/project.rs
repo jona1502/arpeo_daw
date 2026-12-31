@@ -156,6 +156,7 @@ impl SongPage {
         self.selected = None;
         self.track_sel = None;
         self.drag = None;
+        self.cancel_height_drag(cx);
         self.col_drag = None;
         self.volume_drag = None;
         self.volume_hover = None;

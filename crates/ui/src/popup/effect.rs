@@ -317,7 +317,7 @@ impl EffectLayer {
         }
     }
 
-    /// Ein Regler im Inspektor des Vollbild Mixers hat einen neuen Wert: wie [`Self::set_param`],
+    /// Ein Regler im Vollbild Mixer hat einen neuen Wert: wie [`Self::set_param`],
     /// dazu folgt der Regler eines offenen Fensters, damit beide dasselbe zeigen.
     pub fn set_param_from_inspector(
         &mut self,
@@ -333,7 +333,13 @@ impl EffectLayer {
         self.set_param(key, kind, index, value, cx)
     }
 
-    /// Die Reglerwerte aller Plätze, für den Inspektor.
+    /// Was der Regler zum Engine Index `index` im Fenster `key` zeigt.
+    #[cfg(test)]
+    pub(crate) fn knob_value(&self, key: Key, index: usize, cx: &App) -> Option<f32> {
+        self.knobs.get(&key)?.knob_value(index, cx)
+    }
+
+    /// Die Reglerwerte aller Plätze, für den Vollbild Mixer.
     pub fn values(&self) -> &FxValues {
         &self.values
     }
