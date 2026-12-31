@@ -28,6 +28,10 @@ fn clip(id: u32, asset: AssetId, offset: u64, length: u64) -> Clip {
         name: "c".to_owned(),
         color: None,
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
         start: Tick::ZERO,
         length: Tick(length),
         offset: Tick(offset),
@@ -36,6 +40,9 @@ fn clip(id: u32, asset: AssetId, offset: u64, length: u64) -> Clip {
             gain_db: 0.0,
             fades: Fades::default(),
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
     }
 }

@@ -56,6 +56,10 @@ fn project() -> Project {
 fn midi_clip(p: &mut Project, track: u32, start: u64, length: u64, notes: Vec<Note>) -> Clip {
     let clip = Clip {
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
         id: p.next_clip_id(),
         start: Tick(start),
         length: Tick(length),

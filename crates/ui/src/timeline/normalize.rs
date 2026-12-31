@@ -186,6 +186,10 @@ mod tests {
     fn audio(id: u32, start: u64, length: u64, offset: u64) -> Clip {
         Clip {
             comp_of: None,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
             id: ClipId(id),
             start: Tick(start),
             length: Tick(length),
@@ -197,6 +201,9 @@ mod tests {
                 gain_db: 0.0,
                 fades: Fades::NONE,
                 warp: None,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
         }
     }

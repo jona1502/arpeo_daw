@@ -268,7 +268,13 @@ fn region_fade(
 ) -> RegionFade {
     let fades = fades.clamped(clip.length);
     // Die Engine kennt eine Form je Bereich und die neuen noch nicht (ADR 0080).
-    let shape = match fades.curve_in {
+    // Der Plan kennt nur eine Form je Clip: die der Einblendung, ohne Einblendung die andere.
+    let curve = if fades.fade_in == rustdaw_model::Tick::ZERO {
+        fades.curve_out
+    } else {
+        fades.curve_in
+    };
+    let shape = match curve {
         rustdaw_model::FadeCurve::EqualPower => FadeShape::EqualPower,
         rustdaw_model::FadeCurve::Linear
         | rustdaw_model::FadeCurve::Exponential

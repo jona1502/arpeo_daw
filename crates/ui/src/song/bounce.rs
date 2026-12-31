@@ -16,6 +16,7 @@ use rustdaw_model::{
 };
 
 use crate::history::{Commands, Edit};
+use crate::song::clip_notes::sounding_notes;
 use crate::song::import::AssetTable;
 use crate::timeline::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
 use crate::timeline::group::GroupClipEdit;
@@ -64,7 +65,12 @@ impl RenderJoin {
                 gain_db: 0.0,
                 fades: Fades::NONE,
                 warp: None,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
+            loop_len: None,
+            loop_phase: Tick::ZERO,
             ..first.clip.clone()
         });
         join_edit(&self.clips, clip)
@@ -127,6 +133,9 @@ pub fn plan_join(
     let clips = chosen(project, ids)?;
     let from = clips[0].clip.start;
     let until = clips.iter().map(|c| c.clip.end()).max().unwrap_or(from);
+    if clips.iter().any(|c| !c.clip.lanes.is_empty()) {
+        return Err("Clips mit eigener Automation lassen sich nicht verbinden".to_owned());
+    }
     let midi = clips
         .iter()
         .filter(|c| matches!(c.clip.content, ClipContent::Midi { .. }))
@@ -152,22 +161,19 @@ pub fn plan_join(
 /// Ein MIDI Clip mit allen Noten, die klingen: ab dem Ende ihres Clips fallen sie weg, darüber
 /// hinaus werden sie gekürzt, wie beim Abspielen.
 fn merge_notes(clips: &[ClipPlacement], from: Tick, until: Tick) -> Clip {
+    let all_muted = clips.iter().all(|c| c.clip.muted);
     let mut all = Vec::new();
     for c in clips {
-        let ClipContent::Midi { notes } = &c.clip.content else {
+        // Ein stummer Clip klingt nicht, seine Noten auch danach nicht. Sind alle stumm, bleibt
+        // der verbundene Clip stumm und behält sie.
+        if c.clip.muted && !all_muted {
             continue;
-        };
-        let shift = c.clip.start.0.saturating_sub(from.0);
-        for n in notes.iter().filter(|n| n.start < c.clip.length) {
-            let length = n.length.0.min(c.clip.length.0 - n.start.0);
-            if length > 0 {
-                all.push(Note {
-                    start: Tick(shift.saturating_add(n.start.0)),
-                    length: Tick(length),
-                    ..*n
-                });
-            }
         }
+        let shift = c.clip.start.0.saturating_sub(from.0);
+        all.extend(sounding_notes(&c.clip).into_iter().map(|n| Note {
+            start: Tick(shift.saturating_add(n.start.0)),
+            ..n
+        }));
     }
     all.sort_by_key(|n| (n.start, n.pitch));
     Clip {
@@ -176,6 +182,9 @@ fn merge_notes(clips: &[ClipPlacement], from: Tick, until: Tick) -> Clip {
         offset: Tick::ZERO,
         content: ClipContent::Midi { notes: all },
         comp_of: None,
+        muted: all_muted,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
         ..clips[0].clip.clone()
     }
 }
@@ -189,10 +198,17 @@ fn merge_parts(project: &Project, assets: &AssetTable, clips: &[ClipPlacement]) 
         gain_db,
         fades: head,
         warp,
+        reversed,
+        transpose_cents,
+        markers,
     } = &first.content
     else {
         return None;
     };
+    // Schleifen und Warp Marker rendern, dort sagt der Versatz nichts über die Naht.
+    if !markers.is_empty() || clips.iter().any(|c| c.clip.loop_len.is_some()) {
+        return None;
+    }
     let mut fades = *head;
     for pair in clips.windows(2) {
         let (a, b) = (&pair[0].clip, &pair[1].clip);
@@ -201,6 +217,9 @@ fn merge_parts(project: &Project, assets: &AssetTable, clips: &[ClipPlacement]) 
             gain_db: next_gain,
             fades: next,
             warp: next_warp,
+            reversed: next_reversed,
+            transpose_cents: next_cents,
+            markers: next_markers,
         } = &b.content
         else {
             return None;
@@ -209,6 +228,10 @@ fn merge_parts(project: &Project, assets: &AssetTable, clips: &[ClipPlacement]) 
         if next_asset != asset
             || next_gain.to_bits() != gain_db.to_bits()
             || next_warp != warp
+            || next_reversed != reversed
+            || next_cents != transpose_cents
+            || !next_markers.is_empty()
+            || a.muted != b.muted
             || b.start != a.end()
             || b.offset.0 != a.offset.0.saturating_add(a.length.0)
             || out != Tick::ZERO
@@ -220,12 +243,7 @@ fn merge_parts(project: &Project, assets: &AssetTable, clips: &[ClipPlacement]) 
     }
     // Die Einblendung kommt vom ersten, die Ausblendung vom letzten Teil.
     let tail = clips.last()?.clip.fades()?;
-    if tail.fade_out > Tick::ZERO {
-        if fades.fade_in > Tick::ZERO && fades.curve != tail.curve {
-            return None;
-        }
-        fades.curve = tail.curve;
-    }
+    fades.curve_out = tail.curve_out;
     fades.fade_out = tail.fade_out;
     let length = Tick(clips.last()?.clip.end().0.saturating_sub(first.start.0));
     Some(Clip {
@@ -235,6 +253,9 @@ fn merge_parts(project: &Project, assets: &AssetTable, clips: &[ClipPlacement]) 
             gain_db: *gain_db,
             fades,
             warp: *warp,
+            reversed: *reversed,
+            transpose_cents: *transpose_cents,
+            markers: Vec::new(),
         },
         ..first.clone()
     })
@@ -377,8 +398,15 @@ pub fn bounced_track(
             gain_db: 0.0,
             fades: Fades::NONE,
             warp: None,
+            reversed: false,
+            transpose_cents: 0,
+            markers: Vec::new(),
         },
         comp_of: None,
+        muted: false,
+        loop_len: None,
+        loop_phase: Tick::ZERO,
+        lanes: Vec::new(),
     });
     let mute_lanes = old
         .lanes

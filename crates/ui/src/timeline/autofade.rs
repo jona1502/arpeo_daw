@@ -15,8 +15,7 @@
 //!   wenn sie im Weg steht. Eine von Hand gesetzte Blende von zufällig genau dieser Länge zählt
 //!   als Überblendung.
 //! * Kurve: zwei Teile derselben Datei am selben Schnitt (gleiches Material an gleicher Stelle)
-//!   linear, sonst gleiche Leistung. Das Modell hat eine Kurve je Clip: hat die andere Seite eine
-//!   eigene Blende, bleibt die Kurve, wie sie ist.
+//!   linear, sonst gleiche Leistung. Jede Seite hat ihre eigene Kurve, die andere bleibt.
 //! * Clips eines Comps werden nie angefasst (ADR 0038).
 
 use rustdaw_model::{Clip, ClipContent, ClipId, FadeCurve, Fades, Project, Tick, TrackId};
@@ -162,19 +161,31 @@ fn belongs(clip: &Clip, side: Side, overlap: Tick) -> bool {
 /// Zwei Teile derselben Datei am selben Schnitt: an jeder Stelle der Zeitleiste dasselbe
 /// Material.
 fn same_cut(left: &Clip, right: &Clip) -> bool {
-    let (
-        ClipContent::Audio {
-            asset: a, warp: wa, ..
-        },
-        ClipContent::Audio {
-            asset: b, warp: wb, ..
-        },
-    ) = (&left.content, &right.content)
-    else {
-        return false;
+    let same_source = match (&left.content, &right.content) {
+        (
+            ClipContent::Audio {
+                asset: a,
+                warp: wa,
+                reversed: ra,
+                transpose_cents: ta,
+                markers: ma,
+                ..
+            },
+            ClipContent::Audio {
+                asset: b,
+                warp: wb,
+                reversed: rb,
+                transpose_cents: tb,
+                markers: mb,
+                ..
+            },
+        ) => a == b && wa == wb && ra == rb && ta == tb && ma.is_empty() && mb.is_empty(),
+        _ => false,
     };
-    a == b
-        && wa == wb
+    // Mit Schleife oder Warp Markern sagt der Versatz nichts über die Stelle im Material.
+    same_source
+        && left.loop_len.is_none()
+        && right.loop_len.is_none()
         && i128::from(right.offset.0) - i128::from(left.offset.0)
             == i128::from(right.start.0) - i128::from(left.start.0)
 }
@@ -268,16 +279,10 @@ pub fn autofade_edits(before: &Project, after: &Project) -> Vec<ReplaceClipEdit>
             if get(*f, side) != Tick::ZERO || value == Tick::ZERO {
                 continue;
             }
-            if !known && get(*f, other(side)) == Tick::ZERO {
-                f.curve = curve;
-            } else if !known && curve == FadeCurve::EqualPower {
-                // Die andere Seite ist schon eine Überblendung: verschiedenes Material gewinnt.
-                let auto_other = added.iter().any(|p| match side {
-                    Side::In => p.left == clip.id,
-                    Side::Out => p.right == clip.id,
-                });
-                if auto_other {
-                    f.curve = curve;
+            if !known {
+                match side {
+                    Side::In => f.curve_in = curve,
+                    Side::Out => f.curve_out = curve,
                 }
             }
             set(f, side, value);
@@ -323,6 +328,10 @@ mod tests {
     fn clip(id: u32, start: u64, length: u64, offset: u64, asset: u32) -> Clip {
         Clip {
             comp_of: None,
+            muted: false,
+            loop_len: None,
+            loop_phase: Tick::ZERO,
+            lanes: Vec::new(),
             id: ClipId(id),
             start: Tick(start),
             length: Tick(length),
@@ -334,6 +343,9 @@ mod tests {
                 gain_db: 0.0,
                 fades: Fades::NONE,
                 warp: None,
+                reversed: false,
+                transpose_cents: 0,
+                markers: Vec::new(),
             },
         }
     }
@@ -396,8 +408,8 @@ mod tests {
     fn different_material_gets_equal_power_the_same_cut_gets_linear() {
         let mut p = project(vec![clip(1, 0, 1000, 0, 1), clip(2, 2000, 1000, 0, 2)]);
         moved(&mut p, 2, 800);
-        assert_eq!(fades(&p, 1).curve, FadeCurve::EqualPower);
-        assert_eq!(fades(&p, 2).curve, FadeCurve::EqualPower);
+        assert_eq!(fades(&p, 1).curve_out, FadeCurve::EqualPower);
+        assert_eq!(fades(&p, 2).curve_in, FadeCurve::EqualPower);
         // Zwei Teile derselben Datei, rechts am selben Schnitt nach vorn gezogen.
         let mut p = project(vec![clip(1, 0, 1000, 0, 1), clip(2, 1000, 1000, 1000, 1)]);
         let mut wider = p.tracks[0].clips[1].clone();
@@ -414,8 +426,8 @@ mod tests {
         };
         apply(&mut p, edit);
         assert_eq!(pair(&p, 2), (200, 0));
-        assert_eq!(fades(&p, 1).curve, FadeCurve::Linear);
-        assert_eq!(fades(&p, 2).curve, FadeCurve::Linear);
+        assert_eq!(fades(&p, 1).curve_out, FadeCurve::Linear);
+        assert_eq!(fades(&p, 2).curve_in, FadeCurve::Linear);
     }
 
     #[test]
