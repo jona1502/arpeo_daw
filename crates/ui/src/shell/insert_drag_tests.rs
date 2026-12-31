@@ -526,7 +526,7 @@ fn both_mixers_and_the_inspector_move_and_swap(cx: &mut TestAppContext) {
     assert_eq!(t.value(key(b, 0), COMP), -40.0);
     t.undo();
     t.undo();
-    // Vollbild Mixer samt Inspektor.
+    // Vollbild Mixer.
     t.act(|s, cx| {
         s.song_page
             .update(cx, |page, cx| page.select_track(Some(a), cx));
@@ -539,15 +539,16 @@ fn both_mixers_and_the_inspector_move_and_swap(cx: &mut TestAppContext) {
         ("Comp", "Comp")
     );
     t.undo();
-    // Der Griff zieht den Effekt, ein belegter Platz tauscht.
-    t.drag(
-        "inspector-handle-0",
-        "inspector-handle-1",
-        Modifiers::default(),
-    );
+    // Ein belegter Platz tauscht.
+    t.drag(&full(a, 0), &full(a, 1), Modifiers::default());
     assert_eq!(t.names(a)[..2], ["Limiter", "Comp"]);
     assert_eq!(t.value(key(a, 1), COMP), -40.0);
-    // Auch am Namen, auf einen freien Platz.
-    t.drag(&chip(a, 1), &plus(a, 3), Modifiers::default());
+    // Im Reiter Inserts auch auf einen bestimmten freien Platz.
+    t.act(|s, cx| {
+        s.full_mixer.update(cx, |mixer, cx| {
+            mixer.set_tab(crate::mixer::full::filter::MixerTab::Inserts, cx)
+        })
+    });
+    t.drag(&full(a, 1), &full(a, 3), Modifiers::default());
     assert_eq!(t.names(a), ["Limiter", "-", "-", "Comp", "-"]);
 }

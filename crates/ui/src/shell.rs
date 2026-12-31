@@ -86,6 +86,7 @@ use crate::metering_view::MeteringView;
 use crate::mixer::InsertChoice;
 use crate::mixer::full::chain_panel::ChainValues;
 use crate::mixer::full::inspector_state::FxSnapshot;
+use crate::mixer::full::master_panel::spectrum_slot;
 use crate::mixer::full::view::{FullMixerEvent, FullMixerView};
 use crate::mixer::view::{MixerEvent, MixerView};
 use crate::mixer::wiring::MixerEdit;
@@ -905,6 +906,8 @@ mod midi;
 pub(crate) mod midi_learn;
 mod midi_take;
 #[cfg(test)]
+mod mixer_master_tests;
+#[cfg(test)]
 mod narrow_song_tests;
 mod pads;
 mod param_undo;
@@ -1015,8 +1018,8 @@ pub struct Shell {
     mixer: Entity<MixerView>,
     /// Stand der Song Seite, den der Mixer zuletzt bekommen hat.
     mixer_revision: Option<u64>,
-    /// Stand der Effektwerte, gewählte Spur und Revision, mit dem der Inspektor des Vollbild
-    /// Mixers zuletzt seine Kopie der Effektwerte bekam.
+    /// Stand der Effektwerte, gewählte Spur, Revision und Kanal der Plugin Reihe, mit dem der
+    /// Vollbild Mixer zuletzt seine Kopie der Effektwerte bekam.
     full_mixer_fx: Option<(u64, Option<TrackId>, u64, Option<InsertOwner>)>,
     /// Stand von Effektwerten und Projekt beim letzten [`Shell::sync_leads`].
     leads_key: Option<(u64, u64)>,
@@ -1390,11 +1393,11 @@ impl Shell {
                     index,
                     value,
                 } => shell.set_inspector_param(*key, *kind, *index, *value, cx),
-                FullMixerEvent::InspectorOpen(open) => shell.prefs.set_mixer_inspector(*open),
                 FullMixerEvent::ChainOpen(open) => shell.prefs.set_mixer_chain_open(*open),
                 FullMixerEvent::ChainHeight(height) => {
                     shell.prefs.set_mixer_chain_height(height.round() as u32);
                 }
+                FullMixerEvent::Export => shell.request_export(ExportContent::Song, cx),
                 FullMixerEvent::ToggleMonitor(track) => {
                     shell.toggle_monitor(*track, cx);
                 }
@@ -1909,15 +1912,12 @@ impl Shell {
         let audition = self.prefs.note_audition();
         self.piano
             .update(cx, |piano, cx| piano.set_audition(audition, cx));
-        let inspector = self.prefs.mixer_inspector();
         let (chain, height) = (
             self.prefs.mixer_chain_open(),
             self.prefs.mixer_chain_height() as f32,
         );
-        self.full_mixer.update(cx, |mixer, cx| {
-            mixer.set_inspector_open(inspector, cx);
-            mixer.set_chain_prefs(chain, height, cx);
-        });
+        self.full_mixer
+            .update(cx, |mixer, cx| mixer.set_chain_prefs(chain, height, cx));
         cx.notify();
     }
 
@@ -2759,9 +2759,11 @@ impl Shell {
         // Der Mixer hat das Projekt schon (`sync_mixer`), Auswahl und Master folgen hier.
         let selected = self.song_page.read(cx).selected_track();
         let master = self.chrome.master_db;
+        let audio = self.chrome.audio.clone();
         self.full_mixer.update(cx, |mixer, cx| {
             mixer.set_selected(selected, cx);
             mixer.set_master_db(master, cx);
+            mixer.set_audio(audio, cx);
         });
         cx.notify();
     }
@@ -2981,6 +2983,8 @@ impl Shell {
 
     /// Setzt die Angaben zum Audio Gerät, die die Titelleiste zeigt.
     pub fn set_audio_info(&mut self, audio: AudioInfo, cx: &mut Context<Self>) {
+        self.full_mixer
+            .update(cx, |mixer, cx| mixer.set_audio(audio.clone(), cx));
         self.chrome.audio = audio;
         cx.notify();
     }
@@ -3258,9 +3262,9 @@ impl Shell {
             .update(cx, |mixer, cx| mixer.set_selected(selected, cx));
     }
 
-    /// Gibt dem Inspektor des Vollbild Mixers die Effektwerte der gewählten Spur und der Plugin
-    /// Reihe die ihres Kanals, nur solange der Mixer offen ist und nur, wenn sich Werte,
-    /// Auswahl, Kanal oder Projekt geändert haben.
+    /// Gibt dem Vollbild Mixer die Effektwerte der gewählten Spur und die des Kanals der Plugin
+    /// Reihe, nur solange der Mixer offen ist und nur, wenn sich Werte, Auswahl, Kanal oder
+    /// Projekt geändert haben.
     fn sync_full_mixer_fx(&mut self, cx: &mut Context<Self>) {
         if !self.full_mixer_open {
             return;
@@ -3303,6 +3307,11 @@ impl Shell {
         self.rec_mixer_event(event, cx);
         if let MixerEvent::FxDrop { target, drag, copy } = event {
             self.drop_effect(drag, *target, *copy, cx);
+            return;
+        }
+        if let MixerEvent::OpenSettings { track } = *event {
+            self.track_settings.request(track);
+            cx.notify();
             return;
         }
         if let MixerEvent::ToggleMonitor { track } = *event {
@@ -3466,10 +3475,16 @@ impl Shell {
     }
 
     /// Gleicht den Abgriff der Engine mit dem obersten offenen EQ Fenster ab und gibt dessen
-    /// Kurve das neue Spektrum. Ohne offenes EQ Fenster ist der Abgriff aus und nichts rechnet
-    /// (ADR 0050).
+    /// Kurve das neue Spektrum. Ohne EQ Fenster bekommt die Master Spalte des offenen Vollbild
+    /// Mixers den Abgriff, sonst ist er aus und nichts rechnet (ADR 0050).
     fn sync_spectrum(&mut self, dt: f32, cx: &mut Context<Self>) {
-        let wanted = self.effects.spectrum_key();
+        let window = self.effects.spectrum_key();
+        let master = self.full_mixer_open.then(|| {
+            let project = self.song_page.read(cx).project();
+            spectrum_slot(&project.master_inserts)
+        });
+        let master = master.flatten().map(|slot| (InsertOwner::Master, slot));
+        let wanted = window.or(master);
         if wanted != self.analyzed {
             if let Some(old) = self.analyzed {
                 self.effects.clear_spectrum(old, cx);
@@ -3477,13 +3492,19 @@ impl Shell {
             self.analyzed = wanted;
             self.state.set_analyzer(wanted);
         }
-        if let Some(key) = wanted {
-            let frame = self.state.poll_spectrum();
+        let frame = wanted.and_then(|_| self.state.poll_spectrum());
+        if let Some(key) = window {
             self.effects.tick_spectrum(key, frame.as_ref(), dt, cx);
+        }
+        if master.is_some() {
+            // Das EQ Fenster hat Vorrang, dann fällt die Kurve des Masters auf den Boden.
+            let frame = frame.as_ref().filter(|_| wanted == master);
+            self.full_mixer
+                .update(cx, |mixer, cx| mixer.tick_spectrum(frame, dt, cx));
         }
     }
 
-    /// Ein Regler im Inspektor des Vollbild Mixers hat einen neuen Wert: wie im Effektfenster,
+    /// Ein Regler eines Effekts außerhalb seines Fensters hat einen neuen Wert: wie im Effektfenster,
     /// dazu folgt der Regler eines offenen Fensters.
     pub(crate) fn set_inspector_param(
         &mut self,

@@ -1,11 +1,13 @@
 //! Maße des Vollbild Mixers ohne gpui: Kanalzug, Abschnitte, Fader Höhe und dB Skala.
 //!
-//! Die Werte folgen dem Entwurf (Pixel bei 1672 Breite). Die Breite eines Kanalzugs ist fest,
-//! nur die Fader Bahn wächst mit der Höhe des Fensters.
+//! Die Werte folgen dem Entwurf. Die Breite eines Kanalzugs ist fest, die Höhe füllt den Platz
+//! über dem unteren Bereich: erst mehr Insert und Send Zeilen (bis alle belegten Plätze zu sehen
+//! sind), dann eine längere Fader Bahn. Die Rechnung dafür ist [`fit`].
 
 use crate::design::{TITLEBAR_H, TRANSPORT_H};
 use crate::mixer::db_to_position;
 use crate::mixer::full::filter::{Rows, Sections};
+use rustdaw_model::{Project, SEND_SLOTS, Slot, TrackId};
 
 /// Breite eines Kanalzugs.
 pub const STRIP_W: f32 = 122.0;
@@ -18,33 +20,33 @@ pub const AREA_PAD: f32 = 10.0;
 /// Innenabstand oben und unten im Kanalzug.
 pub const STRIP_PAD: f32 = 8.0;
 /// Abstand zwischen den Abschnitten eines Kanalzugs.
-pub const SECTION_GAP: f32 = 10.0;
+pub const SECTION_GAP: f32 = 6.0;
 /// Kopfzeile mit Farbe und Name.
-pub const HEADER_H: f32 = 30.0;
-/// Feld für den Ausgang.
-pub const OUTPUT_H: f32 = 26.0;
+pub const HEADER_H: f32 = 28.0;
+/// Feld für Eingang oder Ausgang.
+pub const IO_H: f32 = 22.0;
 /// Zeile der Insert Liste.
-pub const INSERT_ROW_H: f32 = 24.0;
+pub const INSERT_ROW_H: f32 = 20.0;
 /// Zeile der Send Liste.
-pub const SEND_ROW_H: f32 = 24.0;
+pub const SEND_ROW_H: f32 = 20.0;
 /// Abstand zwischen zwei Zeilen einer Liste.
-pub const ROW_GAP: f32 = 6.0;
+pub const ROW_GAP: f32 = 3.0;
 /// Beschriftung "Sends" über der Send Liste.
-pub const SECTION_LABEL_H: f32 = 16.0;
+pub const SECTION_LABEL_H: f32 = 14.0;
 /// Pan Regler mit Beschriftung darunter.
-pub const PAN_BLOCK_H: f32 = 52.0;
+pub const PAN_BLOCK_H: f32 = 46.0;
 /// Durchmesser des Pan Reglers.
-pub const PAN_KNOB: f32 = 30.0;
+pub const PAN_KNOB: f32 = 28.0;
 /// Feld mit dem Pegel in dB.
-pub const READOUT_H: f32 = 24.0;
+pub const READOUT_H: f32 = 22.0;
 /// Zeile mit M, S und R.
-pub const BUTTONS_H: f32 = 26.0;
+pub const BUTTONS_H: f32 = 24.0;
 /// Kleinste Fader Bahn, darunter scrollt der Bereich senkrecht.
-pub const FADER_MIN_H: f32 = 120.0;
-/// Größte Fader Bahn.
-pub const FADER_MAX_H: f32 = 420.0;
-/// Zahl der Plätze in der Liste "alle" (zehn Plätze und die Zeile "+").
-pub const ALL_ROWS: usize = 11;
+pub const FADER_MIN_H: f32 = 90.0;
+/// So viele Insert Plätze hat eine Spur.
+pub const INSERT_SLOTS: usize = 10;
+/// So viele Send Zeilen bekommen ihren Platz vor den Inserts, damit sie nicht verschwinden.
+const SENDS_FIRST: usize = 2;
 /// Kleinster Abstand zweier Beschriftungen der dB Skala.
 pub const MIN_TICK_GAP: f32 = 11.0;
 /// Die Marken der Skala neben dem Fader von oben nach unten, wie im Entwurf.
@@ -66,7 +68,7 @@ pub fn list_height(rows: Rows, row_h: f32) -> f32 {
     let n = match rows {
         Rows::Hidden => 0,
         Rows::Compact(n) => n,
-        Rows::All => ALL_ROWS,
+        Rows::All => INSERT_SLOTS,
     };
     if n == 0 {
         return 0.0;
@@ -76,9 +78,9 @@ pub fn list_height(rows: Rows, row_h: f32) -> f32 {
 
 /// Höhe aller festen Teile eines Kanalzugs ohne Fader Bahn.
 pub fn fixed_height(sections: Sections) -> f32 {
-    // Kopf, Ausgang, Pan, Pegelfeld, Fader und Knöpfe gibt es immer.
+    // Kopf, Eingang und Ausgang, Pan, Pegelfeld, Fader und Knöpfe gibt es immer.
     let mut parts = 6;
-    let mut h = HEADER_H + OUTPUT_H + PAN_BLOCK_H + READOUT_H + BUTTONS_H;
+    let mut h = HEADER_H + 2.0 * IO_H + ROW_GAP + PAN_BLOCK_H + READOUT_H + BUTTONS_H;
     if sections.inserts != Rows::Hidden {
         parts += 1;
         h += list_height(sections.inserts, INSERT_ROW_H);
@@ -90,22 +92,80 @@ pub fn fixed_height(sections: Sections) -> f32 {
     h + 2.0 * STRIP_PAD + (parts - 1) as f32 * SECTION_GAP
 }
 
-/// Höhe für die Kanalzüge bei einem Fenster der Höhe `viewport_h`: ohne Titel- und
-/// Transportleiste, obere Leiste und Rand. Nie negativ.
-pub fn area_height(viewport_h: f32) -> f32 {
-    let h = viewport_h - TITLEBAR_H - TRANSPORT_H - SUBBAR_H - 2.0 * AREA_PAD;
+/// Höhe für die Kanalzüge bei einem Fenster der Höhe `viewport_h` und einem unteren Bereich der
+/// Höhe `lower_h`: ohne Titel- und Transportleiste, obere Leiste und Rand. Nie negativ.
+pub fn area_height(viewport_h: f32, lower_h: f32) -> f32 {
+    let h = viewport_h - TITLEBAR_H - TRANSPORT_H - SUBBAR_H - 2.0 * AREA_PAD - lower_h;
     if h.is_finite() { h.max(0.0) } else { 0.0 }
 }
 
-/// Höhe der Fader Bahn für eine Fläche der Höhe `area_h`, geklemmt auf [`FADER_MIN_H`] bis
-/// [`FADER_MAX_H`]. Nicht endliche Eingaben ergeben die kleinste Höhe.
-pub fn fader_height(area_h: f32, sections: Sections) -> f32 {
-    let h = area_h - fixed_height(sections);
-    if h.is_finite() {
-        h.clamp(FADER_MIN_H, FADER_MAX_H)
-    } else {
-        FADER_MIN_H
+/// Wie viele Zeilen die Kanalzüge gern zeigen würden. Alle Züge bekommen dieselbe Aufteilung,
+/// damit Sends und Fader auf einer Linie liegen, es zählt der Zug mit den meisten Zeilen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Demand {
+    /// Belegte Insert Plätze und "+", höchstens [`INSERT_SLOTS`].
+    pub inserts: usize,
+    /// Sends und "+", höchstens [`SEND_SLOTS`].
+    pub sends: usize,
+}
+
+/// Der Bedarf der Spuren `visible`. `can_add` sagt, ob eine Spur ein "+" für Sends zeigt.
+pub fn demand(
+    project: &Project,
+    visible: &[TrackId],
+    can_add: impl Fn(&rustdaw_model::Track) -> bool,
+) -> Demand {
+    let mut d = Demand::default();
+    for track in visible.iter().filter_map(|&id| project.track(id)) {
+        let filled = track.inserts.iter().filter(|s| **s != Slot::Empty).count();
+        let inserts = filled + usize::from(filled < track.inserts.len());
+        let sends = track.sends.iter().filter(|s| s.target.is_some()).count();
+        let sends = sends + usize::from(can_add(track));
+        d.inserts = d.inserts.max(inserts.min(INSERT_SLOTS));
+        d.sends = d.sends.max(sends.min(SEND_SLOTS));
     }
+    d
+}
+
+/// Aufteilung der Höhe `area_h` auf die Abschnitte `base` eines Reiters: die Zeilenzahlen der
+/// Listen und die Länge der Fader Bahn.
+///
+/// Kompakte Listen wachsen Zeile für Zeile bis zu ihrem Bedarf: erst zwei Sends, dann die
+/// Inserts, dann die übrigen Sends. Was bleibt, bekommt der Fader, mindestens
+/// [`FADER_MIN_H`] (dann scrollt der Bereich).
+pub fn fit(area_h: f32, base: Sections, demand: Demand) -> (Sections, f32) {
+    let area_h = if area_h.is_finite() { area_h } else { 0.0 };
+    let mut out = base;
+    // Reiter Sends und Routing: alle Sends, ohne Kürzen.
+    if base.sends == Rows::All {
+        out.sends = Rows::Compact(demand.sends.max(1));
+    }
+    if let (Rows::Compact(max_i), Rows::Compact(max_s)) = (base.inserts, base.sends) {
+        let want_i = demand.inserts.clamp(1, max_i.max(1));
+        let want_s = demand.sends.min(max_s);
+        let (mut i, mut s) = (1, want_s.min(1));
+        let fits = |i: usize, s: usize| {
+            let sections = Sections {
+                inserts: Rows::Compact(i),
+                sends: Rows::Compact(s),
+                ..base
+            };
+            fixed_height(sections) + FADER_MIN_H <= area_h
+        };
+        while s < want_s.min(SENDS_FIRST) && fits(i, s + 1) {
+            s += 1;
+        }
+        while i < want_i && fits(i + 1, s) {
+            i += 1;
+        }
+        while s < want_s && fits(i, s + 1) {
+            s += 1;
+        }
+        out.inserts = Rows::Compact(i);
+        out.sends = Rows::Compact(s);
+    }
+    let fader = (area_h - fixed_height(out)).max(FADER_MIN_H);
+    (out, fader)
 }
 
 /// Eine Marke der dB Skala.
@@ -175,17 +235,17 @@ mod tests {
 
     #[test]
     fn lists_grow_with_rows_and_vanish_when_hidden() {
-        assert_eq!(list_height(Rows::Hidden, 24.0), 0.0);
-        assert_eq!(list_height(Rows::Compact(1), 24.0), 24.0);
+        assert_eq!(list_height(Rows::Hidden, 20.0), 0.0);
+        assert_eq!(list_height(Rows::Compact(1), 20.0), 20.0);
         assert_eq!(
-            list_height(Rows::Compact(3), 24.0),
-            3.0 * 24.0 + 2.0 * ROW_GAP
+            list_height(Rows::Compact(3), 20.0),
+            3.0 * 20.0 + 2.0 * ROW_GAP
         );
         assert_eq!(
-            list_height(Rows::All, 24.0),
-            ALL_ROWS as f32 * 24.0 + (ALL_ROWS - 1) as f32 * ROW_GAP
+            list_height(Rows::All, 20.0),
+            list_height(Rows::Compact(INSERT_SLOTS), 20.0)
         );
-        assert_eq!(list_height(Rows::Compact(0), 24.0), 0.0);
+        assert_eq!(list_height(Rows::Compact(0), 20.0), 0.0);
     }
 
     #[test]
@@ -193,7 +253,8 @@ mod tests {
         let c = sections(MixerTab::Channels);
         let expected = 2.0 * STRIP_PAD
             + HEADER_H
-            + OUTPUT_H
+            + 2.0 * IO_H
+            + ROW_GAP
             + list_height(c.inserts, INSERT_ROW_H)
             + SECTION_LABEL_H
             + list_height(c.sends, SEND_ROW_H)
@@ -202,28 +263,110 @@ mod tests {
             + BUTTONS_H
             + 7.0 * SECTION_GAP;
         assert!((fixed_height(c) - expected).abs() < 1e-3);
-        // Ohne Inserts fällt ein Abstand weg, die Sends sind länger.
-        assert!(fixed_height(sections(MixerTab::Inserts)) > fixed_height(c));
-        assert!(fixed_height(sections(MixerTab::Sends)) > fixed_height(c));
     }
 
     #[test]
-    fn area_is_the_window_minus_bars_and_never_negative() {
-        let h = area_height(941.0);
-        assert!((h - (941.0 - TITLEBAR_H - TRANSPORT_H - SUBBAR_H - 2.0 * AREA_PAD)).abs() < 1e-3);
-        assert_eq!(area_height(10.0), 0.0);
-        assert_eq!(area_height(f32::NAN), 0.0);
+    fn area_is_the_window_minus_bars_and_lower_area_and_never_negative() {
+        let bars = TITLEBAR_H + TRANSPORT_H + SUBBAR_H + 2.0 * AREA_PAD;
+        assert!((area_height(941.0, 0.0) - (941.0 - bars)).abs() < 1e-3);
+        assert!((area_height(941.0, 200.0) - (741.0 - bars)).abs() < 1e-3);
+        assert_eq!(area_height(10.0, 0.0), 0.0);
+        assert_eq!(area_height(f32::NAN, 0.0), 0.0);
+    }
+
+    const FULL: Demand = Demand {
+        inserts: 10,
+        sends: 3,
+    };
+
+    /// Zeilen der Listen und Fader Bahn im Reiter Channels bei Fenster und unterem Bereich.
+    fn channels(viewport: f32, lower: f32) -> (usize, usize, f32) {
+        let (s, fader) = fit(
+            area_height(viewport, lower),
+            sections(MixerTab::Channels),
+            FULL,
+        );
+        match (s.inserts, s.sends) {
+            (Rows::Compact(i), Rows::Compact(n)) => (i, n, fader),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
-    fn fader_takes_the_rest_within_limits() {
-        let c = sections(MixerTab::Channels);
-        let fixed = fixed_height(c);
-        assert!((fader_height(fixed + 200.0, c) - 200.0).abs() < 1e-3);
-        assert_eq!(fader_height(fixed + 10.0, c), FADER_MIN_H);
-        assert_eq!(fader_height(fixed + 5000.0, c), FADER_MAX_H);
-        assert_eq!(fader_height(f32::NAN, c), FADER_MIN_H);
-        assert_eq!(fader_height(f32::INFINITY, c), FADER_MIN_H);
+    fn rows_come_first_then_the_fader_at_every_height() {
+        for lower in [0.0, 160.0] {
+            let (i720, s720, f720) = channels(720.0, lower);
+            let (i1000, s1000, f1000) = channels(1000.0, lower);
+            let (i1400, s1400, f1400) = channels(1400.0, lower);
+            assert_eq!((i1000, s1000), (10, 3), "{lower}");
+            assert_eq!((i1400, s1400), (10, 3), "{lower}");
+            assert!(i720 <= i1000 && s720 <= s1000);
+            assert!(f1400 > f1000, "{lower}");
+            assert!(f720 >= FADER_MIN_H && f1000 >= FADER_MIN_H);
+        }
+        let (i, s, fader) = channels(720.0, 0.0);
+        assert!((2..10).contains(&i) && s >= 2, "{i} {s}");
+        // Gekürzt wird nur, wenn keine weitere Zeile passt.
+        assert!(fader - FADER_MIN_H < INSERT_ROW_H + ROW_GAP, "{fader}");
+    }
+
+    #[test]
+    fn strip_and_fader_fill_the_area_exactly() {
+        let area = area_height(1000.0, 0.0);
+        let (s, fader) = fit(area, sections(MixerTab::Channels), FULL);
+        assert!((fixed_height(s) + fader - area).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_tiny_area_keeps_one_row_and_the_smallest_fader() {
+        let (s, fader) = fit(0.0, sections(MixerTab::Channels), FULL);
+        assert_eq!((s.inserts, s.sends), (Rows::Compact(1), Rows::Compact(1)));
+        assert_eq!(fader, FADER_MIN_H);
+        assert_eq!(
+            fit(f32::NAN, sections(MixerTab::Inserts), FULL).1,
+            FADER_MIN_H
+        );
+    }
+
+    #[test]
+    fn the_other_tabs_show_every_row() {
+        let area = area_height(1000.0, 0.0);
+        let (inserts, _) = fit(area, sections(MixerTab::Inserts), FULL);
+        assert_eq!(inserts.inserts, Rows::All);
+        for tab in [MixerTab::Sends, MixerTab::Routing] {
+            let (s, fader) = fit(area, sections(tab), FULL);
+            assert_eq!((s.inserts, s.sends), (Rows::Hidden, Rows::Compact(3)));
+            assert!((fixed_height(s) + fader - area).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn demand_takes_the_busiest_strip() {
+        use rustdaw_model::{Rgb, Track, TrackKind};
+        let mut p = Project::new("T");
+        let mut ids = Vec::new();
+        for (filled, sends) in [(3, 0), (7, 2), (10, 1)] {
+            let id = p.next_track_id();
+            let mut t = Track::new(id, "T", Rgb(1, 2, 3), TrackKind::Audio);
+            for slot in t.inserts.iter_mut().take(filled) {
+                *slot = Slot::built_in("EQ");
+            }
+            for send in t.sends.iter_mut().take(sends) {
+                send.target = Some(TrackId(99));
+            }
+            p.tracks.push(t);
+            ids.push(id);
+        }
+        let d = demand(&p, &ids[..2], |_| true);
+        assert_eq!(
+            d,
+            Demand {
+                inserts: 8,
+                sends: 3
+            }
+        );
+        assert_eq!(demand(&p, &ids, |_| false).inserts, 10);
+        assert_eq!(demand(&p, &[], |_| true), Demand::default());
     }
 
     #[test]

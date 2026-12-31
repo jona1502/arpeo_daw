@@ -1,5 +1,5 @@
 //! Die kleine Zeile mit der Latenz aller Effekte einer Spur unter Vol und Pan (ADR 0086),
-//! auch im Inspektor des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
+//! auch im Kopf der Plugin Reihe des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
 //! ausgleicht: auch im Bypass, ohne Effekte in Ausblendung.
 
 use std::collections::{HashMap, HashSet};

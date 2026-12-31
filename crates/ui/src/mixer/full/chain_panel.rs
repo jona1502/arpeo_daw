@@ -13,9 +13,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, DispatchPhase, Entity, Hsla, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, ScrollHandle,
-    SharedString, Size, StatefulInteractiveElement, Styled, Subscription, canvas, div, point, px,
+    AnyElement, AppContext as _, ClickEvent, Context, DispatchPhase, Entity, Hsla,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled,
+    Subscription, canvas, div, point, px,
 };
 use rustdaw_model::{Slot, TrackId};
 
@@ -35,6 +36,7 @@ use crate::mixer::full::view::{FullMixerEvent, FullMixerView};
 use crate::mixer::view::MixerEvent;
 use crate::popup::effect_logic::{InsertOwner, Key};
 use crate::popup::gr_meter::GrMeter;
+use crate::song::latency::{self, LatencyLine};
 use crate::song::track_list::rgb_hsla;
 use crate::theme::Theme;
 use crate::widgets::knob::Knob;
@@ -86,6 +88,9 @@ impl ChainValues {
     }
 }
 
+/// Platz der Latenz im Kopf.
+const LATENCY_W: f32 = 92.0;
+
 /// Ein Regler einer Karte.
 pub(super) struct CardKnob {
     pub(super) kind: FxKind,
@@ -102,8 +107,11 @@ pub struct ChainState {
     /// Ob der Master statt der gewählten Spur gezeigt wird.
     pub(super) master: bool,
     pub(super) values: ChainValues,
-    /// Wem Regler, Kurven und Anzeigen gehören, und in welchem Theme sie gebaut sind.
+    /// Wem Regler, Kurven und Anzeigen gehören, in welchem Theme sie gebaut sind.
     pub(super) built_for: Option<(InsertOwner, Theme)>,
+    /// Die Latenz des Kanals im Kopf, angelegt beim ersten Stand der Engine, und wessen sie ist.
+    latency: Option<(InsertOwner, Entity<LatencyLine>)>,
+
     pub(super) knobs: HashMap<(usize, usize), CardKnob>,
     pub(super) curves: HashMap<usize, EqPlot>,
     pub(super) meters: HashMap<usize, (FxKind, Entity<GrMeter>)>,
@@ -124,6 +132,7 @@ impl Default for ChainState {
             master: false,
             values: ChainValues::default(),
             built_for: None,
+            latency: None,
             knobs: HashMap::new(),
             curves: HashMap::new(),
             meters: HashMap::new(),
@@ -200,6 +209,41 @@ impl FullMixerView {
                 meter.update(cx, |m, cx| m.tick(read((owner, *slot)), dt, cx));
             }
         }
+    }
+
+    /// Gibt dem Kopf die Latenz der Effekte des gezeigten Kanals.
+    pub fn sync_latency(
+        &mut self,
+        ms: &dyn Fn(Key) -> f32,
+        project_ms: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(owner) = self.chain_owner() else {
+            return;
+        };
+        let project = self.project_rc();
+        let (slots, live) = match owner {
+            InsertOwner::Master => (&project.master_inserts[..], false),
+            InsertOwner::Track(id) => {
+                let Some(track) = project.track(id) else {
+                    return;
+                };
+                let live = track.rec_arm || self.is_monitored(id);
+                (&track.inserts[..], live)
+            }
+        };
+        let data = latency::read(slots, owner, ms, project_ms, live);
+        let theme = self.theme();
+        let line = match &self.chain.latency {
+            Some((of, line)) if *of == owner => line.clone(),
+            _ => {
+                let line = cx.new(|_| LatencyLine::new(theme, "latency-chain".into()));
+                self.chain.latency = Some((owner, line.clone()));
+                cx.notify();
+                line
+            }
+        };
+        line.update(cx, |line, cx| line.set(data, theme, cx));
     }
 
     /// Zeigt den Master in der Reihe, bis wieder eine Spur gewählt wird.
@@ -471,6 +515,7 @@ impl FullMixerView {
                         .text_color(Hsla::from(t.text_muted))
                         .child(format!("{count} {unit}")),
                 )
+                .children(self.chain_latency(owner, cx))
                 .child(div().flex_1())
                 .child(
                     button("chain-chains")
@@ -496,6 +541,26 @@ impl FullMixerView {
                         .text_color(Hsla::from(t.text_muted)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_chain(cx))),
+        )
+    }
+
+    /// "· Lat 2,9 ms" im Kopf, nur mit Effekten und dem Stand der Engine.
+    fn chain_latency(&self, owner: InsertOwner, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let t = self.theme();
+        let (of, line) = self.chain.latency.as_ref()?;
+        if *of != owner || line.read(cx).data().label().is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.0))
+                .text_size(px(FONT_SMALL))
+                .text_color(Hsla::from(t.text_muted))
+                .child("\u{b7}")
+                .child(div().w(px(LATENCY_W)).child(line.clone())),
         )
     }
 

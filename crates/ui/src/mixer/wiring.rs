@@ -98,6 +98,7 @@ impl MixerEdit {
             | MixerEvent::FxDrop { .. }
             | MixerEvent::OpenMasterEffect { .. }
             | MixerEvent::Select { .. }
+            | MixerEvent::OpenSettings { .. }
             | MixerEvent::Duplicate { .. }
             | MixerEvent::Delete { .. } => return None,
             MixerEvent::Bypass { track, slot } => {
@@ -113,6 +114,11 @@ impl MixerEdit {
                 new.level_db = clamp_db(to);
                 MixerEdit::Send(sends::change_send_edit(project, track, slot, new)?)
             }
+            MixerEvent::SendTarget {
+                track,
+                slot,
+                target,
+            } => change_send(project, track, slot, |s| s.target = Some(target))?,
             MixerEvent::RemoveSend { track, slot } => {
                 MixerEdit::Send(sends::remove_send_edit(project, track, slot)?)
             }
