@@ -434,6 +434,11 @@ impl FullMixerView {
         &self.inputs
     }
 
+    /// Ob "I" der Spur an ist.
+    pub(super) fn is_monitored(&self, track: TrackId) -> bool {
+        self.monitored.contains(&track)
+    }
+
     /// Übernimmt die Spuren mit "I" von der Shell.
     pub fn set_monitored(
         &mut self,

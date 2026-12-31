@@ -805,6 +805,16 @@ impl ShellState {
         self.link.insert_delay(key)
     }
 
+    /// Die Latenz des Platzes in ms, siehe [`EngineLink::insert_latency_ms`].
+    pub fn insert_latency_ms(&self, key: Key) -> f32 {
+        self.link.insert_latency_ms(key)
+    }
+
+    /// Siehe [`EngineLink::project_latency_ms`].
+    pub fn project_latency_ms(&self) -> Option<f32> {
+        self.link.project_latency_ms()
+    }
+
     /// Die Messwerte des Lautheitsmessers im Platz, siehe [`EngineLink::insert_loudness`].
     pub fn insert_loudness(&self, key: Key) -> Option<crate::loudness::LoudnessFrame> {
         self.link.insert_loudness(key)
@@ -880,6 +890,9 @@ mod insert_menu_tests;
 mod insert_move;
 mod insert_open;
 mod instrument;
+mod latency;
+#[cfg(test)]
+mod latency_tests;
 #[cfg(test)]
 mod loop_record_tests;
 mod loudness;
@@ -1561,6 +1574,7 @@ impl Shell {
         self.effects
             .tick_reduction(|key| state.insert_reduction(key), dt, cx);
         self.sync_tune(now, dt, cx);
+        self.sync_latency(cx);
         self.sync_loudness(now, dt, cx);
         self.collect_recordings(cx);
         self.poll_audio_settings(cx);

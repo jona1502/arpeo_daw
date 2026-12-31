@@ -1042,6 +1042,16 @@ impl InsertChain {
         self.reduction = writer;
     }
 
+    /// Schreibt die Latenz jedes Platzes fuer die Oberflaeche, nach jeder Rechnung des
+    /// Ausgleichs. Nur ein Store je Platz.
+    pub(crate) fn publish_latency(&self) {
+        if let Some(writer) = &self.reduction {
+            for (slot, s) in self.slots.iter().enumerate() {
+                writer.report_latency(slot, s.latency());
+            }
+        }
+    }
+
     /// Setzt die Analyse Sonde in diese Kette, nur ein Zeigertausch. Gibt eine schon sitzende
     /// Sonde zurueck.
     pub(crate) fn attach_probe(&mut self, probe: Box<Probe>) -> Option<Box<Probe>> {
