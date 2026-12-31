@@ -1,0 +1,400 @@
+//! Das grafische Fenster der Kompressoren mit mehreren Bändern.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{Modifiers, MouseDownEvent, Pixels, Point, TestAppContext, VisualTestContext, point};
+use rustdaw_model::Slot;
+
+use super::*;
+use crate::band_view::Handle;
+use crate::band_view::tests::{six_band_layout, six_band_params};
+use crate::link::{BandLevel, BandLevels, RecordingLink};
+use crate::midi_learn::ControlTarget;
+use crate::mock::demo_rows;
+use crate::popup::band_window::{BandEvent, BandWindow};
+use crate::widgets::knob::Knob;
+
+/// Der kleinste Bildschirm, auf den das Fenster passen muss.
+const SCREEN: (f32, f32) = (1280.0, 720.0);
+
+struct Setup<'a> {
+    shell: Entity<Shell>,
+    probe: RecordingLink,
+    key: Key,
+    kind: FxKind,
+    cx: &'a mut VisualTestContext,
+}
+
+/// Multi 4 im ersten Platz der ersten Spur, sein Fenster offen in der erweiterten Ansicht.
+fn setup(cx: &mut TestAppContext) -> Setup<'_> {
+    cx.update(|cx| cx.bind_keys(crate::global_key_bindings()));
+    let probe = RecordingLink::new();
+    let link = Box::new(probe.clone());
+    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(link, demo_rows(), cx));
+    cx.simulate_resize(gpui::size(px(SCREEN.0), px(SCREEN.1)));
+    let key = shell.update(cx, |shell, cx| {
+        let track = shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |project| {
+                *project = crate::song::demo::demo_project();
+                for track in &mut project.tracks {
+                    track.inserts = std::array::from_fn(|_| Slot::Empty);
+                    track.lanes.clear();
+                }
+                project.tracks[0].inserts[0] = Slot::built_in("Multi 4");
+                project.tracks[0].id
+            })
+        });
+        let key = (InsertOwner::Track(track), 0);
+        shell.effects.request(key);
+        cx.notify();
+        key
+    });
+    cx.run_until_parked();
+    shell.update(cx, |shell, cx| shell.set_advanced_effects(true, cx));
+    cx.run_until_parked();
+    Setup {
+        shell,
+        probe,
+        key,
+        kind: FxKind::from_name("Multi 4").unwrap(),
+        cx,
+    }
+}
+
+impl Setup<'_> {
+    fn window(&mut self) -> Entity<BandWindow> {
+        let key = self.key;
+        self.shell
+            .read_with(self.cx, |s, _| s.effects.band_window(key).cloned())
+            .expect("Bandfenster")
+    }
+
+    fn value(&mut self, index: usize) -> f32 {
+        let (key, kind) = (self.key, self.kind);
+        self.shell
+            .read_with(self.cx, |s, _| s.effects.values().values(key, kind)[index])
+    }
+
+    fn steps(&mut self) -> usize {
+        self.shell
+            .read_with(self.cx, |s, _| s.state.history().list().current)
+    }
+
+    fn handle(&mut self, handle: Handle) -> Point<Pixels> {
+        let window = self.window();
+        self.cx.run_until_parked();
+        window
+            .read_with(self.cx, |w, _| w.handle_point(handle))
+            .expect("Griff gezeichnet")
+    }
+
+    fn selected(&mut self) -> usize {
+        let window = self.window();
+        window.read_with(self.cx, |w, _| w.selected())
+    }
+
+    fn bounds(&mut self, what: &'static str) -> gpui::Bounds<Pixels> {
+        self.cx.run_until_parked();
+        self.cx.debug_bounds(what).expect(what)
+    }
+
+    fn click(&mut self, what: &'static str) {
+        let at = self.bounds(what).center();
+        self.cx.simulate_click(at, Modifiers::default());
+        self.cx.run_until_parked();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.cx.run_until_parked();
+    }
+
+    /// Zieht von `from` um `(dx, dy)` in zwei Schritten.
+    fn drag(&mut self, from: Point<Pixels>, dx: f32, dy: f32) {
+        let none = Modifiers::default();
+        self.cx.simulate_mouse_down(from, MouseButton::Left, none);
+        self.cx.run_until_parked();
+        for part in [0.5, 1.0] {
+            let to = from + point(px(dx * part), px(dy * part));
+            self.cx.simulate_mouse_move(to, MouseButton::Left, none);
+            self.cx.run_until_parked();
+        }
+        let to = from + point(px(dx), px(dy));
+        self.cx.simulate_mouse_up(to, MouseButton::Left, none);
+        self.cx.run_until_parked();
+    }
+
+    fn double_click(&mut self, at: Point<Pixels>) {
+        for click_count in [1, 2] {
+            self.cx.simulate_event(MouseDownEvent {
+                position: at,
+                button: MouseButton::Left,
+                click_count,
+                ..MouseDownEvent::default()
+            });
+            self.cx.run_until_parked();
+            self.cx
+                .simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+            self.cx.run_until_parked();
+        }
+    }
+}
+
+#[gpui::test]
+fn the_window_fits_a_small_screen(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let root = s.bounds("band-window");
+    for part in ["band-graph", "band-card", "band-common", "band-chip-3"] {
+        let b = s.bounds(part);
+        assert!(b.left() >= root.left() && b.right() <= root.right(), "{part}");
+        assert!(b.top() >= root.top() && b.bottom() <= root.bottom(), "{part}");
+    }
+    let close = s.bounds("effect-name");
+    let remove = s.bounds("effect-remove");
+    assert!(close.top() >= px(0.0));
+    assert!(remove.bottom() <= px(SCREEN.1), "{remove:?}");
+    assert!(root.left() >= px(0.0) && root.right() <= px(SCREEN.0), "{root:?}");
+    let (w, h) = crate::popup::effect_logic::window_size(Some(s.kind));
+    assert!(w <= SCREEN.0 && h <= SCREEN.1, "{w} x {h}");
+}
+
+#[gpui::test]
+fn the_simple_view_and_presets_stay_reachable(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    assert!(s.cx.debug_bounds("effect-presets").is_some());
+    s.shell
+        .update(s.cx, |shell, cx| shell.set_advanced_effects(false, cx));
+    s.cx.run_until_parked();
+    assert!(s.cx.debug_bounds("band-window").is_none());
+    s.shell
+        .update(s.cx, |shell, cx| shell.set_advanced_effects(true, cx));
+    s.cx.run_until_parked();
+    assert!(s.cx.debug_bounds("band-window").is_some());
+}
+
+#[gpui::test]
+fn dragging_a_split_line_is_one_undo_step(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.handle(Handle::Split(0));
+    s.drag(at, 40.0, 0.0);
+    let turned = s.value(0);
+    assert!(turned > 120.0, "{turned}");
+    assert_eq!(s.steps(), 1);
+    s.shell.update(s.cx, |shell, cx| shell.undo(cx));
+    s.cx.run_until_parked();
+    assert_eq!(s.value(0), 120.0);
+}
+
+#[gpui::test]
+fn a_split_stops_at_its_neighbour(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.handle(Handle::Split(1));
+    s.drag(at, -600.0, 0.0);
+    let second = s.value(1);
+    assert!((second - 300.0).abs() < 0.5, "Bereich: {second}");
+    let at = s.handle(Handle::Split(0));
+    s.drag(at, 600.0, 0.0);
+    assert!((s.value(0) - 200.0).abs() < 0.5, "Abstand: {}", s.value(0));
+    assert!(s.value(0) < s.value(1) && s.value(1) < s.value(2));
+}
+
+#[gpui::test]
+fn dragging_range_and_threshold_is_one_step_each(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.handle(Handle::Range(1));
+    s.drag(at, 0.0, -130.0);
+    let range = s.value(14 + 7);
+    assert!(range > -60.0 && range < 0.0, "{range}");
+    assert_eq!(s.steps(), 1);
+    // Ziehen wählt auch das Band.
+    assert_eq!(s.selected(), 1);
+    let at = s.handle(Handle::Threshold(2));
+    s.drag(at, 0.0, 30.0);
+    assert!(s.value(5) < -22.0, "{}", s.value(5));
+    assert_eq!(s.steps(), 2);
+    assert_eq!(s.value(14 + 7), range);
+    assert_eq!(s.selected(), 2);
+}
+
+#[gpui::test]
+fn a_double_click_on_a_handle_gives_the_default(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.handle(Handle::Threshold(0));
+    s.drag(at, 0.0, 40.0);
+    assert!(s.value(3) < -20.0);
+    let at = s.handle(Handle::Threshold(0));
+    s.double_click(at);
+    assert_eq!(s.value(3), -20.0);
+}
+
+#[gpui::test]
+fn a_right_click_on_a_handle_opens_the_midi_menu(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let at = s.handle(Handle::Threshold(3));
+    s.cx
+        .simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    s.cx.run_until_parked();
+    let (key, kind) = (s.key, s.kind);
+    let target = s.shell.read_with(s.cx, |shell, _| shell.midi_menu_target());
+    assert_eq!(
+        target,
+        Some(ControlTarget::Effect {
+            key,
+            kind,
+            index: 6
+        })
+    );
+}
+
+#[gpui::test]
+fn click_and_tab_choose_the_band(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    assert_eq!(s.selected(), 0);
+    s.click("band-chip-2");
+    assert_eq!(s.selected(), 2);
+    // Die Regler darunter gehören dem gewählten Band.
+    assert!(s.cx.debug_bounds("knob-value-5").is_some());
+    assert!(s.cx.debug_bounds("knob-value-3").is_none());
+    s.keys("tab");
+    assert_eq!(s.selected(), 3);
+    s.keys("tab");
+    assert_eq!(s.selected(), 0);
+    s.keys("shift-tab");
+    assert_eq!(s.selected(), 3);
+}
+
+#[gpui::test]
+fn solo_and_bypass_switch_one_band_in_one_step(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    s.click("band-solo-1");
+    assert_eq!(s.value(14 + 7 + 5), 1.0);
+    assert_eq!(s.steps(), 1);
+    s.click("band-bypass-0");
+    assert_eq!(s.value(14 + 6), 1.0);
+    assert_eq!(s.value(14 + 5), 0.0);
+    s.click("band-solo-1");
+    assert_eq!(s.value(14 + 7 + 5), 0.0);
+}
+
+#[gpui::test]
+fn a_typed_value_is_set_and_escape_keeps_the_old_one(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    s.click("knob-value-3");
+    s.keys("- 3 3 enter");
+    assert_eq!(s.value(3), -33.0);
+    assert_eq!(s.steps(), 1);
+    s.click("knob-value-3");
+    s.keys("- 4 0 escape");
+    assert_eq!(s.value(3), -33.0);
+    // Escape beim Tippen schließt das Fenster nicht.
+    assert!(s.cx.debug_bounds("band-window").is_some());
+}
+
+#[gpui::test]
+fn the_display_follows_the_readings_while_it_is_shown(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    let window = s.window();
+    let mut levels = BandLevels {
+        len: 4,
+        ..BandLevels::default()
+    };
+    levels.bands[1] = BandLevel {
+        change_db: -4.0,
+        level_db: -12.0,
+    };
+    let notified = Rc::new(RefCell::new(0));
+    let count = notified.clone();
+    let _watch = s
+        .cx
+        .update(|_, cx| cx.observe(&window, move |_, _| *count.borrow_mut() += 1));
+    s.probe.set_bands(s.key, levels);
+    s.shell.update(s.cx, |shell, cx| shell.tick(cx));
+    s.cx.run_until_parked();
+    assert_eq!(window.read_with(s.cx, |w, _| w.levels()), Some(levels));
+    let first = *notified.borrow();
+    assert!(first > 0, "zeichnet selbst neu");
+    // Ohne neue Werte wird nicht neu gezeichnet.
+    s.shell.update(s.cx, |shell, cx| shell.tick(cx));
+    s.cx.run_until_parked();
+    assert_eq!(*notified.borrow(), first);
+    // In der einfachen Ansicht ist nichts zu sehen, sie bekommt nichts.
+    s.shell
+        .update(s.cx, |shell, cx| shell.set_advanced_effects(false, cx));
+    levels.bands[1].change_db = -9.0;
+    s.probe.set_bands(s.key, levels);
+    let before = *notified.borrow();
+    s.shell.update(s.cx, |shell, cx| shell.tick(cx));
+    s.cx.run_until_parked();
+    assert_eq!(*notified.borrow(), before);
+}
+
+#[gpui::test]
+fn the_analyzer_listens_to_the_slot_only_while_the_graph_is_shown(cx: &mut TestAppContext) {
+    let mut s = setup(cx);
+    s.shell.update(s.cx, |shell, cx| shell.tick(cx));
+    assert_eq!(s.probe.analyzers().last(), Some(&Some(s.key)));
+    s.shell.update(s.cx, |shell, cx| {
+        shell.set_advanced_effects(false, cx);
+        shell.tick(cx);
+    });
+    assert_eq!(s.probe.analyzers().last(), Some(&None));
+}
+
+#[gpui::test]
+fn a_description_with_six_bands_gets_six_bands(cx: &mut TestAppContext) {
+    let events: Rc<RefCell<Vec<BandEvent>>> = Rc::default();
+    let params = six_band_params();
+    let values: Vec<f32> = params.iter().map(|p| p.default_value()).collect();
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let theme = crate::theme::Theme::default();
+        let knobs = params
+            .iter()
+            .map(|p| match p.control {
+                crate::fx_params::Control::Knob(spec) => {
+                    Some(cx.new(|_| Knob::new(spec, p.name, theme)))
+                }
+                _ => None,
+            })
+            .collect();
+        BandWindow::new(theme, six_band_layout(), params.clone(), &values, knobs)
+    });
+    cx.simulate_resize(gpui::size(px(SCREEN.0), px(SCREEN.1)));
+    let heard = events.clone();
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &BandEvent, _| {
+            heard.borrow_mut().push(*event);
+        })
+    });
+    cx.run_until_parked();
+    let root = cx.debug_bounds("band-window").expect("Fenster");
+    assert!(root.size.width <= px(SCREEN.0));
+    for chip in ["band-chip-0", "band-chip-4", "band-chip-5"] {
+        let b = cx.debug_bounds(chip).expect(chip);
+        assert!(b.right() <= root.right(), "{chip}");
+    }
+    let at = cx.debug_bounds("band-chip-5").unwrap().center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |w, _| w.selected()), 5);
+    // Der Knoten des ersten freien Bandes führt Frequenz und Gain.
+    let node = view
+        .read_with(cx, |w, _| w.handle_point(Handle::Node(4)))
+        .expect("Knoten");
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(node, MouseButton::Left, none);
+    cx.run_until_parked();
+    let to = node + point(px(60.0), px(-20.0));
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    let changed: Vec<usize> = events
+        .borrow()
+        .iter()
+        .filter_map(|e| match *e {
+            BandEvent::Param { index, .. } => Some(index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changed, [43, 47]);
+}

@@ -735,6 +735,25 @@ mod tests {
     }
 
     #[test]
+    fn typed_text_is_read_in_the_unit_of_the_knob() {
+        let db = KnobSpec::new(-60.0, 24.0, -60.0, Mapping::Linear, Unit::Db);
+        assert_eq!(db.parse("-12,5"), Some(-12.5));
+        assert_eq!(db.parse(" +3 dB "), Some(3.0));
+        assert_eq!(db.parse("99"), Some(24.0), "geklemmt");
+        assert_eq!(HZ.parse("1,5k"), Some(1500.0));
+        assert_eq!(HZ.parse("1.5 kHz"), Some(1500.0));
+        assert_eq!(HZ.parse("440 Hz"), Some(440.0));
+        assert_eq!(MS.parse("1,5 s"), Some(1500.0));
+        assert_eq!(MS.parse("30ms"), Some(30.0));
+        assert_eq!(PCT.parse("35 %"), Some(0.35));
+        let ratio = KnobSpec::new(1.0, 20.0, 2.0, Mapping::Log, Unit::None);
+        assert_eq!(ratio.parse("4:1"), Some(4.0));
+        for bad in ["", "abc", "-", "1,2,3", "nan", "inf"] {
+            assert_eq!(db.parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn drag_up_raises_without_jumping() {
         let mut k = KnobState::new(DB);
         k.begin_drag(300.0, false);
