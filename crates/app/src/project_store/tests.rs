@@ -73,7 +73,7 @@ fn the_chosen_path_becomes_a_folder_with_the_file_inside() {
     let store = FileStore::new(CurrentProject::default());
     for chosen in ["Song", "Song.rustdaw", "Song/Song.rustdaw", "Song/Song"] {
         let target = store.target(&t.path(chosen), None).unwrap();
-        assert_eq!(target.file, t.path("Song/Song.rustdaw"), "{chosen}");
+        assert_eq!(target.file, t.path("Song/Song.arpeo"), "{chosen}");
         assert_eq!(target.question, None);
     }
     fs::write(t.path("datei"), b"x").unwrap();
@@ -84,7 +84,7 @@ fn the_chosen_path_becomes_a_folder_with_the_file_inside() {
 fn an_existing_or_foreign_project_is_only_replaced_after_asking() {
     let t = Tmp::new("exists");
     let store = FileStore::new(CurrentProject::default());
-    let file = t.path("Song/Song.rustdaw");
+    let file = t.path("Song/Song.arpeo");
     fs::create_dir_all(t.path("Song")).unwrap();
     fs::write(&file, b"fremd").unwrap();
     let target = store.target(&t.path("Song"), None).unwrap();
@@ -355,6 +355,7 @@ fn a_missing_file_of_the_session_is_reported_as_moved() {
 }
 
 mod autosave;
+mod extensions;
 
 /// Eine eingefrorene Spur zieht mit ihrer Datei um. Ohne Datei taut sie beim Öffnen auf, statt
 /// zu schweigen.

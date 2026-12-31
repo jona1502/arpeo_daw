@@ -19,6 +19,9 @@ for program in arpeo rustdaw-plugin-scan rustdaw-plugin-host; do
 done
 install -Dm644 packaging/arpeo.desktop "$stage/share/applications/arpeo.desktop"
 install -Dm644 packaging/arpeo.svg "$stage/share/icons/hicolor/scalable/apps/arpeo.svg"
+install -Dm644 packaging/arpeo.svg \
+  "$stage/share/icons/hicolor/scalable/mimetypes/application-x-arpeo.svg"
+install -Dm644 packaging/arpeo-mime.xml "$stage/share/mime/packages/arpeo.xml"
 install -Dm644 LICENSE "$stage/share/licenses/arpeo/LICENSE"
 python3 packaging/third-party.py "$stage/share/licenses/arpeo/THIRD-PARTY.txt"
 install -m755 packaging/install.sh "$stage/install.sh"
