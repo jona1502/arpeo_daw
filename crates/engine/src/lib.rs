@@ -18,6 +18,7 @@ pub mod meter_fx;
 pub mod monitor;
 mod notes;
 pub mod plan;
+mod plan_layers;
 mod plan_mix;
 mod playback;
 pub mod position;
