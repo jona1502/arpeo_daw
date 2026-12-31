@@ -176,7 +176,7 @@ mod tests {
     fn load_reads_the_defaults_of_an_empty_store() {
         let s = Settings::load(&MemoryPreferences::default());
         assert_eq!(s.theme, ThemeMode::Dark);
-        assert!(s.auto_bpm && s.snap_on && s.warp_import);
+        assert!(s.auto_bpm && s.snap_on && s.warp_import && s.auto_crossfade);
         assert_eq!(s.grid, Snap::DEFAULT);
         assert_eq!(s.bpm_answer, None);
         assert!(s.favorites.is_empty());
@@ -190,13 +190,14 @@ mod tests {
         assert!(s.apply(&Change::Theme(ThemeMode::Light), &prefs));
         assert!(s.apply(&Change::AutoBpm(false), &prefs));
         assert!(s.apply(&Change::WarpImport(false), &prefs));
+        assert!(s.apply(&Change::AutoCrossfade(false), &prefs));
         assert!(s.apply(&Change::Grid(Snap::Beat), &prefs));
         assert!(s.apply(&Change::SnapOn(false), &prefs));
         assert!(s.apply(&Change::BpmAnswer(Some(BpmAnswer::Skip)), &prefs));
         assert!(s.apply(&Change::RemoveFavorite(1), &prefs));
         assert_eq!(s, Settings::load(&prefs));
         assert_eq!(s.theme, ThemeMode::Light);
-        assert!(!s.auto_bpm && !s.snap_on && !s.warp_import);
+        assert!(!s.auto_bpm && !s.snap_on && !s.warp_import && !s.auto_crossfade);
         assert_eq!(s.grid, Snap::Beat);
         assert_eq!(s.bpm_answer, Some(BpmAnswer::Skip));
         assert_eq!(prefs.favorites(), [p("/a"), p("/c")]);

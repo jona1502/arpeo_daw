@@ -821,6 +821,17 @@ mod file_prefs {
         }
 
         #[test]
+        fn auto_crossfade_defaults_to_on_and_persists() {
+            let dir = TempDir::new("prefs-xfade");
+            let path = dir.0.join("ui.conf");
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert!(prefs.auto_crossfade());
+            prefs.set_auto_crossfade(false);
+            let again = FilePreferences::open(Some(path));
+            assert!(!again.auto_crossfade());
+        }
+
+        #[test]
         fn settings_persist_across_a_restart_next_to_the_rest() {
             use rustdaw_ui::theme::ThemeMode;
             use rustdaw_ui::timeline::viewport::Snap;
@@ -1108,6 +1119,7 @@ mod tests {
             theme: Some(ThemeSetting::Light),
             auto_bpm: Some(false),
             warp_import: Some(false),
+            auto_crossfade: Some(false),
             grid: Some(GridSetting::Triplet(8)),
             snap_on: Some(false),
             extra: vec!["zukunft=1".to_owned()],
@@ -1259,6 +1271,7 @@ mod tests {
             "theme=",
             "auto_bpm=",
             "warp_import=",
+            "auto_crossfade=",
             "default_grid=",
             "snap_on=",
         ] {
