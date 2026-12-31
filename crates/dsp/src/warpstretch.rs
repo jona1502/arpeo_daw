@@ -15,10 +15,11 @@ use crate::{timestretch, timestretch_pv};
 const COPY_FRAMES: f64 = 4.0;
 /// Größtes Verhältnis, das ein Dehner in einem Gang trägt.
 const STEP_RATIO: f64 = 4.0;
-/// Material vor der Naht, das übergeblendet wird.
-const SEAM_PRE_MS: f64 = 8.0;
-/// Material nach der Naht.
-const SEAM_POST_MS: f64 = 12.0;
+/// Material vor der Naht, das übergeblendet wird. So weit kann der Dehner einen Anschlag auf der
+/// Naht zu früh ein zweites Mal setzen.
+const SEAM_PRE_MS: f64 = 40.0;
+/// Material nach der Naht, dort käme die Wiederholung zu spät.
+const SEAM_POST_MS: f64 = 30.0;
 /// Länge der Blende an den beiden Enden des Nahtstücks.
 const SEAM_FADE_MS: f64 = 5.0;
 /// Material hinter dem Abschnitt, das der Dehner zusätzlich sieht, damit das Ende nicht abfällt.
