@@ -1,0 +1,294 @@
+//! Der Kern der Kompressoren mit mehreren Baendern (ADR 0095): Kennlinie, Detektor und der
+//! Weichenbaum mit vier Baendern.
+//!
+//! Drei Linkwitz-Riley Weichen 4. Ordnung (je zwei Butterworth Biquads) teilen das Signal als
+//! Baum: erst an der mittleren Trennfrequenz, dann jede Haelfte noch einmal. Tief und Hochpass
+//! einer Weiche ergeben zusammen einen Allpass 2. Ordnung. Jede Haelfte laeuft deshalb zusaetzlich
+//! durch den Allpass der Weiche, die nur die andere Haelfte teilt. So haben alle Baender dieselbe
+//! Phase und ihre Summe hat einen flachen Frequenzgang.
+//!
+//! Je Band misst ein Spitzen Detektor den lauteren Kanal, eine Kennlinie mit weichem Knie macht
+//! daraus eine Aenderung in dB, die mit Attack und Release geglaettet wird. Gerechnet wird das in
+//! festen Schritten von etwa 0,3 ms, dazwischen gleitet die Verstaerkung linear.
+//!
+//! Die Regler stehen an festen Stellen ([`THRESHOLD`] und folgende), ein Effekt mit mehr Reglern
+//! haengt seine hinter [`CORE_PARAMS`].
+
+use super::util::{Knobs, Steps, aim, compress_db, db_gain, follow, level_db, linked_peak};
+use crate::biquad::{Biquad, FilterKind};
+use crate::sanitize::{flush_denormal, sanitize};
+use crate::smooth::{Ramp, coef};
+use std::f32::consts::FRAC_1_SQRT_2;
+
+pub(super) const BANDS: usize = 4;
+/// Die drei Trennfrequenzen stehen ab 0, die Schwellen je Band ab hier.
+pub(super) const THRESHOLD: usize = 3;
+pub(super) const GAIN: usize = 7;
+/// Ratio und Tempo fuer alle Baender.
+pub(super) const RATIO: usize = 11;
+pub(super) const SPEED: usize = 12;
+pub(super) const MIX: usize = 13;
+/// Ab hier je Band [`PER_BAND`] Regler in der Reihenfolge von [`RANGE`] bis [`BYPASS`].
+pub(super) const BAND: usize = 14;
+pub(super) const PER_BAND: usize = 7;
+pub(super) const RANGE: usize = 0;
+pub(super) const ATTACK: usize = 1;
+pub(super) const RELEASE: usize = 2;
+pub(super) const BAND_RATIO: usize = 3;
+pub(super) const KNEE: usize = 4;
+pub(super) const SOLO: usize = 5;
+pub(super) const BYPASS: usize = 6;
+pub(super) const OUTPUT: usize = BAND + PER_BAND * BANDS;
+/// Zahl der Regler des Kerns.
+pub(super) const CORE_PARAMS: usize = OUTPUT + 1;
+
+/// Der Bereich an seinem unteren Ende deckelt nichts.
+pub(super) const OPEN_RANGE_DB: f32 = -60.0;
+/// Abfallzeit der Detektoren in Sekunden, tiefe Baender brauchen laenger.
+const DETECTOR_SECS: [f32; BANDS] = [0.040, 0.015, 0.008, 0.005];
+/// Mindestabstand zweier Trennfrequenzen als Faktor.
+const MIN_SPACING: f32 = 1.5;
+
+/// Wie ein Detektor auf den Pegel reagiert.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Settings {
+    pub threshold_db: f32,
+    /// Grenze der Aenderung: negativ senkt, positiv hebt an, [`OPEN_RANGE_DB`] senkt ohne Grenze.
+    pub range_db: f32,
+    pub ratio: f32,
+    pub knee_db: f32,
+    pub attack_s: f32,
+    pub release_s: f32,
+}
+
+/// Aenderung in dB fuer `over` dB ueber der Schwelle. Der Betrag folgt der Kennlinie des
+/// Kompressors, der Bereich gibt Richtung und Grenze vor.
+pub(super) fn curve_db(over: f32, ratio: f32, knee: f32, range: f32) -> f32 {
+    let down = compress_db(over, ratio, knee);
+    if range <= OPEN_RANGE_DB {
+        down
+    } else if range < 0.0 {
+        down.max(range)
+    } else {
+        (-down).min(range)
+    }
+}
+
+/// Spitzen Detektor mit Kennlinie und Zeiten.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Detector {
+    /// Spitze seit dem letzten Schritt.
+    peak: f32,
+    env: f32,
+    level_db: f32,
+    change_db: f32,
+    decay_s: f32,
+}
+
+impl Detector {
+    /// Die Huellkurve faellt mit `decay_s` ab, bei kuerzerem Release mit diesem.
+    pub(super) fn new(decay_s: f32) -> Self {
+        Self {
+            peak: 0.0,
+            env: 0.0,
+            level_db: level_db(0.0),
+            change_db: 0.0,
+            decay_s,
+        }
+    }
+
+    /// Ein Sample des Schluessels als Betrag.
+    pub(super) fn feed(&mut self, level: f32) {
+        self.peak = self.peak.max(level);
+    }
+
+    /// Ein Rechenschritt bei `rate` Schritten je Sekunde, liefert die Aenderung in dB.
+    pub(super) fn step(&mut self, rate: f32, s: &Settings) -> f32 {
+        let peak = std::mem::take(&mut self.peak);
+        let decay = self.decay_s.min(s.release_s);
+        self.env = peak.max(flush_denormal(self.env * (1.0 - coef(decay, rate))));
+        self.level_db = level_db(self.env);
+        let over = self.level_db - s.threshold_db;
+        let target = curve_db(over, s.ratio, s.knee_db, s.range_db);
+        // Attack, wenn die Aenderung waechst, in beide Richtungen.
+        let grows = target.abs() > self.change_db.abs();
+        let k = coef(if grows { s.attack_s } else { s.release_s }, rate);
+        follow(&mut self.change_db, target, k, k);
+        self.change_db
+    }
+
+    /// Gemessener Pegel in dB, Stand des letzten Schritts.
+    #[allow(dead_code)] // Fuer die Anzeige je Band.
+    pub(super) fn level_db(&self) -> f32 {
+        self.level_db
+    }
+
+    /// Aenderung in dB, negativ senkt.
+    pub(super) fn change_db(&self) -> f32 {
+        self.change_db
+    }
+}
+
+/// Eine Weiche: Tiefpass und Hochpass 4. Ordnung.
+struct Split {
+    low: [Biquad; 2],
+    high: [Biquad; 2],
+}
+
+impl Split {
+    fn new(sr: f32, hz: f32) -> Self {
+        let filter = |kind| Biquad::new(sr, kind, hz, FRAC_1_SQRT_2, 0.0);
+        Self {
+            low: [filter(FilterKind::LowPass), filter(FilterKind::LowPass)],
+            high: [filter(FilterKind::HighPass), filter(FilterKind::HighPass)],
+        }
+    }
+
+    fn run(&mut self, x: f32) -> (f32, f32) {
+        let pass = |pair: &mut [Biquad; 2]| pair.iter_mut().fold(x, |v, f| f.process_sample(v));
+        (pass(&mut self.low), pass(&mut self.high))
+    }
+
+    fn filters(&mut self) -> impl Iterator<Item = &mut Biquad> {
+        self.low.iter_mut().chain(&mut self.high)
+    }
+}
+
+/// Der Baum aus drei Weichen fuer einen Kanal, mit den Allpaessen fuer den Phasenausgleich.
+struct Tree {
+    splits: [Split; 3],
+    /// Allpass der oberen Weiche fuer die tiefe Haelfte, der unteren fuer die hohe.
+    low_fix: Biquad,
+    high_fix: Biquad,
+}
+
+impl Tree {
+    fn new(sr: f32, [f1, f2, f3]: [f32; 3]) -> Self {
+        let fix = |hz| Biquad::new(sr, FilterKind::AllPass, hz, FRAC_1_SQRT_2, 0.0);
+        Self {
+            splits: [f1, f2, f3].map(|hz| Split::new(sr, hz)),
+            low_fix: fix(f3),
+            high_fix: fix(f1),
+        }
+    }
+
+    fn set(&mut self, [f1, f2, f3]: [f32; 3], jump: bool) {
+        let [s1, s2, s3] = &mut self.splits;
+        let tune = |f: &mut Biquad, hz| {
+            f.set_params(hz, FRAC_1_SQRT_2, 0.0);
+            if jump {
+                f.snap();
+            }
+        };
+        s1.filters().for_each(|f| tune(f, f1));
+        s2.filters().for_each(|f| tune(f, f2));
+        s3.filters().for_each(|f| tune(f, f3));
+        tune(&mut self.low_fix, f3);
+        tune(&mut self.high_fix, f1);
+    }
+
+    fn run(&mut self, x: f32) -> [f32; BANDS] {
+        let [s1, s2, s3] = &mut self.splits;
+        let (low, high) = s2.run(x);
+        let (b1, b2) = s1.run(self.low_fix.process_sample(low));
+        let (b3, b4) = s3.run(self.high_fix.process_sample(high));
+        [b1, b2, b3, b4]
+    }
+}
+
+/// Die drei Trennfrequenzen, immer aufsteigend und mit etwas Abstand.
+fn crossovers<const N: usize>(knobs: &Knobs<N>) -> [f32; 3] {
+    let f1 = knobs.get(0);
+    let f2 = knobs.get(1).max(f1 * MIN_SPACING);
+    [f1, f2, knobs.get(2).max(f2 * MIN_SPACING)]
+}
+
+#[derive(Clone, Copy)]
+struct Band {
+    detector: Detector,
+    gain: Ramp,
+    /// Anteil des Bypass, gleitet beim Schalten.
+    bypass: f32,
+}
+
+/// Weichenbaum und vier Baender samt Mix und Ausgang.
+pub(super) struct FourBands {
+    trees: [Tree; 2],
+    bands: [Band; BANDS],
+    output: Ramp,
+}
+
+impl FourBands {
+    pub(super) fn new<const N: usize>(sr: f32, steps: Steps, knobs: &Knobs<N>) -> Self {
+        let freqs = crossovers(knobs);
+        Self {
+            trees: [Tree::new(sr, freqs), Tree::new(sr, freqs)],
+            bands: DETECTOR_SECS.map(|decay| Band {
+                detector: Detector::new(decay),
+                gain: steps.ramp(1.0),
+                bypass: 0.0,
+            }),
+            output: steps.ramp(1.0),
+        }
+    }
+
+    /// Ein Rechenschritt nach dem der Regler, `moved` und `jump` aus [`Knobs::advance`].
+    pub(super) fn step<const N: usize>(
+        &mut self,
+        knobs: &Knobs<N>,
+        rate: f32,
+        (moved, jump): (bool, bool),
+    ) {
+        if moved {
+            let freqs = crossovers(knobs);
+            for tree in &mut self.trees {
+                tree.set(freqs, jump);
+            }
+        }
+        let (ratio, mix) = (knobs.get(RATIO), knobs.get(MIX));
+        let speed = knobs.get(SPEED).max(0.1);
+        let of = |band: usize, knob: usize| knobs.get(BAND + PER_BAND * band + knob);
+        let solo = (0..BANDS).fold(0.0f32, |most, i| most.max(of(i, SOLO)));
+        for (i, band) in self.bands.iter_mut().enumerate() {
+            let settings = Settings {
+                threshold_db: knobs.get(THRESHOLD + i),
+                range_db: of(i, RANGE),
+                // Bei der Vorgabe 2 des Bandes gilt die gemeinsame Ratio.
+                ratio: (of(i, BAND_RATIO) * 0.5 * ratio).clamp(1.0, 20.0),
+                knee_db: of(i, KNEE),
+                attack_s: of(i, ATTACK) / 1_000.0 / speed,
+                release_s: of(i, RELEASE) / 1_000.0 / speed,
+            };
+            let change = band.detector.step(rate, &settings);
+            band.bypass = of(i, BYPASS);
+            let wet = db_gain((change + knobs.get(GAIN + i)) * (1.0 - band.bypass));
+            // Ohne Solo sind alle zu hoeren, sonst nur die gewaehlten.
+            let heard = 1.0 - solo + of(i, SOLO);
+            aim(&mut band.gain, (1.0 + mix * (wet - 1.0)) * heard, jump);
+        }
+        aim(&mut self.output, db_gain(knobs.get(OUTPUT)), jump);
+    }
+
+    /// Ein Sample auf beiden Kanaelen.
+    pub(super) fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
+        let [tree_l, tree_r] = &mut self.trees;
+        let (bands_l, bands_r) = (tree_l.run(l), tree_r.run(r));
+        let (mut out_l, mut out_r) = (0.0, 0.0);
+        for ((band, bl), br) in self.bands.iter_mut().zip(bands_l).zip(bands_r) {
+            band.detector.feed(linked_peak(bl, br));
+            let gain = band.gain.tick();
+            out_l += bl * gain;
+            out_r += br * gain;
+        }
+        let output = self.output.tick();
+        (sanitize(out_l * output), sanitize(out_r * output))
+    }
+
+    /// Staerkste Absenkung der Baender als positive Zahl in dB, Baender im Bypass zaehlen nicht.
+    pub(super) fn reduction_db(&self) -> f32 {
+        let deepest = self.bands.iter().fold(0.0f32, |most, b| {
+            most.min(b.detector.change_db() * (1.0 - b.bypass))
+        });
+        -deepest
+    }
+}

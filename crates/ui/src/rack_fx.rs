@@ -432,6 +432,98 @@ const RACK: [(&str, &[FxParam]); 38] = [
                 "Mix",
                 KnobSpec::new(0.0, 1.0, 1.0, Mapping::Linear, Unit::Percent),
             ),
+            knob(
+                "1 Bereich",
+                KnobSpec::new(-60.0, 24.0, -60.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "1 Attack",
+                KnobSpec::new(0.5, 500.0, 30.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "1 Release",
+                KnobSpec::new(5.0, 5000.0, 250.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "1 Ratio",
+                KnobSpec::new(1.0, 20.0, 2.0, Mapping::Log, Unit::None),
+            ),
+            knob(
+                "1 Knie",
+                KnobSpec::new(0.0, 24.0, 6.0, Mapping::Linear, Unit::Db),
+            ),
+            toggle("1 Solo", false),
+            toggle("1 Bypass", false),
+            knob(
+                "2 Bereich",
+                KnobSpec::new(-60.0, 24.0, -60.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "2 Attack",
+                KnobSpec::new(0.5, 500.0, 15.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "2 Release",
+                KnobSpec::new(5.0, 5000.0, 180.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "2 Ratio",
+                KnobSpec::new(1.0, 20.0, 2.0, Mapping::Log, Unit::None),
+            ),
+            knob(
+                "2 Knie",
+                KnobSpec::new(0.0, 24.0, 6.0, Mapping::Linear, Unit::Db),
+            ),
+            toggle("2 Solo", false),
+            toggle("2 Bypass", false),
+            knob(
+                "3 Bereich",
+                KnobSpec::new(-60.0, 24.0, -60.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "3 Attack",
+                KnobSpec::new(0.5, 500.0, 8.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "3 Release",
+                KnobSpec::new(5.0, 5000.0, 120.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "3 Ratio",
+                KnobSpec::new(1.0, 20.0, 2.0, Mapping::Log, Unit::None),
+            ),
+            knob(
+                "3 Knie",
+                KnobSpec::new(0.0, 24.0, 6.0, Mapping::Linear, Unit::Db),
+            ),
+            toggle("3 Solo", false),
+            toggle("3 Bypass", false),
+            knob(
+                "4 Bereich",
+                KnobSpec::new(-60.0, 24.0, -60.0, Mapping::Linear, Unit::Db),
+            ),
+            knob(
+                "4 Attack",
+                KnobSpec::new(0.5, 500.0, 4.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "4 Release",
+                KnobSpec::new(5.0, 5000.0, 80.0, Mapping::Log, Unit::Ms),
+            ),
+            knob(
+                "4 Ratio",
+                KnobSpec::new(1.0, 20.0, 2.0, Mapping::Log, Unit::None),
+            ),
+            knob(
+                "4 Knie",
+                KnobSpec::new(0.0, 24.0, 6.0, Mapping::Linear, Unit::Db),
+            ),
+            toggle("4 Solo", false),
+            toggle("4 Bypass", false),
+            knob(
+                "Output",
+                KnobSpec::new(-12.0, 12.0, 0.0, Mapping::Linear, Unit::Db),
+            ),
         ],
     ),
     (

@@ -1,46 +1,16 @@
 //! Kompressor mit vier Baendern.
 //!
-//! Drei Linkwitz-Riley Weichen 4. Ordnung (je zwei Butterworth Biquads) teilen das Signal als
-//! Baum: erst an der mittleren Trennfrequenz, dann jede Haelfte noch einmal. Tief und Hochpass
-//! einer Weiche ergeben zusammen einen Allpass 2. Ordnung. Jede Haelfte laeuft deshalb zusaetzlich
-//! durch den Allpass der Weiche, die nur die andere Haelfte teilt. So haben alle Baender dieselbe
-//! Phase und ihre Summe hat einen flachen Frequenzgang.
-//!
-//! Je Band misst ein Spitzen Detektor den lauteren Kanal, eine Kennlinie mit weichem Knie macht
-//! daraus eine Absenkung in dB, die mit Zeiten passend zur Tonlage des Bandes geglaettet wird.
-//! Gerechnet wird das in festen Schritten von etwa 0,3 ms, dazwischen gleitet die Verstaerkung
-//! linear. Der Mix mischt mit der unbearbeiteten Summe derselben Baender, die Phase passt also
-//! immer. Die Latenz ist 0.
+//! Weichen, Detektoren und Summe stehen im Kern [`super::band_dynamics`], den die Kompressoren
+//! mit mehreren Baendern teilen. Jedes Band hat Schwelle, Bereich, Gain, Attack, Release, Ratio
+//! und Knie, dazu Solo und Bypass. Der Bereich deckelt die Aenderung: negativ senkt laute
+//! Stellen, positiv hebt sie an, ganz unten ist er offen. Die Ratio eines Bandes gilt mal der
+//! gemeinsamen durch 2, die Zeiten durch das Tempo. Mit den Vorgaben der Regler je Band klingt
+//! der Effekt wie ohne sie (ADR 0095). Die Latenz ist 0.
 
-use super::util::{
-    Knobs, Steps, aim, compress_db, db_gain, follow, level_db, linked_peak, valid_rate,
-};
+use super::band_dynamics::{CORE_PARAMS, FourBands, OPEN_RANGE_DB};
+use super::util::{Knobs, Steps, valid_rate};
 use super::{Param, RackEffect, Unit};
-use crate::biquad::{Biquad, FilterKind};
 use crate::effect::Effect;
-use crate::sanitize::{flush_denormal, sanitize};
-use crate::smooth::{Ramp, coef};
-use std::f32::consts::FRAC_1_SQRT_2;
-
-const BANDS: usize = 4;
-const THRESHOLD: usize = 3;
-const GAIN: usize = 7;
-const RATIO: usize = 11;
-const SPEED: usize = 12;
-const MIX: usize = 13;
-
-const KNEE_DB: f32 = 6.0;
-/// Attack und Release je Band in Sekunden, tiefe Baender brauchen laenger.
-const TIMES: [(f32, f32); BANDS] = [
-    (0.030, 0.250),
-    (0.015, 0.180),
-    (0.008, 0.120),
-    (0.004, 0.080),
-];
-/// Abfallzeit der Detektoren in Sekunden.
-const DETECTOR_SECS: [f32; BANDS] = [0.040, 0.015, 0.008, 0.005];
-/// Mindestabstand zweier Trennfrequenzen als Faktor.
-const MIN_SPACING: f32 = 1.5;
 
 const fn threshold(name: &'static str, default: f32) -> Param {
     Param::linear(name, (-60.0, 0.0), default, Unit::Db)
@@ -50,8 +20,28 @@ const fn gain(name: &'static str, default: f32) -> Param {
     Param::linear(name, (-12.0, 12.0), default, Unit::Db)
 }
 
+const fn range(name: &'static str) -> Param {
+    Param::linear(name, (OPEN_RANGE_DB, 24.0), OPEN_RANGE_DB, Unit::Db)
+}
+
+const fn attack(name: &'static str, default: f32) -> Param {
+    Param::log(name, (0.5, 500.0), default, Unit::Ms)
+}
+
+const fn release(name: &'static str, default: f32) -> Param {
+    Param::log(name, (5.0, 5_000.0), default, Unit::Ms)
+}
+
+const fn ratio(name: &'static str) -> Param {
+    Param::log(name, (1.0, 20.0), 2.0, Unit::None)
+}
+
+const fn knee(name: &'static str) -> Param {
+    Param::linear(name, (0.0, 24.0), 6.0, Unit::Db)
+}
+
 /// Regler von [`Multiband`].
-pub const PARAMS: [Param; 14] = [
+pub const PARAMS: [Param; CORE_PARAMS] = [
     Param::log("Trenn 1", (40.0, 500.0), 120.0, Unit::Hz),
     Param::log("Trenn 2", (300.0, 4_000.0), 1_000.0, Unit::Hz),
     Param::log("Trenn 3", (2_000.0, 16_000.0), 5_000.0, Unit::Hz),
@@ -66,92 +56,43 @@ pub const PARAMS: [Param; 14] = [
     Param::log("Ratio", (1.0, 20.0), 2.0, Unit::None),
     Param::log("Tempo", (0.25, 4.0), 1.0, Unit::None),
     Param::percent("Mix", 1.0),
+    range("1 Bereich"),
+    attack("1 Attack", 30.0),
+    release("1 Release", 250.0),
+    ratio("1 Ratio"),
+    knee("1 Knie"),
+    Param::toggle("1 Solo", false),
+    Param::toggle("1 Bypass", false),
+    range("2 Bereich"),
+    attack("2 Attack", 15.0),
+    release("2 Release", 180.0),
+    ratio("2 Ratio"),
+    knee("2 Knie"),
+    Param::toggle("2 Solo", false),
+    Param::toggle("2 Bypass", false),
+    range("3 Bereich"),
+    attack("3 Attack", 8.0),
+    release("3 Release", 120.0),
+    ratio("3 Ratio"),
+    knee("3 Knie"),
+    Param::toggle("3 Solo", false),
+    Param::toggle("3 Bypass", false),
+    range("4 Bereich"),
+    attack("4 Attack", 4.0),
+    release("4 Release", 80.0),
+    ratio("4 Ratio"),
+    knee("4 Knie"),
+    Param::toggle("4 Solo", false),
+    Param::toggle("4 Bypass", false),
+    gain("Output", 0.0),
 ];
-
-/// Eine Weiche: Tiefpass und Hochpass 4. Ordnung.
-struct Split {
-    low: [Biquad; 2],
-    high: [Biquad; 2],
-}
-
-impl Split {
-    fn new(sr: f32, hz: f32) -> Self {
-        let filter = |kind| Biquad::new(sr, kind, hz, FRAC_1_SQRT_2, 0.0);
-        Self {
-            low: [filter(FilterKind::LowPass), filter(FilterKind::LowPass)],
-            high: [filter(FilterKind::HighPass), filter(FilterKind::HighPass)],
-        }
-    }
-
-    fn run(&mut self, x: f32) -> (f32, f32) {
-        let pass = |pair: &mut [Biquad; 2]| pair.iter_mut().fold(x, |v, f| f.process_sample(v));
-        (pass(&mut self.low), pass(&mut self.high))
-    }
-
-    fn filters(&mut self) -> impl Iterator<Item = &mut Biquad> {
-        self.low.iter_mut().chain(&mut self.high)
-    }
-}
-
-/// Der Baum aus drei Weichen fuer einen Kanal, mit den Allpaessen fuer den Phasenausgleich.
-struct Tree {
-    splits: [Split; 3],
-    /// Allpass der oberen Weiche fuer die tiefe Haelfte, der unteren fuer die hohe.
-    low_fix: Biquad,
-    high_fix: Biquad,
-}
-
-impl Tree {
-    fn new(sr: f32, [f1, f2, f3]: [f32; 3]) -> Self {
-        let fix = |hz| Biquad::new(sr, FilterKind::AllPass, hz, FRAC_1_SQRT_2, 0.0);
-        Self {
-            splits: [f1, f2, f3].map(|hz| Split::new(sr, hz)),
-            low_fix: fix(f3),
-            high_fix: fix(f1),
-        }
-    }
-
-    fn set(&mut self, [f1, f2, f3]: [f32; 3], jump: bool) {
-        let [s1, s2, s3] = &mut self.splits;
-        let tune = |f: &mut Biquad, hz| {
-            f.set_params(hz, FRAC_1_SQRT_2, 0.0);
-            if jump {
-                f.snap();
-            }
-        };
-        s1.filters().for_each(|f| tune(f, f1));
-        s2.filters().for_each(|f| tune(f, f2));
-        s3.filters().for_each(|f| tune(f, f3));
-        tune(&mut self.low_fix, f3);
-        tune(&mut self.high_fix, f1);
-    }
-
-    fn run(&mut self, x: f32) -> [f32; BANDS] {
-        let [s1, s2, s3] = &mut self.splits;
-        let (low, high) = s2.run(x);
-        let (b1, b2) = s1.run(self.low_fix.process_sample(low));
-        let (b3, b4) = s3.run(self.high_fix.process_sample(high));
-        [b1, b2, b3, b4]
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Band {
-    /// Spitze seit dem letzten Schritt.
-    peak: f32,
-    env: f32,
-    /// Absenkung in dB, 0 oder negativ.
-    reduction: f32,
-    gain: Ramp,
-}
 
 /// Kompressor mit vier Baendern.
 pub struct Multiband {
     sr: f32,
     steps: Steps,
-    knobs: Knobs<14>,
-    trees: [Tree; 2],
-    bands: [Band; BANDS],
+    knobs: Knobs<CORE_PARAMS>,
+    core: FourBands,
 }
 
 impl Multiband {
@@ -160,19 +101,12 @@ impl Multiband {
         let sr = valid_rate(sample_rate).unwrap_or(48_000.0);
         let steps = Steps::new(sr);
         let knobs = Knobs::new(&PARAMS, steps.rate(sr));
-        let freqs = crossovers(&knobs);
-        let band = Band {
-            peak: 0.0,
-            env: 0.0,
-            reduction: 0.0,
-            gain: steps.ramp(1.0),
-        };
+        let core = FourBands::new(sr, steps, &knobs);
         Self {
             sr,
             steps,
             knobs,
-            trees: [Tree::new(sr, freqs), Tree::new(sr, freqs)],
-            bands: [band; BANDS],
+            core,
         }
     }
 
@@ -181,43 +115,6 @@ impl Multiband {
         next.knobs.restart(&self.knobs);
         *self = next;
     }
-
-    /// Ein Rechenschritt: Regler, Detektoren und Verstaerkungen.
-    fn step(&mut self) {
-        let (moved, jump) = self.knobs.advance();
-        if moved {
-            let freqs = crossovers(&self.knobs);
-            for tree in &mut self.trees {
-                tree.set(freqs, jump);
-            }
-        }
-        let rate = self.steps.rate(self.sr);
-        let (ratio, mix) = (self.knobs.get(RATIO), self.knobs.get(MIX));
-        let speed = self.knobs.get(SPEED).max(0.1);
-        for (i, ((band, (attack, release)), decay)) in self
-            .bands
-            .iter_mut()
-            .zip(TIMES)
-            .zip(DETECTOR_SECS)
-            .enumerate()
-        {
-            let peak = std::mem::take(&mut band.peak);
-            band.env = peak.max(flush_denormal(band.env * (1.0 - coef(decay, rate))));
-            let over = level_db(band.env) - self.knobs.get(THRESHOLD + i);
-            let target = compress_db(over, ratio, KNEE_DB);
-            let (down, up) = (coef(attack / speed, rate), coef(release / speed, rate));
-            follow(&mut band.reduction, target, down, up);
-            let wet = db_gain(band.reduction + self.knobs.get(GAIN + i));
-            aim(&mut band.gain, 1.0 + mix * (wet - 1.0), jump);
-        }
-    }
-}
-
-/// Die drei Trennfrequenzen, immer aufsteigend und mit etwas Abstand.
-fn crossovers(knobs: &Knobs<14>) -> [f32; 3] {
-    let f1 = knobs.get(0);
-    let f2 = knobs.get(1).max(f1 * MIN_SPACING);
-    [f1, f2, knobs.get(2).max(f2 * MIN_SPACING)]
 }
 
 impl Effect for Multiband {
@@ -234,18 +131,11 @@ impl Effect for Multiband {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         for (l, r) in left.iter_mut().zip(right) {
             if self.steps.tick() {
-                self.step();
+                let turned = self.knobs.advance();
+                self.core
+                    .step(&self.knobs, self.steps.rate(self.sr), turned);
             }
-            let [tree_l, tree_r] = &mut self.trees;
-            let (bands_l, bands_r) = (tree_l.run(*l), tree_r.run(*r));
-            let (mut out_l, mut out_r) = (0.0, 0.0);
-            for ((band, bl), br) in self.bands.iter_mut().zip(bands_l).zip(bands_r) {
-                band.peak = band.peak.max(linked_peak(bl, br));
-                let gain = band.gain.tick();
-                out_l += bl * gain;
-                out_r += br * gain;
-            }
-            (*l, *r) = (sanitize(out_l), sanitize(out_r));
+            (*l, *r) = self.core.tick(*l, *r);
         }
     }
 }
@@ -260,13 +150,13 @@ impl RackEffect for Multiband {
     }
 
     fn reduction_db(&self) -> Option<f32> {
-        let deepest = self.bands.iter().fold(0.0f32, |m, b| m.min(b.reduction));
-        Some(-deepest)
+        Some(self.core.reduction_db())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::band_dynamics::{BANDS, GAIN, MIX, RATIO, SPEED, THRESHOLD};
     use super::super::util::probe::{self, assert_no_clicks, run, secs, tail_gain, tone};
     use super::*;
     use crate::rack::{Map, checks};

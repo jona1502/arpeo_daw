@@ -542,8 +542,10 @@ const LOOKS: &[(&str, Look)] = &[
                 ("Band 4", &["4"]),
                 ("Trennung", &["Trenn 1", "Trenn 2", "Trenn 3"]),
                 ("Kompressor", &["Ratio", "Tempo"]),
-                (OUTPUT, &["Mix"]),
+                (OUTPUT, &["Mix", "Output"]),
             ],
+            // Je Band neun Regler, die Baender stehen als Spalten nebeneinander.
+            narrow: true,
             simple: simple(&[
                 ("1 Schwelle", "Band 1"),
                 ("2 Schwelle", "Band 2"),
@@ -1484,7 +1486,10 @@ mod tests {
                 vec![("Zeit", 3), (OUTPUT, 1)],
             ]
         );
-        assert_eq!(titles("Multi 4")[0].len(), 4);
+        assert_eq!(
+            titles("Multi 4")[0],
+            [band(0), band(1), band(2), band(3)].map(|(t, _)| (t, 1))
+        );
         assert_eq!(titles("Kanal E")[0].len(), 4);
     }
 

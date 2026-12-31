@@ -17,6 +17,7 @@
 
 use crate::effect::Effect;
 
+mod band_dynamics;
 #[cfg(test)]
 pub(crate) mod checks;
 /// Leitmelodie aus einer anderen Spur.
