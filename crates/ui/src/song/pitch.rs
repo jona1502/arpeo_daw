@@ -4,8 +4,10 @@
 //! Fassung der ganzen Datei ([`Variant`]), die die app im Hintergrund schreibt. In ihr zählen
 //! `offset`, Schleife und Marker, deshalb rechnet [`mirrored`] beim Umdrehen um.
 
+use std::collections::HashSet;
+
 use rustdaw_model::{
-    Clip, ClipContent, ClipId, Project, TempoMap, Tick, WarpMarker, WarpQuality, source_at,
+    AssetId, Clip, ClipContent, ClipId, Project, TempoMap, Tick, WarpMarker, WarpQuality, source_at,
 };
 
 use crate::song::import::AssetTable;
@@ -296,6 +298,27 @@ pub fn pitch_label(cents: i32) -> String {
         (semitones, 0) => format!("{semitones:+}"),
         (semitones, rest) => format!("{semitones:+} {rest:+}c"),
     }
+}
+
+/// Das Zeichen auf dem Clip: "◀" für rückwärts, die Tonhöhe, "…" solange `rendering` seine
+/// Fassung nennt. `None` ohne beides.
+#[must_use]
+pub fn mark_text(content: &ClipContent, rendering: &HashSet<(AssetId, Variant)>) -> Option<String> {
+    let variant = Variant::of(content)?;
+    let ClipContent::Audio { asset, .. } = content else {
+        return None;
+    };
+    let mut parts = Vec::new();
+    if variant.reversed {
+        parts.push("\u{25c0}".to_owned());
+    }
+    if variant.cents != 0 {
+        parts.push(pitch_label(variant.cents));
+    }
+    if rendering.contains(&(*asset, variant)) {
+        parts.push("\u{2026}".to_owned());
+    }
+    Some(parts.join(" "))
 }
 
 #[cfg(test)]

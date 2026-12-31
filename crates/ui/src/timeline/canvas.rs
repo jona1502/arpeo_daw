@@ -29,6 +29,7 @@
 //! * [`TimelineInput`] hält das Projekt als `Arc`, ein Frame kopiert nur den Zeiger.
 
 mod lanes;
+mod pitch;
 mod takes;
 
 pub use lanes::{LaneInput, LaneTip};
@@ -45,8 +46,8 @@ use gpui::{
     Window, canvas, fill, font, point, px, quad, size, transparent_black,
 };
 use rustdaw_model::{
-    Clip, ClipContent, ClipId, Fades, Project, Rgb, TakeGroup, TempoCurve, TempoMap, Tick, TimeSig,
-    Track, TrackId, TrackKind,
+    AssetId, Clip, ClipContent, ClipId, Fades, Project, Rgb, TakeGroup, TempoCurve, TempoMap, Tick,
+    TimeSig, Track, TrackId, TrackKind,
 };
 
 use super::arrange::ArrangePreview;
@@ -54,6 +55,8 @@ use super::edit::Preview;
 use super::fade::{
     FadeEdge, HANDLE_SIZE as FADE_HANDLE, MIN_CLIP_W as FADE_MIN_W, curve_gain, handle_center,
 };
+use crate::song::pitch::Variant;
+
 use super::gain::{
     HANDLE_W, clip_gain_db, db_to_linear, format_gain, handle_rect, handle_y, scale_peak,
     scale_range,
@@ -160,6 +163,8 @@ pub struct TimelineInput {
     /// Ladezustand der Audio Quellen: ladende Clips liegen gedämpft mit Balken, gescheiterte
     /// rot gerahmt. Der `Arc` macht den Klon pro Frame billig.
     pub loads: Arc<ClipLoads>,
+    /// Fassungen für Rückwärts und Tonhöhe, die noch gerechnet werden.
+    pub rendering: Arc<HashSet<(AssetId, Variant)>>,
     /// Stelle der Ladeanimation zwischen 0 und 1, siehe [`load_phase`](super::loading::load_phase).
     pub load_phase: f32,
     /// Einsätze der Clips auf der Zeitleiste, wenn die Anzeige an ist.
@@ -467,6 +472,7 @@ fn paint_rows(
             paint_clip(
                 clip, track, rect, selected, gain, viewport, peaks, t, frame, window, cx,
             );
+            pitch::paint_mark(input, clip, rect, frame, window, cx);
             if input.erasing.contains(&clip.id) {
                 paint_erasing(rect, t, frame, window);
             }

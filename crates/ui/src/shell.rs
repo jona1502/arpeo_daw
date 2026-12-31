@@ -850,6 +850,7 @@ pub(crate) mod bpm_entry;
 #[cfg(test)]
 mod bpm_entry_tests;
 mod chains;
+mod clip_pitch;
 #[cfg(test)]
 mod clip_place_tests;
 #[cfg(test)]
@@ -1067,6 +1068,8 @@ pub struct Shell {
     stretch_dialog: Option<(Entity<StretchDialog>, Subscription)>,
     /// Anfrage, die `render` mit Fenster als Dialog öffnet (Clip, Name, Vorgabe Tempo).
     stretch_request: Option<(ClipId, String, Option<f64>)>,
+    /// Das Fenster "Tonhöhe".
+    transpose: clip_pitch::Transpose,
     /// "Exportieren …", siehe [`export`].
     export: export::ExportHost,
     /// Fehlende Dateien, siehe [`relink`].
@@ -1256,6 +1259,10 @@ impl Shell {
                     path: Some(path),
                 } => shell.begin_stretch(*clip, name, path, cx),
                 SongEvent::StretchRequest { path: None, .. } => shell.report_no_tempo_source(cx),
+                SongEvent::TransposeRequest { clips, cents } => {
+                    shell.transpose.request = Some((clips.clone(), *cents));
+                    cx.notify();
+                }
                 SongEvent::OpenPianoRoll => shell.open_piano_roll(cx),
                 SongEvent::OpenTrackSettings(track) => shell.track_settings.request(*track),
                 SongEvent::OpenEffect { track, slot } => {
@@ -1455,6 +1462,7 @@ impl Shell {
             bpm_request: None,
             stretch_dialog: None,
             stretch_request: None,
+            transpose: Default::default(),
             export: export::ExportHost::default(),
             relink: relink::RelinkHost::default(),
             meters: loudness::LoudnessHost::default(),
@@ -4242,6 +4250,7 @@ impl Shell {
             || self.settings.is_some()
             || self.bpm_dialog.is_some()
             || self.stretch_dialog.is_some()
+            || self.transpose.dialog.is_some()
             || self.export.dialog.is_some()
             || self.relink.dialog.is_some()
             || self.audio_settings.view().is_some()
@@ -4257,6 +4266,9 @@ impl Shell {
             return Some(dialog.read(cx).focus_handle(cx));
         }
         if let Some((dialog, _)) = &self.stretch_dialog {
+            return Some(dialog.read(cx).focus_handle(cx));
+        }
+        if let Some((dialog, _)) = &self.transpose.dialog {
             return Some(dialog.read(cx).focus_handle(cx));
         }
         if let Some((dialog, _)) = &self.bpm_dialog {
@@ -4413,6 +4425,9 @@ impl Render for Shell {
         if let Some(request) = self.stretch_request.take() {
             self.open_stretch_dialog(request, window, cx);
         }
+        if let Some(request) = self.transpose.request.take() {
+            self.open_transpose_dialog(request, window, cx);
+        }
         // Unter einer Rückfrage ginge das Fenster auf und bekäme ihren Fokus nicht zurück.
         if !window.has_active_prompt()
             && let Some(paths) = self.bpm_request.take()
@@ -4515,6 +4530,7 @@ impl Render for Shell {
         let audio_window = self.audio_settings.view();
         let bpm_dialog = self.bpm_dialog.as_ref().map(|(d, _)| d.clone());
         let stretch_dialog = self.stretch_dialog.as_ref().map(|(d, _)| d.clone());
+        let transpose_dialog = self.transpose.dialog.as_ref().map(|(d, _)| d.clone());
         let chains = self.chains_element(window, cx);
         let export_dialog = self.export.dialog.as_ref().map(|(d, _)| d.clone());
         let missing_dialog = self.missing_dialog();
@@ -4729,6 +4745,7 @@ impl Render for Shell {
             .children(audio_window.map(|w| deferred(w).with_priority(5)))
             .children(bpm_dialog.map(|d| deferred(d).with_priority(5)))
             .children(stretch_dialog.map(|d| deferred(d).with_priority(5)))
+            .children(transpose_dialog.map(|d| deferred(d).with_priority(5)))
             .children(export_dialog.map(|d| deferred(d).with_priority(5)))
             .children(missing_dialog.map(|d| deferred(d).with_priority(5)))
             .children(midi_menu)

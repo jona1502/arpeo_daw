@@ -43,8 +43,8 @@ use gpui::{
     ParentElement, Pixels, Point, Render, ScrollEvent, Styled, Window, anchored, deferred, div, px,
 };
 use rustdaw_model::{
-    AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup, TakeGroupId,
-    TakeId, Tick, TrackId,
+    AssetId, AutoLane, ChordId, Clip, ClipId, LaneId, Project, Rgb, SectionId, TakeGroup,
+    TakeGroupId, TakeId, Tick, TrackId,
 };
 use rustdaw_protocol::Event;
 
@@ -111,6 +111,7 @@ use crate::song::clip_load::ClipLoads;
 use crate::song::comp_edit::CompKind;
 use crate::song::import::{DropTarget, drop_target_in};
 use crate::song::pads::shown_tick;
+use crate::song::pitch::Variant;
 use crate::song::playhead::{PlayheadClock, song_length};
 use crate::theme::Theme;
 use crate::transients::{DEFAULT_STEP, SENSITIVITY_STEPS};
@@ -189,6 +190,18 @@ pub enum TimelineEvent {
     StretchClip {
         /// Der Clip.
         clip: ClipId,
+    },
+    /// Eintrag "Rückwärts" im Clip Menü: die Audio Clips, die umgeschaltet werden sollen.
+    ReverseClips {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+    },
+    /// Eintrag "Tonhöhe…" im Clip Menü. Der Besitzer fragt den Wert.
+    TransposeRequest {
+        /// Die Clips.
+        clips: Vec<ClipId>,
+        /// Die Tonhöhe des angeklickten Clips in Cent, die Vorgabe.
+        cents: i32,
     },
     /// Ausschnitt oder Zoom haben sich geändert.
     ViewportChanged(Viewport),
@@ -486,6 +499,8 @@ pub struct TimelineView {
     marker_drag: Option<markers::MarkerDragState>,
     /// Ladezustand der Audio Quellen aus der app, für die Ladeanzeige der Clips.
     clip_loads: Arc<ClipLoads>,
+    /// Fassungen für Rückwärts und Tonhöhe, die noch gerechnet werden.
+    rendering: Arc<std::collections::HashSet<(AssetId, Variant)>>,
     /// Eingefrorene Spuren, für die Tönung ihrer Clips.
     frozen: Arc<std::collections::HashSet<TrackId>>,
     /// Beginn der Ladeanimation, ihre Phase rechnet ab hier.
@@ -649,6 +664,7 @@ impl TimelineView {
             follow: Follow::new(),
             marker_drag: None,
             clip_loads: Arc::new(ClipLoads::default()),
+            rendering: Arc::default(),
             frozen: Arc::default(),
             load_epoch: Instant::now(),
             transient_on: false,
@@ -2192,6 +2208,17 @@ impl TimelineView {
                 let clips = self.targets_of(clip);
                 cx.emit(TimelineEvent::AlignClips { clips });
             }
+            ClipMenuItem::Reverse => {
+                let clips = self.targets_of(clip);
+                cx.emit(TimelineEvent::ReverseClips { clips });
+            }
+            ClipMenuItem::Transpose => {
+                let clips = self.targets_of(clip);
+                let cents = placement_of(&self.project, clip)
+                    .and_then(|p| Variant::of(&p.clip.content))
+                    .map_or(0, |v| v.cents);
+                cx.emit(TimelineEvent::TransposeRequest { clips, cents });
+            }
             ClipMenuItem::ResetGain => self.reset_gain_of(clip, cx),
             ClipMenuItem::Normalize => {
                 let clips = self.targets_of(clip);
@@ -2323,6 +2350,7 @@ impl Render for TimelineView {
             live_midi: self.live_midi.clone(),
             markers: self.markers().to_vec(),
             loads: self.clip_loads.clone(),
+            rendering: self.rendering.clone(),
             load_phase: load_phase(self.load_epoch.elapsed()),
             transients: self.transient_on.then(|| self.transient_map.clone()),
             chords: self.chord_input(),
@@ -2566,6 +2594,29 @@ impl TimelineView {
         items
     }
 
+    /// Die Beschriftung eines Eintrags, "Rückwärts" mit Haken, wenn der Clip so läuft.
+    fn menu_label(&self, item: ClipMenuItem, clip: ClipId) -> String {
+        let on = item == ClipMenuItem::Reverse
+            && placement_of(&self.project, clip)
+                .and_then(|p| Variant::of(&p.clip.content))
+                .is_some_and(|v| v.reversed);
+        if on {
+            format!("\u{2713} {}", item.label())
+        } else {
+            item.label().to_owned()
+        }
+    }
+
+    /// Setzt, was gerade gerechnet wird: diese Clips zeigen es (ADR 0088).
+    pub fn set_rendering(
+        &mut self,
+        rendering: Arc<std::collections::HashSet<(AssetId, Variant)>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.rendering = rendering;
+        cx.notify();
+    }
+
     /// Das Kontextmenü eines Clips: die Einträge aus [`menu_items`] und eine Zeile Farbfelder.
     fn render_clip_menu(
         &self,
@@ -2639,7 +2690,7 @@ impl TimelineView {
                         div()
                             .debug_selector(|| format!("clip-menu-{ix}"))
                             .flex_none()
-                            .child(item.label()),
+                            .child(self.menu_label(item, clip)),
                     ),
             );
         }

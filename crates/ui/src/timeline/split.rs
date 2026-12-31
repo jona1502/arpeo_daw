@@ -48,6 +48,10 @@ pub enum ClipMenuItem {
     Quantize,
     /// Clip an das Projekt Tempo anpassen (nur Audio).
     StretchToTempo,
+    /// Die gewählten Audio Clips rückwärts spielen, noch einmal wieder vorwärts (nur Audio).
+    Reverse,
+    /// Fenster für die Tonhöhe der gewählten Audio Clips (nur Audio).
+    Transpose,
     /// Löschen.
     Delete,
     /// Die Gruppe des Comps auflösen, der der Clip gehört (ADR 0038).
@@ -80,6 +84,8 @@ impl ClipMenuItem {
             Self::SplitAtTransients => "An Transienten teilen",
             Self::Quantize => "Quantisieren an Raster",
             Self::StretchToTempo => "Clip an Projekt Tempo anpassen",
+            Self::Reverse => "Rückwärts",
+            Self::Transpose => "Tonhöhe…",
             Self::Delete => "Löschen",
             Self::DissolveComp => "Comp auflösen",
             Self::Cut => "Ausschneiden",
@@ -171,6 +177,8 @@ pub fn menu_items(
         items.push(ClipMenuItem::DetectTempo);
         items.push(ClipMenuItem::AlignToBeat);
         items.push(ClipMenuItem::StretchToTempo);
+        items.push(ClipMenuItem::Reverse);
+        items.push(ClipMenuItem::Transpose);
     }
     if c.comp_of.is_some() {
         items.push(ClipMenuItem::DissolveComp);
@@ -394,6 +402,8 @@ mod tests {
                 DetectTempo,
                 AlignToBeat,
                 StretchToTempo,
+                Reverse,
+                Transpose,
                 Delete
             ]
         );
@@ -409,6 +419,8 @@ mod tests {
                 DetectTempo,
                 AlignToBeat,
                 StretchToTempo,
+                Reverse,
+                Transpose,
                 Delete
             ]
         );
@@ -496,11 +508,13 @@ mod tests {
         let p = project();
         let audio = menu_items(&p, ClipId(10), Tick(0), Tick(1000));
         assert_eq!(
-            audio[audio.len() - 4..],
+            audio[audio.len() - 6..],
             [
                 ClipMenuItem::DetectTempo,
                 ClipMenuItem::AlignToBeat,
                 ClipMenuItem::StretchToTempo,
+                ClipMenuItem::Reverse,
+                ClipMenuItem::Transpose,
                 ClipMenuItem::Delete
             ]
         );

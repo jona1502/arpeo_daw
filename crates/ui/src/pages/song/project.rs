@@ -164,6 +164,7 @@ impl SongPage {
         self.monitored.clear();
         self.freezing.clear();
         self.drop_bounce();
+        self.drop_variant_jobs();
         self.frozen_ids.clear();
         let low = self.collapsed.is_low();
         self.collapsed = Collapsed::default();

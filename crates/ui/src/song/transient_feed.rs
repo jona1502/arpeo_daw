@@ -51,7 +51,18 @@ pub fn build_map(
             duration_seconds: info.duration_seconds,
             nominal_ticks: info.nominal_ticks,
         };
-        let ticks = clip_transient_ticks(project, clip, Some(clock), set.sample_rate, &set.frames);
+        // Rückwärts liegen die Einsätze vom Ende der Datei her.
+        let backwards = matches!(clip.content, ClipContent::Audio { reversed: true, .. });
+        let mirrored = backwards.then(|| {
+            let total = (info.duration_seconds * f64::from(set.sample_rate)).round() as u64;
+            set.frames
+                .iter()
+                .rev()
+                .map(|&f| total.saturating_sub(f))
+                .collect::<Vec<_>>()
+        });
+        let frames = mirrored.as_deref().unwrap_or(&set.frames);
+        let ticks = clip_transient_ticks(project, clip, Some(clock), set.sample_rate, frames);
         if !ticks.is_empty() {
             by_clip.insert(clip.id, ticks);
         }

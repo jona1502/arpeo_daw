@@ -5,6 +5,7 @@ use rustdaw_model::ClipId;
 
 use super::*;
 use crate::history::Edit;
+use crate::song::import::ProbeError;
 use crate::timeline::gain::GainEdit;
 use crate::timeline::normalize::{jobs, outcome};
 
@@ -21,10 +22,18 @@ impl SongPage {
             return;
         }
         let probe = self.audio_probe();
+        let stretcher = self.stretcher.clone();
         let work = async move {
             jobs.into_iter()
                 .map(|job| {
-                    let peak = probe.peak(&job.path, job.from, job.to);
+                    // Bei Rückwärts oder Tonhöhe zählt, was klingt: die gerechnete Fassung.
+                    let peak = match job.variant {
+                        Some(variant) => stretcher
+                            .variant(&job.path, variant)
+                            .map_err(|_| ProbeError::Unsupported)
+                            .and_then(|path| probe.peak(&path, job.from, job.to)),
+                        None => probe.peak(&job.path, job.from, job.to),
+                    };
                     (job, peak)
                 })
                 .collect::<Vec<_>>()
