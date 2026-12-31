@@ -88,7 +88,7 @@ pub fn warp(
         let (a, b) = (pair[0], pair[1]);
         let out_len = b.out.saturating_sub(a.out);
         let in_len = b.input - a.input;
-        if out_len == 0 || !(in_len > 0.0) {
+        if out_len == 0 || in_len.is_nan() || in_len <= 0.0 {
             continue;
         }
         let target = &mut out[a.out * ch..b.out * ch];
