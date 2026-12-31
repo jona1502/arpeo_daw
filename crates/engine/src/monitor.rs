@@ -43,6 +43,13 @@ pub(crate) fn mask_tracks(mask: MonitorMask) -> impl Iterator<Item = usize> {
     (0..PLAN_MIX_TRACKS).filter(move |&t| mask_has(&mask, t))
 }
 
+/// Setzt die Spur in die Maske.
+pub(crate) fn mask_set(mask: &mut MonitorMask, track: usize) {
+    if let Some(word) = mask.get_mut(track / WORD_BITS) {
+        *word |= 1u64 << (track % WORD_BITS);
+    }
+}
+
 /// Nimmt die Spur aus der Maske.
 pub(crate) fn mask_clear(mask: &mut MonitorMask, track: usize) {
     if let Some(word) = mask.get_mut(track / WORD_BITS) {
@@ -161,11 +168,6 @@ impl<'a> MonitorFrames<'a> {
             samples: self.samples.get(range)?,
             shared: self.shared,
         })
-    }
-
-    /// Zahl der Frames.
-    pub(crate) fn len(&self) -> usize {
-        self.samples.len() / MONITOR_CHANNELS
     }
 
     /// Links und rechts je Frame, wie die Plan Spur `track` sie hört. Ein Kanal, den der Ring

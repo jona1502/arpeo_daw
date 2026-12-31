@@ -110,8 +110,6 @@ pub(crate) struct Compensation {
     /// Frames, bis die Abgriffe nach der letzten Aenderung einer Kette umschalten.
     wait: usize,
     arrival: Box<[usize]>,
-    /// Ankunft ohne die Schluessel.
-    sounding: Box<[usize]>,
     goal_content: Box<[usize]>,
     goal_out: Box<[usize]>,
     goal_send: Box<[usize]>,
@@ -154,7 +152,6 @@ impl Compensation {
             mixed: 0,
             wait: 0,
             arrival: zero(),
-            sounding: zero(),
             goal_content: zero(),
             goal_out: zero(),
             goal_send: vec![0; PLAN_MIX_TRACKS * MAX_SENDS].into_boxed_slice(),
@@ -168,11 +165,21 @@ impl Compensation {
         }
     }
 
-    /// So alt ist das Signal am Eingang der Kette von Spur `i`. Mit `live` wartet sie nicht auf
-    /// ihre Schluessel.
-    pub(crate) fn arrival(&self, i: usize, live: bool) -> usize {
-        let all = if live { &self.sounding } else { &self.arrival };
-        all.get(i).copied().unwrap_or(0)
+    /// So lange wartet der eigene Inhalt der Spur `i` vor ihrer Kette: bis die Wege in ihren Bus
+    /// da sind. Mit `live` wartet er dort auch, was sonst hinter der Kette liegt.
+    pub(crate) fn content_delay(&self, i: usize, live: bool) -> usize {
+        let at = |all: &[usize]| all.get(i).copied().unwrap_or(0);
+        if live {
+            (at(&self.arrival) + at(&self.goal_out)).min(MAX_COMPENSATION_FRAMES)
+        } else {
+            at(&self.goal_content)
+        }
+    }
+
+    /// Ob vor der Kette der Spur `i` nichts mehr unterwegs ist.
+    pub(crate) fn content_is_empty(&self, i: usize) -> bool {
+        let line = self.content.get(self.slot_of(i));
+        line.is_none_or(|l| l.filled() == 0)
     }
 
     /// Laengster Weg durch die Plan Spuren in Frames.
@@ -207,7 +214,6 @@ impl Compensation {
             }
         }
         self.arrival.fill(0);
-        self.sounding.fill(0);
         // Latenz der Plaetze vor dem des Schluessels.
         let before = |k: &PlanKey| k.slot.checked_sub(1).map_or(0, |s| through(k.track, s));
         self.longest = 0;
@@ -221,7 +227,6 @@ impl Compensation {
                 continue;
             };
             let start = self.arrival.get(i).copied().unwrap_or(0);
-            let heard = self.sounding.get(i).copied().unwrap_or(0);
             let out = start + latency(i);
             let raise = |all: &mut [usize], to: usize, at: usize| {
                 if let Some(a) = all.get_mut(to) {
@@ -229,23 +234,17 @@ impl Compensation {
                 }
             };
             match track.output.filter(|&b| valid && b < mixed) {
-                Some(b) => {
-                    raise(&mut self.arrival, b, out);
-                    raise(&mut self.sounding, b, heard + latency(i));
-                }
+                Some(b) => raise(&mut self.arrival, b, out),
                 None => self.longest = self.longest.max(out),
             }
             for s in track.sends.iter().flatten() {
                 if valid && s.target < mixed {
                     raise(&mut self.arrival, s.target, out);
-                    raise(&mut self.sounding, s.target, heard + latency(i));
                 }
             }
             // Ein weiterer Ausgang verlaesst die Kette hinter seinem Platz.
             for tap in plan.taps.iter().filter(|t| valid && t.track == i) {
-                let part = through(i, tap.slot);
-                raise(&mut self.arrival, tap.target, start + part);
-                raise(&mut self.sounding, tap.target, heard + part);
+                raise(&mut self.arrival, tap.target, start + through(i, tap.slot));
             }
             for key in plan.keys.iter().filter(|k| valid && k.source == i) {
                 raise(
@@ -597,7 +596,8 @@ impl Compensation {
 
     /// Stellt die Abgriffe der ersten `span` Spuren auf ihre Ziele ein, `pre(i, k)` sagt, ob der
     /// Send vor dem Fader abgreift (`None` fuer einen freien Platz). Eine Spur mit `live(i)` wartet
-    /// hinter ihrer Kette auf niemanden (Mithoeren mit 0 ms, ADR 0074). `false`, wenn nichts zu
+    /// hinter ihrer Kette auf niemanden, ihr eigener Inhalt wartet davor (Mithoeren, ADR 0074).
+    /// `false`, wenn nichts zu
     /// verzoegern ist: dann gehen alle Wege ohne Leitungen.
     pub(crate) fn begin(
         &mut self,
@@ -614,7 +614,7 @@ impl Compensation {
         if !self.wanted && !self.active {
             return false;
         }
-        let set = |tap: &mut Tap, goal: usize, filled: usize| {
+        let set = |tap: &mut Tap, goal: usize, filled: usize, wait: usize| {
             if started {
                 tap.retarget(goal, filled, wait);
             } else {
@@ -622,7 +622,12 @@ impl Compensation {
             }
         };
         let mut busy = false;
-        set(&mut self.direct_tap, self.goal_direct, self.direct.filled());
+        set(
+            &mut self.direct_tap,
+            self.goal_direct,
+            self.direct.filled(),
+            wait,
+        );
         busy |= self.direct_tap.busy();
         busy |= self.removed_range().any(|i| self.is_removed(i));
         for i in 0..span.min(PLAN_MIX_TRACKS) {
@@ -632,25 +637,35 @@ impl Compensation {
             }
             let slot = self.slot_of(i);
             let live = live(i);
-            if let (Some(tap), Some(&goal), Some(line)) = (
-                self.content_taps.get_mut(slot),
-                if live {
-                    self.sounding.get(i)
-                } else {
-                    self.goal_content.get(i)
-                },
+            let content = self.content_delay(i, live).min(MAX_COMPENSATION_FRAMES);
+            let out = if live {
+                0
+            } else {
+                self.goal_out.get(i).copied().unwrap_or(0)
+            };
+            // Wandert die Wartezeit von hinter der Kette davor, schaltet der Ausgang erst, wenn
+            // das verschobene Signal durch die Kette ist: so bleibt ein Clip, wo er war.
+            let (mut before, mut behind) = (wait, wait);
+            if let (Some(front), Some(back), Some(line)) = (
+                self.content_taps.get(slot),
+                self.out_taps.get(slot),
                 self.content.get(slot),
-            ) {
-                let goal = goal.min(MAX_COMPENSATION_FRAMES);
-                set(tap, goal, line.filled());
+            ) && live
+                && content > front.target()
+                && out < back.target()
+            {
+                before = wait.max(content.saturating_sub(line.filled()));
+                let chain = self.chain.get(slot).copied().unwrap_or(0);
+                behind = before + chain + self.fade_len as usize;
+            }
+            if let (Some(tap), Some(line)) =
+                (self.content_taps.get_mut(slot), self.content.get(slot))
+            {
+                set(tap, content, line.filled(), before);
                 busy |= tap.busy();
             }
-            if let (Some(tap), Some(&goal), Some(line)) = (
-                self.out_taps.get_mut(slot),
-                self.goal_out.get(i),
-                self.post.get(slot),
-            ) {
-                set(tap, if live { 0 } else { goal }, line.filled());
+            if let (Some(tap), Some(line)) = (self.out_taps.get_mut(slot), self.post.get(slot)) {
+                set(tap, out, line.filled(), behind);
                 busy |= tap.busy();
             }
             for k in 0..MAX_SENDS {
@@ -665,13 +680,14 @@ impl Compensation {
                 if let (Some(&goal), Some(line)) =
                     (self.goal_send.get(i * MAX_SENDS + k), line.get(slot))
                 {
-                    set(tap, if live { 0 } else { goal }, line.filled());
+                    set(tap, if live { 0 } else { goal }, line.filled(), behind);
                     busy |= tap.busy();
                 }
             }
         }
-        busy |= self.cables.begin(set);
-        busy |= self.keys.begin(set);
+        let cable = |tap: &mut Tap, goal: usize, filled: usize| set(tap, goal, filled, wait);
+        busy |= self.cables.begin(cable);
+        busy |= self.keys.begin(cable);
         // Zurueck auf 0 und verklungen: die Leitungen vergessen ihren Inhalt.
         if self.active && !busy {
             self.direct.clear();

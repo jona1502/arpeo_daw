@@ -624,7 +624,8 @@ impl Playback {
                 self.clock
                     .play(None, Some((self.count_in_left, self.pos, u64::MAX)));
                 let guides = guides_of(self.plan.as_deref(), rate, &self.clock, 0);
-                self.mixer.finish(sl, sr, guides, monitor.heard);
+                self.mixer
+                    .finish(sl, sr, guides, monitor.heard, monitor.input(off, len));
                 self.clock.advance(len);
                 self.moving = false;
                 self.count_in_done += len as u64;
@@ -761,19 +762,14 @@ impl Playback {
                 let play = playing && plan.sample_rate == self.rate;
                 self.notes.render(plan, play, start, &mut self.mixer, len);
             }
-            // Der Eingang des Monitorings in die Busse der ueberwachten Spuren.
-            if !mask_is_empty(&monitor.mask)
-                && let Some(frames) = monitor.frames.part(off, len)
-            {
-                self.mixer.add_input(monitor.mask, frames);
-            }
-            // Alle Busse ueber ihre Fader in die Summe.
+            // Alle Busse ueber ihre Fader in die Summe, mit dem Eingang des Monitorings.
             let turn = seam.filter(|_| playing);
             let turn =
                 turn.map(|(to, end)| (end.saturating_sub(start), to, end.saturating_sub(to)));
             self.clock.play(playing.then_some(start), turn);
             let guides = guides_of(self.plan.as_deref(), rate, &self.clock, 0);
-            self.mixer.finish(sl, sr, guides, monitor.heard);
+            self.mixer
+                .finish(sl, sr, guides, monitor.heard, monitor.input(off, len));
             self.clock.advance(len);
             off += len;
 
@@ -806,6 +802,14 @@ pub(crate) struct MonitorBlock<'a> {
     pub(crate) frames: MonitorFrames<'a>,
     /// Latenz des Ausgangs in Frames: so viel spaeter hoert, wer hier hineinsingt.
     pub(crate) heard: usize,
+}
+
+impl<'a> MonitorBlock<'a> {
+    /// Der Eingang fuer die `len` Frames ab `off`, `None` ohne mitgehoerte Spur.
+    fn input(&self, off: usize, len: usize) -> Option<(MonitorMask, MonitorFrames<'a>)> {
+        let frames = self.frames.part(off, len)?;
+        (!mask_is_empty(&self.mask)).then_some((self.mask, frames))
+    }
 }
 
 /// Uebergibt die laufenden Stroeme von `old` an `new`: zu jeder Zelle von `new` die erste noch
