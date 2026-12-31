@@ -1,6 +1,7 @@
 //! Updates von Arpeo, nur unter Linux: Versionsordner, Umschalten, Rollback und Neustart.
 
 pub mod install;
+pub mod relaunch;
 
 use std::fmt;
 use std::str::FromStr;
