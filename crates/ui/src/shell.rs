@@ -931,6 +931,8 @@ mod dialog_tests;
 mod echo_tests;
 mod export;
 #[cfg(test)]
+mod family_tool_tests;
+#[cfg(test)]
 mod folder_tests;
 #[cfg(test)]
 mod font_tests;

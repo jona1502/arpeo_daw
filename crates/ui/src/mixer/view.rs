@@ -87,7 +87,9 @@ pub(crate) struct NameTip(pub(crate) SharedString, pub(crate) Theme);
 impl Render for NameTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.1;
+        let text = self.0.clone();
         div()
+            .debug_selector(move || format!("hint {text}"))
             .px(px(6.0))
             .py(px(2.0))
             .rounded(px(CHIP_RADIUS))

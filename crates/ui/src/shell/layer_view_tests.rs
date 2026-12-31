@@ -454,3 +454,59 @@ fn the_settings_of_a_layer_offer_no_output_and_no_inserts(cx: &mut TestAppContex
     let main = info(VOCAL).expect("Spur");
     assert_eq!((main.layer_of, main.inserts.len()), (None, 10));
 }
+
+/// Lange Namen: "Lead Vocal" mit der Lage "Lead Vocal 2".
+fn lead_names(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| {
+                p.tracks[0].name = "Lead Vocal".into();
+                p.tracks[1].name = "Lead Vocal 2".into();
+            });
+        });
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn narrow_strips_cut_on_the_right_and_keep_the_number(cx: &mut TestAppContext) {
+    let (shell, _, cx) = open(cx, true, (1600.0, 1000.0));
+    lead_names(&shell, cx);
+    shell.update(cx, |shell, cx| shell.toggle_full_mixer(cx));
+    cx.run_until_parked();
+    let strip = bounds(cx, "full-mixer-strip-1");
+    for id in ["full-mixer-hint-text-1", "name-number-1"] {
+        assert_inside(cx, id, strip);
+        assert!(bounds(cx, id).size.width > px(0.0), "{id}");
+    }
+    shell.update(cx, |shell, cx| {
+        shell.toggle_full_mixer(cx);
+        shell.show_bottom_tab(BottomTab::Mixer, cx);
+    });
+    cx.run_until_parked();
+    let strip = bounds(cx, "mixer-strip-1");
+    for id in ["mixer-layer-hint-text-1", "name-number-1"] {
+        assert_inside(cx, id, strip);
+        assert!(bounds(cx, id).size.width > px(0.0), "{id}");
+    }
+    // Eine Zeile, kein Umbruch.
+    assert!(bounds(cx, "mixer-layer-hint-text-1").size.height < px(24.0));
+}
+
+#[gpui::test]
+fn the_hint_of_the_arrow_follows_the_new_state(cx: &mut TestAppContext) {
+    let (_shell, _, cx) = open(cx, true, (1920.0, 1080.0));
+    let hover = |cx: &mut VisualTestContext| {
+        let at = bounds(cx, "layer-fold-0").center();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    hover(cx);
+    assert!(has(cx, "hint Unterspuren einklappen"));
+    click(cx, "layer-fold-0");
+    hover(cx);
+    assert!(!has(cx, "hint Unterspuren einklappen"));
+    assert!(has(cx, "hint Unterspuren ausklappen (1)"));
+}
