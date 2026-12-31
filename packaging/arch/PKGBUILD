@@ -5,7 +5,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='Musikproduktion mit Timeline, Mixer und CLAP Plugins'
 arch=('x86_64')
-url='https://github.com/jona1502/arpeo_rustdaw'
+url='https://github.com/jona1502/arpeo_daw'
 license=('LicenseRef-custom')
 depends=('alsa-lib' 'dbus' 'fontconfig' 'freetype2' 'gcc-libs' 'glibc' 'libxcb' 'libxkbcommon'
          'libxkbcommon-x11' 'lilv' 'vulkan-icd-loader' 'wayland')
