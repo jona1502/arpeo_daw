@@ -275,13 +275,24 @@ pub fn freeze_blocker(
     {
         return Some(why.to_owned());
     }
+    render_blocker(project, track, has_file)
+}
+
+/// Grund, warum eine Spur sich nicht rendern lässt: wie [`freeze_blocker`], aber eine Familie
+/// geht ("In neue Spur rendern"), bei der Hauptspur zählt sie ganz (ADR 0096).
+pub fn render_blocker(
+    project: &Project,
+    track: TrackId,
+    has_file: impl Fn(AssetId) -> bool,
+) -> Option<String> {
     let Some(t) = project.track(track) else {
         return Some("Spur nicht gefunden".to_owned());
     };
     if t.kind == TrackKind::Bus {
         return Some("Bus Spuren lassen sich nicht einfrieren".to_owned());
     }
-    if t.clips.is_empty() {
+    let family: Vec<&Track> = std::iter::once(t).chain(project.layers(track)).collect();
+    if family.iter().all(|t| t.clips.is_empty()) {
         return Some("Spur ohne Clips".to_owned());
     }
     if project
@@ -291,10 +302,10 @@ pub fn freeze_blocker(
     {
         return Some("Andere Spuren geben in diese Spur aus".to_owned());
     }
-    if let Some(why) = cable_blocker(project, t) {
+    if let Some(why) = family.iter().find_map(|t| cable_blocker(project, t)) {
         return Some(why.to_owned());
     }
-    for c in &t.clips {
+    for c in family.iter().flat_map(|t| &t.clips) {
         if let ClipContent::Audio { asset, .. } = &c.content
             && !has_file(*asset)
         {
