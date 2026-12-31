@@ -88,6 +88,7 @@ Jede Entscheidung mit Gewicht steht in einer eigenen Datei mit dem Namen `NNNN-t
 | 0082 | Eingang je Spur: mehrere Eingänge zugleich aufnehmen | [0082-eingang-je-spur.md](0082-eingang-je-spur.md) |
 | 0086 | Große Spurzeile als Standardansicht der Song Seite | [0086-grosse-spurzeile.md](0086-grosse-spurzeile.md) |
 | 0088 | Rückwärts und Tonhöhe je Clip | [0088-rueckwaerts-und-tonhoehe.md](0088-rueckwaerts-und-tonhoehe.md) |
+| 0087 | Clip Schleife und Stumm: Bedienung und Klang | [0087-clip-schleife-und-stumm.md](0087-clip-schleife-und-stumm.md) |
 
 ## Vorlage
 

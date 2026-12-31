@@ -89,10 +89,7 @@ impl TimelineView {
     /// Der gegriffene Rand, wenn gerade die ganze Auswahl am Rand gezogen wird: ein Zug am
     /// Rand eines Clips der Auswahl, die mehr als einen Clip hat.
     fn group_resize_zone(&self) -> Option<GrabZone> {
-        let zone = self
-            .drag
-            .zone()
-            .filter(|z| matches!(z, GrabZone::LeftEdge | GrabZone::RightEdge))?;
+        let zone = self.drag.zone().filter(|z| *z != GrabZone::Body)?;
         let in_group = self.selection.len() > 1
             && self
                 .drag

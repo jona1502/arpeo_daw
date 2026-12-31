@@ -171,6 +171,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
                 "Gewählte Clips direkt hinter der Auswahl duplizieren",
             ),
             ("S", "Gewählten Clip am Abspielkopf teilen"),
+            ("0", "Gewählte Clips stumm schalten oder wieder laut"),
             ("E", "Radierer wählen"),
             (
                 "R",
@@ -386,6 +387,10 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
                 "Startposition in Takt und Zählzeit oder als Zeit eintippen",
             ),
             (
+                "Ziehen am oberen rechten Clip Rand",
+                "Inhalt wiederholen (Schleife), unten am Rand wird weiter getrimmt",
+            ),
+            (
                 "Klick mit der Schere",
                 "Clip an der Maus teilen, eingerastet (mit Alt frei)",
             ),
@@ -399,7 +404,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
             ),
             (
                 "Rechtsklick auf einen Clip",
-                "Menü: Umbenennen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Teilen, Clips verbinden, In neue Spur rendern, Löschen, Farbe, Clip Gain zurücksetzen",
+                "Menü: Umbenennen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Stumm, Schleife aufheben, Teilen, Clips verbinden, In neue Spur rendern, Löschen, Farbe, Clip Gain zurücksetzen",
             ),
             (
                 "Audiodatei ablegen",

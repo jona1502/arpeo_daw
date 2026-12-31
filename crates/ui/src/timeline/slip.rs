@@ -83,6 +83,7 @@ impl ContentSlip {
             length: self.origin.length,
             offset: self.offset,
             copy: false,
+            looping: false,
         })
     }
 

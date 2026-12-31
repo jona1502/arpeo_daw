@@ -6,7 +6,9 @@
 //! ([`to_local`], [`to_song`]), der Filter nach Schalter und Quelle ([`visible`]) und der
 //! Treffertest für Strg+Klick ([`ghost_at`]).
 
-use rustdaw_model::{ClipContent, ClipId, Note, Project, Tick, TrackId, TrackKind};
+use super::looped::PassView;
+use crate::song::clip_notes::sounding_notes;
+use rustdaw_model::{ClipId, Note, Project, Tick, TrackId, TrackKind};
 
 /// Woher die Ghost Notes kommen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,20 +112,21 @@ pub fn collect(project: &Project, track: TrackId, clip: ClipId) -> Vec<Ghost> {
     else {
         return Vec::new();
     };
-    let window_end = this.start.saturating_add(this.length);
+    // Eine Schleife zeigt einen Durchlauf, ihr Fenster ist seines.
+    let looped = PassView::of(this);
+    let first = looped.map_or(this.start, |v| v.origin());
+    let window_end = first.saturating_add(looped.map_or(this.length, |v| v.pass));
     let mut out = Vec::new();
     for t in project.tracks.iter().filter(|t| t.kind == TrackKind::Midi) {
         for other in t.clips.iter().filter(|c| !(t.id == track && c.id == clip)) {
-            let ClipContent::Midi { notes } = &other.content else {
-                continue;
-            };
+            let notes = sounding_notes(other);
             let limit = other.start.saturating_add(other.length).min(window_end);
             out.extend(notes.iter().filter_map(|n| {
                 let start = to_song(other.start, n.start);
                 let end = start.saturating_add(n.length).min(limit);
                 // Leere oder ganz außerhalb liegende Stücke fallen weg.
-                let from = to_local(this.start, start.max(this.start))?;
-                let to = to_local(this.start, end)?;
+                let from = to_local(first, start.max(first))?;
+                let to = to_local(first, end)?;
                 (from < to).then(|| Ghost {
                     track: t.id,
                     clip: other.id,
@@ -168,7 +171,7 @@ pub fn ghost_at(ghosts: &[Ghost], tick: Tick, pitch: u8) -> Option<&Ghost> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustdaw_model::{Clip, Rgb, Track};
+    use rustdaw_model::{Clip, ClipContent, Rgb, Track};
 
     fn n(start: u64, length: u64, pitch: u8) -> Note {
         Note {
@@ -321,5 +324,24 @@ mod tests {
         assert!(ghost_at(&ghosts, Tick(200), 60).is_none());
         assert!(ghost_at(&ghosts, Tick(150), 61).is_none());
         assert!(ghost_at(&[], Tick(150), 60).is_none());
+    }
+
+    #[test]
+    fn a_looped_clip_compares_against_its_shown_pass() {
+        let mut p = project();
+        // Clip 7 als Schleife: gezeigt wird das Fenster 1500..2500 (Beginn 2000, Phase 500).
+        p.tracks[0].clips[0] = midi_clip(7, 2000, 4000, Vec::new());
+        p.tracks[0].clips[0].loop_len = Some(Tick(1000));
+        p.tracks[0].clips[0].loop_phase = Tick(500);
+        p.tracks[0].clips.truncate(1);
+        // Ein Nachbar, selbst als Schleife: beide Durchläufe erscheinen.
+        let mut other = midi_clip(9, 1500, 1000, vec![n(100, 50, 64)]);
+        other.loop_len = Some(Tick(500));
+        p.tracks[1].clips = vec![other];
+        let got: Vec<u64> = collect(&p, TrackId(0), ClipId(7))
+            .iter()
+            .map(|g| g.note.start.0)
+            .collect();
+        assert_eq!(got, [100, 600]);
     }
 }

@@ -145,6 +145,7 @@ fn a_left_drag_of_a_looped_clip_moves_the_phase_not_the_offset() {
         length: Tick(3360),
         offset: Tick(1440),
         copy: false,
+        looping: false,
     };
     let edit = group_resize_edit(&p, &[preview]).unwrap();
     let got = after(&p, &edit, ID);

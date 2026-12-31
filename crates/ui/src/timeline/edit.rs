@@ -22,6 +22,7 @@
 
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TimeSig, TrackId, TrackKind};
 
+use super::cliploop::{dragged, loop_zone_height, shifted_offset};
 use super::geometry::{Rect, clip_rect, row_top};
 use super::input::{Hit, hit_test_in};
 use super::rows::RowHeights;
@@ -45,6 +46,8 @@ pub enum GrabZone {
     LeftEdge,
     /// Am rechten Rand: die Länge ändert sich.
     RightEdge,
+    /// Am oberen rechten Rand: der Inhalt wiederholt sich (ADR 0087).
+    LoopEdge,
 }
 
 /// Greifzone an der Stelle `x` (lokal wie `rect`). Die Ränder sind [`EDGE_GRAB_PX`] breit, bei
@@ -97,7 +100,11 @@ pub fn clip_zone_in(
         .find(|c| c.id == clip)?;
     let top = header_h + row_top(index, row_h, scroll_y);
     let rect = clip_rect(found, viewport, top, row_h.height(index));
-    Some((track, clip, grab_zone(rect, x)))
+    let zone = match grab_zone(rect, x) {
+        GrabZone::RightEdge if y < rect.y + loop_zone_height(rect) => GrabZone::LoopEdge,
+        zone => zone,
+    };
+    Some((track, clip, zone))
 }
 
 /// Ob ein Clip von einer Spur dieser Art auf eine Spur der anderen Art wechseln darf: nur
@@ -156,6 +163,8 @@ pub struct Preview {
     pub offset: Tick,
     /// Kopieren: das Original bleibt stehen, die Vorschau ist die Kopie.
     pub copy: bool,
+    /// Der Schleifengriff zieht, siehe [`dragged`].
+    pub looping: bool,
 }
 
 /// Ein laufender Zug an einem Clip.
@@ -219,7 +228,13 @@ impl ClipDrag {
             GrabZone::LeftEdge => {
                 let end = origin.end().0;
                 let min = self.effective_min(project, snap);
-                let lower = origin.start.0.saturating_sub(origin.offset.0);
+                // Eine Schleife hat vorn keinen Anschlag im Material.
+                let looped = origin.loop_len.is_some();
+                let lower = if looped {
+                    0
+                } else {
+                    origin.start.0.saturating_sub(origin.offset.0)
+                };
                 let upper = end.saturating_sub(min).max(origin.start.0);
                 let raw = shifted(origin.start, delta);
                 let start = magnets
@@ -228,16 +243,19 @@ impl ClipDrag {
                     .0
                     .clamp(lower, upper);
                 // Der Offset wächst um dieselbe Strecke, um die der Beginn nach rechts geht.
-                let offset = if start >= origin.start.0 {
-                    origin.offset.0.saturating_add(start - origin.start.0)
+                let offset = if looped {
+                    shifted_offset(origin, start.wrapping_sub(origin.start.0) as i64)
+                } else if start >= origin.start.0 {
+                    Tick(origin.offset.0.saturating_add(start - origin.start.0))
                 } else {
-                    origin.offset.0.saturating_sub(origin.start.0 - start)
+                    Tick(origin.offset.0.saturating_sub(origin.start.0 - start))
                 };
                 self.target.start = Tick(start);
                 self.target.length = Tick(end - start);
-                self.target.offset = Tick(offset);
+                self.target.offset = offset;
             }
-            GrabZone::RightEdge => {
+            GrabZone::RightEdge | GrabZone::LoopEdge => {
+                self.target.looping = self.zone == GrabZone::LoopEdge;
                 let min = self.effective_min(project, snap);
                 let raw = shifted(origin.end(), delta);
                 let end = magnets
@@ -269,12 +287,9 @@ impl ClipDrag {
     }
 
     fn moved_clip(&self, id: ClipId) -> Clip {
-        let target = &self.target;
         Clip {
             id,
-            ..self
-                .origin
-                .with_span(target.start, target.length, target.offset)
+            ..dragged(&self.origin, &self.target)
         }
     }
 
@@ -313,7 +328,7 @@ impl ClipDrag {
                     also: None,
                 }
             }
-            GrabZone::LeftEdge | GrabZone::RightEdge => ReplaceClipEdit {
+            GrabZone::LeftEdge | GrabZone::RightEdge | GrabZone::LoopEdge => ReplaceClipEdit {
                 kind: ClipEditKind::Resize,
                 after: Some(ClipPlacement {
                     track: self.origin_track,
@@ -360,6 +375,7 @@ impl DragState {
             length: origin.length,
             offset: origin.offset,
             copy: false,
+            looping: false,
         };
         self.drag = Some(ClipDrag {
             zone,
@@ -458,8 +474,12 @@ pub fn edge_fade_ticks(project: &Project, at: Tick) -> Tick {
 pub enum ClipEditKind {
     /// Verschoben, auch auf eine andere Spur.
     Move,
-    /// Länge geändert (linker oder rechter Rand).
+    /// Länge geändert (linker oder rechter Rand, Schleifengriff).
     Resize,
+    /// Stumm geschaltet (`true`) oder wieder laut.
+    Mute(bool),
+    /// Schleife aufgehoben.
+    Unloop,
     /// Gelöscht.
     Delete,
     /// Direkt hinter dem Original dupliziert.
@@ -638,6 +658,9 @@ impl Edit for ReplaceClipEdit {
         let what = match self.kind {
             ClipEditKind::Move => "verschieben",
             ClipEditKind::Resize => "in der Länge ändern",
+            ClipEditKind::Mute(true) => "stumm schalten",
+            ClipEditKind::Mute(false) => "Stumm aufheben",
+            ClipEditKind::Unloop => "Schleife aufheben",
             ClipEditKind::Delete => "löschen",
             ClipEditKind::Duplicate => "duplizieren",
             ClipEditKind::Copy => "kopieren",
