@@ -457,7 +457,7 @@ fn insert_family(project: &mut Project, index: usize, head: &Track, layers: &[Tr
 }
 
 /// Der Edit zum Umbenennen, jeder Weg geht über ihn. Automatisch benannte Unterspuren der Spur
-/// ziehen mit ([`layer_renames`]). `None`, wenn es die Spur nicht gibt, der neue Name leer ist
+/// ziehen mit (`layer_renames`). `None`, wenn es die Spur nicht gibt, der neue Name leer ist
 /// oder nach dem Kürzen dem alten gleicht.
 pub fn rename_edit(project: &Project, track: TrackId, raw: &str) -> Option<RenameTrackEdit> {
     let current = project.track(track)?;
