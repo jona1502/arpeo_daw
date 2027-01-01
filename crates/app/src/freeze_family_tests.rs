@@ -296,3 +296,92 @@ fn a_soloed_layer_is_not_replaced_by_the_file() {
     assert!(!frozen.is_frozen(&p, MAIN, 120.0));
     assert_eq!(frozen.hash_of(&p, MAIN), frozen.get(MAIN).map(|f| f.hash));
 }
+
+/// Die Automation der Clips für Pegel, Pan, Stumm und Send wirkt hinter der Datei (ADR 0089):
+/// die Hauptspur behält sie auf leeren Trägern, allein wie als Familie. Nach dem Auftauen geht
+/// wieder das Projekt selbst an die Engine.
+///
+/// Stumm steht hier ohne Effekte: eine stumme Spur speist die Engine nicht, ihre Effekte hören
+/// also nichts, die Datei entstand aber ohne Stumm. Nach dem Aufheben klingen eingefroren Echos
+/// der stummen Stelle nach. Das gilt ebenso für Spur Lanes und Spuren ohne Unterspuren.
+#[test]
+fn the_mixer_automation_of_main_clips_survives_freezing_and_unfreezing() {
+    let ramp = [(0, 0.2), (1_900, 0.9)];
+    let cases: [(&str, Vec<AutoLane>); 5] = [
+        ("Pegel", vec![lane(1, AutoTarget::TrackVolume(MAIN), &ramp)]),
+        ("Pan", vec![lane(2, AutoTarget::TrackPan(MAIN), &ramp)]),
+        (
+            "Stumm",
+            vec![lane(
+                3,
+                AutoTarget::TrackMute(MAIN),
+                &[(0, 0.0), (960, 1.0)],
+            )],
+        ),
+        (
+            "Send",
+            vec![lane(
+                4,
+                AutoTarget::Send {
+                    track: MAIN,
+                    slot: 0,
+                },
+                &ramp,
+            )],
+        ),
+        (
+            "mit Effekt Regler",
+            vec![
+                lane(5, AutoTarget::TrackVolume(MAIN), &ramp),
+                lane(
+                    6,
+                    AutoTarget::Insert {
+                        track: MAIN,
+                        slot: 0,
+                        param: ParamId(2),
+                    },
+                    &ramp,
+                ),
+            ],
+        ),
+    ];
+    for family in [false, true] {
+        for (name, lanes) in &cases {
+            let mut p = song();
+            if !family {
+                p.tracks.retain(|t| t.parent.is_none());
+            }
+            let mut inserts = delay_and_chorus();
+            if *name == "Stumm" {
+                p.tracks[0].inserts = std::array::from_fn(|_| Slot::Empty);
+                inserts.clear();
+            }
+            let heard = |p: &Project| play(p, &timings(), source, &inserts, 4 * SR as usize);
+            let without = heard(&p);
+            p.tracks[0].clips[0].lanes = lanes.clone();
+            assert_ne!(
+                heard(&p),
+                without,
+                "{name}: die Automation muss hörbar sein"
+            );
+
+            let (diff, peak) = compare(&p, &inserts);
+            assert!(
+                peak > 0.01,
+                "{name}, Familie {family}: der Test braucht Signal"
+            );
+            assert!(
+                diff < TOLERANCE,
+                "{name}, Familie {family}: eingefroren weicht um {diff} ab"
+            );
+
+            let mut frozen = frozen_entry(&p, SR as usize);
+            frozen.remove(MAIN);
+            let mut song = p.clone();
+            let mut assets = Vec::new();
+            let valid = frozen.frozen_ids(&p, 120.0);
+            assert!(apply(&mut song, &mut assets, &frozen, &valid).is_empty());
+            assert_eq!(song, p, "{name}: aufgetaut wie vorher");
+        }
+    }
+}
