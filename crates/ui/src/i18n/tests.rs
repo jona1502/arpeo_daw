@@ -48,7 +48,18 @@ fn all_texts(lang: Lang) -> Vec<(String, &'static str)> {
             texts.extend($key::ALL.iter().map(|k| (format!("{k:?}"), k.text(lang))));
         )*};
     }
-    collect!(CommonKey, ShellKey, CommandKey, SettingsKey, UpdateKey);
+    // Auch die noch leeren Bereiche, damit P2 bis P5 diese Datei nicht anfassen müssen.
+    collect!(
+        CommonKey,
+        ShellKey,
+        CommandKey,
+        SettingsKey,
+        UpdateKey,
+        FxKey,
+        SongKey,
+        WindowsKey,
+        CoreKey
+    );
     for row in ShortcutKey::ALL {
         let (keys, text) = row.text(lang);
         texts.push((format!("{row:?}"), keys));
