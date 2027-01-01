@@ -239,6 +239,7 @@ case "$1 $2" in
   cp "$GH_DIR"/dist/* "$dir"/ ;;
 "release upload")
   mkdir -p "$GH_DIR/uploaded" && cp "$4" "$GH_DIR/uploaded/" ;;
+"release edit") : >"$GH_DIR/published" ;;
 "attestation verify") ;;
 "api "*)
   case "$*" in *endswith*) ;; *) echo v0.1.0 ;; esac ;;
@@ -573,4 +574,88 @@ fn signing_with_ed25519_stops_before_the_upload() {
     assert!(!done, "{said}");
     assert!(said.contains("SLH-DSA"), "{said}");
     assert!(!draft.uploaded().exists());
+}
+
+/// Das Skript des Schritts, der in `release.yml` die Signatur prüft und veröffentlicht.
+fn publish_step() -> String {
+    let workflow = packaging("../.github/workflows/release.yml");
+    let text = std::fs::read_to_string(workflow).unwrap();
+    let mut lines = text
+        .lines()
+        .skip_while(|l| !l.contains("name: Signatur prüfen und veröffentlichen"))
+        .skip_while(|l| !l.trim_start().starts_with("run: |"));
+    assert!(lines.next().is_some(), "Schritt nicht gefunden");
+    lines
+        .take_while(|l| l.is_empty() || l.starts_with("          "))
+        .flat_map(|l| [l.get(10..).unwrap_or_default(), "\n"])
+        .collect()
+}
+
+/// Führt den Schritt im Repo von `draft` aus. `true`, wenn er veröffentlicht hat.
+fn publishes(draft: &Draft) -> (bool, String) {
+    let _ = std::fs::remove_file(draft.at("gh/published"));
+    // Der Test installiert nie etwas.
+    for tool in ["sudo", "apt-get", "pacman"] {
+        draft.write(&format!("tools/{tool}"), "#!/bin/sh\nexit 97\n", 0o755);
+    }
+    let mut path = draft.at("tools").into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    let mut command = Command::new("bash");
+    command
+        .args(["-c", &publish_step()])
+        .current_dir(draft.at("repo"))
+        .env("PATH", path)
+        .env("GH_DIR", draft.at("gh"))
+        .env("VERSION", VERSION)
+        .stdin(Stdio::null());
+    draft.environment(&mut command);
+    let out = command.output().unwrap();
+    let said = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+    let published = draft.at("gh/published").exists();
+    assert_eq!(published, out.status.success(), "{said}");
+    (published, said)
+}
+
+#[test]
+fn the_release_is_published_only_with_a_valid_slh_dsa_signature() {
+    let keys = TempDir::new("publish");
+    let Some((public, secret)) = throwaway(keys.path(), "wurf", &[]) else {
+        eprintln!("ohne minisign 2 nicht geprüft");
+        return;
+    };
+    let draft = Draft::new(&public);
+    let manifest = draft.at("gh/dist").join(manifest_name(&version()));
+    let signature = draft.at(&format!("gh/dist/{ROOT}.manifest.json.minisig"));
+    let sign = |secret: &Path| {
+        let args = [
+            "-S".as_ref(),
+            "-s".as_ref(),
+            secret.as_os_str(),
+            "-m".as_ref(),
+            manifest.as_os_str(),
+            "-x".as_ref(),
+            signature.as_os_str(),
+        ];
+        assert!(minisign(keys.path(), &args).unwrap().status.success());
+    };
+
+    sign(&secret);
+    let (published, said) = publishes(&draft);
+    assert!(published, "{said}");
+
+    let (_, foreign) = throwaway(keys.path(), "fremd", &[]).unwrap();
+    sign(&foreign);
+    assert!(!publishes(&draft).0, "fremder Schlüssel");
+
+    let (ed_public, ed) = throwaway(keys.path(), "ed", &["-E"]).unwrap();
+    draft.write("repo/packaging/keys/arbeit.pub", &ed_public, 0o644);
+    sign(&ed);
+    assert!(!publishes(&draft).0, "Ed25519 nimmt die App nicht");
+
+    draft.write("repo/packaging/keys/arbeit.pub", &public, 0o644);
+    sign(&secret);
+    draft.write("tools/minisign", "#!/bin/sh\necho minisign 0.11\n", 0o755);
+    let (published, said) = publishes(&draft);
+    assert!(!published && said.contains("SLH-DSA"), "{said}");
 }
