@@ -187,7 +187,7 @@ impl FxMsg {
 }
 
 /// Die Anzeige von `id` aus der englischen Tabelle, sonst die Kennung selbst.
-fn shown<'a>(id: &'a str, english: fn(&str) -> Option<&'static str>) -> &'a str {
+fn shown(id: &str, english: fn(&str) -> Option<&'static str>) -> &str {
     match current() {
         Lang::En => english(id).unwrap_or(id),
         Lang::De => id,
