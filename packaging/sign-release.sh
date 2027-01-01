@@ -1,13 +1,13 @@
 #!/bin/sh
 # Signiert das Manifest eines Release Entwurfs (ADR 0100). Läuft auf dem eigenen Rechner, nie in
 # der CI. Das Passwort des Schlüssels tippt man bei minisign selbst ein, dieses Skript sieht und
-# speichert es nicht.
+# speichert es nicht. Braucht minisign ab Version 2 (SLH-DSA).
 #
 #   packaging/sign-release.sh --init [arbeit|reserve]   einmalig ein Schlüsselpaar anlegen
 #   packaging/sign-release.sh VERSION                   den Entwurf v<VERSION> prüfen und signieren
 #
 #   --dry-run     nur prüfen und zeigen, was geschähe: nichts signieren, nichts hochladen
-#   --key DATEI   privater Schlüssel, sonst ~/.minisign/arpeo-arbeit.key
+#   --key DATEI   privater Schlüssel, sonst ~/.minisign/arpeo-arbeit.key oder arbeit.key
 #
 # Vor jedem Schritt mit Wirkung nach außen wird gefragt.
 set -eu
@@ -27,6 +27,16 @@ need() {
   for program; do
     command -v "$program" >/dev/null 2>&1 || die "Das Programm $program fehlt (pacman -S minisign github-cli)."
   done
+}
+# Erst ab Version 2 kann minisign SLH-DSA, und nur das nimmt die App.
+minisign2() {
+  need minisign
+  found=$(minisign -v 2>/dev/null | sed -n 's/^minisign \([0-9][0-9.]*\).*/\1/p' | head -n 1)
+  case $found in
+  '' | 0.* | 1.*)
+    die "minisign ${found:-unbekannter Version} kann nicht mit SLH-DSA signieren, nötig ist 2.0 oder neuer (pacman -Syu minisign)."
+    ;;
+  esac
 }
 ask() {
   printf '%s [j/N] ' "$1"
@@ -79,7 +89,7 @@ EOF
     echo "Trockenlauf: minisign -G -p $public -s $secret"
     exit 0
   fi
-  need minisign
+  minisign2
   ask "Schlüsselpaar jetzt anlegen?" || exit 1
   (umask 077 && mkdir -p "$(dirname "$secret")")
   mkdir -p "$root/packaging/keys"
@@ -91,12 +101,16 @@ fi
 version=$argument
 [ -n "$version" ] || usage
 case $version in *[!0-9A-Za-z.-]* | [!0-9]*) die "Keine Versionsnummer: $version" ;; esac
-key=${key:-$HOME/.minisign/arpeo-arbeit.key}
+if [ -z "$key" ]; then
+  key=$HOME/.minisign/arpeo-arbeit.key
+  # Von Hand angelegt heißt er oft wie die .pub Datei.
+  [ -f "$key" ] || [ ! -f "$HOME/.minisign/arbeit.key" ] || key=$HOME/.minisign/arbeit.key
+fi
 name=arpeo-$version-x86_64-linux
 tag=v$version
 
 need gh git python3
-[ "$dry" = 1 ] || need minisign
+[ "$dry" = 1 ] || minisign2
 set -- "$root"/packaging/keys/*.pub
 [ -e "$1" ] || die "In packaging/keys liegt kein öffentlicher Schlüssel, erst --init ausführen."
 [ "$dry" = 1 ] || [ -f "$key" ] || die "Privater Schlüssel fehlt: $key"
@@ -196,7 +210,7 @@ echo
 if [ "$dry" = 1 ]; then
   cat <<EOF
 Trockenlauf, alles geprüft. Ohne --dry-run folgten, jeweils nach Rückfrage:
-  minisign -S -s $key -m $name.manifest.json
+  minisign -S -s $key -m $name.manifest.json -x $name.manifest.json.minisig
   gh release upload $tag $name.manifest.json.minisig
   gh workflow run release.yml -f version=$version -f schritt=veroeffentlichen
 EOF
@@ -205,9 +219,9 @@ fi
 
 ask "Dieses Manifest signieren?" || die "Nicht signiert."
 minisign -S -s "$key" -m "$manifest" -x "$signature" -t "arpeo $version commit $commit"
-# Die App nimmt nur Signaturen mit Hash vorab an, ihre zweite Zeile beginnt mit RU.
-sed -n 2p "$signature" | grep -q '^RU' ||
-  die "minisign hat im alten Format signiert, bitte minisign aktualisieren."
+# Die App nimmt nur SLH-DSA an, in Base64 beginnt die zweite Zeile dann mit „SL“.
+sed -n 2p "$signature" | grep -q '^U0[w-z]' ||
+  die "Das ist keine SLH-DSA Signatur (Schlüssel mit -E angelegt?), die App nimmt sie nicht. Nichts hochgeladen."
 valid=0
 for public in "$root"/packaging/keys/*.pub; do
   if minisign -V -q -p "$public" -m "$manifest" -x "$signature"; then
