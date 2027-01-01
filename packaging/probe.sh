@@ -65,6 +65,8 @@ remove_from "$flat"
 echo "Update und Rollback"
 update="$work/update"
 fakes "$update/lib/arpeo/versions/0.0.1/bin" 0.0.1
+# Kennzeichen eines Versionsordners, den Arpeo angelegt hat.
+: >"$update/lib/arpeo/versions/0.0.1/.arpeo"
 mkdir -p "$update/bin"
 ln -s versions/0.0.1 "$update/lib/arpeo/current"
 ln -s ../lib/arpeo/current/bin/arpeo "$update/bin/arpeo"
