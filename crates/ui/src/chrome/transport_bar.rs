@@ -27,6 +27,7 @@ use crate::design::{
     TRANSPORT_BUTTON, TRANSPORT_H,
 };
 use crate::dock::{DockLayout, DockSide};
+use crate::i18n::{CommonKey, ShellKey};
 use crate::pages::{Page, switcher};
 use crate::palette::OpenCommandPalette;
 use crate::shell::bpm_entry::BpmEntry;
@@ -37,8 +38,6 @@ use crate::transport::{BPM_STEP, BPM_STEP_FAST, TransportState};
 use crate::widgets::caret::typed;
 use crate::widgets::floating::Floating;
 
-/// Beschriftung unter Play, solange es auf ladende Audio Quellen wartet.
-pub const PLAY_WAITING_LABEL: &str = "Lädt…";
 /// Mindestbreite des Felds zum Eintippen des Tempos, damit die Leiste beim Tippen kaum springt.
 const BPM_INPUT_W: f32 = 72.0;
 
@@ -50,7 +49,7 @@ pub struct TransportBarProps<'a> {
     pub theme: &'a Theme,
     /// Play und Tempo, wie die Engine sie bestätigt hat.
     pub transport: &'a TransportState,
-    /// Play wartet auf ladende Audio Quellen, der Knopf zeigt "Lädt…".
+    /// Play wartet auf ladende Audio Quellen, der Knopf zeigt "Loading…".
     pub play_waiting: bool,
     /// Die Wiedergabe ist angehalten, der Pause Knopf leuchtet.
     pub paused: bool,
@@ -151,12 +150,12 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
                 .justify_center()
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.accent))
-                .child(PLAY_WAITING_LABEL),
+                .child(ShellKey::PlayWaiting.t()),
         )
     })
     .on_click(cx.listener(|shell, _, _window, cx| shell.play(cx)));
     let pause = icon_button("tr-pause", Icon::Pause, t.text, props.paused, &t)
-        .hint(move || Tip("Pause", t))
+        .hint(move || Tip(ShellKey::Pause.t(), t))
         .on_click(cx.listener(|shell, _, _window, cx| shell.pause(cx)));
     let stop = icon_button("tr-stop", Icon::Square, t.text, false, &t)
         .on_click(cx.listener(|shell, _, _window, cx| shell.stop(cx)));
@@ -186,7 +185,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         )
         // Über dem offenen Popup stünde der Hinweis nur im Weg.
         .when(chrome.popup != Some(TransportPopup::CountIn), |b| {
-            b.hint(move || Tip("Aufnahme, Rechtsklick zum Vorzählen", t))
+            b.hint(move || Tip(ShellKey::RecordTip.t(), t))
         });
     let record = anchored_below(
         record,
@@ -197,12 +196,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
     // Nur bei aktivem Punch: die Marke warnt vor einer gekürzten Aufnahme und schaltet ihn aus.
     let punch = chrome.punch.then(|| {
         punch_mark(&t)
-            .hint(move || {
-                Tip(
-                    "Nur der Loop Bereich wird aufgenommen, Klick schaltet aus",
-                    t,
-                )
-            })
+            .hint(move || Tip(ShellKey::PunchTip.t(), t))
             .on_click(cx.listener(|shell, _, _window, cx| shell.toggle_punch(cx)))
     });
     let looping = icon_button(
@@ -287,7 +281,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
             div()
                 .text_size(px(FONT_TRACK))
                 .text_color(Hsla::from(t.text))
-                .child("BPM"),
+                .child(ShellKey::Bpm.t()),
         )
         .child(match props.bpm_entry {
             Some(entry) => bpm_input(entry, &t, cx).into_any_element(),
@@ -357,7 +351,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
     let browser = dock_button(
         "dock-left",
         Icon::Folder,
-        "Browser",
+        CommonKey::Browser.t(),
         compact,
         props.docks.state(DockSide::Left).visible,
         false,
@@ -367,7 +361,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
     let editor = dock_button(
         "dock-right",
         Icon::Activity,
-        "Editor",
+        CommonKey::Editor.t(),
         compact,
         props.docks.state(DockSide::Right).visible,
         false,
@@ -379,7 +373,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
     let mixer = dock_button(
         "full-mixer",
         Icon::Sliders,
-        "Mixer",
+        CommonKey::Mixer.t(),
         compact,
         false,
         props.full_mixer,
@@ -497,7 +491,7 @@ fn punch_mark(t: &Theme) -> Stateful<Div> {
         .text_size(px(FONT_SMALL))
         .text_color(color)
         .hover(move |s| s.bg(hover))
-        .child("Punch")
+        .child(CommonKey::Punch.t())
 }
 
 /// Knopf mit Icon und Beschriftung rechts in der Leiste. Sichtbares Dock hinterlegt ihn,

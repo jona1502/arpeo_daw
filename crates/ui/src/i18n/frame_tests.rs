@@ -1,7 +1,7 @@
 //! Befehle, Menüs und Tastennamen in beiden Sprachen.
 
 use super::*;
-use crate::chrome::menu::{Menu, MenuItem, shortcut_text};
+use crate::chrome::menu::{Menu, MenuItem};
 use crate::commands::{EDIT_UNDO, MARKER_ADD, default_registry, search};
 use crate::shortcuts::{all_groups, key_text};
 
@@ -12,7 +12,10 @@ fn every_command_has_its_title_in_the_chosen_language() {
     let undo = registry.get(EDIT_UNDO).expect("Befehl");
     assert_eq!((undo.title(), undo.category()), ("Undo", "Edit"));
     set(Lang::De);
-    assert_eq!((undo.title(), undo.category()), ("Rückgängig", "Bearbeiten"));
+    assert_eq!(
+        (undo.title(), undo.category()),
+        ("Rückgängig", "Bearbeiten")
+    );
 }
 
 #[test]
@@ -66,13 +69,13 @@ fn keys_are_named_in_the_chosen_language() {
     assert_eq!(key_text("delete"), "Del");
     assert_eq!(key_text("space"), "Space");
     assert_eq!(key_text("up"), "Arrow up");
-    assert_eq!(shortcut_text("ctrl-z"), "Ctrl+Z");
+    assert_eq!(key_text("ctrl-z"), "Ctrl+Z");
     set(Lang::De);
     assert_eq!(key_text("ctrl-shift-p"), "Strg+Umschalt+P");
     assert_eq!(key_text("delete"), "Entf");
     assert_eq!(key_text("space"), "Leertaste");
     assert_eq!(key_text("up"), "Pfeil hoch");
-    assert_eq!(shortcut_text("ctrl-z"), "Strg+Z");
+    assert_eq!(key_text("ctrl-z"), "Strg+Z");
 }
 
 #[test]

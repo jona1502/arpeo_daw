@@ -22,11 +22,12 @@ use gpui::{
 use crate::audio_settings::{AudioPage, AudioSettings};
 use crate::commands::default_registry;
 use crate::design::{FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_POPUP_TITLE, POPUP_RADIUS};
+use crate::i18n::{CommonKey, SettingsKey};
 use crate::midi_learn::ControlTarget;
 use crate::plugin_settings::{PluginPort, PluginSettings};
 use crate::prefs::Preferences;
 use crate::settings::{Change, Settings};
-use crate::settings_tabs::{Entry, Tab, find, text as words};
+use crate::settings_tabs::{Entry, Tab, find};
 use crate::shortcuts_view::ShortcutsPage;
 use crate::theme::Theme;
 use crate::update::Mode;
@@ -299,7 +300,7 @@ impl SettingsWindow {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Plugin Ordner wählen".into()),
+            prompt: Some(SettingsKey::PickFolder.t().into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(dirs))) = chosen.await {
@@ -322,12 +323,23 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Nach dem Wechsel der Sprache: gecachte Texte neu bauen und alle Fenster neu zeichnen.
+    fn relabel(&mut self, cx: &mut Context<Self>) {
+        if let Some(audio) = &self.audio {
+            audio.update(cx, |audio, cx| audio.relabel(cx));
+        }
+        cx.refresh_windows();
+    }
+
     /// Wendet die Änderung an, schreibt sie und meldet sie.
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
         if self.settings.apply(&change, &*self.prefs) {
             if matches!(change, Change::Theme(_) | Change::Accent(_)) {
                 let theme = Theme::new(self.settings.theme, self.settings.accent);
                 self.set_theme(theme, cx);
+            }
+            if matches!(change, Change::Language(_)) {
+                self.relabel(cx);
             }
             let folders_changed =
                 matches!(change, Change::AddPluginDir(_) | Change::RemovePluginDir(_));
@@ -401,7 +413,7 @@ impl SettingsWindow {
         let query = if self.query.is_empty() {
             div()
                 .text_color(Hsla::from(t.text_muted))
-                .child(words::SEARCH_HINT)
+                .child(SettingsKey::SearchHint.t())
         } else {
             div().child(typed(self.query.clone()))
         };
@@ -439,12 +451,12 @@ impl SettingsWindow {
                     .flex_none()
                     .text_size(px(FONT_POPUP_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(words::TITLE),
+                    .child(SettingsKey::Title.t()),
             )
             .child(div().flex_1())
             .child(search)
             .child(
-                chip("settings-close", words::CLOSE, false, t)
+                chip("settings-close", CommonKey::Close.t(), false, t)
                     // Zuletzt in der Reihenfolge der Tabstopps.
                     .tab_index(1)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Dismiss))),
@@ -508,7 +520,7 @@ impl SettingsWindow {
                     .debug_selector(|| "settings-no-result".into())
                     .text_size(px(FONT_CHIP))
                     .text_color(Hsla::from(t.text_muted))
-                    .child(words::NO_RESULT),
+                    .child(SettingsKey::NoResult.t()),
             );
         }
         for (ix, entry) in hits.into_iter().enumerate() {
@@ -529,7 +541,7 @@ impl SettingsWindow {
                     .cursor_pointer()
                     .hover(move |style| style.bg(hover))
                     .when_selected(on, t)
-                    .child(entry.label)
+                    .child(entry.label.t())
                     .child(
                         div()
                             .text_color(Hsla::from(t.text_muted))

@@ -83,8 +83,8 @@ pub fn view(
             )
         });
         div()
-            .id(menu.label())
-            .debug_selector(move || format!("menu-{}", menu.label()))
+            .id(menu.id())
+            .debug_selector(move || format!("menu-{}", menu.id()))
             .relative()
             .flex()
             .flex_none()
@@ -150,14 +150,14 @@ pub fn view(
                 .mr(px(19.0))
                 .text_size(px(FONT_TITLE))
                 .font_weight(FontWeight::MEDIUM)
-                // Ein nie gespeichertes Projekt heißt "Unbenannt" und steht gedämpft da.
+                // Ein nie gespeichertes Projekt heißt "Untitled" und steht gedämpft da.
                 .when(props.chrome.is_untitled(), |d| {
                     d.text_color(Hsla::from(t.text_muted))
                 })
                 .child(SharedString::from(if props.chrome.unsaved {
-                    format!("{} •", props.chrome.project_name)
+                    format!("{} •", props.chrome.title_name())
                 } else {
-                    props.chrome.project_name.clone()
+                    props.chrome.title_name().to_owned()
                 })),
         )
         .children(menus)

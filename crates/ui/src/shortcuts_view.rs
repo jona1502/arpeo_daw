@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::commands::CommandRegistry;
 use crate::design::FIELD_RADIUS;
+use crate::i18n::{CommonKey, SettingsKey};
 use crate::shortcuts::ShortcutsState;
 use crate::theme::Theme;
 use crate::widgets::caret::typed;
@@ -73,11 +74,14 @@ impl Render for ShortcutsPage {
         let t = self.theme;
         let muted = Hsla::from(t.text_muted);
         let query = if self.state.query().is_empty() {
-            div().text_color(muted).child("Tastenkürzel filtern")
+            div()
+                .text_color(muted)
+                .child(SettingsKey::FilterShortcuts.t())
         } else {
             div().child(typed(self.state.query().to_owned()))
         };
         let mut list = div().flex().flex_col().pb_2();
+        self.state.sync_language();
         let groups = self.state.visible();
         if groups.is_empty() {
             list = list.child(
@@ -87,7 +91,7 @@ impl Render for ShortcutsPage {
                     .flex()
                     .items_center()
                     .text_color(muted)
-                    .child("Kein Treffer"),
+                    .child(CommonKey::NoMatch.t()),
             );
         }
         for group in groups {

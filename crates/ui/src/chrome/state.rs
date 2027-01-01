@@ -12,6 +12,7 @@ use super::menu::Menu;
 use super::popup::{TransportPopup, toggle_snap};
 use super::time_display::TimeFormat;
 use super::volume::{MAX_DB, MIN_DB, db_to_gain, pos_to_db, snap_db, wheel_db, x_to_pos};
+use crate::i18n::CommonKey;
 use crate::link::MASTER_VOLUME;
 use crate::settings::Settings;
 use crate::song::publish::ClickSettings;
@@ -20,7 +21,8 @@ use crate::timeline::viewport::Snap;
 /// Wie lange eine Meldung (etwa nach einem Drop) in der Titelleiste stehen bleibt.
 pub const STATUS_TTL: Duration = Duration::from_secs(6);
 
-/// Name in der Titelleiste, solange das Projekt nie gespeichert wurde.
+/// Fester Name eines nie gespeicherten Projekts in der Projektdatei. Er ist eine Kennung und
+/// wird nie übersetzt, die Anzeige kommt aus [`ChromeState::title_name`].
 pub const PLACEHOLDER_PROJECT_NAME: &str = "Unbenannt";
 
 /// Ob eine Meldung nach `age` noch sichtbar ist.
@@ -63,8 +65,8 @@ pub fn level_zone(db: f32) -> LevelZone {
 pub struct ChromeState {
     /// Das aufgeklappte Menü, `None` wenn alle zu sind.
     pub open_menu: Option<Menu>,
-    /// Projektname in der Titelleiste.
-    pub project_name: String,
+    /// Name des Projekts, `None` solange es keinen eigenen hat.
+    pub project_name: Option<String>,
     /// Ob es ungespeicherte Änderungen gibt, der Titel zeigt dann einen Punkt.
     pub unsaved: bool,
     /// Die zuletzt benutzten Projekte für das Menü "Datei", die neuesten zuerst.
@@ -109,7 +111,7 @@ impl ChromeState {
         Self {
             open_menu: None,
             update_version: None,
-            project_name: PLACEHOLDER_PROJECT_NAME.to_owned(),
+            project_name: None,
             unsaved: false,
             recent: Vec::new(),
             audio,
@@ -193,7 +195,19 @@ impl ChromeState {
 
     /// Ob das Projekt noch keinen eigenen Namen hat, also nie gespeichert wurde.
     pub fn is_untitled(&self) -> bool {
-        self.project_name == PLACEHOLDER_PROJECT_NAME
+        self.project_name.is_none()
+    }
+
+    /// Übernimmt den Namen. [`PLACEHOLDER_PROJECT_NAME`] aus alten Projekten zählt als keiner.
+    pub fn set_project_name(&mut self, name: String) {
+        self.project_name = (name != PLACEHOLDER_PROJECT_NAME).then_some(name);
+    }
+
+    /// Der Name, wie er zu sehen ist, ohne eigenen "Untitled" in der gewählten Sprache.
+    pub fn title_name(&self) -> &str {
+        self.project_name
+            .as_deref()
+            .unwrap_or_else(|| CommonKey::Untitled.t())
     }
 
     /// Übernimmt die Tempo Karte des Projekts, nur bei Änderung. `true`, wenn sie sich geändert hat.
@@ -310,10 +324,14 @@ mod tests {
     #[test]
     fn starts_untitled_until_the_project_has_a_name() {
         let mut s = state();
-        assert_eq!(s.project_name, "Unbenannt");
+        assert_eq!(s.title_name(), "Untitled");
         assert!(s.is_untitled());
-        s.project_name = "Night Drive".to_owned();
+        s.set_project_name("Night Drive".to_owned());
         assert!(!s.is_untitled());
+        assert_eq!(s.title_name(), "Night Drive");
+        // Alte Projekte tragen den festen Namen, sie gelten weiter als unbenannt.
+        s.set_project_name(PLACEHOLDER_PROJECT_NAME.to_owned());
+        assert!(s.is_untitled());
     }
 
     #[test]

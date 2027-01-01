@@ -120,6 +120,7 @@ fn click(cx: &mut VisualTestContext, what: &'static str) {
 
 #[gpui::test]
 fn right_click_learns_and_releases(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, link, cx) = shell(cx);
     let master = || format!("Shell:{:?}", ControlTarget::MasterVolume);
     right_click(cx, master());
@@ -255,6 +256,7 @@ fn master_and_effect_follow_and_reach_the_engine(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_controller_learned_twice_moves_to_the_new_target(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, link, cx) = shell(cx);
     learn(&shell, &link, cx, VOLUME, cc(7), 0.0);
     learn(&shell, &link, cx, PAN, cc(7), 0.0);

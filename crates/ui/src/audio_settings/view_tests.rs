@@ -6,14 +6,14 @@ use super::*;
 use crate::layout_tests::{assert_apart, assert_inside, bounds};
 
 const AUDIO_ROWS: [&str; 8] = [
-    "Ausgabegerät",
-    "Eingabegerät",
-    "Eingangskanäle",
-    "Sample Rate",
-    "Puffergröße",
-    "Latenz",
-    "Gemessen",
-    "Aussetzer",
+    "audio-output",
+    "audio-input",
+    "audio-channels",
+    "audio-rate",
+    "audio-buffer",
+    "audio-latency",
+    "audio-measured",
+    "audio-dropouts",
 ];
 
 fn open(page: AudioPage, cx: &mut TestAppContext) -> &mut VisualTestContext {
@@ -31,6 +31,7 @@ fn open(page: AudioPage, cx: &mut TestAppContext) -> &mut VisualTestContext {
 
 #[gpui::test]
 fn no_rows_overlap_and_the_buttons_follow_them(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let cx = open(AudioPage::Audio, cx);
     let labels = AUDIO_ROWS.map(|row| format!("audio-label-{row}"));
     let fields = AUDIO_ROWS.map(|row| format!("audio-field-{row}"));
@@ -47,19 +48,20 @@ fn no_rows_overlap_and_the_buttons_follow_them(cx: &mut TestAppContext) {
     }
     let buttons = ["audio-settings-refresh", "audio-settings-apply"];
     assert_apart(cx, &buttons.map(String::from));
-    let last = bounds(cx, "audio-field-Aussetzer");
+    let last = bounds(cx, "audio-field-audio-dropouts");
     for button in buttons {
         assert!(bounds(cx, button).top() >= last.bottom(), "{button}");
         let all = bounds(cx, "audio-settings");
         assert_inside(cx, button, all);
     }
-    assert!(cx.debug_bounds("audio-label-MIDI Eingang").is_none());
+    assert!(cx.debug_bounds("audio-label-midi-input").is_none());
 }
 
 #[gpui::test]
 fn the_midi_page_shows_only_the_midi_input_and_the_same_buttons(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let cx = open(AudioPage::Midi, cx);
-    assert!(cx.debug_bounds("audio-label-MIDI Eingang").is_some());
+    assert!(cx.debug_bounds("audio-label-midi-input").is_some());
     for row in AUDIO_ROWS {
         let id: &'static str = Box::leak(format!("audio-label-{row}").into_boxed_str());
         assert!(cx.debug_bounds(id).is_none(), "{row}");
