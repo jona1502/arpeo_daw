@@ -62,8 +62,6 @@ const HELD: f32 = 50.0;
 /// Knarren halbiert scheinbar die Tonhoehe. Ein gehaltener Ton darf dann so viel mehr Stoerung
 /// haben als seine doppelte Periode, fuer so viele Auswertungen.
 const CREAK: (f32, f32) = (0.0, 200.0);
-/// Unter dieser Stoerung passt die halbe Periode selbst.
-const CLEAN_HALF: f32 = 0.05;
 /// Groesster stetiger Schritt je Auswertung in Oktaven.
 const SLIDE: f32 = 0.06;
 /// Vielfache der Periode verfeinern die Messung, solange sie so gut passen.
@@ -486,15 +484,12 @@ impl Tracker {
         self.carry_on(&mut found);
         let best_tone = self.paths.iter().map(|p| p.cost).fold(f32::MAX, f32::min);
         for path in found.iter_mut().filter(|p| p.cost < f32::MAX) {
-            let calm = self.roughness(2.0 * path.lag);
-            let rough = self.roughness(path.lag);
-            // Passt schon die halbe Periode, ist diese wohl die doppelte. Dann wird nur erlassen,
-            // was rauer ist, nicht der Zuschlag fuer tiefe Toene. Sonst bliebe nach dem Knarren die
-            // doppelte Periode an einem klaren Ton haengen.
-            let halved = self.roughness(0.5 * path.lag) < CLEAN_HALF;
-            let cost = if halved { rough } else { path.cost };
-            let spared = (cost - calm - CREAK.0).max(0.0);
+            let double = ((2.0 * path.lag).round() as usize).min(LAGS - 1);
+            let calm = self.noise[double - 1..=double + 1].iter().copied();
+            let spared = (path.cost - calm.fold(f32::MAX, f32::min) - CREAK.0).max(0.0);
             // Ein Einsatz, der sofort sauber passt, braucht weniger Beleg.
+            let near = path.lag.round() as usize;
+            let rough = (self.noise[near - 1..=near + 1].iter().copied()).fold(f32::MAX, f32::min);
             let loud = level > self.loud - CLEAR.1;
             let clear = if loud {
                 1.0 - (rough / CLEAR.0).min(1.0)
@@ -622,11 +617,18 @@ impl Tracker {
         }
     }
 
-    /// Kleinste Stoerung bei `lag` und daneben.
-    fn roughness(&self, lag: f32) -> f32 {
-        let near = (lag.round() as usize).clamp(1, LAGS - 1);
-        let around = self.noise[near - 1..=near + 1].iter().copied();
-        around.fold(f32::MAX, f32::min)
+    /// Wie viel besser sich die Wellenform nach zwei Perioden wiederholt als nach einer: groesser
+    /// als 0, wenn jeder zweite Impuls anders ist.
+    pub fn alternation(&self) -> f32 {
+        let Some(period) = self.period.filter(|p| 2.0 * p + 2.0 <= LAGS as f32) else {
+            return 0.0;
+        };
+        let least = |lag: f32| {
+            let near = (lag.round() as usize).clamp(1, LAGS - 1);
+            let around = self.noise[near - 1..=near + 1].iter().copied();
+            around.fold(f32::MAX, f32::min)
+        };
+        least(period) - least(2.0 * period)
     }
 
     /// Fuellt `noise` aus den Teilsummen.
