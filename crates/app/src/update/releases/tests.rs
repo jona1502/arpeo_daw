@@ -250,3 +250,19 @@ fn the_archive_is_loaded_and_checked() {
         Err(CheckError::Fetch(FetchError::TooLarge))
     ));
 }
+
+/// Die Signatur wird nur bis zu ihrer Grenze geladen.
+#[test]
+fn an_oversized_signature_is_not_loaded() {
+    let key = TestKey::new(1);
+    let mut memory = server(vec![entry("0.2.0")], "0.2.0", "0.2.0", &key);
+    let address = url("v0.2.0", &signature_name(&v("0.2.0")));
+    let signature = memory.files.get_mut(&address).unwrap();
+    assert!(signature.len() > 10_000 && signature.len() < MAX_SIGNATURE as usize);
+    signature.resize(MAX_SIGNATURE as usize + 1, b'\n');
+    let result = run(&memory, &key, "0.1.0");
+    assert!(
+        matches!(result, Err(CheckError::Fetch(FetchError::TooLarge))),
+        "{result:?}"
+    );
+}
