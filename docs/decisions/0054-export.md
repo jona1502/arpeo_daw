@@ -10,7 +10,7 @@ Der Song muss als Datei herauskommen, so wie er klingt. Der Eintrag "Exportieren
 * Die Engine bekommt den Plan des Plan Bauers aus demselben Song Stand wie die Wiedergabe (eingefrorene Spuren eingeschlossen), die Inserts mit den Reglerwerten der Oberfläche, die Automation und die Master Inserts.
 * Die Master Stufe der Engine bleibt wie live bei 0,8, die Master Lautstärke der Oberfläche wirkt danach als Faktor. Eine Master Lautstärke Lane ersetzt ihn.
 * Alle Dateien liegen beim Rendern ganz im Speicher, auf der Rate des Exports. Metronom, Vorzähler, Monitoring und ein laufender Lane Override gehen nicht in die Datei.
-* Der Plan liegt um 512 Frames später, der Vorlauf wird verworfen: die Einblendung beim Play landet so nicht in der Datei.
+* Der Plan liegt um 512 Frames später, der Vorlauf wird verworfen: eine Einblendung beim Play landet so nicht in der Datei. Seit die Engine vom Songanfang nicht mehr einblendet (ADR 0019), klingt die Wiedergabe dort wie die Datei.
 * Plugins (CLAP, LV2, VST3) werden mitgerechnet, in eigenen Instanzen mit dem Zustand des Projekts. Scheitert eines, scheitert der Export mit seinem Namen. Nur ein Platz mit einem Namen, den Arpeo nicht kennt und zu dem kein Plugin gehört, hält ihn vorab auf.
 
 ### Bereich und Ausklang
