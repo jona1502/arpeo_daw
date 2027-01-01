@@ -5,6 +5,7 @@
 //! WAV. Der Audio Thread kennt nur den Ring des Abgriffs, alles Weitere (Speicher, Datei) liegt
 //! in diesem Thread.
 
+use crate::i18n::CoreMsg;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -214,10 +215,10 @@ impl CaptureCore {
     /// unabhängig vom Audio Logger. Läuft schon eine, bleibt sie und der Aufruf ist ein Fehler.
     pub fn start_take(&mut self, path: &Path, from: u64) -> Result<(), String> {
         if self.feed.taking() {
-            return Err("Aufnahme des Masters läuft schon".to_owned());
+            return Err(CoreMsg::MasterRecordingRunning.text());
         }
         if self.tap.is_none() {
-            return Err("kein Abgriff des Masters".to_owned());
+            return Err(CoreMsg::NoMasterTap.text());
         }
         let format = record::Format {
             channels: 2,
@@ -253,10 +254,10 @@ impl CaptureCore {
         let history = self
             .history
             .take()
-            .ok_or_else(|| "Audio Logger ist aus".to_owned())?;
+            .ok_or_else(|| CoreMsg::AudioLoggerOff.text())?;
         let mut pending: Vec<f32> = Vec::new();
         let result = if history.frames() == 0 {
-            Err("Audio Logger hat noch nichts mitgeschnitten".to_owned())
+            Err(CoreMsg::AudioLoggerEmpty.text())
         } else {
             self.write_wav(path, &history, &mut pending)
         };

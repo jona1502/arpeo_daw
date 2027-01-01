@@ -139,7 +139,7 @@ fn song_sink(bridge: &EngineBridge, sample_rate: u32, rack: Arc<PluginRack>) -> 
             (Rc::new(sink), Rc::new(status))
         }
         Err(err) => {
-            eprintln!("arpeo: kein Clip Lader ({err}), Audio Clips werden nicht geladen");
+            eprintln!("arpeo: no clip loader ({err}), audio clips are not loaded");
             no_song()
         }
     }
@@ -214,7 +214,7 @@ fn accept_later(requests: &OpenRequests) {
     };
     let requests = requests.clone();
     if let Err(e) = single_instance::listen(&dir, move |path| requests.push(path)) {
-        eprintln!("arpeo: ein weiterer Doppelklick öffnet ein neues Fenster ({e})");
+        eprintln!("arpeo: another double click opens a new window ({e})");
     }
 }
 
@@ -234,6 +234,7 @@ mod updates {
 
     use std::sync::Arc;
 
+    use rustdaw_app::i18n::CoreMsg;
     use rustdaw_app::launch;
     use rustdaw_app::update::Version;
     use rustdaw_app::update::install::{self, InstallKind, Layout, VersionLock};
@@ -274,9 +275,9 @@ mod updates {
     fn install_to(exe: Option<&Path>, prefix: &Path) -> Result<(), String> {
         let bundle = exe
             .and_then(|exe| exe.parent()?.parent())
-            .ok_or("Der Ordner des Archivs ist unbekannt")?;
+            .ok_or_else(|| CoreMsg::ArchiveFolderUnknown.text())?;
         if !prefix.is_absolute() {
-            return Err("--install braucht einen absoluten Pfad".to_owned());
+            return Err(CoreMsg::InstallNeedsAbsolute.text());
         }
         install::install(&Layout::new(prefix), bundle, &Version::current())
             .map_err(|e| e.to_string())
@@ -284,16 +285,22 @@ mod updates {
 
     fn roll_back(exe: Option<&Path>) -> Result<(), String> {
         let Some(InstallKind::Managed { layout, .. }) = exe.map(detect) else {
-            return Err("--rollback geht nur nach einer Installation mit install.sh".to_owned());
+            return Err(CoreMsg::RollbackNeedsInstall.text());
         };
         let version = install::rollback(&layout).map_err(|e| e.to_string())?;
-        println!("Arpeo {version} ist wieder aktiv.");
+        println!(
+            "{}",
+            CoreMsg::VersionActiveAgain {
+                version: &version.to_string()
+            }
+            .text()
+        );
         Ok(())
     }
 
     fn watch(args: &[OsString], exe: Option<&Path>) -> Option<i32> {
         let Some(exe) = exe else {
-            return Some(report(Err("Der eigene Pfad ist unbekannt".to_owned())));
+            return Some(report(Err(CoreMsg::OwnPathUnknown.text())));
         };
         let cwd = std::env::current_dir().unwrap_or_default();
         let project = launch::file_to_open(args.iter().cloned(), &cwd);
@@ -312,7 +319,10 @@ mod updates {
             }
         }
         let e = relaunch::exec_arpeo(exe, project.as_deref(), failed.as_ref());
-        Some(report(Err(format!("Neustart gescheitert: {e}"))))
+        Some(report(Err(CoreMsg::RestartFailed {
+            why: &e.to_string(),
+        }
+        .text())))
     }
 
     /// Was ein normaler Lauf für Updates hält.
@@ -378,7 +388,7 @@ mod updates {
                 && let Some(project) = self.restart.take()
             {
                 let e = relaunch::exec_watcher(exe, project.as_deref());
-                eprintln!("arpeo: Neustart gescheitert: {e}");
+                eprintln!("arpeo: restart failed: {e}");
             }
         }
     }
@@ -445,6 +455,16 @@ fn main() {
     }
     // Vor allem, was Konfiguration oder Daten liest: alte rustdaw Ordner nach arpeo übernehmen.
     rustdaw_app::migrate::run_from_env();
+    // Mit der Mock Engine bleibt die Antwort im Arbeitsspeicher, die Datei des Nutzers bleibt
+    // unberührt.
+    let prefs: Rc<dyn Preferences> = if mock_requested() {
+        Rc::new(MemoryPreferences::default())
+    } else {
+        Rc::new(FilePreferences::open(ui_conf::default_path()))
+    };
+    // Vor dem Audio Start: die Meldungen des Starts entstehen schon in der gewählten Sprache. Die
+    // Aufrufe oben (`--install`, `--rollback`) bleiben Englisch wie `install.sh`.
+    rustdaw_ui::i18n::set(prefs.language());
     // Vor jedem weiteren Thread: das Ziel für PipeWire anlegen, das der Stream Thread später
     // beim Wechsel des Geräts setzt.
     rustdaw_app::stream_host::prepare_target();
@@ -467,23 +487,16 @@ fn main() {
         })
     }));
     let (link, rows, audio, devices, (song, clip_loads), loudness): Started = if mock_requested() {
-        eprintln!("arpeo: Mock Engine (kein Audio), angefordert");
+        eprintln!("arpeo: mock engine (no audio), as requested");
         mock()
     } else {
         match real(audio_conf::default_path(), rack.clone(), update.notices()) {
             Ok(started) => started,
             Err(err) => {
-                eprintln!("arpeo: kein Audio ({err}), die Oberflaeche nutzt die Mock Engine");
+                eprintln!("arpeo: no audio ({err}), the interface uses the mock engine");
                 mock()
             }
         }
-    };
-    // Mit der Mock Engine bleibt die Antwort im Arbeitsspeicher, die Datei des Nutzers bleibt
-    // unberührt.
-    let prefs: Rc<dyn Preferences> = if mock_requested() {
-        Rc::new(MemoryPreferences::default())
-    } else {
-        Rc::new(FilePreferences::open(ui_conf::default_path()))
     };
     // Die Mock Engine meldet ein festes Tempo, ohne Dateien zu dekodieren.
     let detector: Arc<dyn TempoDetector> = if mock_requested() {

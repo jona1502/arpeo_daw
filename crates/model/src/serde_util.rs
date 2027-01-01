@@ -21,7 +21,7 @@ pub(crate) mod db {
         type Value = f32;
 
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("eine Zahl oder \"-inf\"")
+            f.write_str("a number or \"-inf\"")
         }
 
         fn visit_f64<E: Error>(self, v: f64) -> Result<f32, E> {
@@ -63,7 +63,7 @@ pub(crate) mod slots {
     {
         let list = Vec::<T>::deserialize(d)?;
         if list.len() > N {
-            return Err(D::Error::invalid_length(list.len(), &"höchstens 10 Plätze"));
+            return Err(D::Error::invalid_length(list.len(), &"at most 10 slots"));
         }
         let mut list = list.into_iter();
         Ok(std::array::from_fn(|_| list.next().unwrap_or_default()))

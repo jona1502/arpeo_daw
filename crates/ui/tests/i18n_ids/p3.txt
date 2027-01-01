@@ -1,0 +1,47 @@
+# Kennungen und Daten (ADR 0102), Paket P3: Datei<TAB>Literal.
+# Demo und Testdaten, Namen im Projekt, Tastenkontexte, Protokolle.
+ui/src/beat/editor.rs	Pattern 1
+ui/src/piano_roll/view.rs	PianoRoll
+ui/src/song/demo.rs	Bass
+ui/src/song/demo.rs	Bridge
+ui/src/song/demo.rs	Chorus
+ui/src/song/demo.rs	Drums
+ui/src/song/demo.rs	Guitar L
+ui/src/song/demo.rs	Guitar R
+ui/src/song/demo.rs	Harmony
+ui/src/song/demo.rs	Lead Vocal
+ui/src/song/demo.rs	Neues Projekt
+ui/src/song/demo.rs	Night Passage
+ui/src/song/demo.rs	Piano
+ui/src/song/demo.rs	Strings
+ui/src/song/demo.rs	Verse
+ui/src/song/freeze.rs	, sidechain: None }
+ui/src/song/import.rs	arpeo: Ablage: {count} Datei(en)
+ui/src/song/record_takes.rs	 Take 
+ui/src/song/record_takes.rs	Take {number}
+ui/src/song/record_takes.rs	{recording} Take {number}
+ui/src/song/track_actions.rs	TrackList
+ui/src/song/track_actions.rs	TrackList && !TrackRename && !ColorPicker && !SendOverlay && !EffectMenu
+ui/src/song/track_actions.rs	TrackNav
+ui/src/song/track_actions.rs	TrackNav && !TrackRename && !ColorPicker && !ArrangeInput && !SendOverlay && !EffectMenu
+ui/src/timeline/actions.rs	Timeline
+ui/src/timeline/arrange.rs	Bridge
+ui/src/timeline/arrange.rs	Chorus
+ui/src/timeline/arrange.rs	Intro
+ui/src/timeline/arrange.rs	Outro
+ui/src/timeline/arrange.rs	Verse
+ui/src/timeline/fixture.rs	Bass
+ui/src/timeline/fixture.rs	Bridge
+ui/src/timeline/fixture.rs	Chorus
+ui/src/timeline/fixture.rs	Drums
+ui/src/timeline/fixture.rs	Guitar L
+ui/src/timeline/fixture.rs	Guitar R
+ui/src/timeline/fixture.rs	Harmony
+ui/src/timeline/fixture.rs	Lead Vocal
+ui/src/timeline/fixture.rs	Night Passage
+ui/src/timeline/fixture.rs	Piano
+ui/src/timeline/fixture.rs	Spur {}
+ui/src/timeline/fixture.rs	Stress
+ui/src/timeline/fixture.rs	Strings
+ui/src/timeline/fixture.rs	Verse
+ui/src/timeline/view.rs	ArrangeInput

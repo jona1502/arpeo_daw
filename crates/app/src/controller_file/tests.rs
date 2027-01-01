@@ -88,7 +88,7 @@ fn a_broken_file_is_reported_and_gives_no_assignments() {
         std::fs::write(path_for(&project), text).unwrap();
         let (map, problem) = load(&project);
         assert!(map.is_empty());
-        assert!(problem.unwrap().starts_with("MIDI Zuweisungen nicht"));
+        assert!(problem.unwrap().starts_with("MIDI mappings not read"));
     }
     std::fs::write(path_for(&project), [0xFF, 0xFE, 0]).unwrap();
     assert!(load(&project).1.is_some());

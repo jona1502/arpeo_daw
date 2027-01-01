@@ -3,6 +3,7 @@
 //! Send Spuren haben ihre eigene Namensgebung in [`crate::song::send_track`], hier laufen
 //! alle drei Arten über [`new_track_edit`].
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Project, Track, TrackKind};
 
 use crate::history::AddTrackEdit;
@@ -15,7 +16,7 @@ use crate::theme::Theme;
 /// nach einem Undo ist der Name der entfernten Spur also wieder frei.
 pub fn next_track_name(project: &Project, kind: TrackKind) -> String {
     let prefix = match kind {
-        TrackKind::Audio => "Spur",
+        TrackKind::Audio => SongKey::TrackWord.t(),
         TrackKind::Midi => "MIDI",
         TrackKind::Bus => return next_send_name(project),
     };
@@ -61,6 +62,7 @@ mod tests {
 
     #[test]
     fn audio_names_run_spur_1_2_3() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         assert_eq!(next_track_name(&p, TrackKind::Audio), "Spur 1");
         for _ in 0..3 {
@@ -72,6 +74,7 @@ mod tests {
 
     #[test]
     fn midi_names_run_midi_1_2_and_count_apart_from_audio() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         add(&mut p, TrackKind::Audio);
         add(&mut p, TrackKind::Midi);
@@ -91,6 +94,7 @@ mod tests {
 
     #[test]
     fn undo_frees_the_name_again_for_audio_and_midi() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         add(&mut p, TrackKind::Audio);
         let second = add(&mut p, TrackKind::Audio);
@@ -107,6 +111,7 @@ mod tests {
 
     #[test]
     fn a_gap_is_filled_first_and_foreign_names_block() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         add(&mut p, TrackKind::Audio);
         let second = add(&mut p, TrackKind::Audio);
@@ -143,6 +148,7 @@ mod tests {
 
     #[test]
     fn new_normal_tracks_land_before_the_send_tracks() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         add(&mut p, TrackKind::Bus);
         add(&mut p, TrackKind::Audio);
@@ -156,8 +162,22 @@ mod tests {
 
     #[test]
     fn a_track_added_to_an_empty_project_is_the_first() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         add(&mut p, TrackKind::Audio);
         assert_eq!(names(&p), ["Spur 1"]);
+    }
+
+    #[test]
+    fn new_names_follow_the_language_and_existing_ones_stay() {
+        use crate::i18n::{Lang, scoped};
+        let mut p = Project::new("t");
+        {
+            let _lang = scoped(Lang::De);
+            add(&mut p, TrackKind::Audio);
+        }
+        let _lang = scoped(Lang::En);
+        add(&mut p, TrackKind::Audio);
+        assert_eq!(names(&p), ["Spur 1", "Track 1"]);
     }
 }

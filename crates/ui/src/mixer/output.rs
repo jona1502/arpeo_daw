@@ -5,13 +5,14 @@
 //! `Project::check_output` ablehnt (die Spur selbst, ein Kreis), stehen gesperrt mit Grund
 //! darin, damit sichtbar bleibt, warum ein Bus fehlt.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Project, RouteError, TrackId};
 
 use crate::history::{Commands, Edit};
 use crate::mixer::full::filter::buses;
 
 /// Beschriftung des Masters als Ausgang, wie im Entwurf.
-pub const MAIN: &str = "Main";
+pub const MAIN: SongKey = SongKey::Main;
 
 /// Ein Eintrag im Menü des Ausgangs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,14 +60,18 @@ impl Edit for SetOutputEdit {
     }
 
     fn label(&self) -> String {
-        format!("Ausgang von {} auf {}", self.name, self.target_name)
+        SongMsg::UndoOutput {
+            a0: &self.name.to_string(),
+            a1: &self.target_name.to_string(),
+        }
+        .text()
     }
 }
 
 /// Name eines Ziels: [`MAIN`], der Name der Spur oder "?".
 fn target_name(project: &Project, target: Option<TrackId>) -> String {
     match target {
-        None => MAIN.to_string(),
+        None => MAIN.t().to_string(),
         Some(id) => project
             .track(id)
             .map_or_else(|| "?".to_string(), |t| t.name.clone()),
@@ -139,7 +144,7 @@ mod tests {
     #[test]
     fn the_label_names_main_the_bus_or_a_missing_target() {
         let (mut p, [drums, room, _]) = project();
-        assert_eq!(output_label(&p, drums), MAIN);
+        assert_eq!(output_label(&p, drums), MAIN.t());
         p.tracks[0].output = Some(room);
         assert_eq!(output_label(&p, drums), "Room");
         p.tracks[0].output = Some(TrackId(99));
@@ -152,7 +157,7 @@ mod tests {
         let got = output_options(&p, drums);
         let targets: Vec<_> = got.iter().map(|o| o.target).collect();
         assert_eq!(targets, [None, Some(room), Some(delay)]);
-        assert_eq!(got[0].label, MAIN);
+        assert_eq!(got[0].label, MAIN.t());
         assert!(got[0].current);
         assert!(got.iter().all(|o| o.blocked.is_none()));
 
@@ -169,6 +174,7 @@ mod tests {
 
     #[test]
     fn the_edit_routes_undoes_and_rejects_bad_targets() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut p, [drums, room, delay]) = project();
         let before = p.clone();
         let edit = output_edit(&p, drums, Some(room)).expect("edit");

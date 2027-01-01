@@ -16,6 +16,7 @@
 //! * Löschen im Edit Modus Shuffle rückt auf allen Spuren des Bereichs alles dahinter um seine
 //!   Länge nach vorn.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{ClipId, Project, Tick, Track, TrackId, TrackKind};
 
 use super::clipboard::Clipboard;
@@ -51,13 +52,13 @@ impl RangeOp {
     /// Label des Undo Schritts.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Delete => "Zeitbereich löschen",
-            Self::Cut => "Zeitbereich ausschneiden",
-            Self::Move => "Zeitbereich verschieben",
-            Self::Copy => "Zeitbereich kopieren",
-            Self::Duplicate => "Zeitbereich duplizieren",
-            Self::Paste => "Zeitbereich einfügen",
-            Self::Split => "Zeitbereich teilen",
+            Self::Delete => SongKey::UndoRangeDelete.t(),
+            Self::Cut => SongKey::UndoRangeCut.t(),
+            Self::Move => SongKey::UndoRangeMove.t(),
+            Self::Copy => SongKey::UndoRangeCopy.t(),
+            Self::Duplicate => SongKey::UndoRangeDuplicate.t(),
+            Self::Paste => SongKey::UndoRangePaste.t(),
+            Self::Split => SongKey::UndoRangeSplit.t(),
         }
     }
 }
@@ -77,11 +78,9 @@ impl Refusal {
     /// Text für die Statuszeile.
     pub fn message(self) -> &'static str {
         match self {
-            Self::Comp => BLOCKED,
-            Self::Kind => "Der Zeitbereich passt nicht auf diese Spuren, nichts wurde geändert",
-            Self::Layers => {
-                "Die Zielspur hat nicht genug Unterspuren für den Bereich, nichts wurde geändert"
-            }
+            Self::Comp => BLOCKED.t(),
+            Self::Kind => SongKey::RangeDoesNotFit.t(),
+            Self::Layers => SongKey::RangeNotEnoughLayers.t(),
         }
     }
 }

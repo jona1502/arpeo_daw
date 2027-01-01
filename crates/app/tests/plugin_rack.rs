@@ -526,7 +526,7 @@ fn a_refused_cable_does_not_stop_the_export() {
     assert!((peak(&wired) - peak(&plain)).abs() < 1e-3);
     let refused = rack.take_refusals();
     assert_eq!(refused.len(), 1, "{refused:?}");
-    assert!(refused[0].contains("Ausgänge"), "{refused:?}");
+    assert!(refused[0].contains("outputs not connected"), "{refused:?}");
     assert!(rack.take_refusals().is_empty(), "einmal gemeldet");
 }
 
@@ -569,7 +569,7 @@ fn measuring_the_song_reports_a_refused_cable() {
     exporter.measure(&request, &progress).expect("Messung");
     let notes = progress.notes();
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].contains("Ausgänge"), "{notes:?}");
+    assert!(notes[0].contains("outputs not connected"), "{notes:?}");
     assert!(rack.take_refusals().is_empty(), "nichts bleibt liegen");
 }
 

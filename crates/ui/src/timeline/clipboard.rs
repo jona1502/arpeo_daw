@@ -16,6 +16,7 @@
 //! * Die Zwischenablage hält die Clips selbst, nicht ihre Kennungen: sie überlebt Löschen und
 //!   Ausschneiden. Die Dateien dazu nennt [`Clipboard::assets`].
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::BTreeSet;
 
 use rustdaw_model::{AssetId, Clip, ClipId, Project, Tick, TrackId, TrackKind};
@@ -86,10 +87,8 @@ pub struct Paste {
 pub fn skipped_status(skipped: usize) -> Option<String> {
     match skipped {
         0 => None,
-        1 => Some("1 Clip passt nicht auf die Spur und wurde nicht eingefügt".to_owned()),
-        n => Some(format!(
-            "{n} Clips passen nicht auf die Spuren und wurden nicht eingefügt"
-        )),
+        1 => Some(SongKey::OneClipNotPasted.t().to_owned()),
+        n => Some(SongMsg::ClipsNotPasted { n: &n.to_string() }.text()),
     }
 }
 
@@ -384,6 +383,7 @@ mod tests {
 
     #[test]
     fn pastes_across_tracks_at_the_snapped_playhead_with_fresh_ids() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let board = Clipboard::copy(&p, &[id(2), id(1), id(3)]);
         let paste = board.paste(&p, Tick(7700), Snap::Bar, None, ids_from(100));
@@ -495,6 +495,7 @@ mod tests {
 
     #[test]
     fn the_status_names_the_number_of_skipped_clips() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(skipped_status(0), None);
         assert!(skipped_status(1).is_some_and(|s| s.starts_with("1 Clip ")));
         assert!(skipped_status(2).is_some_and(|s| s.starts_with("2 Clips ")));

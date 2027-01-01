@@ -21,7 +21,7 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         if self.pad_playing() {
-            cx.emit(SongEvent::Status(READ_ONLY_NOTE.to_owned()));
+            cx.emit(SongEvent::Status(READ_ONLY_NOTE.t().to_owned()));
             return;
         }
         let (files, probe) = (self.midi.clone(), self.probe.clone());

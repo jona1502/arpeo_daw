@@ -1,6 +1,7 @@
 //! Warp Marker auf der Song Seite (ADR 0090): aus dem Wunsch der Zeitleiste wird mit den Angaben
 //! zur Datei ein Edit, die Regeln stehen in [`crate::timeline::warpmarkers`].
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{ClipContent, ClipId};
 
 use super::*;
@@ -20,9 +21,7 @@ impl SongPage {
             return;
         }
         let Some((path, file, reversed)) = self.warp_file(clip) else {
-            cx.emit(SongEvent::Status(
-                "Warp Marker brauchen einen Clip mit Datei".to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::WarpNeedsFile.t().to_owned()));
             return;
         };
         let project = &self.project;
@@ -77,9 +76,7 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         if snap == Snap::Off {
-            cx.emit(SongEvent::Status(
-                "Transienten auf Raster legen: erst ein Raster wählen".to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::QuantizeNeedsGrid.t().to_owned()));
             return;
         }
         let key = TransientKey::new(&path, self.transient_sensitivity);
@@ -88,7 +85,9 @@ impl SongPage {
             self.apply_quantized(clip, snap, &set, file, reversed, cx);
             return;
         }
-        cx.emit(SongEvent::Status("Transienten werden erkannt…".to_owned()));
+        cx.emit(SongEvent::Status(
+            SongKey::DetectingTransients.t().to_owned(),
+        ));
         let detector = self.transient_detector.clone();
         let sensitivity = self.transient_sensitivity;
         let work = async move { detector.detect(&path, sensitivity) };
@@ -96,7 +95,9 @@ impl SongPage {
             work,
             move |page, result, cx| match result {
                 Ok(set) => page.apply_quantized(clip, snap, &set, file, reversed, cx),
-                Err(e) => cx.emit(SongEvent::Status(format!("Transienten nicht erkannt: {e}"))),
+                Err(e) => cx.emit(SongEvent::Status(
+                    SongMsg::TransientsFailed { e: &e.to_string() }.text(),
+                )),
             },
             cx,
         );
@@ -123,9 +124,9 @@ impl SongPage {
             .collect();
         let edit = quantize_markers(&self.project, file, clip, &seconds, snap);
         let text = if edit.is_some() {
-            "Transienten auf das Raster gelegt"
+            SongKey::TransientsOnGrid.t()
         } else {
-            "Kein Transient passt auf das Raster"
+            SongKey::NoTransientFits.t()
         };
         cx.emit(SongEvent::Status(text.to_owned()));
         self.apply_warp(edit, cx);

@@ -111,6 +111,7 @@ mod tests {
 
     #[test]
     fn header_edit_is_the_mixer_edit() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = drums();
         let header = volume_edit(&p, TrackId(0), -6.0);
         let mixer = MixerEdit::from_event(

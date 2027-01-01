@@ -68,7 +68,10 @@ fn owner_slots(project: &Project, owner: InsertOwner) -> Option<(&str, &[Slot])>
             let track = project.track(id)?;
             (&track.name, &track.inserts)
         }
-        InsertOwner::Master => (crate::mixer::master::MASTER_NAME, &project.master_inserts),
+        InsertOwner::Master => (
+            crate::mixer::master::MASTER_NAME.t(),
+            &project.master_inserts,
+        ),
     })
 }
 
@@ -199,7 +202,7 @@ impl LoadChainEdit {
         if let InsertOwner::Track(id) = owner
             && is_layer(project, id)
         {
-            return Err(LAYER_NO_EFFECT.to_owned());
+            return Err(LAYER_NO_EFFECT.t().to_owned());
         }
         let (track, slots) = owner_slots(project, owner).ok_or_else(|| FxKey::TrackGone.t())?;
         let instrument = |s: &Slot| s.external().is_some_and(|p| p.instrument);

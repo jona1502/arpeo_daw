@@ -7,6 +7,7 @@
 //! Zufall kommt aus dem Generator des Humanisierens, damit dasselbe Muster mit demselben
 //! Startwert dieselben Noten ergibt.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Note, PPQ, Tick};
 
 use super::humanize::Rng;
@@ -44,10 +45,10 @@ impl ArpPattern {
     /// Deutscher Name für den Dialog.
     pub fn label(self) -> &'static str {
         match self {
-            ArpPattern::Up => "Aufwärts",
-            ArpPattern::Down => "Abwärts",
-            ArpPattern::UpDown => "Auf und ab",
-            ArpPattern::Random => "Zufall",
+            ArpPattern::Up => SongKey::ArpUp.t(),
+            ArpPattern::Down => SongKey::ArpDown.t(),
+            ArpPattern::UpDown => SongKey::ArpUpDown.t(),
+            ArpPattern::Random => SongKey::ArpRandom.t(),
         }
     }
 }

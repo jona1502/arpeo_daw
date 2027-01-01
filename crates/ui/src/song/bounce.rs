@@ -8,6 +8,7 @@
 //! "In neue Spur rendern" legt die Datei mit den Effekten auf eine neue Spur darunter und
 //! schaltet das Original stumm, siehe [`BounceTrackEdit`].
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::BTreeSet;
 
 use rustdaw_model::{
@@ -118,10 +119,10 @@ fn chosen(project: &Project, ids: &[ClipId]) -> Result<Vec<ClipPlacement>, Strin
         .filter_map(|id| placement_of(project, *id))
         .collect();
     if clips.len() < 2 {
-        return Err("Zum Verbinden mindestens zwei Clips wählen".to_owned());
+        return Err(SongKey::JoinNeedsTwo.t().to_owned());
     }
     if clips.iter().any(|c| c.track != clips[0].track) {
-        return Err("Nur Clips derselben Spur lassen sich verbinden".to_owned());
+        return Err(SongKey::JoinSameTrack.t().to_owned());
     }
     clips.sort_by_key(|c| (c.clip.start, c.index));
     Ok(clips)
@@ -137,7 +138,7 @@ pub fn plan_join(
     let from = clips[0].clip.start;
     let until = clips.iter().map(|c| c.clip.end()).max().unwrap_or(from);
     // Ihre Automation zieht nur mit, wenn sich dabei am Klang nichts ändert (ADR 0089).
-    let refuse = || "Clips mit eigener Automation lassen sich nicht verbinden".to_owned();
+    let refuse = || SongKey::JoinAutomation.t().to_owned();
     let lanes =
         merged_lanes(&clips.iter().map(|c| &c.clip).collect::<Vec<_>>()).ok_or_else(refuse)?;
     let midi = clips
@@ -147,7 +148,7 @@ pub fn plan_join(
     let merged = if midi == clips.len() {
         Some(merge_notes(&clips, from, until))
     } else if midi > 0 {
-        return Err("Audio und MIDI Clips lassen sich nicht verbinden".to_owned());
+        return Err(SongKey::JoinAudioMidi.t().to_owned());
     } else {
         merge_parts(project, assets, &clips)
     };
@@ -356,7 +357,9 @@ pub fn mixer_lanes(project: &Project, ids: &[ClipId]) -> Option<Vec<AutoLane>> {
 }
 
 /// Zusatz am Namen der neuen Spur.
-pub const BOUNCE_SUFFIX: &str = " (gerendert)";
+pub fn bounce_suffix() -> &'static str {
+    SongKey::BounceSuffix.t()
+}
 
 /// Neue Spur mit der gerenderten Datei direkt unter dem Original und seinen Unterspuren, das
 /// stumm wird. Ein Schritt.
@@ -417,8 +420,8 @@ impl Edit for BounceTrackEdit {
 
     fn label(&self) -> String {
         let name = &self.track.name;
-        let original = name.strip_suffix(BOUNCE_SUFFIX).unwrap_or(name);
-        format!("Spur {original} in neue Spur rendern")
+        let original = crate::song::track_ops::strip_any(name, SongKey::BounceSuffix);
+        SongMsg::BounceToNewTrack { original }.text()
     }
 }
 
@@ -441,7 +444,7 @@ pub fn bounced_track(
     let main = Some(project.family_root(source)).filter(|&m| m != source);
     let solo = old.solo || project.layers(source).any(|t| t.solo);
     let id = project.next_track_id();
-    let name = format!("{}{BOUNCE_SUFFIX}", old.name);
+    let name = format!("{}{}", old.name, bounce_suffix());
     let mut track = Track::new(id, name.as_str(), color, TrackKind::Audio);
     track.volume_db = old.volume_db;
     track.pan = old.pan;

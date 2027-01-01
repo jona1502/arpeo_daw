@@ -119,14 +119,14 @@ fn get16(buf: &[u8], at: usize) -> io::Result<u16> {
     buf.get(at..at + 2)
         .and_then(|b| b.try_into().ok())
         .map(u16::from_ne_bytes)
-        .ok_or_else(|| invalid("X11 Antwort zu kurz"))
+        .ok_or_else(|| invalid("X11 reply too short"))
 }
 
 fn get32(buf: &[u8], at: usize) -> io::Result<u32> {
     buf.get(at..at + 4)
         .and_then(|b| b.try_into().ok())
         .map(u32::from_ne_bytes)
-        .ok_or_else(|| invalid("X11 Antwort zu kurz"))
+        .ok_or_else(|| invalid("X11 reply too short"))
 }
 
 /// Anfang einer Anfrage: Opcode, ein Datenbyte und die Länge, die [`finish`] nachträgt.
@@ -153,9 +153,9 @@ impl HostWindow {
 
     /// Verbindet sich mit dem X Server aus `$DISPLAY` und legt ein noch unsichtbares Fenster an.
     pub fn create(title: &str, size: (u32, u32), resizable: bool) -> io::Result<Self> {
-        let display = std::env::var("DISPLAY").map_err(|_| invalid("DISPLAY fehlt"))?;
+        let display = std::env::var("DISPLAY").map_err(|_| invalid("DISPLAY is missing"))?;
         let number = display_number(&display)
-            .ok_or_else(|| invalid("nur lokale X Server werden unterstützt"))?;
+            .ok_or_else(|| invalid("only local X servers are supported"))?;
         let path = format!("/tmp/.X11-unix/X{number}");
         let stream = UnixStream::connect(&path).or_else(|e| {
             SocketAddr::from_abstract_name(path.as_bytes())
@@ -210,13 +210,13 @@ impl HostWindow {
         if head[0] != 1 {
             let len = usize::from(head[1]).min(body.len());
             let why = String::from_utf8_lossy(&body[..len]).into_owned();
-            return Err(invalid(&format!("X Server lehnt ab: {why}")));
+            return Err(invalid(&format!("X server refuses: {why}")));
         }
         let (base, mask) = (get32(&body, 4)?, get32(&body, 8)?);
         // Die erste freie Kennung: Basis plus das niedrigste Bit der Maske.
         self.window = base | mask.isolate_lowest_one();
         let vendor = usize::from(get16(&body, 16)?).next_multiple_of(4);
-        let formats = usize::from(*body.get(21).ok_or_else(|| invalid("kein Format"))?) * 8;
+        let formats = usize::from(*body.get(21).ok_or_else(|| invalid("no format"))?) * 8;
         get32(&body, 32 + vendor + formats)
     }
 
@@ -247,7 +247,7 @@ impl HostWindow {
         loop {
             if let Some(packet) = self.take_packet()? {
                 match packet[0] {
-                    0 => return Err(invalid("X11 Fehler")),
+                    0 => return Err(invalid("X11 error")),
                     1 => return get32(&packet, 8),
                     _ => self.events.push_back(packet),
                 }
@@ -355,7 +355,7 @@ impl HostWindow {
             0
         };
         if extra > 1 << 20 {
-            return Err(invalid("X11 Paket zu groß"));
+            return Err(invalid("X11 packet too large"));
         }
         if self.pending.len() < 32 + extra {
             return Ok(None);

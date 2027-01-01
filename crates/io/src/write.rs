@@ -49,10 +49,10 @@ pub enum WriteError {
 impl fmt::Display for WriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(e) => write!(f, "Datei nicht schreibbar: {e}"),
-            Self::Encode(e) => write!(f, "Kodieren fehlgeschlagen: {e}"),
-            Self::LengthMismatch => write!(f, "Kanäle sind unterschiedlich lang"),
-            Self::InvalidRate => write!(f, "ungültige Abtastrate"),
+            Self::Io(e) => write!(f, "file not writable: {e}"),
+            Self::Encode(e) => write!(f, "encoding failed: {e}"),
+            Self::LengthMismatch => write!(f, "channels differ in length"),
+            Self::InvalidRate => write!(f, "invalid sample rate"),
         }
     }
 }

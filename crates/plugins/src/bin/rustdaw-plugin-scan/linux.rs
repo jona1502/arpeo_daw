@@ -67,12 +67,12 @@ fn run() -> ExitCode {
     // Stirbt die DAW, soll kein Scanner übrig bleiben. Scheitert das, bleibt der Wachhund.
     let _ = rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL));
     for step in rustdaw_plugins::harden::harden_scanner(args.timeout) {
-        eprintln!("Härtung {step} fehlgeschlagen");
+        eprintln!("hardening {step} failed");
     }
     if let Some(timeout) = args.timeout {
         std::thread::spawn(move || {
             std::thread::sleep(timeout);
-            eprintln!("Frist abgelaufen");
+            eprintln!("time limit reached");
             rustdaw_plugins::harden::kill_descendants();
             std::process::exit(124);
         });
@@ -92,7 +92,7 @@ fn run() -> ExitCode {
             match written {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("Ausgabe {} nicht schreibbar: {e}", args.out.display());
+                    eprintln!("output {} not writable: {e}", args.out.display());
                     ExitCode::from(3)
                 }
             }

@@ -2,6 +2,7 @@
 //! Seite etwas hatte, spielt danach aus einer einkanaligen Datei mittig, und die Spur nimmt beim
 //! nächsten Mal gleich diesen einen Eingang auf. Die alte Datei bleibt, der Schritt ist umkehrbar.
 
+use crate::i18n::SongMsg;
 use std::collections::BTreeSet;
 
 use rustdaw_model::{AssetId, ClipContent, InputChannels, Project, TrackId};
@@ -99,8 +100,14 @@ impl Edit for AsMonoEdit {
 
     fn label(&self) -> String {
         match self.swaps.as_slice() {
-            [one] => format!("{} als Mono", one.name),
-            many => format!("{} Aufnahmen als Mono", many.len()),
+            [one] => SongMsg::AsMono {
+                a0: &one.name.to_string(),
+            }
+            .text(),
+            many => SongMsg::RecordingsAsMono {
+                a0: &many.len().to_string(),
+            }
+            .text(),
         }
     }
 }
@@ -146,6 +153,7 @@ mod tests {
 
     #[test]
     fn it_swaps_clips_takes_and_the_input_in_one_step_and_back() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         let track = p.next_track_id();
         p.tracks

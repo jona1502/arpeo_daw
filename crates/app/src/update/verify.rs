@@ -3,6 +3,7 @@
 //! Die Reihenfolge ist fest: erst die Signatur über die rohen Byte, dann wird gelesen. Das Archiv
 //! prüfen Größe und SHA-256 aus dem signierten Manifest, bevor etwas entpackt wird.
 
+use crate::i18n::CoreMsg;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read};
@@ -50,22 +51,25 @@ pub enum VerifyError {
 impl fmt::Display for VerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoKeys => f.write_str("kein Schlüssel zum Prüfen von Updates hinterlegt"),
-            Self::TooLarge => f.write_str("Manifest oder Signatur sind zu groß"),
-            Self::BadSignature => {
-                f.write_str("Die Signatur des Updates ist falsch. Es wird nicht installiert.")
-            }
-            Self::Manifest(why) => write!(f, "Das Manifest des Updates ist ungültig: {why}"),
-            Self::ManualInstall { version } => write!(
-                f,
-                "Version {version} lässt sich nicht automatisch installieren. Bitte einmal von \
-                 Hand installieren."
+            Self::NoKeys => f.write_str(&CoreMsg::NoUpdateKey.text()),
+            Self::TooLarge => f.write_str(&CoreMsg::ManifestTooLarge.text()),
+            Self::BadSignature => f.write_str(&CoreMsg::BadSignature.text()),
+            Self::Manifest(why) => f.write_str(&CoreMsg::InvalidManifest { why }.text()),
+            Self::ManualInstall { version } => f.write_str(
+                &CoreMsg::ManualInstall {
+                    version: &version.to_string(),
+                }
+                .text(),
             ),
-            Self::NotNewer { found, current } => {
-                write!(f, "Version {found} ist nicht neuer als {current}")
-            }
-            Self::SizeMismatch => f.write_str("Das geladene Archiv hat die falsche Größe"),
-            Self::HashMismatch => f.write_str("Das geladene Archiv hat die falsche Prüfsumme"),
+            Self::NotNewer { found, current } => f.write_str(
+                &CoreMsg::NotNewer {
+                    found: &found.to_string(),
+                    current: &current.to_string(),
+                }
+                .text(),
+            ),
+            Self::SizeMismatch => f.write_str(&CoreMsg::ArchiveWrongSize.text()),
+            Self::HashMismatch => f.write_str(&CoreMsg::ArchiveWrongChecksum.text()),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -130,7 +134,9 @@ pub fn verify_manifest(
 pub fn verify_archive(path: &Path, manifest: &Manifest) -> Result<(), VerifyError> {
     // Erst prüfen, dann öffnen: ein FIFO würde beim Öffnen hängen.
     if !std::fs::symlink_metadata(path)?.is_file() {
-        return Err(VerifyError::Io(io::Error::other("keine normale Datei")));
+        return Err(VerifyError::Io(io::Error::other(
+            CoreMsg::NotARegularFile.text(),
+        )));
     }
     let file = File::open(path)?;
     if file.metadata()?.len() != manifest.size {

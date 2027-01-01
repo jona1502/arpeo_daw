@@ -107,8 +107,8 @@ pub fn run_scan(
         }
     };
     let decoded = read_capped(&temp.out, MAX_OUT)
-        .ok_or_else(|| "keine Ausgabe".to_owned())
-        .and_then(|bytes| String::from_utf8(bytes).map_err(|_| "kein UTF-8".to_owned()))
+        .ok_or_else(|| "no output".to_owned())
+        .and_then(|bytes| String::from_utf8(bytes).map_err(|_| "not UTF-8".to_owned()))
         .and_then(|text| decode_scan(&text));
     match decoded {
         Ok(mut plugins) => {
@@ -205,7 +205,7 @@ impl PrivateDir {
 
     fn new_in(base: &Path) -> std::io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
-        let mut last = std::io::Error::other("kein freier Name");
+        let mut last = std::io::Error::other("no free name");
         for _ in 0..16 {
             let dir = base.join(format!(
                 "arpeo-scan-{}-{:016x}",

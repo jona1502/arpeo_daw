@@ -7,6 +7,7 @@
 //! endet nach der Stille des Exports ([`crate::export::render`]). Der Aufrufer gibt ein Projekt,
 //! dessen Spur nur die Clips trägt, die hinein sollen.
 
+use crate::i18n::CoreMsg;
 use rustdaw_io::AudioBuffer;
 use rustdaw_model::{AssetId, Project, Tick, TrackId};
 
@@ -17,7 +18,9 @@ use crate::plan_build::{AssetTiming, tempo_table};
 use crate::plugin_rack::PluginRack;
 
 /// Meldung eines abgebrochenen Renders.
-pub const CANCELLED: &str = "Abgebrochen";
+pub fn cancelled_message() -> String {
+    CoreMsg::Cancelled.text()
+}
 
 /// Rendert die Spur `track` ab `from`. Ohne `tail` endet die Datei mit dem letzten Clip, mit ihm
 /// läuft sie bis zum Ende des Ausklangs. `progress` liefert `false`, um abzubrechen.
@@ -41,14 +44,14 @@ pub fn render_span(
         .flat_map(|t| &t.clips)
         .map(|c| c.end())
         .max()
-        .ok_or("Die Spur hat nichts zu rendern")?;
+        .ok_or_else(|| CoreMsg::NothingToRender.text())?;
     let tempo = tempo_table(sample_rate, project);
     let sample = |tick: Tick| usize::try_from(tempo.tick_to_sample(tick.0)).ok();
     let (Some(start), Some(end)) = (sample(from), sample(end)) else {
-        return Err("Der Bereich ist zu lang".to_owned());
+        return Err(CoreMsg::RangeTooLong.text());
     };
     if end <= start {
-        return Err("Der Bereich ist leer".to_owned());
+        return Err(CoreMsg::RangeEmpty.text());
     }
     let mut buffer = render_track_with(
         project,

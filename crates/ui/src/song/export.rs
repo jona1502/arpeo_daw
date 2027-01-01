@@ -1,6 +1,7 @@
 //! Den Song exportieren (ADR 0054): Einstellungen, Auftrag an die app und was sich vorab nicht
 //! exportieren lässt, ohne gpui. Das Rechnen und Schreiben erledigt die app ([`Exporter`]).
 
+use crate::i18n::{SongKey, SongMsg};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -44,9 +45,9 @@ impl ExportContent {
     /// Name im Fenster.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Song => "Song",
-            Self::SongAndStems => "Song und Stems",
-            Self::Stems => "Nur Stems",
+            Self::Song => SongKey::Song.t(),
+            Self::SongAndStems => SongKey::SongAndStems.t(),
+            Self::Stems => SongKey::StemsOnly.t(),
         }
     }
 
@@ -110,13 +111,13 @@ impl StemChoice {
     /// Hinweis neben dem Namen.
     pub fn note(&self, dry: bool, range: ExportRange) -> Option<&'static str> {
         match self.state {
-            StemState::Empty => Some("leer"),
-            _ if dry && !self.own => Some("Bus, nur mit Effekten"),
-            _ if !self.sounds(range) => Some("im Bereich leer"),
-            StemState::Muted => Some("stumm"),
-            StemState::NotSolo => Some("nicht im Solo"),
-            StemState::Heard if dry && self.frozen => Some("eingefroren, mit Effekten"),
-            StemState::Heard if !self.own => Some("Bus, enthält die Spuren darin"),
+            StemState::Empty => Some(SongKey::NoteEmpty.t()),
+            _ if dry && !self.own => Some(SongKey::BusWetOnly.t()),
+            _ if !self.sounds(range) => Some(SongKey::EmptyInRange.t()),
+            StemState::Muted => Some(SongKey::NoteMuted.t()),
+            StemState::NotSolo => Some(SongKey::NotInSolo.t()),
+            StemState::Heard if dry && self.frozen => Some(SongKey::FrozenWet.t()),
+            StemState::Heard if !self.own => Some(SongKey::BusContains.t()),
             StemState::Heard => None,
         }
     }
@@ -311,7 +312,10 @@ impl ExportSettings {
 
     /// Der Ordner der Stems im Zielordner.
     pub fn stem_folder(&self) -> String {
-        format!("{} Stems", self.name.trim())
+        SongMsg::StemsCount {
+            a0: self.name.trim(),
+        }
+        .text()
     }
 
     /// Der Dateiname ohne Endung: Name, Rate und Auflösung oder Bitrate.
@@ -431,10 +435,10 @@ pub fn export_blockers(project: &Project, range: ExportRange) -> Vec<String> {
     let mut found = Vec::new();
     match range {
         ExportRange::Song if project.tracks.iter().all(|t| t.clips.is_empty()) => {
-            found.push("Der Song ist leer".to_owned());
+            found.push(SongKey::SongEmpty.t().to_owned());
         }
         ExportRange::Loop if !project.loop_range.is_some_and(|(a, b)| a < b) => {
-            found.push("Es ist kein Loop Bereich gesetzt".to_owned());
+            found.push(SongKey::NoLoopSet.t().to_owned());
         }
         _ => {}
     }
@@ -448,16 +452,26 @@ pub fn export_blockers(project: &Project, range: ExportRange) -> Vec<String> {
             } = slot
                 && FxKind::from_name(name).is_none()
             {
-                found.push(format!(
-                    "{place}: Plugin „{name}“ wird offline nicht gerendert"
-                ));
+                found.push(
+                    SongMsg::PluginNotRendered {
+                        place,
+                        name: &name.to_string(),
+                    }
+                    .text(),
+                );
             }
         }
     };
     for track in &project.tracks {
-        unknown(&format!("Spur {}", track.name), &track.inserts);
+        unknown(
+            &SongMsg::TrackNamed {
+                a0: &track.name.to_string(),
+            }
+            .text(),
+            &track.inserts,
+        );
     }
-    unknown("Master", &project.master_inserts);
+    unknown(SongKey::Master.t(), &project.master_inserts);
     found
 }
 
@@ -497,7 +511,7 @@ pub trait Exporter: Send + Sync {
         progress: &ExportProgress,
     ) -> Result<SongLoudness, String> {
         let _ = (request, progress);
-        Err("Messung nicht verfügbar".to_owned())
+        Err(SongKey::MeasureUnavailable.t().to_owned())
     }
 }
 
@@ -523,7 +537,7 @@ impl Exporter for NoExporter {
     }
 
     fn export(&self, _: &ExportRequest, _: &ExportProgress) -> Result<Vec<PathBuf>, String> {
-        Err("Export nicht verfügbar".to_owned())
+        Err(SongKey::ExportUnavailable.t().to_owned())
     }
 }
 
@@ -565,6 +579,7 @@ mod tests {
 
     #[test]
     fn unknown_plugins_are_reported_with_their_place_unless_bypassed() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project_with_clip();
         assert!(export_blockers(&p, ExportRange::Song).is_empty());
         p.tracks[0].inserts[0] = plugin("Delay", false);
@@ -585,6 +600,7 @@ mod tests {
 
     #[test]
     fn an_empty_song_and_a_missing_loop_block_the_export() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let empty = Project::new("t");
         assert_eq!(
             export_blockers(&empty, ExportRange::Song),
@@ -663,6 +679,7 @@ mod tests {
 
     #[test]
     fn stems_go_into_a_folder_named_after_the_song() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let s = ExportSettings::new("/x".into(), " Lied 2026 ".into(), 48_000);
         assert_eq!(s.stem_folder(), "Lied 2026 Stems");
         let parts = ExportContent::ALL.map(|c| (c.song(), c.stems()));
@@ -674,6 +691,7 @@ mod tests {
 
     #[test]
     fn a_track_says_why_it_is_not_ticked_or_not_possible() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let of = |state, own, frozen| StemChoice {
             track: TrackId(1),
             name: "x".into(),

@@ -14,6 +14,7 @@
 //! Statuszeile und verbindet bei Rückkehr neu. Der Zugriff auf das Gerät steckt hinter
 //! [`MidiBackend`], Tests nehmen einen falschen Port und öffnen nie ein echtes Gerät.
 
+use crate::i18n::CoreMsg;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -186,7 +187,7 @@ impl MidiBackend for NoMidi {
     }
 
     fn connect(&self, _port: &str, _on_message: OnMessage) -> Result<Box<dyn Connection>, String> {
-        Err("kein MIDI System".to_owned())
+        Err(CoreMsg::NoMidiSystem.text())
     }
 }
 
@@ -411,7 +412,7 @@ impl MidiHub {
             None => {
                 self.state = State::Off;
                 if was_on {
-                    self.status.push("MIDI Eingang aus".to_owned());
+                    self.status.push(CoreMsg::MidiInputOff.text());
                 }
             }
             Some(name) => self.connect(&name, true),
@@ -433,7 +434,8 @@ impl MidiHub {
             (State::Connected, false) => {
                 self.disconnect();
                 self.state = State::Waiting;
-                self.status.push(format!("MIDI Eingang getrennt: {name}"));
+                self.status
+                    .push(CoreMsg::MidiInputLost { name: &name }.text());
             }
             (State::Waiting, true) => self.connect(&name, false),
             _ => {}
@@ -468,8 +470,7 @@ impl MidiHub {
         let Some(full) = self.find(name) else {
             self.state = State::Waiting;
             if report_missing {
-                self.status
-                    .push(format!("MIDI Eingang nicht gefunden: {name}"));
+                self.status.push(CoreMsg::MidiInputNotFound { name }.text());
             }
             return;
         };
@@ -496,12 +497,13 @@ impl MidiHub {
                     router,
                     _conn: conn,
                 });
-                self.status.push(format!("MIDI Eingang verbunden: {name}"));
+                self.status
+                    .push(CoreMsg::MidiInputConnected { name }.text());
             }
             Err(err) => {
                 self.state = State::Waiting;
                 self.status
-                    .push(format!("MIDI Eingang nicht geöffnet: {name} ({err})"));
+                    .push(CoreMsg::MidiInputNotOpened { name, why: &err }.text());
             }
         }
     }
@@ -561,7 +563,7 @@ impl MidiBackend for MidirBackend {
             .ports()
             .into_iter()
             .find(|p| input.port_name(p).is_ok_and(|n| n == port))
-            .ok_or_else(|| "Port nicht gefunden".to_owned())?;
+            .ok_or_else(|| CoreMsg::PortNotFound.text())?;
         let conn = input
             .connect(
                 &found,
@@ -805,7 +807,7 @@ mod tests {
         engine.render(&mut out); // leert den Ring ohne Plan, ohne Absturz
         assert_eq!(
             hub.take_status(),
-            ["MIDI Eingang verbunden: Keys:Keys MIDI 1"]
+            ["MIDI input connected: Keys:Keys MIDI 1"]
         );
     }
 
@@ -987,7 +989,7 @@ mod tests {
         hub.set_input(None);
         assert!(!fake.is_open());
         assert!(!fake.send(&[0x90, 60, 100]), "zu");
-        assert!(hub.take_status().iter().any(|s| s.contains("aus")));
+        assert!(hub.take_status().iter().any(|s| s.contains("off")));
         // Wer nichts gewaehlt hat, bekommt auch beim Pruefen keinen Port.
         hub.poll(Instant::now() + Duration::from_secs(60));
         assert!(!fake.is_open());
@@ -1001,17 +1003,17 @@ mod tests {
         let t0 = Instant::now();
         hub.set_input(Some("Keys".into()));
         assert!(!fake.is_open());
-        assert_eq!(hub.take_status(), ["MIDI Eingang nicht gefunden: Keys"]);
+        assert_eq!(hub.take_status(), ["MIDI input not found: Keys"]);
         // Der Port erscheint: die naechste Pruefung verbindet.
         fake.set_ports(&["Keys 20:0"]);
         hub.poll(t0 + Duration::from_secs(3));
         assert!(fake.is_open());
-        assert_eq!(hub.take_status(), ["MIDI Eingang verbunden: Keys"]);
+        assert_eq!(hub.take_status(), ["MIDI input connected: Keys"]);
         // Der Port verschwindet: getrennt, einmal gemeldet, die Wahl bleibt.
         fake.set_ports(&[]);
         hub.poll(t0 + Duration::from_secs(6));
         assert!(!fake.is_open());
-        assert_eq!(hub.take_status(), ["MIDI Eingang getrennt: Keys"]);
+        assert_eq!(hub.take_status(), ["MIDI input disconnected: Keys"]);
         hub.poll(t0 + Duration::from_secs(9));
         assert!(hub.take_status().is_empty(), "nicht noch einmal");
         assert_eq!(hub.input(), Some("Keys"));
@@ -1030,7 +1032,7 @@ mod tests {
         let status = hub.take_status();
         assert_eq!(status.len(), 1);
         assert!(
-            status[0].starts_with("MIDI Eingang nicht geöffnet: Keys"),
+            status[0].starts_with("MIDI input not opened: Keys"),
             "{status:?}"
         );
     }

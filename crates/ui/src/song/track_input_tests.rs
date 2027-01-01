@@ -32,6 +32,7 @@ fn labels(options: &[InputOption]) -> Vec<&str> {
 
 #[test]
 fn the_choice_is_global_then_every_input_then_the_pairs() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let got = input_options(Some(InputChannels::Mono(1)), Some(&ports(4, &[])));
     assert_eq!(
         labels(&got),
@@ -52,6 +53,7 @@ fn the_choice_is_global_then_every_input_then_the_pairs() {
 
 #[test]
 fn names_of_the_device_stand_behind_the_number() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let ports = ports(2, &["Mic", "Line"]);
     let got = input_options(None, Some(&ports));
     assert_eq!(
@@ -67,6 +69,7 @@ fn names_of_the_device_stand_behind_the_number() {
 
 #[test]
 fn an_input_the_device_lost_stays_chosen_and_says_what_is_used_instead() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let two = ports(2, &[]);
     let got = input_options(Some(MONO5), Some(&two));
     let last = got.last().unwrap();
@@ -81,6 +84,7 @@ fn an_input_the_device_lost_stays_chosen_and_says_what_is_used_instead() {
 
 #[test]
 fn before_the_device_answers_the_choice_is_shown_without_judging_it() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let got = input_options(Some(MONO5), None);
     assert_eq!(labels(&got), ["Wie global", "Mono Eingang 5"]);
     assert!(!got[1].missing && got[1].current);
@@ -88,6 +92,7 @@ fn before_the_device_answers_the_choice_is_shown_without_judging_it() {
 
 #[test]
 fn the_edit_sets_undoes_and_refuses_tracks_without_an_input() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&[TrackKind::Audio, TrackKind::Midi, TrackKind::Bus]);
     let ids: Vec<TrackId> = p.tracks.iter().map(|t| t.id).collect();
     assert_eq!(input_edit(&p, ids[0], None), None, "unverändert");
@@ -184,4 +189,21 @@ fn the_number_goes_on_behind_clips_and_takes_of_the_same_name() {
     });
     let got = record_tracks(&p);
     assert_eq!((got[0].number, got[0].name.as_str()), (12, "Lead Vocal"));
+}
+
+#[test]
+fn channel_names_follow_the_language() {
+    use crate::i18n::{Lang, scoped};
+    let p = ports(2, &[]);
+    for (lang, mono, stereo) in [
+        (Lang::En, "Mono input 2", "Stereo 1+2"),
+        (Lang::De, "Mono Eingang 2", "Stereo 1+2"),
+    ] {
+        let _lang = scoped(lang);
+        let label = |input| input_label(Some(input), Some(&p));
+        assert_eq!(label(InputChannels::Mono(1)), mono);
+        assert_eq!(label(InputChannels::Stereo(0)), stereo);
+        // Auch die Wahl, die dem Gerät fehlt, nennt den Eingang in der Sprache.
+        assert!(label(InputChannels::Mono(4)).starts_with(&mono.replace('2', "5")));
+    }
 }

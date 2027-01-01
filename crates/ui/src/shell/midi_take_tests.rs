@@ -134,6 +134,7 @@ fn without_any_armed_track_the_status_says_so(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn notes_of_the_midi_input_become_one_clip_and_one_undo_step(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, probe, cx) = open(cx, true, false);
     shell.update(cx, |shell, cx| {
         shell.toggle_recording(cx);

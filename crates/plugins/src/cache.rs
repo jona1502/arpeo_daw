@@ -266,7 +266,7 @@ impl ScanCache {
         if lines.next() != Some(CACHE_HEADER) {
             return LoadedCache {
                 cache: Self::new(),
-                warning: Some("Plugin Cache ohne Kopfzeile, wird neu aufgebaut".to_owned()),
+                warning: Some("plugin cache without a header line, rebuilding".to_owned()),
             };
         }
         // Jeder Eintrag beginnt mit `file=`. Keine Zeile innerhalb eines Eintrags beginnt so,
@@ -288,7 +288,7 @@ impl ScanCache {
         }
         let warning = errors.first().map(|first| {
             format!(
-                "Plugin Cache: {} kaputte Einträge übergangen, zuerst: {first}",
+                "plugin cache: {} broken entries skipped, first: {first}",
                 errors.len()
             )
         });
@@ -302,7 +302,7 @@ impl ScanCache {
             Err(e) if e.kind() == io::ErrorKind::NotFound => LoadedCache::default(),
             Err(e) => LoadedCache {
                 cache: Self::new(),
-                warning: Some(format!("Plugin Cache {} nicht lesbar: {e}", path.display())),
+                warning: Some(format!("plugin cache {} not readable: {e}", path.display())),
             },
         }
     }
@@ -317,27 +317,27 @@ impl ScanCache {
 /// Liest einen Eintrag, beginnend mit seiner `file=` Zeile. Er muss die Zeilen ganz aufbrauchen.
 fn parse_entry(chunk: &[&str]) -> Result<(PathBuf, FileStamp, CacheEntry), String> {
     let mut lines = chunk.iter().copied();
-    let path = value(lines.next().ok_or("leerer Eintrag")?, "file")?;
-    let stamp_text = value(lines.next().ok_or("Eintrag ohne stamp")?, "stamp")?;
-    let stamp = FileStamp::parse(&stamp_text).ok_or("kaputter stamp")?;
-    let next = lines.next().ok_or("Eintrag ohne Inhalt")?;
+    let path = value(lines.next().ok_or("empty entry")?, "file")?;
+    let stamp_text = value(lines.next().ok_or("entry without stamp")?, "stamp")?;
+    let stamp = FileStamp::parse(&stamp_text).ok_or("broken stamp")?;
+    let next = lines.next().ok_or("entry without content")?;
     let entry = if let Ok(reason) = value(next, "blocked") {
         CacheEntry::Blocked(reason)
     } else {
         let count: usize = value(next, "plugins")?
             .parse()
-            .map_err(|_| "kaputte Anzahl")?;
+            .map_err(|_| "broken count")?;
         let mut list = Vec::new();
         for _ in 0..count {
             if lines.next() != Some("plugin") {
-                return Err("plugin erwartet".to_owned());
+                return Err("plugin expected".to_owned());
             }
             list.push(read_plugin(&mut lines)?);
         }
         CacheEntry::Scanned(list)
     };
     if let Some(extra) = lines.next() {
-        return Err(format!("unerwartete Zeile {extra:?}"));
+        return Err(format!("unexpected line {extra:?}"));
     }
     Ok((PathBuf::from(path), stamp, entry))
 }
@@ -347,8 +347,8 @@ fn value(line: &str, key: &str) -> Result<String, String> {
     let raw = line
         .strip_prefix(key)
         .and_then(|rest| rest.strip_prefix('='))
-        .ok_or_else(|| format!("{key}= erwartet statt {line:?}"))?;
-    unescape(raw).ok_or_else(|| format!("kaputtes Escape in {line:?}"))
+        .ok_or_else(|| format!("{key}= expected instead of {line:?}"))?;
+    unescape(raw).ok_or_else(|| format!("broken escape in {line:?}"))
 }
 
 #[cfg(test)]
@@ -476,7 +476,7 @@ mod tests {
         );
         let loaded = ScanCache::parse(&text);
         assert_eq!(loaded.cache, cache);
-        assert!(loaded.warning.is_some_and(|w| w.contains("1 kaputte")));
+        assert!(loaded.warning.is_some_and(|w| w.contains("1 broken")));
     }
 
     #[test]

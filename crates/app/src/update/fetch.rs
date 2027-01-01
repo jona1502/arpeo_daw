@@ -3,6 +3,7 @@
 //! Nur HTTPS, nur zu den Rechnern von GitHub. Umleitungen folgt nicht `curl`, sondern diese
 //! Datei, jede einzeln geprüft. Läuft in einem Hintergrund Thread und ist abbrechbar.
 
+use crate::i18n::CoreMsg;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -68,14 +69,19 @@ pub enum FetchError {
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Cancelled => f.write_str("Abgebrochen"),
-            Self::MissingProgram(name) => write!(f, "Das Programm {name} fehlt"),
-            Self::DisallowedUrl(url) => write!(f, "Adresse nicht erlaubt: {url}"),
-            Self::TooManyRedirects => f.write_str("Zu viele Umleitungen"),
-            Self::TooLarge => f.write_str("Die Antwort ist größer als erlaubt"),
-            Self::RateLimited { .. } => f.write_str("GitHub nimmt gerade keine Anfragen an"),
-            Self::Http(code) => write!(f, "GitHub antwortet mit {code}"),
-            Self::Network(why) => write!(f, "Keine Verbindung: {why}"),
+            Self::Cancelled => f.write_str(&CoreMsg::UpdateCancelled.text()),
+            Self::MissingProgram(name) => f.write_str(&CoreMsg::ProgramMissing { name }.text()),
+            Self::DisallowedUrl(url) => f.write_str(&CoreMsg::AddressNotAllowed { url }.text()),
+            Self::TooManyRedirects => f.write_str(&CoreMsg::TooManyRedirects.text()),
+            Self::TooLarge => f.write_str(&CoreMsg::ResponseTooLarge.text()),
+            Self::RateLimited { .. } => f.write_str(&CoreMsg::GithubRateLimited.text()),
+            Self::Http(code) => f.write_str(
+                &CoreMsg::GithubStatus {
+                    code: &code.to_string(),
+                }
+                .text(),
+            ),
+            Self::Network(why) => f.write_str(&CoreMsg::NoConnection { why }.text()),
             Self::Io(e) => write!(f, "{e}"),
         }
     }

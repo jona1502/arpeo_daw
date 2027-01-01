@@ -5,6 +5,7 @@
 //! der importierten Dateien ist Spur A, hier geht es nur um Dauer und Spitzenwerte für die
 //! Anzeige.
 
+use crate::i18n::CoreMsg;
 use std::path::{Path, PathBuf};
 
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -157,10 +158,9 @@ impl AudioProbe for SymphoniaProbe {
                 Err(err) => return Err(map_error(err)),
             }
         }
-        let collector =
-            collector.ok_or_else(|| ProbeError::Unreadable("kein Audio".to_string()))?;
+        let collector = collector.ok_or_else(|| ProbeError::Unreadable(CoreMsg::NoAudio.text()))?;
         if rate == 0 {
-            return Err(ProbeError::Unreadable("Abtastrate 0".to_string()));
+            return Err(ProbeError::Unreadable(CoreMsg::ZeroRate.text()));
         }
         let (frames, peaks, detail) = collector.finish(MAX_ASSET_PEAKS);
         Ok(AudioInfo {
@@ -181,7 +181,8 @@ const PEAK_CHUNK: u64 = 1 << 20;
 
 impl AudioProbe for AnyProbe {
     fn peak(&self, path: &Path, from: f64, to: f64) -> Result<f32, ProbeError> {
-        let unreadable = |e: rustdaw_io::LoadError| ProbeError::Unreadable(e.to_string());
+        let unreadable =
+            |e: rustdaw_io::LoadError| ProbeError::Unreadable(crate::error_text::load(&e));
         let loudest = |a: f32, (l, r): (Vec<f32>, Vec<f32>)| {
             l.iter()
                 .chain(&r)

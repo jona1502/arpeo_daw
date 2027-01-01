@@ -4,6 +4,7 @@
 //! Es läuft höchstens ein Render. Ändert sich, was er ersetzt, wird seine Datei verworfen, nie
 //! etwas überschrieben.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::time::Duration;
 
 use super::*;
@@ -22,7 +23,7 @@ use crate::timeline::group::GroupClipEdit;
 /// Wie oft der Hintergrund Task den Fortschritt neu zeichnet.
 const PROGRESS_POLL: Duration = Duration::from_millis(250);
 /// Meldung, wenn sich währenddessen etwas geändert hat.
-const CHANGED: &str = "Während des Renderns geändert, Ergebnis verworfen";
+const CHANGED: SongKey = SongKey::RenderDiscarded;
 /// Längster Teil des Spurnamens im Dateinamen.
 const NAME_CHARS: usize = 40;
 
@@ -103,16 +104,16 @@ impl SongPage {
     /// Warum die Clips `clips` der Spur sich nicht rendern lassen.
     fn bounce_blocker(&self, track: TrackId, clips: &[ClipId]) -> Option<String> {
         if self.bounce.is_some() {
-            return Some("Es wird schon gerendert".to_owned());
+            return Some(SongKey::AlreadyRendering.t().to_owned());
         }
         if mixer_lanes(&self.project, clips).is_none() {
-            return Some("Die Clips haben eigene Automation für Pegel oder Pan".to_owned());
+            return Some(SongKey::ClipsHaveAutomation.t().to_owned());
         }
         let project = render_project(&self.project, track, clips, false);
         let assets = self.assets.borrow();
         render_blocker(&project, track, |a| assets.get(a).is_some()).map(|why| {
-            why.replace("einfrieren", "rendern")
-                .replace("einfrierbar", "renderbar")
+            why.replace(SongKey::FreezeVerb.t(), SongKey::RenderVerb.t())
+                .replace(SongKey::FreezableWord.t(), SongKey::RenderableWord.t())
         })
     }
 
@@ -121,7 +122,7 @@ impl SongPage {
     pub(super) fn request_bounce(&mut self, clips: &[ClipId], cx: &mut Context<Self>) {
         match self.track_of(clips) {
             None => cx.emit(SongEvent::Status(
-                "Rendern nicht möglich: Nur Clips einer Spur".to_owned(),
+                SongKey::RenderOneTrackOnly.t().to_owned(),
             )),
             Some(track) => self.ask_bounce(track, clips, cx),
         }
@@ -134,7 +135,12 @@ impl SongPage {
                 track,
                 clips: clips.to_vec(),
             }),
-            Some(why) => cx.emit(SongEvent::Status(format!("Rendern nicht möglich: {why}"))),
+            Some(why) => cx.emit(SongEvent::Status(
+                SongMsg::RenderImpossible {
+                    why: &why.to_string(),
+                }
+                .text(),
+            )),
         }
     }
 
@@ -159,7 +165,12 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         if let Some(why) = self.bounce_blocker(track, clips) {
-            cx.emit(SongEvent::Status(format!("Rendern nicht möglich: {why}")));
+            cx.emit(SongEvent::Status(
+                SongMsg::RenderImpossible {
+                    why: &why.to_string(),
+                }
+                .text(),
+            ));
             return;
         }
         self.tempo_bpm = bpm;
@@ -173,11 +184,16 @@ impl SongPage {
         };
         let layers = layer_state(&self.project, track);
         let tempo = self.project.tempo_map.clone();
-        let request =
-            self.bounce_request(&project, track, "gerendert", (from, true), params.clone());
+        let request = self.bounce_request(
+            &project,
+            track,
+            SongKey::PastRendered.t(),
+            (from, true),
+            params.clone(),
+        );
         let ids = clips.to_vec();
         self.run_bounce(
-            "Spur wird gerendert",
+            SongKey::RenderingTrack.t(),
             request,
             Some((track, params)),
             move |page, file, info, cx| {
@@ -185,7 +201,7 @@ impl SongPage {
                     || layer_state(&page.project, track) != layers
                     || page.project.tempo_map != tempo
                 {
-                    return Err(CHANGED.to_owned());
+                    return Err(CHANGED.t().to_owned());
                 }
                 let seconds = info.duration_seconds;
                 let start = page.project.tempo_map.tick_to_seconds(from);
@@ -193,10 +209,10 @@ impl SongPage {
                 let length = Tick(end.0.saturating_sub(from.0).max(1));
                 let asset = page.register_rendered(file, info, length);
                 let color = next_free_color(&page.project, &page.theme.track_palette);
-                let lanes = mixer_lanes(&page.project, &ids).ok_or(CHANGED)?;
+                let lanes = mixer_lanes(&page.project, &ids).ok_or(CHANGED.t())?;
                 let mut edit =
                     bounced_track(&mut page.project, track, color, asset, (from, length))
-                        .ok_or("Spur nicht gefunden")?;
+                        .ok_or(SongKey::TrackNotFound.t())?;
                 if let Some(clip) = edit.track.clips.first_mut() {
                     clip.lanes = lanes;
                 }
@@ -205,7 +221,10 @@ impl SongPage {
                 page.track_sel = Some(edit.track.id);
                 cx.emit(SongEvent::Bounced(Box::new(edit)));
                 page.project_edited(cx);
-                Ok(format!("{name} angelegt, das Original ist stumm"))
+                Ok(SongMsg::BounceDone {
+                    name: &name.to_string(),
+                }
+                .text())
             },
             cx,
         );
@@ -225,10 +244,12 @@ impl SongPage {
         }
         let plan = plan_join(&self.project, &self.assets.borrow(), clips);
         match plan {
-            Err(e) => cx.emit(SongEvent::Status(format!("Verbinden nicht möglich: {e}"))),
+            Err(e) => cx.emit(SongEvent::Status(
+                SongMsg::JoinImpossible { e: &e.to_string() }.text(),
+            )),
             Ok(JoinPlan::Merge(edit)) => {
                 self.apply_join(edit, cx);
-                cx.emit(SongEvent::Status("Clips verbunden".to_owned()));
+                cx.emit(SongEvent::Status(SongKey::ClipsJoined.t().to_owned()));
             }
             Ok(JoinPlan::Render(render)) => self.render_join(render, cx),
         }
@@ -261,21 +282,19 @@ impl SongPage {
             })
         };
         if missing {
-            cx.emit(SongEvent::Status(
-                "Verbinden nicht möglich: Ein Clip hat keine Datei".to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::JoinNoFile.t().to_owned()));
             return;
         }
         let request = self.bounce_request(
             &project,
             render.track,
-            "verbunden",
+            SongKey::PastJoined.t(),
             (render.from, false),
             Vec::new(),
         );
         let tempo = self.project.tempo_map.clone();
         self.run_bounce(
-            "Clips werden verbunden",
+            SongKey::JoiningClips.t(),
             request,
             None,
             move |page, file, info, cx| {
@@ -289,7 +308,7 @@ impl SongPage {
                     })
                     .collect();
                 if now.len() != render.clips.len() || page.project.tempo_map != tempo {
-                    return Err(CHANGED.to_owned());
+                    return Err(CHANGED.t().to_owned());
                 }
                 let length = Tick(render.until.0.saturating_sub(render.from.0));
                 let asset = page.register_rendered(file, info, length);
@@ -298,7 +317,7 @@ impl SongPage {
                     ..render
                 };
                 page.apply_join(render.rendered(asset), cx);
-                Ok("Clips verbunden".to_owned())
+                Ok(SongKey::ClipsJoined.t().to_owned())
             },
             cx,
         );
@@ -368,7 +387,7 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         if self.bounce.is_some() {
-            cx.emit(SongEvent::Status("Es wird schon gerendert".to_owned()));
+            cx.emit(SongEvent::Status(SongKey::AlreadyRendering.t().to_owned()));
             return;
         }
         let progress = FreezeProgress::new();
@@ -430,16 +449,16 @@ impl SongPage {
                         if let Ok((file, _)) = result {
                             discard(file.path, cx);
                         }
-                        "Rendern abgebrochen".to_owned()
+                        SongKey::RenderCancelled.t().to_owned()
                     }
-                    Err(e) => format!("Rendern fehlgeschlagen: {e}"),
+                    Err(e) => SongMsg::RenderFailed { e: &e.to_string() }.text(),
                     Ok((file, None)) => {
                         discard(file.path, cx);
-                        "Rendern fehlgeschlagen: Datei nicht lesbar".to_owned()
+                        SongKey::RenderUnreadable.t().to_owned()
                     }
                     Ok((file, _)) if job.stale => {
                         discard(file.path, cx);
-                        CHANGED.to_owned()
+                        CHANGED.t().to_owned()
                     }
                     Ok((file, Some(info))) => {
                         let path = file.path.clone();
@@ -489,7 +508,7 @@ impl SongPage {
                     .rounded(px(CHIP_RADIUS))
                     .bg(Hsla::from(t.control))
                     .cursor_pointer()
-                    .child("Abbrechen")
+                    .child(SongKey::Cancel.t())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|page, _, _, cx| {

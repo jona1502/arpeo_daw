@@ -62,14 +62,14 @@ pub enum ParamError {
 impl fmt::Display for ParamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            Self::EmptyName => "Der Name eines Parameters darf nicht leer sein",
-            Self::NotFinite => "Minimum, Maximum und Standardwert müssen endliche Zahlen sein",
-            Self::InvalidRange => "Das Minimum muss kleiner als das Maximum sein",
-            Self::DefaultOutOfRange => "Der Standardwert muss zwischen Minimum und Maximum liegen",
+            Self::EmptyName => "a parameter name must not be empty",
+            Self::NotFinite => "minimum, maximum and default must be finite numbers",
+            Self::InvalidRange => "the minimum must be less than the maximum",
+            Self::DefaultOutOfRange => "the default must lie between minimum and maximum",
             Self::ExponentialNeedsPositiveMin => {
-                "Eine exponentielle Kurve braucht ein Minimum größer als 0"
+                "an exponential curve needs a minimum greater than 0"
             }
-            Self::TooFewSteps => "Eine gestufte Kurve braucht mindestens 2 Stufen",
+            Self::TooFewSteps => "a stepped curve needs at least 2 steps",
         };
         f.write_str(text)
     }

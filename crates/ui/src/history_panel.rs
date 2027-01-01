@@ -4,6 +4,7 @@
 //! die Tastenzuordnung und die Verdrahtung mit der Shell, die den Sprung über ihr gewöhnliches
 //! Undo und Redo ausführt.
 
+use crate::i18n::SongKey;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
@@ -86,7 +87,7 @@ pub fn history_panel(
                 .items_center()
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_dim))
-                .child("Älteste Schritte verworfen"),
+                .child(SongKey::OldStepsDropped.t()),
         );
     }
     for (index, label) in list.labels.iter().enumerate() {

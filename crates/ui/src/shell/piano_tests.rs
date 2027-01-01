@@ -147,6 +147,7 @@ fn duplicating_a_full_clip_grows_it_in_one_undo_step(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_next_clip_stops_the_growth_and_the_status_says_so(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let next = clip(2, BAR + BAR / 2, BAR, vec![n(0, 10, 60)]);
     let (shell, _, cx) = open(vec![clip(1, 0, BAR, quarters()), next], cx);
     keys("ctrl-a ctrl-d", cx);
@@ -160,6 +161,7 @@ fn the_next_clip_stops_the_growth_and_the_status_says_so(cx: &mut TestAppContext
 
 #[gpui::test]
 fn without_any_room_nothing_changes_but_the_status_explains(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let full = vec![n(0, BAR, 60)];
     let next = clip(2, BAR, BAR, vec![]);
     let (shell, _, cx) = open(vec![clip(1, 0, BAR, full.clone()), next], cx);

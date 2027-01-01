@@ -5,6 +5,7 @@
 //! ([`start`]) leert den Ring und schreibt eine 32 Bit Float WAV. Ein Rückstau im Schreiber
 //! kostet Samples (gezählt), nie den Callback.
 
+use crate::i18n::CoreMsg;
 use rustdaw_engine::Motion;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -279,7 +280,12 @@ pub fn start(
         std::thread::Builder::new()
             .name("arpeo-record".to_owned())
             .spawn(move || drain(consumer, writer, &ends, channels, peak_tx))
-            .map_err(|e| format!("Schreiber startet nicht: {e}"))?
+            .map_err(|e| {
+                CoreMsg::WriterNotStarted {
+                    why: &e.to_string(),
+                }
+                .text()
+            })?
     };
     Ok((
         InputSink {
@@ -397,7 +403,7 @@ impl Recording {
         let frames = self
             .thread
             .join()
-            .map_err(|_| "Schreiber abgestürzt".to_owned())??;
+            .map_err(|_| CoreMsg::WriterCrashed.text())??;
         Ok(Finished {
             path: self.path,
             frames,

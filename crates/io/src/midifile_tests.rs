@@ -229,9 +229,9 @@ fn smpte_and_other_formats_are_refused_with_a_message() {
     assert!(error(&head(1, 0, 0xE728)).contains("SMPTE"));
     assert!(error(&head(2, 0, 96)).contains("Format 2"));
     assert!(error(&head(7, 0, 96)).contains("Format 7"));
-    assert!(error(&head(1, 0, 0)).contains("beschädigt"));
-    assert_eq!(error(b"RIFF\0\0\0\0WAVE"), "keine MIDI Datei");
-    assert_eq!(error(b""), "keine MIDI Datei");
+    assert!(error(&head(1, 0, 0)).contains("damaged"));
+    assert_eq!(error(b"RIFF\0\0\0\0WAVE"), "not a MIDI file");
+    assert_eq!(error(b""), "not a MIDI file");
 }
 
 #[test]

@@ -15,6 +15,7 @@
 //! ein Strom braucht den Lese Thread und die Rechenzeit ist hier egal) und schreibt eine
 //! 32 Bit Float WAV Datei in `~/.local/share/arpeo/frozen/`.
 
+use crate::i18n::CoreMsg;
 use rustdaw_engine::{Command, Engine, INSERT_SLOTS, InsertKind, InsertTarget, command_queue};
 use rustdaw_io::AudioBuffer;
 use rustdaw_model::{AssetId, AutoLane, AutoTarget, Project, Slot, Track, TrackId};
@@ -60,15 +61,16 @@ pub fn insert_settings(
     track: TrackId,
     resolve: impl Fn(usize, &str) -> Option<(InsertKind, Vec<f32>)>,
 ) -> Result<Vec<InsertSetting>, String> {
-    let t = project.track(track).ok_or("Spur nicht gefunden")?;
+    let t = project
+        .track(track)
+        .ok_or_else(|| CoreMsg::TrackNotFound.text())?;
     let mut out = Vec::new();
     for (slot, s) in t.inserts.iter().enumerate().take(INSERT_SLOTS) {
         if let (Some(plugin), Slot::Plugin { bypass, .. }) = (NamedPlugin::of(s), s) {
             out.push(plugin.setting(slot, *bypass));
         } else if let Slot::Plugin { name, bypass, .. } = s {
-            let (kind, values) = resolve(slot, name).ok_or_else(|| {
-                format!("Plugin „{name}“ wird offline nicht gerendert, daher nicht einfrierbar")
-            })?;
+            let (kind, values) =
+                resolve(slot, name).ok_or_else(|| CoreMsg::PluginNotOffline { name }.text())?;
             out.push(InsertSetting {
                 slot,
                 kind,
@@ -159,7 +161,7 @@ pub fn render_track(
 
 /// Wie [`render_track`], mit eigener Dauer der Stille, die den Ausklang beendet
 /// (`silence_seconds`). Liefert `progress` `false`, bricht der Render mit
-/// [`crate::bounce::CANCELLED`] ab.
+/// [`crate::bounce::cancelled_message`] ab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_track_with(
     project: &Project,
@@ -171,7 +173,9 @@ pub(crate) fn render_track_with(
     silence_seconds: f32,
     progress: &dyn Fn(f32) -> bool,
 ) -> Result<AudioBuffer, String> {
-    let source = project.track(track).ok_or("Spur nicht gefunden")?;
+    let source = project
+        .track(track)
+        .ok_or_else(|| CoreMsg::TrackNotFound.text())?;
     // Ein Projekt aus zwei Kopien der Spur: Pan ganz links und ganz rechts (siehe Moduldoku).
     // Alles, was hinter der Spur liegt, entfällt, ihre Werte setzt der Plan unten.
     let mut left = source.clone();
@@ -211,7 +215,7 @@ pub(crate) fn render_track_with(
     // Ein Effekt der Spur kann den Noten einer anderen folgen.
     plan.guides = guides(project, sample_rate, &plan.tempo);
     if !plan.has_content() {
-        return Err("Die Spur hat nichts zu rendern".to_owned());
+        return Err(CoreMsg::NothingToRender.text());
     }
     for (i, (pan, t)) in [-1.0f32, 1.0].into_iter().zip(&mut plan.tracks).enumerate() {
         t.gain = RENDER_GAIN;
@@ -227,8 +231,8 @@ pub(crate) fn render_track_with(
     let (mut tx, rx) = command_queue(rate);
     let mut engine = Engine::new(rate, rx, Vec::new());
     tx.set_plan(Box::new(plan))
-        .map_err(|_| "Plan Warteschlange voll".to_owned())?;
-    let full = |_| "Befehlswarteschlange voll".to_owned();
+        .map_err(|_| CoreMsg::PlanQueueFull.text())?;
+    let full = |_| CoreMsg::CommandQueueFull.text();
     let mut plugins = OfflinePlugins::new(rack, sample_rate);
     for chain in 0..2 {
         let target = InsertTarget::Plan(chain);
@@ -243,9 +247,8 @@ pub(crate) fn render_track_with(
                 continue;
             }
             // Zehn Plätze mit vielen Reglern sind mehr Befehle, als der Ring fasst.
-            let mut send = |cmd| {
-                push(&mut tx, &mut engine, cmd).map_err(|_| "Befehlswarteschlange voll".to_owned())
-            };
+            let mut send =
+                |cmd| push(&mut tx, &mut engine, cmd).map_err(|_| CoreMsg::CommandQueueFull.text());
             send(Command::SetInsertKind {
                 target,
                 slot: i.slot,
@@ -268,7 +271,7 @@ pub(crate) fn render_track_with(
     }
     // Der Master steht sonst auf 0,8. Vor dem ersten Block gesetzt springt er ohne Rampe.
     for cmd in [Command::SetMaster(1.0), Command::Play] {
-        push(&mut tx, &mut engine, cmd).map_err(|_| "Befehlswarteschlange voll".to_owned())?;
+        push(&mut tx, &mut engine, cmd).map_err(|_| CoreMsg::CommandQueueFull.text())?;
     }
 
     // Erst Plan und Befehle übernehmen, sonst fehlt die Latenz ihrer Inserts und die Datei
@@ -302,7 +305,7 @@ pub(crate) fn render_track_with(
         rendered += n;
         let pos = out_l.len();
         if !progress((pos as f32 / song_end.max(1) as f32).min(0.99)) {
-            return Err(crate::bounce::CANCELLED.to_owned());
+            return Err(crate::bounce::cancelled_message());
         }
         if pos >= song_end && pos - song_end.max(last_audible) >= silence {
             break;
@@ -360,9 +363,10 @@ mod port {
     };
 
     use super::{InsertSetting, default_dir, insert_settings, render_track};
-    use crate::bounce::{CANCELLED, render_span};
+    use crate::bounce::{cancelled_message, render_span};
     use crate::clip_loader::{ClipLoader, DEFAULT_WORKERS, LoadState};
     use crate::clip_variant::resolve::materialize;
+    use crate::i18n::CoreMsg;
     use crate::insert_model::insert_kind;
     use crate::plan_build::AssetTiming;
     use crate::plugin_rack::{PluginRack, REFRESH};
@@ -428,7 +432,9 @@ mod port {
                 rack.refresh(REFRESH);
             }
             let project = &*request.project;
-            let track = project.track(request.track).ok_or("Spur nicht gefunden")?;
+            let track = project
+                .track(request.track)
+                .ok_or_else(|| CoreMsg::TrackNotFound.text())?;
             let inserts = insert_settings(project, request.track, |slot, name| {
                 let kind = FxKind::from_name(name)?;
                 let values = request
@@ -451,19 +457,19 @@ mod port {
                         .assets
                         .iter()
                         .find(|a| a.id == asset)
-                        .ok_or_else(|| format!("Clip „{}“ hat keine Datei", clip.name))?;
+                        .ok_or_else(|| CoreMsg::ClipNoFile { name: &clip.name }.text())?;
                     loader.request(asset, &source.path);
                 }
             }
             if let Some(asset) = crate::plan_build::sampler_asset(track) {
                 let source = request.assets.iter().find(|a| a.id == asset);
-                let source = source.ok_or("Der Sampler hat keine Datei")?;
+                let source = source.ok_or_else(|| CoreMsg::SamplerNoFile.text())?;
                 loader.request(asset, &source.path);
             }
             let deadline = Instant::now() + LOAD_TIMEOUT;
             loop {
                 if progress.cancelled() {
-                    return Err(CANCELLED.to_owned());
+                    return Err(cancelled_message());
                 }
                 loader.wait_idle(LOAD_STEP);
                 if loader.is_idle() || Instant::now() >= deadline {
@@ -473,9 +479,13 @@ mod port {
             for (asset, state) in loader.states() {
                 match state {
                     LoadState::Failed(why) => {
-                        return Err(format!("Datei {} nicht lesbar: {why}", asset.0));
+                        return Err(CoreMsg::FileUnreadable {
+                            path: &asset.0.to_string(),
+                            why,
+                        }
+                        .text());
                     }
-                    s if !s.is_ready() => return Err("Dateien laden zu lange".to_owned()),
+                    s if !s.is_ready() => return Err(CoreMsg::FilesLoadTooLong.text()),
                     _ => {}
                 }
             }
@@ -504,7 +514,7 @@ mod port {
                 .dir
                 .clone()
                 .or_else(default_dir)
-                .ok_or("kein Ordner für gerenderte Dateien")?;
+                .ok_or_else(|| CoreMsg::NoRenderFolder.text())?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             Ok(dir)
         }
@@ -593,14 +603,14 @@ mod port {
                 },
             )?;
             if progress.cancelled() {
-                return Err(CANCELLED.to_owned());
+                return Err(cancelled_message());
             }
             let path = free_path(&self.make_dir()?, &job.file_name);
             write_wav(&path, &buffer, WavFormat::Float32).map_err(|e| e.to_string())?;
             // Während des Schreibens abgebrochen: die Datei geht wieder.
             if progress.cancelled() {
                 let _ = std::fs::remove_file(&path);
-                return Err(CANCELLED.to_owned());
+                return Err(cancelled_message());
             }
             Ok(FrozenFile {
                 path,

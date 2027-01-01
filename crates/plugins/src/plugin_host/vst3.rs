@@ -139,19 +139,19 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
         let class = classes(&factory)
             .into_iter()
             .find(|c| id_text(&c.cid) == args.id)
-            .ok_or_else(|| Reply::Error(format!("Plugin {} nicht im Bündel", args.id)))?;
+            .ok_or_else(|| Reply::Error(format!("plugin {} not in the bundle", args.id)))?;
         let component = create::<IComponent>(&factory, &class.cid)
-            .ok_or_else(|| error("Plugin nicht anlegbar"))?;
+            .ok_or_else(|| error("cannot create the plugin"))?;
         if component.initialize(host) != kResultOk {
-            return Err(error("Plugin startet nicht"));
+            return Err(error("plugin does not start"));
         }
         let audio_side = component
             .cast::<IAudioProcessor>()
-            .ok_or_else(|| Reply::Unsupported("kein Audio".into()))?;
+            .ok_or_else(|| Reply::Unsupported("no audio".into()))?;
         let controller = match component.cast::<IEditController>() {
             Some(both) => both,
             None => separate_controller(&factory, &component, host)
-                .ok_or_else(|| error("Plugin ohne Bedienung"))?,
+                .ok_or_else(|| error("plugin without controls"))?,
         };
         // Vor dem ersten Rückruf müssen die Parameter stehen, der Rest folgt gleich.
         controller.setComponentHandler(lent::<_, IComponentHandler>(&handler));
@@ -169,7 +169,7 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
         let ports = read_ports(&component, &audio_side)?;
         let single = SymbolicSampleSizes_::kSample32 as i32;
         if audio_side.canProcessSampleSize(single) != kResultTrue {
-            return Err(Reply::Unsupported("rechnet nicht mit 32 Bit".into()));
+            return Err(Reply::Unsupported("does not process 32 bit".into()));
         }
         let mode = if args.offline {
             ProcessModes_::kOffline
@@ -380,7 +380,7 @@ unsafe fn programs(controller: &ComPtr<IEditController>) -> Vec<Bank> {
                 }
                 let text = wide_text(&text);
                 if text.is_empty() {
-                    format!("Programm {}", at + 1)
+                    format!("program {}", at + 1)
                 } else {
                     text
                 }
@@ -464,18 +464,18 @@ unsafe fn read_ports(
         unsafe {
             let count = bus_count(component, audio, direction);
             if count > MAX_PORTS {
-                return Err(unsupported(format!("{count} Audio Anschlüsse")));
+                return Err(unsupported(format!("{count} audio ports")));
             }
             let mut ports = Vec::new();
             for index in 0..count as i32 {
                 let mut info: BusInfo = zeroed();
                 let dir = direction as BusDirection;
                 if component.getBusInfo(audio as MediaType, dir, index, &mut info) != kResultOk {
-                    return Err(unsupported("Audio Anschluss nicht lesbar".into()));
+                    return Err(unsupported("audio port not readable".into()));
                 }
                 let channels = u32::try_from(info.channelCount).unwrap_or(0);
                 if channels > MAX_PORT_CHANNELS {
-                    return Err(unsupported(format!("{channels} Kanäle")));
+                    return Err(unsupported(format!("{channels} channels")));
                 }
                 ports.push(Port {
                     channels: channels as usize,
@@ -526,7 +526,7 @@ unsafe fn read_ports(
         outputs: read(BusDirections_::kOutput)?,
     };
     if !ports.outputs.iter().any(|p| p.main && p.channels > 0) {
-        return Err(unsupported("kein Audio Ausgang".into()));
+        return Err(unsupported(crate::reason::NO_AUDIO_OUTPUT.into()));
     }
     // SAFETY: Vertrag der Funktion.
     unsafe {
@@ -567,10 +567,10 @@ impl Vst3 {
         // SAFETY: Siehe oben, das Plugin ist inaktiv.
         unsafe {
             if self.audio_side.setupProcessing(&mut self.setup) != kResultOk {
-                return Err("Plugin lehnt Rate oder Blockgröße ab".into());
+                return Err("plugin rejects sample rate or block size".into());
             }
             if self.component.setActive(1) != kResultOk {
-                return Err("Plugin nicht aktivierbar".into());
+                return Err("cannot activate the plugin".into());
             }
             self.active = true;
             let latency = self.audio_side.getLatencySamples();
@@ -655,15 +655,15 @@ impl Vst3 {
         let limit = MAX_STATE as u64 + 1;
         File::open(path)
             .and_then(|f| f.take(limit).read_to_end(&mut file))
-            .map_err(|e| format!("Preset nicht lesbar: {e}"))?;
+            .map_err(|e| format!("preset not readable: {e}"))?;
         if file.len() > MAX_STATE {
-            return Err("Preset zu groß".into());
+            return Err("preset too large".into());
         }
         let (sound, view) = vst_states(&file, &self.id)?;
         let taken = self.restore(sound, view, true);
         taken
             .then_some(())
-            .ok_or("Plugin lehnt das Preset ab".into())
+            .ok_or(crate::reason::PRESET_REJECTED.into())
     }
 
     fn create_view(&self) -> Option<ComPtr<IPlugView>> {
@@ -758,14 +758,14 @@ impl Instance for Vst3 {
         // SAFETY: Haupt Thread, die Ströme leben während der Aufrufe.
         unsafe {
             if self.component.getState(stream_ptr(&sound)) != kResultOk {
-                return Err("Zustand nicht lesbar".into());
+                return Err(crate::reason::STATE_UNREADABLE.into());
             }
             // Die Bedienung hat oft keinen eigenen.
             self.controller.getState(stream_ptr(&view));
         }
         let (sound, view) = (sound.bytes(), view.bytes());
         if 4 + sound.len() + view.len() > MAX_STATE {
-            return Err("Zustand zu groß".into());
+            return Err(crate::reason::STATE_TOO_LARGE.into());
         }
         let mut out = (sound.len() as u32).to_le_bytes().to_vec();
         out.extend(sound);
@@ -778,7 +778,7 @@ impl Instance for Vst3 {
             let len = usize::try_from(u32::from_le_bytes(*len)).ok()?;
             rest.split_at_checked(len)
         });
-        let (sound, view) = parts.ok_or("Zustand ist beschädigt")?;
+        let (sound, view) = parts.ok_or(crate::reason::STATE_DAMAGED)?;
         self.restore(sound, view, false);
         Ok(())
     }
@@ -810,7 +810,10 @@ impl Instance for Vst3 {
     /// Ein Programm wählt VST3 über einen Parameter, der Rest geht den Weg jedes Reglers. Eine Datei
     /// enthält den ganzen Zustand.
     fn load_preset(&mut self, index: usize) -> Result<(), String> {
-        let preset = self.presets.get(index).ok_or("Preset gibt es nicht")?;
+        let preset = self
+            .presets
+            .get(index)
+            .ok_or(crate::reason::NO_SUCH_PRESET)?;
         let (id, value) = match preset.clone() {
             Preset::Program(id, value) => (id, value),
             Preset::File(path) => return self.load_file(&path),
@@ -818,7 +821,7 @@ impl Instance for Vst3 {
         let param = self.params.get(id).filter(|p| !p.read_only);
         let (param, mailbox) = param
             .zip(self.handler.mailbox.get())
-            .ok_or("Programm nicht wählbar")?;
+            .ok_or("cannot select the program")?;
         // Wie viele Stufen es gibt, kann sich seit dem Start geändert haben.
         set(mailbox, id, value * param.max);
         Ok(())
@@ -910,12 +913,12 @@ impl Instance for Vst3 {
             return Ok(());
         }
         self.sync();
-        let view = self.create_view().ok_or("Plugin hat kein Fenster")?;
+        let view = self.create_view().ok_or(crate::reason::NO_WINDOW)?;
         // SAFETY: Haupt Thread, das Fenster lebt.
         let resizable = unsafe { view.canResize() } == kResultTrue;
         let size = self.view_size(&view).unwrap_or(DEFAULT_GUI);
         let mut window = HostWindow::create(title, (size.width, size.height), resizable)
-            .map_err(|e| format!("Fenster nicht anlegbar: {e}"))?;
+            .map_err(|e| format!("cannot create the window: {e}"))?;
         window.show().map_err(|e| e.to_string())?;
         self.context.size.set(Some((size.width, size.height)));
         let parent = std::ptr::without_provenance_mut(window.id() as usize);
@@ -930,7 +933,7 @@ impl Instance for Vst3 {
             attached
         };
         if !attached {
-            return Err("Plugin öffnet sein Fenster nicht".into());
+            return Err(crate::reason::WINDOW_REFUSED.into());
         }
         // Manche kennen ihre Größe erst jetzt.
         if let Some(now) = self.view_size(&view).filter(|now| *now != size) {

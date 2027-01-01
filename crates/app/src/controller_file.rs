@@ -16,6 +16,7 @@
 //! Kanäle zählen ab 1, ohne `track` ist ein Effekt am Master. Die Datei darf jeder von Hand
 //! ändern: was nicht passt, wird übersprungen und gemeldet, der Rest gilt.
 
+use crate::i18n::CoreMsg;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -94,17 +95,17 @@ fn set_aside(path: &Path) -> io::Result<Option<String>> {
         if !taken(&to)? {
             std::fs::rename(path, &to)?;
             let name = to.file_name().unwrap_or_default().to_string_lossy();
-            let text = format!("Fremde MIDI Zuweisungen liegen jetzt in {name}");
+            let text = CoreMsg::ForeignControllerFile { name: &name }.text();
             return Ok(Some(text));
         }
     }
-    Err(io::Error::other("zu viele alte Dateien"))
+    Err(io::Error::other(CoreMsg::TooManyOldFiles.text()))
 }
 
 /// Liest die Zuweisungen. Fehlt die Datei, gibt es keine. Der Text sagt, was nicht ging.
 pub fn load(project: &Path) -> (MidiMap, Option<String>) {
     let none = |reason: String| {
-        let text = format!("MIDI Zuweisungen nicht gelesen: {reason}");
+        let text = CoreMsg::ControllerNotRead { why: &reason }.text();
         (MidiMap::default(), Some(text))
     };
     let mut bytes = Vec::new();
@@ -113,14 +114,17 @@ pub fn load(project: &Path) -> (MidiMap, Option<String>) {
     match read {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (MidiMap::default(), None),
         Err(e) => return none(e.to_string()),
-        Ok(_) if bytes.len() as u64 > MAX_BYTES => return none("die Datei ist zu groß".into()),
+        Ok(_) if bytes.len() as u64 > MAX_BYTES => return none(CoreMsg::FileTooLarge.text()),
         Ok(_) => {}
     }
     match decode(&bytes) {
         Err(reason) => none(reason),
         Ok((map, 0)) => (map, None),
         Ok((map, skipped)) => {
-            let text = format!("{skipped} MIDI Zuweisungen sind unbekannt und fehlen");
+            let text = CoreMsg::ControllerSkipped {
+                count: &skipped.to_string(),
+            }
+            .text();
             (map, Some(text))
         }
     }
@@ -170,12 +174,12 @@ fn decode(bytes: &[u8]) -> Result<(MidiMap, usize), String> {
     match file["version"].as_u64() {
         Some(VERSION) => {}
         Some(newer) if newer > VERSION => {
-            return Err("die Datei stammt von einer neueren Version".to_owned());
+            return Err(CoreMsg::FromNewerVersion.text());
         }
-        _ => return Err("die Version fehlt".to_owned()),
+        _ => return Err(CoreMsg::VersionMissing.text()),
     }
     let Some(entries) = file["controllers"].as_array() else {
-        return Err("die Liste fehlt".to_owned());
+        return Err(CoreMsg::ListMissing.text());
     };
     let mut map = MidiMap::default();
     let mut skipped = 0;

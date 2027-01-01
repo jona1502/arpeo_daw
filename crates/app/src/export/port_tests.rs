@@ -310,7 +310,7 @@ fn mp3_files_and_stems_appear_under_their_names_or_not_at_all() {
     });
     let err = exporter.export(&r, &progress).unwrap_err();
     watch.join().unwrap();
-    assert_eq!(err, "Abgebrochen");
+    assert_eq!(err, "Cancelled");
     assert!(!dir.join("abbruch").exists());
 }
 
@@ -346,7 +346,7 @@ fn without_a_program_mp3_says_what_to_install() {
     let dir = tmp("no-mp3");
     let exporter = FileExporter::new(None).with_programs(dir.clone().into());
     let hint = exporter.missing(ExportFormat::Mp3).expect("Hinweis");
-    assert_eq!(hint, "MP3 braucht das Paket lame: sudo pacman -S lame");
+    assert_eq!(hint, "MP3 needs the package lame: sudo pacman -S lame");
     assert_eq!(exporter.missing(ExportFormat::Wav), None);
     let mut r = request(&dir, tone);
     r.settings.set_format(ExportFormat::Mp3);
@@ -361,7 +361,7 @@ fn a_rate_that_is_not_offered_is_an_error() {
     for (format, rate) in [(ExportFormat::Wav, 8_000), (ExportFormat::Mp3, 50_000)] {
         r.settings.set_format(format);
         r.settings.sample_rate = rate;
-        let want = format!("Abtastrate {rate} wird nicht angeboten");
+        let want = format!("Sample rate {rate} is not offered");
         assert_eq!(run(&r), Err(want));
     }
     assert!(!dir.join("out").exists());
@@ -389,7 +389,7 @@ fn only_stems_with_tail_have_one_length_and_no_song_beside_them() {
     let files = FileExporter::new(None).export(&r, &progress).unwrap();
     assert_eq!(progress.get(), 1.0);
     assert!(
-        progress.step().contains("Stem 2 von 2: a"),
+        progress.step().contains("Stem 2 of 2: a"),
         "{}",
         progress.step()
     );
@@ -412,7 +412,7 @@ fn only_stems_with_tail_have_one_length_and_no_song_beside_them() {
     let again = run(&r).unwrap();
     assert_eq!(again[0], dir.join("out/Lied Stems (2)/01 a.wav"));
     r.settings.stem_tracks.clear();
-    assert!(run(&r).unwrap_err().contains("Keine Spur"));
+    assert!(run(&r).unwrap_err().contains("No track chosen"));
 }
 
 /// Übersteuert ein Stem, werden alle um dasselbe leiser: nichts wird abgeschnitten, und das
@@ -588,6 +588,7 @@ fn a_stem_hears_its_sidechain_source_without_exporting_it() {
 
 #[test]
 fn the_choices_name_every_track_with_its_state() {
+    let _lang = rustdaw_ui::i18n::scoped(rustdaw_ui::i18n::Lang::De);
     let dir = tmp("choices");
     let mut r = request(&dir, tone);
     let mut p = (*r.project).clone();
@@ -861,6 +862,7 @@ fn the_display_at_the_master_the_whole_song_and_the_file_agree() {
 
 #[test]
 fn measuring_the_song_writes_nothing_and_stops_when_asked() {
+    let _lang = rustdaw_ui::i18n::scoped(rustdaw_ui::i18n::Lang::De);
     let dir = tmp("measure");
     let mut r = request(&dir, tone);
     let exporter = FileExporter::new(None);

@@ -6,6 +6,7 @@
 //! Plan der Engine (ADR 0019). Die Edits ändern deshalb nur das Projekt, `apply` und `revert`
 //! liefern keine Befehle.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{AutoLane, AutoTarget, LaneId, Project};
 
 use super::lane_target::LaneOwner;
@@ -61,20 +62,20 @@ impl Edit for LaneEdit {
     fn label(&self) -> String {
         let (b, a) = (&self.before, &self.after);
         if a.points.len() > b.points.len() {
-            "Automation Punkt setzen".into()
+            SongKey::UndoAutoPoint.t().into()
         } else if a.points.len() < b.points.len() {
-            "Automation Punkte löschen".into()
+            SongKey::UndoAutoDelete.t().into()
         } else if a.mode != b.mode {
-            "Automation Modus ändern".into()
+            SongKey::UndoAutoMode.t().into()
         } else if a
             .points
             .iter()
             .zip(&b.points)
             .any(|(x, y)| x.curve != y.curve)
         {
-            "Automation Kurvenform ändern".into()
+            SongKey::UndoAutoShape.t().into()
         } else {
-            "Automation ändern".into()
+            SongKey::UndoAuto.t().into()
         }
     }
 }
@@ -106,7 +107,7 @@ impl Edit for RecordLaneEdit {
     }
 
     fn label(&self) -> String {
-        "Automation aufnehmen".into()
+        SongKey::UndoAutoRecord.t().into()
     }
 }
 
@@ -154,7 +155,7 @@ impl Edit for AddLaneEdit {
     }
 
     fn label(&self) -> String {
-        "Automation Lane anlegen".into()
+        SongKey::UndoAutoAddLane.t().into()
     }
 }
 
@@ -187,7 +188,7 @@ impl Edit for RemoveLaneEdit {
     }
 
     fn label(&self) -> String {
-        "Automation Lane entfernen".into()
+        SongKey::UndoAutoRemoveLane.t().into()
     }
 }
 
@@ -319,6 +320,7 @@ mod tests {
 
     #[test]
     fn a_recording_is_a_lane_edit_with_its_own_name() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let t = track(&p);
         let add = add_lane_edit(&mut p, LaneOwner::Track(t), AutoTarget::TrackVolume(t)).unwrap();
@@ -521,6 +523,7 @@ mod tests {
 
     #[test]
     fn labels_name_the_change() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let base = AutoLane::new(LaneId(0), AutoTarget::MasterVolume);
         let one = with_point(base.clone(), 0, 0.5);
         let label = |b: &AutoLane, a: &AutoLane| {

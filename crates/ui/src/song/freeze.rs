@@ -16,6 +16,7 @@
 //! Lagen bleiben im Song Stand ohne Clips stehen, damit sich über sie weiter mithören lässt. Solo
 //! auf einer Lage kann die Datei nicht nachbilden: solange läuft die Familie live.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -279,9 +280,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 fn cable_blocker(project: &Project, track: &Track) -> Option<&'static str> {
     if let Some((_, cables)) = project.active_cables(track).first() {
         return Some(if cables.sidechain.is_some() {
-            "Ein Sidechain der Spur hört auf eine andere"
+            SongKey::FreezeSidechainOut.t()
         } else {
-            "Weitere Ausgänge eines Plugins spielen auf anderen Spuren"
+            SongKey::FreezeExtraOutputs.t()
         });
     }
     let feeds = |o: &Track| {
@@ -291,7 +292,7 @@ fn cable_blocker(project: &Project, track: &Track) -> Option<&'static str> {
             .any(|(_, c)| c.targets().any(|(_, id)| id == track.id))
     };
     let fed = project.tracks.iter().any(feeds);
-    fed.then_some("Der Ausgang eines Plugins spielt auf dieser Spur")
+    fed.then_some(SongKey::FreezeFedHere.t())
 }
 
 /// Ob eine Unterspur der Spur auf Solo steht.
@@ -316,7 +317,7 @@ fn layer_key_blocker(project: &Project, track: TrackId) -> Option<&'static str> 
             source.is_some_and(|s| s.parent == Some(track))
         })
     });
-    keyed.then_some("Ein Sidechain hört auf eine Unterspur")
+    keyed.then_some(SongKey::FreezeKeyedByLayer.t())
 }
 
 /// Meldung für Spuren, die eben noch eingefroren waren und jetzt wieder live laufen.
@@ -328,9 +329,15 @@ pub fn lost_text(project: &Project, lost: &[TrackId]) -> String {
         .collect();
     let names = names.join(", ");
     if !lost.is_empty() && lost.iter().all(|&id| soloed_layer(project, id)) {
-        format!("Spur {names}: Unterspur auf Solo, läuft solange live")
+        SongMsg::FreezeLayerSolo {
+            names: &names.to_string(),
+        }
+        .text()
     } else {
-        format!("Spur {names} bearbeitet: läuft wieder live (zum Einfrieren erneut einfrieren)")
+        SongMsg::FreezeEditedLive {
+            names: &names.to_string(),
+        }
+        .text()
     }
 }
 
@@ -342,10 +349,10 @@ pub fn freeze_blocker(
     has_file: impl Fn(AssetId) -> bool,
 ) -> Option<String> {
     if project.family_root(track) != track {
-        return Some("Unterspuren lassen sich noch nicht einfrieren".to_owned());
+        return Some(SongKey::FreezeNoLayers.t().to_owned());
     }
     if soloed_layer(project, track) {
-        return Some("Eine Unterspur steht auf Solo".to_owned());
+        return Some(SongKey::FreezeSoloLayer.t().to_owned());
     }
     if let Some(why) = layer_key_blocker(project, track) {
         return Some(why.to_owned());
@@ -361,21 +368,21 @@ pub fn render_blocker(
     has_file: impl Fn(AssetId) -> bool,
 ) -> Option<String> {
     let Some(t) = project.track(track) else {
-        return Some("Spur nicht gefunden".to_owned());
+        return Some(SongKey::TrackNotFound.t().to_owned());
     };
     if t.kind == TrackKind::Bus {
-        return Some("Bus Spuren lassen sich nicht einfrieren".to_owned());
+        return Some(SongKey::FreezeNoBus.t().to_owned());
     }
     let family: Vec<&Track> = std::iter::once(t).chain(project.layers(track)).collect();
     if family.iter().all(|t| t.clips.is_empty()) {
-        return Some("Spur ohne Clips".to_owned());
+        return Some(SongKey::FreezeNoClips.t().to_owned());
     }
     if project
         .tracks
         .iter()
         .any(|o| o.id != track && o.output == Some(track))
     {
-        return Some("Andere Spuren geben in diese Spur aus".to_owned());
+        return Some(SongKey::FreezeFeeds.t().to_owned());
     }
     if let Some(why) = family.iter().find_map(|t| cable_blocker(project, t)) {
         return Some(why.to_owned());
@@ -384,11 +391,16 @@ pub fn render_blocker(
         if let ClipContent::Audio { asset, .. } = &c.content
             && !has_file(*asset)
         {
-            return Some(format!("Clip „{}“ hat keine Datei", c.name));
+            return Some(
+                SongMsg::ClipHasNoFile {
+                    a0: &c.name.to_string(),
+                }
+                .text(),
+            );
         }
     }
     if t.sample().is_some_and(|asset| !has_file(asset)) {
-        return Some("Der Sampler hat keine Datei".to_owned());
+        return Some(SongKey::SamplerHasNoFile.t().to_owned());
     }
     for slot in &t.inserts {
         if let Slot::Plugin {
@@ -398,9 +410,12 @@ pub fn render_blocker(
         } = slot
             && FxKind::from_name(name).is_none()
         {
-            return Some(format!(
-                "Plugin „{name}“ wird offline nicht gerendert, daher nicht einfrierbar"
-            ));
+            return Some(
+                SongMsg::PluginNotFreezable {
+                    name: &name.to_string(),
+                }
+                .text(),
+            );
         }
     }
     None
@@ -467,7 +482,7 @@ pub fn apply(
             start: Tick::ZERO,
             length,
             offset: Tick::ZERO,
-            name: "Eingefroren".to_owned(),
+            name: SongKey::Frozen.t().to_owned(),
             color: None,
             content: ClipContent::Audio {
                 warp: None,
@@ -623,7 +638,7 @@ pub trait TrackFreezer: Send + Sync {
         _request: &BounceRequest,
         _progress: &FreezeProgress,
     ) -> Result<FrozenFile, String> {
-        Err("Rendern ist nicht angeschlossen".to_owned())
+        Err(SongKey::RenderNotConnected.t().to_owned())
     }
 
     /// Entfernt eine Datei von [`TrackFreezer::bounce`], die niemand übernimmt.
@@ -636,7 +651,7 @@ pub struct NoFreezer;
 
 impl TrackFreezer for NoFreezer {
     fn freeze(&self, _: &FreezeRequest, _: &FreezeProgress) -> Result<FrozenFile, String> {
-        Err("Einfrieren ist nicht angeschlossen".to_owned())
+        Err(SongKey::FreezeNotConnected.t().to_owned())
     }
 }
 
@@ -647,10 +662,11 @@ pub fn frozen_file_name(track: TrackId, hash: u64) -> String {
 
 /// Text der Statuszeile während des Rendern, in Prozent.
 pub fn progress_text(name: &str, fraction: f32) -> String {
-    format!(
-        "Spur {name} wird eingefroren… {} %",
-        (fraction.clamp(0.0, 1.0) * 100.0).round() as u32
-    )
+    SongMsg::Freezing {
+        name,
+        a1: &((fraction.clamp(0.0, 1.0) * 100.0).round() as u32).to_string(),
+    }
+    .text()
 }
 
 #[cfg(test)]
@@ -717,6 +733,7 @@ mod tests {
 
     #[test]
     fn a_family_freezes_at_its_main_track_only() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = with_layer(&project(), 2);
         assert_eq!(freeze_blocker(&p, TrackId(2), |_| true), None);
         let why = freeze_blocker(&p, TrackId(4), |_| true).unwrap();
@@ -776,6 +793,7 @@ mod tests {
 
     #[test]
     fn a_soloed_layer_runs_the_family_live_and_keeps_the_file() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = with_layer(&project(), 2);
         let mut frozen = frozen_for(&p, 2);
         let mut solo = p.clone();
@@ -793,6 +811,7 @@ mod tests {
 
     #[test]
     fn a_sidechain_on_a_layer_keeps_the_family_live() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = with_layer(&project(), 2);
         let frozen = frozen_for(&p, 2);
         p.track_mut(TrackId(1)).unwrap().inserts[1] = Slot::Plugin {
@@ -827,6 +846,7 @@ mod tests {
 
     #[test]
     fn a_frozen_track_that_gets_a_layer_runs_live_with_its_inserts() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let frozen = frozen_for(&p, 1);
         let before = frozen.frozen_ids(&p, 120.0);
@@ -1117,6 +1137,7 @@ mod tests {
 
     #[test]
     fn blockers_name_the_reason() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let has = |_: AssetId| true;
         assert_eq!(freeze_blocker(&p, TrackId(2), has), None);
@@ -1158,6 +1179,7 @@ mod tests {
 
     #[test]
     fn a_track_with_a_cable_cannot_be_frozen() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let has = |_: AssetId| true;
         let plug = |p: &mut Project, track: usize, cables: rustdaw_model::PluginCables| {
             p.tracks[track].inserts[2] = Slot::Plugin {
@@ -1222,6 +1244,7 @@ mod tests {
 
     #[test]
     fn progress_is_clamped_and_shared() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let a = FreezeProgress::new();
         let b = a.clone();
         assert_eq!(a.get(), 0.0);

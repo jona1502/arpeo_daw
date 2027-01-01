@@ -10,6 +10,8 @@
 //! [`FullMixerView::set_project`] zurück. Der Master Fader ist die Master Lautstärke der
 //! Transportleiste ([`FullMixerEvent::MasterVolume`]), kein Projekt Edit (Undo über die Shell).
 
+use crate::i18n::effect_label;
+use crate::i18n::{SongKey, SongMsg};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -281,7 +283,7 @@ impl MenuEntry {
 }
 
 /// Hinweis an LUFS und True Peak am Master.
-pub const LOUDNESS_TIP: &str = "Klick setzt LUFS (I) und True Peak zurück";
+pub const LOUDNESS_TIP: SongKey = SongKey::LoudnessTip;
 
 /// Hinweis beim Überfahren von LUFS und True Peak.
 pub(super) struct LoudnessTip(pub(super) Theme);
@@ -298,7 +300,7 @@ impl Render for LoudnessTip {
             .bg(Hsla::from(t.surface))
             .text_size(px(FONT_CHIP))
             .text_color(Hsla::from(t.text))
-            .child(LOUDNESS_TIP)
+            .child(LOUDNESS_TIP.t())
     }
 }
 
@@ -934,7 +936,7 @@ impl FullMixerView {
                 .collect(),
             MenuKind::Send { .. } => vec![MenuEntry::new(
                 MenuPick::RemoveSend,
-                "Entfernen".to_string(),
+                SongKey::Remove.t().to_string(),
                 false,
             )],
             MenuKind::Output { track } => output_options(p, track)
@@ -942,7 +944,9 @@ impl FullMixerView {
                 .map(|o| MenuEntry {
                     pick: MenuPick::Output(o.target),
                     label: match o.blocked {
-                        Some(reason) => format!("{} ({reason})", o.label),
+                        Some(reason) => {
+                            format!("{} ({})", o.label, crate::i18n::route_error(reason))
+                        }
                         None => o.label,
                     },
                     current: o.current,
@@ -1495,30 +1499,48 @@ impl FullMixerView {
         } else {
             t.text_muted
         };
-        let tip = SharedString::from(format!("Eingang: {label}"));
-        self.io_field(format!("full-mixer-input-{}", id.0), "In", label)
-            .w(px(width))
-            .text_color(Hsla::from(color))
-            .hint(move || NameTip(tip.clone(), t))
-            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
-                let at = e.position();
-                this.emit_mixer(MixerEvent::InputMenu { track: id, at }, cx);
-            }))
-            .into_any_element()
+        let tip = SharedString::from(
+            SongMsg::InputIs {
+                label: &label.to_string(),
+            }
+            .text(),
+        );
+        self.io_field(
+            format!("full-mixer-input-{}", id.0),
+            SongKey::InShort.t(),
+            label,
+        )
+        .w(px(width))
+        .text_color(Hsla::from(color))
+        .hint(move || NameTip(tip.clone(), t))
+        .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+            let at = e.position();
+            this.emit_mixer(MixerEvent::InputMenu { track: id, at }, cx);
+        }))
+        .into_any_element()
     }
 
     /// Feld für den Ausgang einer Spur: Main oder der Bus, ein Klick öffnet die Wahl.
     fn output_box(&self, id: TrackId, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
         let label = output_label(&self.project, id);
-        let tip = SharedString::from(format!("Ausgang: {label}"));
-        self.io_field(format!("full-mixer-output-{}", id.0), "Out", label)
-            .text_color(Hsla::from(t.text_muted))
-            .hint(move || NameTip(tip.clone(), t))
-            .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
-                this.open_menu(MenuKind::Output { track: id }, e.position(), cx);
-            }))
-            .into_any_element()
+        let tip = SharedString::from(
+            SongMsg::OutputIs {
+                label: &label.to_string(),
+            }
+            .text(),
+        );
+        self.io_field(
+            format!("full-mixer-output-{}", id.0),
+            SongKey::OutShort.t(),
+            label,
+        )
+        .text_color(Hsla::from(t.text_muted))
+        .hint(move || NameTip(tip.clone(), t))
+        .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
+            this.open_menu(MenuKind::Output { track: id }, e.position(), cx);
+        }))
+        .into_any_element()
     }
 
     /// Kleiner Ring: an (Akzent) oder aus (gedämpft), gefüllt wenn `filled`.
@@ -1594,7 +1616,7 @@ impl FullMixerView {
                             },
                             slot,
                         },
-                        label: name.to_string(),
+                        label: effect_label(&name).to_owned(),
                     };
                     let item = base(format!("fm-ins-{key}-{slot}"))
                         .debug_selector({
@@ -1609,7 +1631,7 @@ impl FullMixerView {
                                 .min_w_0()
                                 .truncate()
                                 .text_color(Hsla::from(if bypass { t.text_dim } else { t.text }))
-                                .child(name),
+                                .child(effect_label(&name).to_owned()),
                         )
                         .child(
                             self.ring(!bypass, None)
@@ -1822,7 +1844,11 @@ impl FullMixerView {
                     .px(px(10.0))
                     .text_size(px(FONT_SMALL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child(if sections.arrows { "Routing" } else { "Sends" }),
+                    .child(if sections.arrows {
+                        SongKey::Routing.t()
+                    } else {
+                        SongKey::Sends.t()
+                    }),
             )
             .child(
                 div()
@@ -2197,7 +2223,7 @@ impl FullMixerView {
             .border_color(Hsla::from(t.border))
             .children(tabs)
             .child(divider())
-            .child(label("Output:"))
+            .child(label(SongKey::OutputLabel.t()))
             .child(self.dropdown(
                 "full-mixer-output",
                 filter_label(&self.project, self.filter),
@@ -2205,7 +2231,7 @@ impl FullMixerView {
                 cx,
             ))
             .child(divider())
-            .child(label("Bus:"))
+            .child(label(SongKey::BusLabel.t()))
             .child(
                 div()
                     .when(!has_bus, |d| d.opacity(0.5))

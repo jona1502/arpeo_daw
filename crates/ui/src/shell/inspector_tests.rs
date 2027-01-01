@@ -402,3 +402,50 @@ fn a_hidden_master_row_takes_its_automation_rows_with_it(cx: &mut TestAppContext
     toggle_master_row(cx);
     assert_eq!(rows(cx), with);
 }
+
+#[gpui::test]
+fn both_views_fit_at_1280_in_both_languages(cx: &mut TestAppContext) {
+    use crate::i18n::{Lang, scoped};
+    for lang in Lang::ALL {
+        let _lang = scoped(lang);
+        let (shell, cx) = open_demo(cx);
+        cx.simulate_resize(size(px(1280.0), px(720.0)));
+        cx.run_until_parked();
+        let id = ids(&shell, cx)[0].0;
+        // Spalten: Titel, Wahl und Symbole liegen im Kopf.
+        let header = bounds(cx, "list-header");
+        for part in [
+            "header-title-tracks",
+            "header-title-inserts",
+            "section-lane-label",
+            "view-menu-button",
+            "view-mode-columns",
+            "view-mode-sidebar",
+        ] {
+            assert_inside(cx, part, header);
+        }
+        let tracks = bounds(cx, "header-column-tracks");
+        assert_inside(cx, "section-lane-label", tracks);
+        click(cx, "view-menu-button");
+        let menu = bounds(cx, "view-menu");
+        for item in ["inserts", "sends", "master"] {
+            assert_inside(cx, &format!("view-menu-{item}"), menu);
+        }
+        click(cx, "view-menu-button");
+        // Seitenleiste: Kanalzüge und schmale Zeile.
+        click(cx, "view-mode-sidebar");
+        let panel = bounds(cx, "inspector");
+        for part in [
+            format!("inspector-mode-{id}"),
+            "inspector-mode-master".to_owned(),
+            "fm-master-mono".to_owned(),
+            "fm-master-dim".to_owned(),
+            format!("fm-m-{id}"),
+        ] {
+            assert_inside(cx, &part, panel);
+        }
+        let row = bounds(cx, &format!("track-row-{id}"));
+        assert_inside(cx, &format!("track-name-{id}"), row);
+        click(cx, "view-mode-columns");
+    }
+}

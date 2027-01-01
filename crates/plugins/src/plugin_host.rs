@@ -165,7 +165,7 @@ pub unsafe fn run(args: HostArgs) -> ExitCode {
     let (Some(shm_fd), Some(control_fd)) = (unsafe { adopt(args.shm_fd) }, unsafe {
         adopt(args.control_fd)
     }) else {
-        eprintln!("geerbte Deskriptoren fehlen");
+        eprintln!("inherited descriptors missing");
         return ExitCode::from(64);
     };
     let control = UnixStream::from(control_fd);
@@ -181,7 +181,7 @@ pub unsafe fn run(args: HostArgs) -> ExitCode {
     let shm = match SharedBlock::open(shm_fd.as_fd()) {
         Ok(shm) if shm.layout().channels == CHANNELS => Arc::new(shm),
         Ok(_) => {
-            send(&Reply::Error("geteilter Speicher ist nicht Stereo".into()));
+            send(&Reply::Error("shared memory is not stereo".into()));
             return ExitCode::from(2);
         }
         Err(e) => {
@@ -276,7 +276,7 @@ fn main_loop(
         let ok = match Request::parse(&line) {
             Some(Request::Shutdown) => return true,
             Some(request) => answer(plugin, request, reader, send, link),
-            None => send(&Reply::Error(format!("unbekannte Anfrage {line:?}"))),
+            None => send(&Reply::Error(format!("unknown request {line:?}"))),
         };
         if !ok {
             return false;
@@ -376,7 +376,7 @@ fn answer(
         }
         Request::Set { id, value } => {
             if !plugin.core().param_ids.contains(&id) {
-                return send(&Reply::Error(format!("unbekannter Parameter {id}")));
+                return send(&Reply::Error(format!("unknown parameter {id}")));
             }
             set(mailbox, id, value);
             send(&Reply::Ok)
@@ -479,7 +479,7 @@ trait Instance {
 
     /// Lädt das Preset an dieser Stelle von [`Instance::presets`].
     fn load_preset(&mut self, _index: usize) -> Result<(), String> {
-        Err("Plugin hat keine Presets".into())
+        Err(crate::reason::NO_PRESETS.into())
     }
 
     /// Schaltet Sidechain und weitere Ausgänge ein oder aus. Nur VST3 kennt das, sonst sind sie
@@ -630,7 +630,7 @@ fn spawn_audio<P: Processor>(
             // antwortet. Die DAW sieht das Ende als Absturz und läuft trocken weiter.
             caught.unwrap_or_else(|_| std::process::abort())
         })
-        .map_err(|e| format!("Audio Thread nicht startbar: {e}"))?;
+        .map_err(|e| format!("cannot start the audio thread: {e}"))?;
     Ok(AudioThread { stop, handle })
 }
 
@@ -638,7 +638,7 @@ fn spawn_audio<P: Processor>(
 /// lässt. Die DAW sieht das als Absturz.
 fn exit_unless_restarted(restarted: Result<(), String>) {
     if let Err(e) = restarted {
-        eprintln!("Plugin nach Neustart nicht aktivierbar: {e}");
+        eprintln!("cannot activate the plugin after restart: {e}");
         std::process::exit(3);
     }
 }
@@ -733,7 +733,7 @@ struct Capped(Vec<u8>);
 impl Write for Capped {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if self.0.len() + buf.len() > MAX_STATE {
-            return Err(std::io::Error::other("Zustand zu groß"));
+            return Err(std::io::Error::other(crate::reason::STATE_TOO_LARGE));
         }
         self.0.extend_from_slice(buf);
         Ok(buf.len())
@@ -814,7 +814,7 @@ impl AudioLoop {
         let mut panic = 0;
 
         if !processor.begin() {
-            eprintln!("Plugin startet die Verarbeitung nicht");
+            eprintln!("plugin does not start processing");
             std::process::exit(3);
         }
         // Nicht `request` lesen: die DAW darf den ersten Block schon nach `ready` anfordern, bevor

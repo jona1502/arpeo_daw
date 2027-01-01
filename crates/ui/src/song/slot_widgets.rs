@@ -3,6 +3,7 @@
 //! Die Spalten der Spurliste und die Seitenleiste der Song Seite zeichnen damit. Wer sie
 //! zeigt, setzt [`SlotHost`] um und entscheidet, was ein Klick bewirkt.
 
+use crate::i18n::SongMsg;
 use gpui::{
     ClickEvent, Context, Div, Hsla, InteractiveElement, MouseButton, MouseDownEvent, ParentElement,
     Pixels, Point, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
@@ -151,7 +152,12 @@ pub fn size_plus(plus: Stateful<Div>, fit: Option<Fit>) -> Stateful<Div> {
 /// Der volle Name am Chip, er bleibt lesbar, wenn dort nur das Kürzel steht.
 pub fn name_tip(chip: Stateful<Div>, name: &str, t: Theme) -> Stateful<Div> {
     let name = name.to_string();
-    let tip = gpui::SharedString::from(format!("{name} · Rechtsklick: Menü"));
+    let tip = gpui::SharedString::from(
+        SongMsg::ChipTip {
+            name: &name.to_string(),
+        }
+        .text(),
+    );
     chip.hint(move || SlotTip(tip.clone(), t))
 }
 

@@ -169,6 +169,7 @@ mod tests {
 
     #[test]
     fn deleting_a_take_fills_from_the_other_and_the_last_one_takes_the_group() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut p, t, gid, [first, second]) = project();
         let before = p.clone();
         let edit = remove_take(&mut p, t, gid, second).expect("löschen");

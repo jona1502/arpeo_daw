@@ -2,6 +2,7 @@
 //! ein Klick auf "−" oder "+" sie ändert und welche Änderung "Anwenden" auf die Noten macht.
 //! Die Einstellungen bleiben zwischen zwei Aufrufen erhalten.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Note, TempoMap, Tick, TimeSig};
 
 use super::arp::{ArpOptions, ArpPattern, ArpRate, MAX_GATE, MAX_OCTAVES, MIN_GATE, arpeggiate};
@@ -169,16 +170,16 @@ impl ToolKind {
     /// Titel des Dialogs.
     pub fn title(self) -> &'static str {
         match self {
-            ToolKind::Quantize => "Quantisieren",
-            ToolKind::Humanize => "Humanisieren",
-            ToolKind::VelocityScale => "Velocity skalieren",
-            ToolKind::VelocitySet => "Velocity fest setzen",
-            ToolKind::Crescendo => "Crescendo",
-            ToolKind::Decrescendo => "Decrescendo",
-            ToolKind::Legato => "Legato und Längen",
-            ToolKind::Arp => "Arpeggio",
-            ToolKind::Strum => "Strum",
-            ToolKind::Split => "Noten zerteilen",
+            ToolKind::Quantize => SongKey::Quantize.t(),
+            ToolKind::Humanize => SongKey::Humanize.t(),
+            ToolKind::VelocityScale => SongKey::ScaleVelocity.t(),
+            ToolKind::VelocitySet => SongKey::SetFixedVelocity.t(),
+            ToolKind::Crescendo => SongKey::Crescendo.t(),
+            ToolKind::Decrescendo => SongKey::Decrescendo.t(),
+            ToolKind::Legato => SongKey::LegatoAndLengths.t(),
+            ToolKind::Arp => SongKey::Arpeggio.t(),
+            ToolKind::Strum => SongKey::Strum.t(),
+            ToolKind::Split => SongKey::SplitNotes.t(),
         }
     }
 }
@@ -196,89 +197,99 @@ impl ToolSettings {
         let row = |label, value: String| Row { label, value };
         let percent = |v: u16| format!("{v} %");
         let only = row(
-            "Nur ausgewählte Noten",
-            if self.only_selected { "Ja" } else { "Nein" }.to_owned(),
+            SongKey::SelectedNotesOnly.t(),
+            if self.only_selected {
+                SongKey::Yes.t()
+            } else {
+                SongKey::No.t()
+            }
+            .to_owned(),
         );
         let mut rows = match kind {
             ToolKind::Quantize => vec![
-                row("Raster", self.snap.label()),
-                row("Stärke", percent(u16::from(self.strength))),
-                row("Swing", percent(u16::from(self.swing))),
+                row(SongKey::Grid.t(), self.snap.label()),
+                row(SongKey::Strength.t(), percent(u16::from(self.strength))),
+                row(SongKey::Swing.t(), percent(u16::from(self.swing))),
                 row(
-                    "Quantisieren",
+                    SongKey::Quantize.t(),
                     match self.target {
-                        QuantizeTarget::Starts => "Anfänge",
-                        QuantizeTarget::Ends => "Enden",
-                        QuantizeTarget::Both => "Anfänge und Enden",
+                        QuantizeTarget::Starts => SongKey::Starts.t(),
+                        QuantizeTarget::Ends => SongKey::Ends.t(),
+                        QuantizeTarget::Both => SongKey::StartsAndEnds.t(),
                     }
                     .to_owned(),
                 ),
             ],
             ToolKind::Humanize => vec![
-                row("Zeit ± (Ticks)", self.timing.to_string()),
-                row("Velocity ±", self.velocity_range.to_string()),
-                row("Länge ± (%)", self.length_percent.to_string()),
-                row("Startwert", self.seed.to_string()),
+                row(SongKey::TimingTicks.t(), self.timing.to_string()),
+                row(SongKey::VelocityRange.t(), self.velocity_range.to_string()),
+                row(SongKey::LengthRange.t(), self.length_percent.to_string()),
+                row(SongKey::Seed.t(), self.seed.to_string()),
             ],
-            ToolKind::VelocityScale => vec![row("Faktor", percent(self.scale_percent))],
-            ToolKind::VelocitySet => vec![row("Velocity", self.fixed_velocity.to_string())],
+            ToolKind::VelocityScale => vec![row(SongKey::Factor.t(), percent(self.scale_percent))],
+            ToolKind::VelocitySet => {
+                vec![row(SongKey::Velocity.t(), self.fixed_velocity.to_string())]
+            }
             ToolKind::Crescendo | ToolKind::Decrescendo => vec![
-                row("Leise", self.ramp_low.to_string()),
-                row("Laut", self.ramp_high.to_string()),
+                row(SongKey::Soft.t(), self.ramp_low.to_string()),
+                row(SongKey::Loud.t(), self.ramp_high.to_string()),
             ],
             ToolKind::Legato => {
                 let mut rows = vec![row(
-                    "Aktion",
+                    SongKey::Action.t(),
                     match self.legato_action {
-                        LegatoAction::Legato => "Legato",
-                        LegatoAction::GridLength => "Länge = Raster",
+                        LegatoAction::Legato => SongKey::Legato.t(),
+                        LegatoAction::GridLength => SongKey::LengthIsGrid.t(),
                     }
                     .to_owned(),
                 )];
                 if self.legato_action == LegatoAction::Legato {
                     let pitch = if self.same_pitch {
-                        "Gleiche"
+                        SongKey::SamePitches.t()
                     } else {
-                        "Beliebige"
+                        SongKey::AnyPitches.t()
                     };
-                    rows.push(row("Tonhöhe", pitch.to_owned()));
+                    rows.push(row(SongKey::Pitch.t(), pitch.to_owned()));
                 }
                 rows
             }
             ToolKind::Arp => vec![
-                row("Muster", self.arp_pattern.label().to_owned()),
-                row("Rate", self.arp_rate.label().to_owned()),
-                row("Gate", percent(u16::from(self.arp_gate))),
-                row("Oktaven", self.arp_octaves.to_string()),
+                row(SongKey::Pattern.t(), self.arp_pattern.label().to_owned()),
+                row(SongKey::Rate.t(), self.arp_rate.label().to_owned()),
+                row(SongKey::Gate.t(), percent(u16::from(self.arp_gate))),
+                row(SongKey::Octaves.t(), self.arp_octaves.to_string()),
             ],
             ToolKind::Strum => vec![
                 row(
-                    "Richtung",
+                    SongKey::Direction.t(),
                     match self.strum_direction {
-                        StrumDirection::Up => "Aufwärts",
-                        StrumDirection::Down => "Abwärts",
+                        StrumDirection::Up => SongKey::ArpUp.t(),
+                        StrumDirection::Down => SongKey::ArpDown.t(),
                     }
                     .to_owned(),
                 ),
                 row(
-                    "Einheit",
+                    SongKey::Unit.t(),
                     match self.strum_unit {
                         StrumUnit::Millis => "ms",
-                        StrumUnit::Ticks => "Ticks",
+                        StrumUnit::Ticks => SongKey::Ticks.t(),
                     }
                     .to_owned(),
                 ),
                 row(
-                    "Versatz",
+                    SongKey::Offset.t(),
                     match self.strum_unit {
                         StrumUnit::Millis => format!("{} ms", self.strum_millis),
-                        StrumUnit::Ticks => format!("{} Ticks", self.strum_ticks),
+                        StrumUnit::Ticks => SongMsg::TicksValue {
+                            a0: &self.strum_ticks.to_string(),
+                        }
+                        .text(),
                     },
                 ),
-                row("Velocity pro Note", signed(self.strum_slope)),
-                row("Verlauf", self.strum_curve.label().to_owned()),
+                row(SongKey::VelocityPerNote.t(), signed(self.strum_slope)),
+                row(SongKey::Curve.t(), self.strum_curve.label().to_owned()),
             ],
-            ToolKind::Split => vec![row("Teile je Note", self.split_parts.to_string())],
+            ToolKind::Split => vec![row(SongKey::PartsPerNote.t(), self.split_parts.to_string())],
         };
         if has_selection && matches!(kind, ToolKind::Quantize | ToolKind::Humanize) {
             rows.push(only);
@@ -425,7 +436,7 @@ impl ToolSettings {
         selected: &[usize],
         meter: TimeSig,
         clip_len: Tick,
-    ) -> Option<(Edited, &'static str)> {
+    ) -> Option<(Edited, SongKey)> {
         let tempo = TempoMap::default();
         let time = SongTime {
             clip_start: Tick::ZERO,
@@ -444,7 +455,7 @@ impl ToolSettings {
         meter: TimeSig,
         clip_len: Tick,
         time: SongTime<'_>,
-    ) -> Option<(Edited, &'static str)> {
+    ) -> Option<(Edited, SongKey)> {
         let grid = Grid {
             snap: self.snap,
             meter,
@@ -600,6 +611,7 @@ mod tests {
 
     #[test]
     fn titles_are_german_and_distinct() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let kinds = [
             ToolKind::Quantize,
             ToolKind::Humanize,
@@ -618,6 +630,7 @@ mod tests {
 
     #[test]
     fn the_quantize_rows_follow_the_settings_and_the_selection() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let s = ToolSettings::default();
         let with = s.rows(ToolKind::Quantize, true);
         assert_eq!(
@@ -640,6 +653,7 @@ mod tests {
 
     #[test]
     fn the_other_dialogs_have_their_rows() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let s = ToolSettings::default();
         assert_eq!(
             labels(&s.rows(ToolKind::Humanize, true)),
@@ -746,7 +760,7 @@ mod tests {
         let (out, label) = s
             .apply(ToolKind::Quantize, &notes, &[0], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Quantisieren");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Quantisieren");
         assert_eq!(out.notes, vec![n(240, 100, 80), n(500, 100, 80)]);
         s.only_selected = false;
         let (out, _) = s
@@ -789,23 +803,23 @@ mod tests {
         let (out, label) = s
             .apply(ToolKind::VelocityScale, &notes, &[], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Velocity skalieren");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Velocity skalieren");
         assert!(out.notes.iter().all(|x| x.velocity == 60));
         let (out, label) = s
             .apply(ToolKind::VelocitySet, &notes, &[1], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Velocity setzen");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Velocity setzen");
         assert_eq!(out.notes[1].velocity, 100);
         let (out, label) = s
             .apply(ToolKind::Crescendo, &notes, &[], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Crescendo");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Crescendo");
         let v: Vec<u8> = out.notes.iter().map(|x| x.velocity).collect();
         assert_eq!(v, vec![40, 75, 110]);
         let (out, label) = s
             .apply(ToolKind::Decrescendo, &notes, &[], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Decrescendo");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Decrescendo");
         let v: Vec<u8> = out.notes.iter().map(|x| x.velocity).collect();
         assert_eq!(v, vec![110, 75, 40]);
     }
@@ -817,13 +831,13 @@ mod tests {
         let (out, label) = s
             .apply(ToolKind::Legato, &notes, &[], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Legato");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Legato");
         assert_eq!(out.notes[0].length, Tick(480));
         s.legato_action = LegatoAction::GridLength;
         let (out, label) = s
             .apply(ToolKind::Legato, &notes, &[], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Längen setzen");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Längen setzen");
         assert_eq!(out.notes[1].length, Tick(PPQ / 4));
     }
 
@@ -841,6 +855,7 @@ mod tests {
 
     #[test]
     fn arp_and_strum_have_titles_and_rows() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let s = ToolSettings::default();
         assert_eq!(ToolKind::Arp.title(), "Arpeggio");
         assert_eq!(ToolKind::Strum.title(), "Strum");
@@ -939,7 +954,7 @@ mod tests {
         let (out, label) = s
             .apply(ToolKind::Arp, &notes, &[], TimeSig::COMMON, LEN)
             .must();
-        assert_eq!(label, "Arpeggio");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Arpeggio");
         assert_eq!(out.notes.len(), 4);
         // Als ein Edit angewendet und zurückgenommen steht die alte Liste wieder da.
         let mut project = Project::new("T");
@@ -1008,7 +1023,7 @@ mod tests {
         let (out, label) = s
             .apply_timed(ToolKind::Strum, &notes, &[], TimeSig::COMMON, LEN, time)
             .must();
-        assert_eq!(label, "Strum");
+        assert_eq!(label.text(crate::i18n::Lang::De), "Strum");
         let starts: Vec<u64> = out.notes.iter().map(|x| x.start.0).collect();
         assert_eq!(starts, vec![0, 48, 96]);
         // Ohne Akkord gibt es nichts zu tun.
@@ -1021,11 +1036,11 @@ mod tests {
 
     /// Hilfe: aus `None` wird ein Testfehler mit Text statt eines `unwrap`.
     trait OrFail {
-        fn must(self) -> (Edited, &'static str);
+        fn must(self) -> (Edited, SongKey);
     }
 
-    impl OrFail for Option<(Edited, &'static str)> {
-        fn must(self) -> (Edited, &'static str) {
+    impl OrFail for Option<(Edited, SongKey)> {
+        fn must(self) -> (Edited, SongKey) {
             match self {
                 Some(v) => v,
                 None => panic!("Werkzeug lieferte keine Änderung"),

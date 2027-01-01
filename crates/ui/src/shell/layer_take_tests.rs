@@ -439,14 +439,14 @@ fn effects_and_sends_on_a_layer_are_refused_with_a_hint(cx: &mut TestAppContext)
                 slot: 0,
                 choice: InsertChoice::Effect(1),
             },
-            crate::song::families::LAYER_NO_EFFECT,
+            crate::song::families::LAYER_NO_EFFECT.t(),
         ),
         (
             MixerEvent::AddSend {
                 track: layer,
                 target: MIC,
             },
-            crate::song::families::LAYER_NO_SEND,
+            crate::song::families::LAYER_NO_SEND.t(),
         ),
     ];
     for (event, hint) in cases {

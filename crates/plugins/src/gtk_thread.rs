@@ -63,7 +63,7 @@ impl GtkThread {
         std::thread::Builder::new()
             .name("plugin-gtk".into())
             .spawn(move || run(&inbox, &outbox, &signals))
-            .map_err(|e| format!("GTK Thread nicht startbar: {e}"))?;
+            .map_err(|e| format!("cannot start the GTK thread: {e}"))?;
         Ok(Self {
             orders,
             answers,
@@ -86,11 +86,11 @@ impl GtkThread {
         instance: *mut c_void,
     ) -> Result<Opened, String> {
         let order = Order::Open(Box::new((found, link)), parent, Instance(instance));
-        let gone = "GTK Thread beendet";
+        let gone = "GTK thread ended";
         self.orders.send(order).map_err(|_| gone)?;
         match self.answers.recv_timeout(OPEN) {
             Ok(Answer::Opened(opened)) => opened,
-            Err(RecvTimeoutError::Timeout) => Err("Oberfläche startet nicht".into()),
+            Err(RecvTimeoutError::Timeout) => Err("user interface does not start".into()),
             _ => Err(gone.into()),
         }
     }

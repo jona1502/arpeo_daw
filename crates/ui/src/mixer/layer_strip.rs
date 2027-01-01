@@ -1,6 +1,7 @@
 //! Kanalzüge von Unterspuren (ADR 0096), für beide Mixer: schmal, direkt neben der Hauptspur
 //! und durch eine Leiste in deren Farbe mit ihr verbunden.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::{
     Div, Hsla, InteractiveElement, ParentElement, SharedString, Stateful, Styled, div,
     prelude::FluentBuilder, px,
@@ -90,9 +91,12 @@ pub fn fold_mark(
     }
     let tc = *t;
     let tip = SharedString::from(if folded {
-        format!("Unterspuren ausklappen ({count})")
+        SongMsg::ExpandSubTracks {
+            count: &count.to_string(),
+        }
+        .text()
     } else {
-        "Unterspuren einklappen".to_owned()
+        SongKey::CollapseSubTracks.t().to_owned()
     });
     let label = fold_label(count, folded);
     Some(

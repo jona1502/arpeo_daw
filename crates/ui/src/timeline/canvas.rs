@@ -35,6 +35,7 @@ mod pitch;
 mod takes;
 mod warpmarkers;
 
+use crate::i18n::{SongKey, SongMsg};
 pub use lanes::{LaneInput, LaneTip};
 
 use std::cell::{Cell, RefCell};
@@ -543,7 +544,7 @@ fn paint_rows(
 }
 
 /// Beschriftung des wachsenden Clips.
-const LIVE_LABEL: &str = "Aufnahme…";
+const LIVE_LABEL: SongKey = SongKey::RecordingDots;
 /// Deckkraft des Teils der Aufnahme außerhalb des Punch Bereichs.
 const LIVE_FAINT: f32 = 0.35;
 /// Breite einer Spalte der Live Wellenform in Pixel.
@@ -604,7 +605,7 @@ fn paint_live_clip(
             ));
             paint_live_columns(&columns, cy, amp, hsla(color).opacity(alpha), frame, window);
             paint_text(
-                &SharedString::from(LIVE_LABEL),
+                &SharedString::from(LIVE_LABEL.t()),
                 FONT_LABEL,
                 FontWeight::MEDIUM,
                 hsla(t.text).opacity(alpha),
@@ -857,7 +858,7 @@ fn paint_load_state(
             ));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 paint_text(
-                    &SharedString::new_static(LOADING_LABEL),
+                    &SharedString::new_static(LOADING_LABEL.t()),
                     FONT_LABEL,
                     FontWeight::MEDIUM,
                     hsla(t.text),
@@ -1473,7 +1474,7 @@ fn paint_tempo_lane(
                 .map_or(0.0, |p| viewport.tick_to_x(p.tick) as f32)
                 .max(0.0);
             paint_text(
-                &SharedString::from(EMPTY_HINT),
+                &SharedString::from(EMPTY_HINT.t()),
                 FONT_SMALL,
                 FontWeight::NORMAL,
                 hsla(t.text_muted),
@@ -1611,14 +1612,17 @@ fn paint_chord_lane(
         ));
         let (text, color) = match &event.label {
             Some(label) => (label.clone(), hsla(t.text)),
-            None => ("kein Akkord".to_string(), hsla(t.text_muted)),
+            None => (SongKey::NoChord.t().to_string(), hsla(t.text_muted)),
         };
         name(text, color, x0, rect, window, cx);
     }
     let strip_cy = top + KEY_STRIP_H / 2.0;
     let text = match &chords.reference {
-        Some(name) => format!("Akkord Spur \u{b7} ? = erkannt aus {name}"),
-        None => "Akkord Spur".to_string(),
+        Some(name) => SongMsg::ChordTrackDetected {
+            name: &name.to_string(),
+        }
+        .text(),
+        None => SongKey::ChordTrack.t().to_string(),
     };
     paint_text(
         &SharedString::from(text),

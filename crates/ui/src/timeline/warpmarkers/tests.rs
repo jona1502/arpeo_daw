@@ -66,6 +66,7 @@ fn base() -> Project {
 
 #[test]
 fn the_first_marker_brings_the_edge_markers_and_changes_nothing() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = base();
     let edit = add_marker(&p, FILE, ClipId(1), Tick(SEC), None).expect("Edit");
     assert_eq!(edit.label(), "Clip C Warp Marker ändern");

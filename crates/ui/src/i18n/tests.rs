@@ -57,8 +57,7 @@ fn all_texts(lang: Lang) -> Vec<(String, &'static str)> {
         UpdateKey,
         FxKey,
         SongKey,
-        WindowsKey,
-        CoreKey
+        WindowsKey
     );
     for row in ShortcutKey::ALL {
         let (keys, text) = row.text(lang);
@@ -140,5 +139,27 @@ fn unknown_ids_pass_through_the_labels() {
             assert_eq!(knob_label(id), id);
             assert_eq!(choice_label(id), id);
         }
+    }
+}
+
+#[test]
+fn a_refused_output_says_why_in_both_languages() {
+    use rustdaw_model::RouteError as E;
+    let all = [
+        E::UnknownTrack,
+        E::UnknownTarget,
+        E::SelfRoute,
+        E::NotBus,
+        E::NoAudio,
+        E::Cycle,
+        E::SubTrack,
+    ];
+    let english = all.map(route_error);
+    // Die englische Tabelle sagt dasselbe wie `model` in seinen Logs.
+    assert_eq!(english, all.map(|e| e.to_string()));
+    let _lang = scoped(Lang::De);
+    assert_eq!(route_error(E::NotBus), "kein Bus");
+    for (e, en) in all.into_iter().zip(english) {
+        assert_ne!(route_error(e), en);
     }
 }

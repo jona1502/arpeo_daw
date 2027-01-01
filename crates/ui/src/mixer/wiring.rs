@@ -628,6 +628,7 @@ mod tests {
 
     #[test]
     fn move_insert_event_reorders_the_stack_and_undoes() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         use rustdaw_model::Slot;
         let mut p = drums_and_room();
         p.tracks[0].inserts[1] = Slot::Plugin {

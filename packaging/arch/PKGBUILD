@@ -3,19 +3,19 @@
 pkgname=arpeo
 pkgver=0.1.4
 pkgrel=1
-pkgdesc='Musikproduktion mit Timeline, Mixer und CLAP Plugins'
+pkgdesc='Digital audio workstation with timeline, mixer and CLAP plugins'
 arch=('x86_64')
 url='https://github.com/jona1502/arpeo_daw'
 license=('LicenseRef-custom')
 depends=('alsa-lib' 'dbus' 'fontconfig' 'freetype2' 'gcc-libs' 'glibc' 'libxcb' 'libxkbcommon'
          'libxkbcommon-x11' 'lilv' 'vulkan-icd-loader' 'wayland')
 makedepends=('lv2' 'pkgconf' 'rustup')
-optdepends=('lame: Export als MP3'
-            'pipewire-alsa: Ton über PipeWire'
-            'realtime-privileges: Echtzeit Priorität ohne rtkit'
-            'rtkit: Echtzeit Priorität für den Ton'
-            'xdg-desktop-portal: Dateidialoge'
-            'xorg-xwayland: Fenster der Plugins unter Wayland')
+optdepends=('lame: MP3 export'
+            'pipewire-alsa: audio through PipeWire'
+            'realtime-privileges: realtime priority without rtkit'
+            'rtkit: realtime priority for audio'
+            'xdg-desktop-portal: file dialogs'
+            'xorg-xwayland: plugin windows under Wayland')
 options=('!debug' '!lto')
 _root="$startdir/../.."
 

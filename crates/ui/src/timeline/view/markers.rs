@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::design::{MARKER_LANE_H, MARKER_LANE_TOP};
+use crate::i18n::SongKey;
 use crate::song::pads::shown_tick;
 use crate::timeline::markers::{
     Marker, MarkerId, Markers, MarkersEdit, drag_target, flag_width, in_lane, is_click,
@@ -69,7 +70,7 @@ impl TimelineView {
     pub fn add_marker_at_playhead(&mut self, cx: &mut Context<Self>) {
         let tick = shown_tick(&self.project, self.playhead_at(Instant::now()));
         self.change_markers(
-            "Marker setzen",
+            SongKey::UndoSetMarker.t(),
             |markers| {
                 markers.add(tick);
             },
@@ -162,7 +163,7 @@ impl TimelineView {
             let tick = marker.tick;
             if state.moved {
                 self.change_markers(
-                    "Marker verschieben",
+                    SongKey::UndoMoveMarker.t(),
                     |markers| {
                         markers.move_to(state.id, tick);
                     },
@@ -183,7 +184,7 @@ impl TimelineView {
     /// Übernimmt den eingegebenen Namen.
     pub(super) fn commit_marker_name(&mut self, id: MarkerId, text: &str, cx: &mut Context<Self>) {
         self.change_markers(
-            "Marker umbenennen",
+            SongKey::UndoRenameMarker.t(),
             |markers| {
                 markers.rename(id, text);
             },
@@ -221,7 +222,7 @@ impl TimelineView {
             MarkerMenuItem::Rename => self.begin_edit(EditSubject::Marker(id), window, cx),
             MarkerMenuItem::Delete => {
                 self.change_markers(
-                    "Marker löschen",
+                    SongKey::UndoDeleteMarker.t(),
                     |markers| {
                         markers.remove(id);
                     },
@@ -280,11 +281,11 @@ impl TimelineView {
             .border_1()
             .border_color(Hsla::from(t.border_strong))
             .rounded(px(6.0))
-            .child(row(0, "Umbenennen", MarkerMenuItem::Rename, cx))
-            .child(row(1, "Löschen", MarkerMenuItem::Delete, cx))
+            .child(row(0, SongKey::Rename.t(), MarkerMenuItem::Rename, cx))
+            .child(row(1, SongKey::Delete.t(), MarkerMenuItem::Delete, cx))
             .child(row(
                 2,
-                "Loop bis zum nächsten Marker",
+                SongKey::LoopToNextMarker.t(),
                 MarkerMenuItem::LoopToNext,
                 cx,
             ));

@@ -63,11 +63,11 @@ fn pcset_transpose_rotates_and_wraps() {
 
 #[test]
 fn interval_names() {
-    assert_eq!(interval_name(0), "Prime");
-    assert_eq!(interval_name(7), "Quinte");
-    assert_eq!(interval_name(6), "Tritonus");
-    assert_eq!(interval_name(12), "Oktave");
-    assert_eq!(interval_name(16), "große Terz");
+    assert_eq!(interval_name(0), "unison");
+    assert_eq!(interval_name(7), "perfect fifth");
+    assert_eq!(interval_name(6), "tritone");
+    assert_eq!(interval_name(12), "octave");
+    assert_eq!(interval_name(16), "major third");
 }
 
 // Skalen

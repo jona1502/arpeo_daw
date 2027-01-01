@@ -7,6 +7,7 @@
 //!
 //! Alle Funktionen sind panikfrei, Rechnungen sättigen.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{MoveMode, Project, Rgb, ScratchPad, Section, SectionId, SectionMove, Tick};
 
 use super::sectionedit::SectionEdit;
@@ -25,11 +26,11 @@ pub const EDGE_PX: f32 = 6.0;
 pub const SECTION_COLOR: Rgb = Rgb(0x6b, 0x72, 0x80);
 
 /// Beschriftung der Sektionsleiste in der Spurliste links daneben.
-pub const SECTION_LANE_LABEL: &str = "Abschnitte";
+pub const SECTION_LANE_LABEL: SongKey = SongKey::Sections;
 
 /// Hinweis zur Sektionsleiste, als Tooltip der Beschriftung in der Spurliste. In der Leiste selbst
 /// steht kein Text.
-pub const SECTION_HINT: &str = "Doppelklick in der Zeile legt einen Abschnitt an";
+pub const SECTION_HINT: SongKey = SongKey::SectionHint;
 
 /// Name für eine neue Sektion: der Reihe nach [`SECTION_NAMES`] nach der Zahl der vorhandenen
 /// Sektionen, danach von vorn.
@@ -236,18 +237,37 @@ impl ArrangeRequest {
             Self::MoveSection { id, to, mode } => {
                 let name = section_name(project, id)?;
                 let change = project.move_section(id, to, mode)?;
-                content_edit(change, format!("Sektion {name} verschieben"))
+                content_edit(
+                    change,
+                    SongMsg::UndoMoveSection {
+                        name: &name.to_string(),
+                    }
+                    .text(),
+                )
             }
             Self::DuplicateSection { id, to, mode } => {
                 let name = section_name(project, id)?;
                 let change = project.duplicate_section(id, to, mode)?;
-                content_edit(change, format!("Sektion {name} duplizieren"))
+                content_edit(
+                    change,
+                    SongMsg::UndoDuplicateSection {
+                        name: &name.to_string(),
+                    }
+                    .text(),
+                )
             }
             Self::DeleteContent { id, close_gap } => {
                 let name = section_name(project, id)?;
                 let change = project.delete_section(id, close_gap)?;
-                let gap = if close_gap { ", Lücke schließen" } else { "" };
-                content_edit(change, format!("Sektion {name} löschen{gap}"))
+                let gap = if close_gap { SongKey::CloseGap.t() } else { "" };
+                content_edit(
+                    change,
+                    SongMsg::UndoDeleteSectionGap {
+                        name: &name.to_string(),
+                        gap,
+                    }
+                    .text(),
+                )
             }
         })
     }
@@ -531,7 +551,10 @@ impl Edit for AddSectionEdit {
     }
 
     fn label(&self) -> String {
-        format!("Sektion {} anlegen", self.section.name)
+        SongMsg::UndoAddSection {
+            a0: &self.section.name.to_string(),
+        }
+        .text()
     }
 }
 
@@ -560,13 +583,26 @@ impl Edit for SetSectionEdit {
     fn label(&self) -> String {
         let (old, new) = (&self.old, &self.new);
         if old.name != new.name {
-            format!("Sektion {} in {} umbenennen", old.name, new.name)
+            SongMsg::UndoRenameSection {
+                a0: &old.name.to_string(),
+                a1: &new.name.to_string(),
+            }
+            .text()
         } else if old.color != new.color {
-            format!("Farbe von Sektion {} ändern", new.name)
+            SongMsg::UndoSectionColor {
+                a0: &new.name.to_string(),
+            }
+            .text()
         } else if old.length != new.length {
-            format!("Länge von Sektion {} ändern", new.name)
+            SongMsg::UndoSectionLength {
+                a0: &new.name.to_string(),
+            }
+            .text()
         } else {
-            format!("Sektion {} verschieben", new.name)
+            SongMsg::UndoSectionMove {
+                a0: &new.name.to_string(),
+            }
+            .text()
         }
     }
 }
@@ -601,7 +637,10 @@ impl Edit for DeleteSectionEdit {
     }
 
     fn label(&self) -> String {
-        format!("Sektion {} löschen", self.section.name)
+        SongMsg::UndoSectionDelete {
+            a0: &self.section.name.to_string(),
+        }
+        .text()
     }
 }
 
@@ -636,8 +675,9 @@ mod tests {
 
     #[test]
     fn section_lane_label_is_short_and_hint_names_the_double_click() {
-        assert_eq!(SECTION_LANE_LABEL, "Abschnitte");
-        assert!(SECTION_HINT.starts_with("Doppelklick in der Zeile"));
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
+        assert_eq!(SECTION_LANE_LABEL.t(), "Abschnitte");
+        assert!(SECTION_HINT.t().starts_with("Doppelklick in der Zeile"));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! Loslassen zu Noten (Beginn und Länge in Clip Ticks) für einen Aufnahmedurchlauf, der als ein
 //! Undo Schritt endet. Den Ton spielt der Besitzer der Ansicht über das Instrument der Spur (ADR 0045).
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Note, Tick};
 
 use super::notes::{Grid, sort_notes};
@@ -55,12 +56,12 @@ pub fn is_recording(typing: bool, playing: bool, armed: bool, clip_open: bool) -
 pub fn hint_text(playing: bool, armed: bool, recording: bool, ignored: bool) -> String {
     let mut parts = Vec::new();
     if recording {
-        parts.push("Aufnahme läuft");
+        parts.push(SongKey::Recording.t());
     } else if playing && !armed {
-        parts.push("Aufnahmeknopf scharf schalten, um aufzunehmen");
+        parts.push(SongKey::ArmToRecord.t());
     }
     if ignored {
-        parts.push("Note außerhalb des Clips ignoriert");
+        parts.push(SongKey::NoteOutsideClip.t());
     }
     parts.join(" · ")
 }
@@ -285,6 +286,7 @@ mod tests {
 
     #[test]
     fn hint_names_the_recording_state() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let idle = hint_text(false, false, false, false);
         assert_eq!(idle, "", "ohne Anlass kein Hinweis");
         assert!(!idle.contains("Aufnahme"));

@@ -104,6 +104,21 @@ pub fn decimal(value: f64, places: usize) -> String {
     localize(format!("{value:.places$}"))
 }
 
+/// Warum ein Ausgang nicht erlaubt ist, etwa für ein gesperrtes Ziel im Menü.
+pub fn route_error(error: rustdaw_model::RouteError) -> String {
+    use rustdaw_model::RouteError as E;
+    match error {
+        E::UnknownTrack => CoreMsg::RouteTrackMissing,
+        E::UnknownTarget => CoreMsg::RouteTargetMissing,
+        E::SelfRoute => CoreMsg::RouteOwnTrack,
+        E::NotBus => CoreMsg::RouteNotBus,
+        E::NoAudio => CoreMsg::RouteNoAudio,
+        E::Cycle => CoreMsg::RouteCycle,
+        E::SubTrack => CoreMsg::RouteSubTrack,
+    }
+    .text()
+}
+
 /// Einzahl bei genau 1, sonst Mehrzahl. Gilt für Englisch und Deutsch.
 pub fn plural<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {
     if count == 1 { one } else { many }

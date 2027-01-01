@@ -5,6 +5,8 @@
 //! ziehen mit. Innerhalb einer Spur ordnet [`crate::mixer::full::insert_move`] um. Ein Oberflächen
 //! Edit über die vorhandenen Modelltypen, `model` bleibt unverändert.
 
+use crate::i18n::effect_label;
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{AutoLane, AutoTarget, LaneId, Project, Slot};
 
 use crate::history::{Commands, Edit, InsertState};
@@ -166,7 +168,7 @@ fn slots(project: &Project, owner: InsertOwner) -> Option<&[Slot]> {
 fn owner_name(project: &Project, owner: InsertOwner) -> Option<String> {
     match owner {
         InsertOwner::Track(id) => project.track(id).map(|t| t.name.clone()),
-        InsertOwner::Master => Some(MASTER_NAME.to_owned()),
+        InsertOwner::Master => Some(MASTER_NAME.t().to_owned()),
     }
 }
 
@@ -372,16 +374,39 @@ impl Edit for MoveEffectEdit {
 
     fn label(&self) -> String {
         let name = |slot: &Slot| match slot {
-            Slot::Plugin { name, .. } => name.clone(),
-            Slot::Empty => "Insert".to_owned(),
+            Slot::Plugin { name, .. } => effect_label(name).to_owned(),
+            Slot::Empty => SongKey::Insert.t().to_owned(),
         };
         let (taken, other, at) = (name(&self.taken), name(&self.other), &self.name);
         match (self.copy, &self.other) {
-            (true, Slot::Empty) if self.from == self.to => format!("{taken} in {at} einfügen"),
-            (true, _) if self.from == self.to => format!("{other} in {at} durch {taken} ersetzen"),
-            (true, _) => format!("{other} in {at} durch Kopie von {taken} ersetzen"),
-            (false, Slot::Empty) => format!("{taken} nach {at} verschieben"),
-            (false, _) => format!("{taken} mit {other} in {at} tauschen"),
+            (true, Slot::Empty) if self.from == self.to => SongMsg::UndoInsertMove {
+                taken: &taken.to_string(),
+                at: &at.to_string(),
+            }
+            .text(),
+            (true, _) if self.from == self.to => SongMsg::UndoInsertSwapIn {
+                other: &other.to_string(),
+                at: &at.to_string(),
+                taken: &taken.to_string(),
+            }
+            .text(),
+            (true, _) => SongMsg::UndoInsertReplace {
+                other: &other.to_string(),
+                at: &at.to_string(),
+                taken: &taken.to_string(),
+            }
+            .text(),
+            (false, Slot::Empty) => SongMsg::UndoInsertMoveTo {
+                taken: &taken.to_string(),
+                at: &at.to_string(),
+            }
+            .text(),
+            (false, _) => SongMsg::UndoInsertSwap {
+                taken: &taken.to_string(),
+                other: &other.to_string(),
+                at: &at.to_string(),
+            }
+            .text(),
         }
     }
 }

@@ -54,3 +54,18 @@ pub use shortcuts::*;
 pub use song::*;
 pub use update::*;
 pub use windows::*;
+
+impl CoreMsg<'_> {
+    /// Der Text in `lang`.
+    pub fn text_in(self, lang: Lang) -> String {
+        match lang {
+            Lang::En => en::core::msg(self),
+            Lang::De => de::core::msg(self),
+        }
+    }
+
+    /// Der Text in der gewählten Sprache.
+    pub fn text(self) -> String {
+        self.text_in(current())
+    }
+}

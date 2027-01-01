@@ -3,6 +3,7 @@
 //! Dieser Teil ist reine Logik ohne gpui: welche Spuren, welche Plätze und welche Texte
 //! gezeigt werden.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::ops::Range;
 
 use gpui::{
@@ -446,14 +447,19 @@ pub fn rows_with_ui(
             }
             ListRow::AddTrack => {
                 top += TRACK_ROW_H;
-                add_row("add-track", "Spur", ui.cols.total(), theme).on_click(
+                add_row("add-track", SongKey::TrackWord.t(), ui.cols.total(), theme).on_click(
                     cx.listener(|page, _, _window, cx| page.add_track(TrackKind::Audio, cx)),
                 )
             }
             ListRow::AddSend => {
                 top += TRACK_ROW_H;
-                add_row("add-send-track", "Send Spur", ui.cols.total(), theme)
-                    .on_click(cx.listener(|page, _, _window, cx| page.add_send_track(cx)))
+                add_row(
+                    "add-send-track",
+                    SongKey::SendTrack.t(),
+                    ui.cols.total(),
+                    theme,
+                )
+                .on_click(cx.listener(|page, _, _window, cx| page.add_send_track(cx)))
             }
         })
         .collect()
@@ -771,7 +777,12 @@ fn row(
             .iter()
             .filter(|s| matches!(s, Slot::Plugin { .. }))
             .count();
-        insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
+        insert_cell = insert_cell.child(count_label(
+            used,
+            SongKey::Insert.t(),
+            SongKey::Inserts.t(),
+            &t,
+        ));
     } else {
         let names = insert_cells(track, inserts);
         let fit = insert_fit::fit(&names, cols.inserts);
@@ -819,7 +830,12 @@ fn row(
         // Send Spuren haben keine Sends, dort bleibt die Spalte leer.
         if can_have_sends(track) {
             let used = track.sends.iter().filter(|s| s.target.is_some()).count();
-            send_cell = send_cell.child(count_label(used, "Send", "Sends", &t));
+            send_cell = send_cell.child(count_label(
+                used,
+                SongKey::SendWord.t(),
+                SongKey::Sends.t(),
+                &t,
+            ));
         }
     } else {
         let chips = send_chips(project, track, sends);
@@ -1119,7 +1135,7 @@ pub(crate) fn instrument_button(
     let t = *t;
     let id = track.id;
     let own = track.instrument.is_some();
-    let tip = gpui::SharedString::from(format!("Instrument: {name}"));
+    let tip = gpui::SharedString::from(SongMsg::InstrumentTip { name }.text());
     div()
         .id(format!("track-instrument-{}", id.0))
         .debug_selector(move || format!("track-instrument-{}", id.0))

@@ -6,6 +6,7 @@
 //! Ansicht meldet daraus einen [`TempoEdit`] (`before` und `after`), der Besitzer wendet ihn an
 //! und legt ihn in die Historie. Ein Zug ist ein Schritt, die Vorschau ändert das Projekt nicht.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{MAX_BPM, MIN_BPM, Project, TempoCurve, TempoMap, Tick, TimeSig};
 
 use super::looprange::snap_tick;
@@ -23,7 +24,7 @@ pub const DRAG_SLOP_PX: f32 = 3.0;
 /// Breite des Taktart Fähnchens in Pixel (Treffer und Zeichnung).
 pub const SIG_FLAG_W: f32 = 30.0;
 /// Hinweis im Streifen, solange nur der Punkt bei Tick 0 existiert.
-pub const EMPTY_HINT: &str = "Doppelklick setzt einen Tempo Punkt";
+pub const EMPTY_HINT: SongKey = SongKey::TempoHint;
 
 /// Taktarten, die das Menü anbietet.
 pub const SIG_CHOICES: [(u8, u8); 8] = [
@@ -328,19 +329,19 @@ pub fn point_menu(map: &TempoMap, tick: Tick) -> Vec<Entry> {
     let last = ix + 1 == points.len();
     vec![
         Entry {
-            label: "Step (Sprung)".into(),
+            label: SongKey::TempoStep.t().into(),
             action: Action::Curve(tick, TempoCurve::Step),
             checked: curve == TempoCurve::Step,
             enabled: true,
         },
         Entry {
-            label: "Linear (Rampe)".into(),
+            label: SongKey::TempoLinear.t().into(),
             action: Action::Curve(tick, TempoCurve::Linear),
             checked: curve == TempoCurve::Linear,
             enabled: !last,
         },
         Entry {
-            label: "Löschen".into(),
+            label: SongKey::Delete.t().into(),
             action: Action::DeletePoint(tick),
             checked: false,
             enabled: tick != Tick::ZERO,
@@ -363,7 +364,7 @@ pub fn sig_menu(map: &TempoMap, bar: u32) -> Vec<Entry> {
         })
         .collect();
     out.push(Entry {
-        label: "Wechsel entfernen".into(),
+        label: SongKey::RemoveChange.t().into(),
         action: Action::RemoveSig(bar),
         checked: false,
         enabled: bar > 1 && map.time_sigs().iter().any(|c| c.bar == bar),
@@ -373,7 +374,10 @@ pub fn sig_menu(map: &TempoMap, bar: u32) -> Vec<Entry> {
 
 /// Titel des Taktart Menüs.
 pub fn sig_menu_title(bar: u32) -> String {
-    format!("Taktart ab Takt {}", bar.max(1))
+    SongMsg::TimeSigFromBar {
+        a0: &(bar.max(1)).to_string(),
+    }
+    .text()
 }
 
 /// Wendet eine Wahl an. `None`, wenn sich die Karte nicht ändert.
@@ -445,13 +449,13 @@ impl Edit for TempoEdit {
         let (b, a) = (&self.before, &self.after);
         let (nb, na) = (b.tempo_points().len(), a.tempo_points().len());
         if na > nb {
-            "Tempo Punkt setzen".into()
+            SongKey::UndoSetTempoPoint.t().into()
         } else if na < nb {
-            "Tempo Punkt löschen".into()
+            SongKey::UndoDeleteTempoPoint.t().into()
         } else if b.time_sigs() != a.time_sigs() {
-            "Taktart ändern".into()
+            SongKey::UndoTimeSig.t().into()
         } else {
-            "Tempo ändern".into()
+            SongKey::UndoTempoChange.t().into()
         }
     }
 }
@@ -730,6 +734,7 @@ mod tests {
 
     #[test]
     fn a_tempo_edit_applies_reverts_and_names_itself() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let before = TempoMap::default();
         let mut after = before.clone();
         after.set_tempo(Tick(BAR), 90.0);
@@ -750,6 +755,7 @@ mod tests {
 
     #[test]
     fn a_tempo_edit_at_tick_zero_sends_the_transport_tempo_both_ways() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let before = TempoMap::default();
         let mut after = before.clone();
         after.set_tempo(Tick::ZERO, 90.0);

@@ -147,7 +147,7 @@ pub(super) fn paint_curve(
                     top + y + 12.0
                 };
                 paint_text(
-                    &EMPTY_HINT.into(),
+                    &EMPTY_HINT.t().into(),
                     FONT_SMALL,
                     FontWeight::NORMAL,
                     hsla(t.text_muted),

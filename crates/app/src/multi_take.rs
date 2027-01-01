@@ -9,6 +9,8 @@
 //! Hat keine Spur eine eigene Wahl, entsteht wie vor ADR 0082 eine Datei `rec-<sekunden>.wav`
 //! für alle scharfen Spuren ([`Plan::split`]).
 
+use crate::i18n::{CoreMsg, input_label};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use rustdaw_model::TrackId;
@@ -43,10 +45,10 @@ pub struct Wanted {
 }
 
 impl Wanted {
-    fn shown_name(&self) -> &str {
+    fn shown_name(&self) -> Cow<'_, str> {
         match self.name.trim() {
-            "" => "Spur",
-            name => name,
+            "" => CoreMsg::TrackName.text().into(),
+            name => name.into(),
         }
     }
 
@@ -125,7 +127,7 @@ fn file_stem(name: &str) -> String {
         })
         .collect();
     match safe.trim_matches(|c: char| c == '.' || c.is_whitespace()) {
-        "" => "Spur".to_owned(),
+        "" => CoreMsg::TrackName.text(),
         stem => stem.to_owned(),
     }
 }
@@ -171,12 +173,14 @@ pub fn plan(
     for wanted in tracks {
         let input = resolve_input(wanted.input, global, count);
         if let Some(lost) = wanted.input.filter(|&c| c != input) {
-            notes.push(format!(
-                "{}: {} fehlt am Gerät, aufgenommen wird {}",
-                wanted.shown_name(),
-                lost.label(),
-                input.label()
-            ));
+            notes.push(
+                CoreMsg::ChannelMissing {
+                    track: &wanted.shown_name(),
+                    input: &input_label(lost),
+                    other: &input_label(input),
+                }
+                .text(),
+            );
         }
         match lanes.iter_mut().find(|lane| lane.input == input) {
             Some(lane) => lane.tracks.push(wanted),
@@ -291,7 +295,7 @@ pub struct Outcome {
 
 /// Die Namen der Spuren einer Datei für eine Meldung.
 fn names(tracks: &[Wanted]) -> String {
-    let names: Vec<&str> = tracks.iter().map(Wanted::shown_name).collect();
+    let names: Vec<_> = tracks.iter().map(Wanted::shown_name).collect();
     names.join(", ")
 }
 
@@ -324,7 +328,10 @@ pub fn start_with_ring(
             sample_rate: rate,
         };
         let started = if lane.input.needed() > device_channels {
-            Err(format!("das Gerät hat {} nicht", lane.input.label()))
+            Err(CoreMsg::DeviceLacksInput {
+                input: &input_label(lane.input),
+            }
+            .text())
         } else {
             let capacity = ring_frames.saturating_mul(usize::from(channels));
             record::start(&lane.path, format, capacity)
@@ -339,10 +346,13 @@ pub fn start_with_ring(
                     recording,
                 });
             }
-            Err(why) if split => problems.push(format!(
-                "{}: Datei nicht anlegbar ({why})",
-                names(&lane.tracks)
-            )),
+            Err(why) if split => problems.push(
+                CoreMsg::TrackFileFailed {
+                    track: &names(&lane.tracks),
+                    why: &why,
+                }
+                .text(),
+            ),
             Err(why) => problems.push(why),
         }
     }
@@ -407,10 +417,13 @@ impl MultiRecording {
                     }
                     out.path.get_or_insert(done.path);
                 }
-                Err(why) if split => out.problems.push(format!(
-                    "{}: Aufnahme gescheitert ({why})",
-                    names(&lane.tracks)
-                )),
+                Err(why) if split => out.problems.push(
+                    CoreMsg::TrackRecordFailed {
+                        track: &names(&lane.tracks),
+                        why: &why,
+                    }
+                    .text(),
+                ),
                 Err(why) => out.problems.push(why),
             }
         }

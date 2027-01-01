@@ -34,6 +34,7 @@
 //!   ins Budget, lädt sie stattdessen über den Strompfad (wie lange Dateien) und belegt kaum
 //!   Speicher. Nur Dateien, die sich nicht streamen lassen, dürfen das Budget überschreiten.
 
+use crate::i18n::CoreMsg;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -230,7 +231,9 @@ impl ClipLoader {
             }
         }
         if started == 0 {
-            return Err(last_err.unwrap_or_else(|| std::io::Error::other("kein Lader Thread")));
+            return Err(
+                last_err.unwrap_or_else(|| std::io::Error::other(CoreMsg::NoLoaderThread.text()))
+            );
         }
         Ok(Self {
             rate: sample_rate,
@@ -579,7 +582,7 @@ impl ClipLoader {
             Ok(()) => LoadState::Loading,
             Err(_) => {
                 self.generation += 1;
-                LoadState::Failed("kein Lader Thread".to_string())
+                LoadState::Failed(CoreMsg::NoLoaderThread.text())
             }
         };
         self.entries.insert(
@@ -684,7 +687,7 @@ fn decode(path: &Path, rate: u32, stream_above: u64) -> Result<Loaded, String> {
     if let Some((file_rate, _)) = probed
         && !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&file_rate)
     {
-        return Err(rustdaw_io::LoadError::InvalidRate.to_string());
+        return Err(crate::error_text::load(&rustdaw_io::LoadError::InvalidRate));
     }
     if let Some((_, frames)) = probed
         && frames > stream_above
@@ -707,8 +710,8 @@ fn decode(path: &Path, rate: u32, stream_above: u64) -> Result<Loaded, String> {
     let loaded = catch_unwind(AssertUnwindSafe(|| {
         load_audio_limited(path, rate, max_frames)
     }))
-    .map_err(|_| "Dekoder abgebrochen".to_string())?;
-    let buffer = loaded.map_err(|e| e.to_string())?;
+    .map_err(|_| CoreMsg::DecoderAborted.text())?;
+    let buffer = loaded.map_err(|e| crate::error_text::load(&e))?;
     // Einmal hier wandeln, nicht bei jedem Plan. `ClipAudio` gibt überschüssige Kapazität
     // zurück, der Puffer lebt lange und wird gezählt.
     Ok(Loaded::Memory(ClipAudio::new(buffer.left, buffer.right)))

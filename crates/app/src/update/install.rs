@@ -16,6 +16,7 @@
 //! eigenen Ordner, Versionsordner mit Kennzeichen und die Dateien einer flachen Installation.
 //! Liegt im Ziel etwas anderes, bricht alles ab, bevor sich etwas ändert.
 
+use crate::i18n::CoreMsg;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
@@ -199,7 +200,7 @@ fn lock_update(layout: &Layout, wait: Duration) -> io::Result<File> {
             Err(TryLockError::WouldBlock) => {
                 return Err(io::Error::new(
                     ErrorKind::WouldBlock,
-                    "Gerade läuft eine andere Installation von Arpeo",
+                    CoreMsg::OtherInstallRunning.text(),
                 ));
             }
         }
@@ -297,7 +298,7 @@ fn activate_with(layout: &Layout, version: &Version, step: Hook<'_>) -> io::Resu
     if !dir.join(MARKER).is_file() {
         return Err(io::Error::new(
             ErrorKind::NotFound,
-            "Die vorbereitete Version fehlt, bitte noch einmal versuchen",
+            CoreMsg::PreparedMissing.text(),
         ));
     }
     check_target(layout, version, &dir, false)?;
@@ -312,7 +313,7 @@ pub fn rollback(layout: &Layout) -> io::Result<Version> {
 }
 
 fn rollback_with(layout: &Layout, step: Hook<'_>) -> io::Result<Version> {
-    let none = || io::Error::new(ErrorKind::NotFound, "Es gibt keine Vorversion von Arpeo");
+    let none = || io::Error::new(ErrorKind::NotFound, CoreMsg::NoPreviousVersion.text());
     if layout.current().is_none() {
         return Err(none());
     }
@@ -375,15 +376,17 @@ fn check_bundle(
     let refused = |why: String| {
         io::Error::new(
             ErrorKind::InvalidInput,
-            format!("{} wird nicht installiert: {why}", bundle.display()),
+            CoreMsg::NotInstalled {
+                path: &bundle.display().to_string(),
+                why: &why,
+            }
+            .text(),
         )
     };
     let real = bundle.canonicalize()?;
     let name = root_name(version);
     if real.file_name().is_none_or(|found| found != name.as_str()) {
-        return Err(refused(format!(
-            "das ist kein entpacktes Archiv, der Ordner müsste {name} heißen"
-        )));
+        return Err(refused(CoreMsg::NotAnArchive { name: &name }.text()));
     }
     let mut never = vec![PathBuf::from("/"), PathBuf::from("/usr")];
     if let Some(home) = home {
@@ -392,17 +395,15 @@ fn check_bundle(
         never.push(home);
     }
     if never.contains(&real) {
-        return Err(refused("dieser Ordner ist kein Archiv".to_owned()));
+        return Err(refused(CoreMsg::FolderNotArchive.text()));
     }
     let prefix = resolved(&layout.prefix);
     if real.starts_with(&prefix) || prefix.starts_with(&real) {
-        return Err(refused(
-            "Archiv und Ziel dürfen nicht ineinander liegen, bitte woanders entpacken".to_owned(),
-        ));
+        return Err(refused(CoreMsg::ArchiveInsideTarget.text()));
     }
     for file in CORE.into_iter().chain([DESKTOP]) {
         if !std::fs::symlink_metadata(real.join(file)).is_ok_and(|m| m.is_file()) {
-            return Err(refused(format!("{file} fehlt")));
+            return Err(refused(CoreMsg::MissingInUpdate { what: file }.text()));
         }
     }
     Ok(())
@@ -454,11 +455,10 @@ fn is_ours(layout: &Layout, path: &Path, inside: &Path) -> bool {
 fn foreign(path: &Path) -> io::Error {
     io::Error::new(
         ErrorKind::AlreadyExists,
-        format!(
-            "{} gehört nicht zu Arpeo und wird nicht überschrieben. Bitte verschiebe oder lösche \
-             es und versuche es noch einmal.",
-            path.display()
-        ),
+        CoreMsg::NotPartOfArpeo {
+            path: &path.display().to_string(),
+        }
+        .text(),
     )
 }
 
@@ -521,7 +521,7 @@ fn check_target(layout: &Layout, version: &Version, dir: &Path, flat: bool) -> i
 /// Nach dem Umschalten darf nichts mehr den Wechsel als gescheitert melden.
 fn warn(result: io::Result<()>) {
     if let Err(e) = result {
-        eprintln!("arpeo: beim Aufräumen: {e}");
+        eprintln!("arpeo: while cleaning up: {e}");
     }
 }
 
@@ -629,7 +629,10 @@ fn is_complete(dir: &Path) -> io::Result<()> {
         if !runs {
             return Err(io::Error::new(
                 ErrorKind::NotFound,
-                format!("{} fehlt oder ist nicht ausführbar", path.display()),
+                CoreMsg::MissingOrNotExecutable {
+                    path: &path.display().to_string(),
+                }
+                .text(),
             ));
         }
     }
@@ -652,18 +655,23 @@ fn preflight(dir: &Path, version: &Version) -> io::Result<()> {
             .map(|l| l.trim().to_owned())
             .collect();
         if !missing.is_empty() {
-            return Err(io::Error::other(format!(
-                "Es fehlen Bibliotheken des Systems:\n{}",
-                missing.join("\n")
-            )));
+            return Err(io::Error::other(
+                CoreMsg::MissingLibraries {
+                    list: &missing.join("\n"),
+                }
+                .text(),
+            ));
         }
     }
     let said = probe(&dir.join("bin/arpeo"))?;
     if said.split_whitespace().last() != Some(version.to_string().as_str()) {
-        return Err(io::Error::other(format!(
-            "Die neue Version nennt sich „{}“ statt {version}",
-            said.trim()
-        )));
+        return Err(io::Error::other(
+            CoreMsg::WrongVersionName {
+                said: said.trim(),
+                version: &version.to_string(),
+            }
+            .text(),
+        ));
     }
     Ok(())
 }
@@ -685,7 +693,7 @@ pub(super) fn spawn_written(command: &mut Command) -> io::Result<Child> {
 
 /// Die erste Zeile von `exe --version`.
 fn probe(exe: &Path) -> io::Result<String> {
-    let failed = |why: String| io::Error::other(format!("Die neue Version startet nicht: {why}"));
+    let failed = |why: String| io::Error::other(CoreMsg::NewVersionFails { why: &why }.text());
     let mut command = Command::new(exe);
     command
         .arg("--version")
@@ -698,7 +706,7 @@ fn probe(exe: &Path) -> io::Result<String> {
         if start.elapsed() > PROBE_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(failed("keine Antwort".to_owned()));
+            return Err(failed(CoreMsg::NoAnswer.text()));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -883,12 +891,13 @@ fn set_exec(layout: &Layout, version: &Version, keep: Option<String>) -> io::Res
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let line = match keep {
-        Some(line) => line,
-        None => exec_line(layout.bin_link().to_str().ok_or_else(|| {
-            io::Error::new(ErrorKind::InvalidInput, "Der Pfad ist kein gültiges UTF-8")
-        })?),
-    };
+    let line =
+        match keep {
+            Some(line) => line,
+            None => exec_line(layout.bin_link().to_str().ok_or_else(|| {
+                io::Error::new(ErrorKind::InvalidInput, CoreMsg::PathNotUtf8.text())
+            })?),
+        };
     let new: String = text
         .lines()
         .map(|l| if l.starts_with("Exec=") { &line } else { l })

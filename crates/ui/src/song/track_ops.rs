@@ -11,6 +11,7 @@
 //! Anders der Ausgang: Spuren, die in eine gelöschte Bus Spur ausgeben, gehen mit demselben
 //! Undo Schritt auf den Master, denn ein Ausgang ins Leere wäre stumm. Undo hängt sie wieder an.
 
+use crate::i18n::{Lang, SongKey, SongMsg};
 use std::any::Any;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -28,8 +29,18 @@ use crate::timeline::rows::RowHeights;
 /// Wie weit die Maus bei gedrückter Taste wandern muss, bis aus einem Klick ein Ziehen wird.
 pub const DRAG_THRESHOLD: f32 = 4.0;
 
-/// Suffix für den Namen einer Kopie.
-pub const COPY_SUFFIX: &str = " Kopie";
+/// Suffix für den Namen einer Kopie in der gewählten Sprache.
+pub fn copy_suffix() -> &'static str {
+    SongKey::CopySuffix.t()
+}
+
+/// `name` ohne den Zusatz `suffix`, in welcher Sprache er auch angehängt wurde.
+pub fn strip_any(name: &str, suffix: SongKey) -> &str {
+    Lang::ALL
+        .into_iter()
+        .find_map(|lang| name.strip_suffix(suffix.text(lang)))
+        .unwrap_or(name)
+}
 
 /// Der Name nach dem Eingeben: ohne Leerraum an den Enden. Ein leerer Name ist abgelehnt.
 pub fn normalize_name(raw: &str) -> Option<String> {
@@ -175,7 +186,10 @@ impl Edit for DetachTrackEdit {
     }
 
     fn label(&self) -> String {
-        format!("Spur {} eigenständig machen", self.name)
+        SongMsg::UndoDetach {
+            a0: &self.name.to_string(),
+        }
+        .text()
     }
 }
 
@@ -260,7 +274,10 @@ impl Edit for RenameTrackEdit {
     }
 
     fn label(&self) -> String {
-        format!("Spur {} umbenennen", self.from)
+        SongMsg::UndoRenameTrack {
+            a0: &self.from.to_string(),
+        }
+        .text()
     }
 }
 
@@ -302,7 +319,10 @@ impl Edit for DeleteTrackEdit {
     }
 
     fn label(&self) -> String {
-        format!("Spur {} löschen", self.track.name)
+        SongMsg::UndoDeleteTrack {
+            a0: &self.track.name.to_string(),
+        }
+        .text()
     }
 }
 
@@ -334,8 +354,8 @@ impl Edit for DuplicateTrackEdit {
 
     fn label(&self) -> String {
         let name = &self.track.name;
-        let original = name.strip_suffix(COPY_SUFFIX).unwrap_or(name);
-        format!("Spur {original} duplizieren")
+        let original = strip_any(name, SongKey::CopySuffix);
+        SongMsg::UndoDuplicateTrack { original }.text()
     }
 }
 
@@ -353,7 +373,7 @@ impl Edit for MoveTrackEdit {
     }
 
     fn label(&self) -> String {
-        "Spur verschieben".to_string()
+        SongKey::UndoMoveTrack.t().to_string()
     }
 }
 
@@ -564,7 +584,7 @@ pub fn duplicate_edit(
 /// Die Kopie einer Spur mit neuen Kennungen.
 fn copy_track(project: &mut Project, mut copy: Track, color: Rgb) -> Track {
     copy.id = project.next_track_id();
-    copy.name.push_str(COPY_SUFFIX);
+    copy.name.push_str(copy_suffix());
     copy.color = color;
     copy.rec_arm = false;
     for slot in &mut copy.inserts {
@@ -776,31 +796,35 @@ impl TrackMenuItem {
     pub const ALL: [TrackMenuItem; 3] = [Self::Rename, Self::Duplicate, Self::Delete];
 
     /// Beschriftung im Menü.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Rename => "Umbenennen",
-            Self::Color => "Farbe",
-            Self::Detach => "Zur eigenen Spur machen",
-            Self::Duplicate => "Duplizieren",
-            Self::Delete => "Löschen",
-            Self::Settings => "Spur Einstellungen\u{2026}",
-            Self::Input => "Eingang wählen\u{2026}",
-            Self::Freeze => "Spur einfrieren",
-            Self::Unfreeze => "Auftauen",
-            Self::Bounce => "In neue Spur rendern",
-            Self::ShowAutomation => "Automation zeigen",
-            Self::HideAutomation => "Automation verbergen",
-            Self::ShowTakes => "Takes zeigen",
-            Self::HideTakes => "Takes verbergen",
-            Self::ResetHeight => "Höhe zurücksetzen",
+            Self::Rename => SongKey::Rename.t(),
+            Self::Color => SongKey::Color.t(),
+            Self::Detach => SongKey::MakeOwnTrack.t(),
+            Self::Duplicate => SongKey::Duplicate.t(),
+            Self::Delete => SongKey::Delete.t(),
+            Self::Settings => SongKey::TrackSettingsDots.t(),
+            Self::Input => SongKey::ChooseInputDots.t(),
+            Self::Freeze => SongKey::FreezeTrack.t(),
+            Self::Unfreeze => SongKey::Unfreeze.t(),
+            Self::Bounce => SongKey::BounceTrack.t(),
+            Self::ShowAutomation => SongKey::ShowAutomation.t(),
+            Self::HideAutomation => SongKey::HideAutomation.t(),
+            Self::ShowTakes => SongKey::ShowTakes.t(),
+            Self::HideTakes => SongKey::HideTakes.t(),
+            Self::ResetHeight => SongKey::ResetHeight.t(),
         }
     }
 
     /// Die Beschriftung bei einer Spur mit `layers` Unterspuren: "Löschen" nennt sie mit.
     pub fn text(self, layers: usize) -> String {
         match (self, layers) {
-            (Self::Delete, 1) => format!("{} (mit 1 Unterspur)", self.label()),
-            (Self::Delete, 2..) => format!("{} (mit {layers} Unterspuren)", self.label()),
+            (Self::Delete, 1) => SongMsg::WithOneSubTrack { a0: self.label() }.text(),
+            (Self::Delete, 2..) => SongMsg::WithSubTracks {
+                a0: self.label(),
+                layers: &layers.to_string(),
+            }
+            .text(),
             _ => self.label().to_owned(),
         }
     }
@@ -1255,6 +1279,7 @@ mod tests {
 
     #[test]
     fn rename_edit_label_and_missing_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = mixed();
         let Some(edit) = rename_edit(&p, id(&p, "Bass"), "Sub") else {
             panic!("kein Edit")
@@ -1366,6 +1391,7 @@ mod tests {
 
     #[test]
     fn delete_edit_is_idempotent_and_label_names_the_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = mixed();
         let Some(edit) = delete_edit(&p, id(&p, "Piano")) else {
             panic!("kein Edit")
@@ -1396,6 +1422,7 @@ mod tests {
 
     #[test]
     fn duplicate_sits_below_with_new_ids_name_and_color() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = mixed();
         let bass = id(&p, "Bass");
         let c0 = add_clip(&mut p, bass, 0);
@@ -1438,6 +1465,7 @@ mod tests {
 
     #[test]
     fn duplicate_reverts_exactly_and_redo_keeps_the_ids() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = mixed();
         let drums = id(&p, "Drums");
         add_clip(&mut p, drums, 0);
@@ -1456,6 +1484,7 @@ mod tests {
 
     #[test]
     fn duplicate_of_a_bus_stays_in_the_bus_group() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = mixed();
         let room = id(&p, "Room");
         let Some(edit) = duplicate_edit(&mut p, room, Rgb(1, 1, 1)) else {
@@ -1608,6 +1637,7 @@ mod tests {
 
     #[test]
     fn move_edit_reverts_and_ignores_out_of_range_positions() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = mixed();
         let before = p.clone();
         let edit = MoveTrackEdit { from: 0, to: 2 };
@@ -1714,12 +1744,14 @@ mod tests {
 
     #[test]
     fn menu_items_in_order_with_labels() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let labels: Vec<&str> = TrackMenuItem::ALL.iter().map(|i| i.label()).collect();
         assert_eq!(labels, ["Umbenennen", "Duplizieren", "Löschen"]);
     }
 
     #[test]
     fn the_freeze_entry_follows_the_state_of_the_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let labels = |frozen| -> Vec<&'static str> {
             TrackMenuItem::for_track(frozen, false)
                 .iter()
@@ -1752,6 +1784,7 @@ mod tests {
 
     #[test]
     fn the_automation_entry_follows_the_state_of_the_rows() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let last = |shown| {
             TrackMenuItem::for_track(false, shown)
                 .last()
@@ -1878,5 +1911,15 @@ mod tests {
         let mut drag = TrackDrag::new(TrackId(999), 0.0);
         drag.update(&p, 100.0, 100.0, 54.0);
         assert_eq!(drag.finish(&p), None);
+    }
+
+    #[test]
+    fn the_copy_suffix_is_recognized_in_both_languages() {
+        for lang in Lang::ALL {
+            let _lang = crate::i18n::scoped(lang);
+            for name in ["Bass Kopie", "Bass Copy", "Bass"] {
+                assert_eq!(strip_any(name, SongKey::CopySuffix), "Bass", "{name}");
+            }
+        }
     }
 }

@@ -101,6 +101,7 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
 
 #[gpui::test]
 fn each_request_is_one_undo_step(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut s = setup(cx);
     let clip = s.clip;
     s.warp(WarpRequest::Add {

@@ -74,7 +74,7 @@ fn is_for(head: &[u8], id: &str) -> bool {
 /// Der Zustand von Prozessor und Bedienung aus einer `.vstpreset` Datei. Der zweite darf fehlen.
 pub(crate) fn vst_states<'a>(file: &'a [u8], id: &str) -> Result<(&'a [u8], &'a [u8]), String> {
     if !is_for(file, id) {
-        return Err("Preset ist nicht für dieses Plugin".into());
+        return Err(crate::reason::PRESET_FOREIGN.into());
     }
     let (mut sound, mut view) = (None, None);
     let mut read = || {
@@ -94,7 +94,7 @@ pub(crate) fn vst_states<'a>(file: &'a [u8], id: &str) -> Result<(&'a [u8], &'a 
         Some(())
     };
     let complete = read();
-    let sound = complete.and(sound).ok_or("Preset ist beschädigt")?;
+    let sound = complete.and(sound).ok_or(crate::reason::PRESET_DAMAGED)?;
     Ok((sound, view.unwrap_or_default()))
 }
 

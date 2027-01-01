@@ -1,6 +1,7 @@
 //! Fertige Aufnahmen auf der Song Seite (ADR 0027): die Dateien werden zu Clips oder Takes auf
 //! ihren Spuren, eine einseitige Stereo Aufnahme auf Wunsch zu Mono.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::path::PathBuf;
 
 use gpui::Context;
@@ -169,7 +170,7 @@ impl SongPage {
         let list: Vec<Landed> = landed.into_iter().map(|(l, _)| l).collect();
         let mut text = landed_status(&list, extra.as_deref(), job.note.as_deref());
         if !lost.is_empty() {
-            let why = "Ohne Clip, die Datei bleibt";
+            let why = SongKey::NoClipFileKept.t();
             text = format!("{text}. {}", recording_lost_status(why, &lost));
             cx.emit(SongEvent::LostTake {
                 why: why.to_owned(),
@@ -246,7 +247,7 @@ impl SongPage {
             .collect();
         drop(assets);
         if jobs.is_empty() {
-            cx.emit(SongEvent::Status("Die Aufnahme gibt es nicht mehr".into()));
+            cx.emit(SongEvent::Status(SongKey::RecordingGone.t().into()));
             return;
         }
         let probe = self.probe.clone();
@@ -275,7 +276,13 @@ impl SongPage {
             let (path, info) = match result {
                 Ok(made) => made,
                 Err(why) => {
-                    failed = Some(format!("{} nicht als Mono: {why}", found.name));
+                    failed = Some(
+                        SongMsg::NotAsMono {
+                            a0: &found.name.to_string(),
+                            why: &why.to_string(),
+                        }
+                        .text(),
+                    );
                     continue;
                 }
             };
@@ -314,13 +321,16 @@ impl SongPage {
         }
         let text = match (failed, swaps.as_slice()) {
             (Some(why), _) => why,
-            (None, []) => "Die Aufnahme gibt es nicht mehr".to_owned(),
-            (None, [one]) => format!(
-                "{} liegt jetzt mittig, die Spur nimmt ab jetzt {} auf",
-                one.name,
-                one.to.map_or_else(String::new, |i| i.label())
-            ),
-            (None, many) => format!("{} Aufnahmen liegen jetzt mittig", many.len()),
+            (None, []) => SongKey::RecordingGone.t().to_owned(),
+            (None, [one]) => SongMsg::NowCentredMono {
+                a0: &one.name.to_string(),
+                a1: &(one.to.map_or_else(String::new, |i| i.label())).to_string(),
+            }
+            .text(),
+            (None, many) => SongMsg::RecordingsCentred {
+                a0: &many.len().to_string(),
+            }
+            .text(),
         };
         if !swaps.is_empty() {
             let edit = AsMonoEdit { swaps };

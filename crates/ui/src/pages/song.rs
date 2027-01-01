@@ -18,6 +18,7 @@
 mod columns;
 mod view_menu;
 
+use crate::i18n::{SongKey, SongMsg};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -773,16 +774,11 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         let Some(ratio) = stretch_ratio(source_bpm, project_bpm) else {
-            cx.emit(SongEvent::Status(
-                "Dehnen nicht möglich: Tempo ungültig oder Verhältnis außerhalb 0,25 bis 4"
-                    .to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::StretchBadTempo.t().to_owned()));
             return;
         };
         let Some(source) = clip_audio_path(&self.project, &self.assets.borrow(), clip) else {
-            cx.emit(SongEvent::Status(
-                "Dehnen nicht möglich: Clip ohne Datei".to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::StretchNoFile.t().to_owned()));
             return;
         };
         self.stretch_serial += 1;
@@ -792,7 +788,12 @@ impl SongPage {
             .wrapping_add(self.stretch_serial);
         let stem = crate::song::import::name_from_path(&source);
         let file_name = stretched_file_name(&stem, source_bpm, project_bpm, algo, unique);
-        cx.emit(SongEvent::Status(format!("{stem} wird gedehnt…")));
+        cx.emit(SongEvent::Status(
+            SongMsg::Stretching {
+                stem: &stem.to_string(),
+            }
+            .text(),
+        ));
         let stretcher = self.stretcher.clone();
         let probe = self.probe.clone();
         let place = self.clip_places(&[clip]);
@@ -829,7 +830,7 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         let text = match result {
-            Err(e) => format!("Dehnen fehlgeschlagen: {e}"),
+            Err(e) => SongMsg::StretchFailed { e: &e.to_string() }.text(),
             Ok((path, probed)) => {
                 let info = probed.into_iter().next().and_then(|p| p.result.ok());
                 let edit = info.and_then(|info| {
@@ -850,9 +851,9 @@ impl SongPage {
                         }
                         cx.emit(SongEvent::ClipEdit(Box::new(edit)));
                         self.project_edited(cx);
-                        "Clip an Projekt Tempo angepasst".to_owned()
+                        SongKey::ClipFitToTempo.t().to_owned()
                     }
-                    None => "Dehnen fehlgeschlagen: gedehnte Datei nicht lesbar".to_owned(),
+                    None => SongKey::StretchUnreadable.t().to_owned(),
                 }
             }
         };
@@ -906,7 +907,7 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         if self.pad_playing() {
-            cx.emit(SongEvent::Status(READ_ONLY_NOTE.to_owned()));
+            cx.emit(SongEvent::Status(READ_ONLY_NOTE.t().to_owned()));
             return;
         }
         // Eine Zeile auf stderr, damit man sieht, dass die Ablage im UI Thread angekommen ist.
@@ -1046,10 +1047,10 @@ impl SongPage {
             Some(edit) => {
                 edit.apply_project(&mut self.project);
                 cx.emit(SongEvent::ImportAudio(Box::new(edit)));
-                format!("Clip auf neuer Spur {name} angelegt")
+                SongMsg::ClipOnNewTrack { name }.text()
             }
             None => {
-                let why = "Datei nicht lesbar, kein Clip angelegt";
+                let why = SongKey::FileUnreadableNoClip.t();
                 let text = recording_lost_status(why, std::slice::from_ref(&path));
                 cx.emit(SongEvent::LostTake {
                     why: why.to_owned(),
@@ -2189,7 +2190,7 @@ impl SongPage {
             return;
         };
         if families::is_layer(&self.project, menu.track) {
-            cx.emit(SongEvent::Status(families::LAYER_NO_EFFECT.to_owned()));
+            cx.emit(SongEvent::Status(families::LAYER_NO_EFFECT.t().to_owned()));
         } else if let Some(edit) =
             inserts::insert_edit(&self.project, menu.track, menu.slot, effect.slot())
         {
@@ -2490,9 +2491,7 @@ impl SongPage {
     /// Pad, die sie spielt.
     pub(crate) fn seek_to(&mut self, tick: Tick, cx: &mut Context<Self>) {
         let Some(engine) = engine_tick(&self.project, tick) else {
-            cx.emit(SongEvent::Status(
-                "Diese Stelle spielt das Scratch Pad nicht".to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::ScratchPadSkips.t().to_owned()));
             return;
         };
         self.timeline

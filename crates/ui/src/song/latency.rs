@@ -2,7 +2,9 @@
 //! auch im Kopf der Plugin Reihe des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
 //! ausgleicht: auch im Bypass, ohne Effekte in Ausblendung.
 
+use crate::i18n::effect_label;
 use crate::i18n::localize;
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
@@ -65,7 +67,9 @@ pub fn read(
         .iter()
         .enumerate()
         .filter_map(|(slot, s)| match s {
-            Slot::Plugin { name, .. } => Some((name.clone().into(), ms((owner, slot)))),
+            Slot::Plugin { name, .. } => {
+                Some((effect_label(name).to_owned().into(), ms((owner, slot))))
+            }
             Slot::Empty => None,
         })
         .collect();
@@ -89,24 +93,31 @@ impl ChainLatency {
 
     /// Text der Zeile, `None` ohne Effekt: leere Spuren bleiben ruhig.
     pub fn label(&self) -> Option<String> {
-        (!self.effects.is_empty()).then(|| format!("Lat {}", ms_text(self.total())))
+        (!self.effects.is_empty()).then(|| {
+            SongMsg::LatencyShort {
+                a0: &(ms_text(self.total())).to_string(),
+            }
+            .text()
+        })
     }
 
     /// Text des Hinweises beim Darüberfahren.
     pub fn tip(&self) -> String {
-        let mut tip = "Latenz der Effekte dieser Spur".to_owned();
+        let mut tip = SongKey::LatencyTip.t().to_owned();
         for (name, ms) in &self.effects {
             tip.push_str(&format!("\n{name}: {}", ms_text(*ms)));
         }
-        tip.push_str(&format!("\nZusammen: {}", ms_text(self.total())));
+        tip.push_str(
+            &SongMsg::LatencyTotal {
+                a0: &(ms_text(self.total())).to_string(),
+            }
+            .text(),
+        );
         if let Some(ms) = self.project_ms {
-            tip.push_str(&format!(
-                "\nDer Ausgleich verzögert das ganze Projekt um {}",
-                ms_text(ms)
-            ));
+            tip.push_str(&SongMsg::ProjectDelayed { ms: &ms_text(ms) }.text());
         }
         if self.warns() {
-            tip.push_str("\nAb etwa 10 ms hört man die Verzögerung beim Singen oder Spielen.");
+            tip.push_str(SongKey::LatencyWarning.t());
         }
         tip
     }

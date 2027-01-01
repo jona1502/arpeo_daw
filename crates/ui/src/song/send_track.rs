@@ -1,5 +1,6 @@
 //! Send Spuren: Namen, Farben und die Edits, die eine neue Bus Spur anlegen.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Project, Track, TrackKind};
 
 use crate::history::AddTrackEdit;
@@ -20,11 +21,17 @@ pub fn next_send_name(project: &Project) -> String {
     // Höchstens so viele Namen sind belegt wie Spuren da sind, der Suchlauf endet also.
     (0..=project.tracks.len())
         .map(|n| match LETTERS.get(n) {
-            Some(letter) => format!("Send {letter}"),
-            None => format!("Send {}", n + 1),
+            Some(letter) => SongMsg::SendLetter {
+                letter: &letter.to_string(),
+            }
+            .text(),
+            None => SongMsg::SendNumber {
+                a0: &(n + 1).to_string(),
+            }
+            .text(),
         })
         .find(free)
-        .unwrap_or_else(|| "Send".to_string())
+        .unwrap_or_else(|| SongKey::SendWord.t().to_string())
 }
 
 /// Baut den Edit für eine neue Send Spur: Art Bus, Name aus [`next_send_name`], Farbe aus

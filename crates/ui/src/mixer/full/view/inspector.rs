@@ -5,6 +5,7 @@
 //! Inserts und Sends scrollen zwischen dem Kopf und dem festen Fuß aus Automationsmodus, Pan,
 //! Pegelwert, Fader und Knöpfen, der so auch in niedrigen Fenstern sichtbar bleibt.
 
+use crate::i18n::SongKey;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -17,11 +18,11 @@ use crate::song::track_view::INSPECTOR_W;
 use crate::timeline::autolane::mode_label;
 
 /// Text statt der Sends einer Send Spur.
-const NO_SENDS: &str = "Send Spuren haben keine Sends";
+const NO_SENDS: SongKey = SongKey::SendTrackHasNoSends;
 /// Überschrift der Insert Plätze.
-const INSERTS: &str = "Inserts";
+const INSERTS: SongKey = SongKey::Inserts;
 /// Feld für den Eingang des Masters.
-const MASTER_IN: &str = "Stereo";
+const MASTER_IN: SongKey = SongKey::Stereo;
 
 /// Kleinste und größte Höhe der Fader Bahn.
 const FADER: (f32, f32) = (48.0, 160.0);
@@ -210,7 +211,7 @@ impl FullMixerView {
                             .w(px(FIELD_W))
                             .text_size(px(FONT_SMALL))
                             .text_color(Hsla::from(self.theme.text_muted))
-                            .child(NO_SENDS)
+                            .child(NO_SENDS.t())
                             .into_any_element()
                     })
             });
@@ -279,7 +280,7 @@ impl FullMixerView {
                     .px(px(10.0))
                     .text_size(px(FONT_SMALL))
                     .text_color(Hsla::from(self.theme.text_muted))
-                    .child(INSERTS),
+                    .child(INSERTS.t()),
             )
             .child(self.insert_column(owner, items, Some(plus), FIELD_W, cx))
     }
@@ -323,8 +324,8 @@ impl FullMixerView {
             .items_center()
             .gap(px(ROW_GAP))
             .overflow_y_scroll()
-            .child(field("", MASTER_IN.to_owned()))
-            .child(field("Out", device))
+            .child(field("", MASTER_IN.t().to_owned()))
+            .child(field(SongKey::OutShort.t(), device))
             .child(self.strip_inserts(SlotOwner::Master, &self.project.master_inserts, cx));
         let Listen { mono, dim } = listen::current(cx);
         let buttons = div()
@@ -337,16 +338,20 @@ impl FullMixerView {
             .child(
                 self.master_button(
                     "fm-master-mono",
-                    "Mono",
+                    SongKey::Mono.t(),
                     mono.then_some("fm-master-mono-on"),
                 )
                 .h(px(FLAG_BUTTON))
                 .on_click(|_, _, cx| listen::change(cx, |l| l.mono = !l.mono)),
             )
             .child(
-                self.master_button("fm-master-dim", "Dim", dim.then_some("fm-master-dim-on"))
-                    .h(px(FLAG_BUTTON))
-                    .on_click(|_, _, cx| listen::change(cx, |l| l.dim = !l.dim)),
+                self.master_button(
+                    "fm-master-dim",
+                    SongKey::Dim.t(),
+                    dim.then_some("fm-master-dim-on"),
+                )
+                .h(px(FLAG_BUTTON))
+                .on_click(|_, _, cx| listen::change(cx, |l| l.dim = !l.dim)),
             );
         let frame = self
             .inspector_frame()
@@ -359,7 +364,7 @@ impl FullMixerView {
                     div()
                         .flex_1()
                         .text_size(px(FONT_LABEL))
-                        .child("Master")
+                        .child(SongKey::Master.t())
                         .into_any_element(),
                     None,
                     true,

@@ -362,7 +362,7 @@ impl HostStateImpl for HostMain {
 impl HostPresetLoadImpl for HostMain {
     fn on_error(&self, _at: Location, _key: Option<&CStr>, code: i32, message: Option<&CStr>) {
         let message = message.map(CStr::to_string_lossy).unwrap_or_default();
-        eprintln!("Plugin: Preset nicht geladen ({code}): {message}");
+        eprintln!("plugin: preset not loaded ({code}): {message}");
     }
 
     fn loaded(&self, _at: Location, _key: Option<&CStr>) {
@@ -374,7 +374,7 @@ impl HostTimerImpl for HostMain {
     fn register_timer(&self, period_ms: u32) -> Result<TimerId, HostError> {
         self.watches
             .add_timer(Duration::from_millis(u64::from(period_ms)))
-            .ok_or(HostError::Message("zu viele Zeitgeber"))
+            .ok_or(HostError::Message("too many timers"))
     }
 
     fn unregister_timer(&self, timer_id: TimerId) -> Result<(), HostError> {
@@ -382,7 +382,7 @@ impl HostTimerImpl for HostMain {
         let before = timers.len();
         timers.retain(|t| t.id != timer_id.0);
         if timers.len() == before {
-            return Err(HostError::Message("unbekannter Zeitgeber"));
+            return Err(HostError::Message("unknown timer"));
         }
         Ok(())
     }
@@ -391,7 +391,7 @@ impl HostTimerImpl for HostMain {
 impl HostPosixFdImpl for HostMain {
     fn register_fd(&self, fd: RawFd, flags: FdFlags) -> Result<(), HostError> {
         if !self.watches.add_fd(fd, flags) {
-            return Err(HostError::Message("Deskriptor nicht anmeldbar"));
+            return Err(HostError::Message("cannot register the descriptor"));
         }
         Ok(())
     }
@@ -401,12 +401,12 @@ impl HostPosixFdImpl for HostMain {
         let entry = fds.iter_mut().find(|(f, _)| *f == fd);
         entry
             .map(|e| e.1 = flags)
-            .ok_or(HostError::Message("unbekannter Deskriptor"))
+            .ok_or(HostError::Message("unknown descriptor"))
     }
 
     fn unregister_fd(&self, fd: RawFd) -> Result<(), HostError> {
         if !self.watches.has_fd(fd) {
-            return Err(HostError::Message("unbekannter Deskriptor"));
+            return Err(HostError::Message("unknown descriptor"));
         }
         self.watches.forget_fd(fd);
         Ok(())

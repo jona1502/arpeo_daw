@@ -376,6 +376,7 @@ fn an_open_step_is_amended_in_place_or_cancelled_with_the_redo_intact() {
 
 #[test]
 fn a_take_is_one_step_with_layer_arm_and_clip() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project();
     add_clip(&mut p, VOCAL, 0, 4);
     let before = p.tracks.clone();

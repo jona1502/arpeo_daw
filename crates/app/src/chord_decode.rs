@@ -3,6 +3,7 @@
 //!
 //! Der Aufruf läuft im Hintergrund Task der Oberfläche, nie im Audio Thread.
 
+use crate::i18n::CoreMsg;
 use std::path::Path;
 
 use rustdaw_analysis::theory::{self, ChordQuality, PitchClass};
@@ -84,7 +85,7 @@ impl ChordAnalyzer for AnalysisChords {
         let (samples, rate) = decode_mono(path, wanted)?;
         let part = slice_range(&samples, rate, start_sec, len_sec);
         if part.is_empty() {
-            return Err("kein Audio im Bereich".to_string());
+            return Err(CoreMsg::NoAudioInRange.text());
         }
         Ok(report_from(&analyze_chords(part, 1, rate)))
     }

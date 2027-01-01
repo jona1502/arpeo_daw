@@ -5,11 +5,12 @@
 //! abgelehnt, mit dem Hinweis auf "Comp auflösen". Kopieren, Duplizieren und Einfügen gehen:
 //! die Kopie ist ein normaler Clip.
 
+use crate::i18n::SongKey;
 use crate::timeline::edit::ReplaceClipEdit;
 use crate::timeline::group::GroupClipEdit;
 
 /// Der Hinweis, wenn ein Edit abgelehnt wird.
-pub const BLOCKED: &str = "Der Clip gehört zu einem Comp. Zum Bearbeiten erst „Comp auflösen“ (Take Zeilen der Spur oder Rechtsklick auf den Clip)";
+pub const BLOCKED: SongKey = SongKey::CompBlocked;
 
 /// Ob der Edit einen abgeleiteten Clip ändert.
 fn changes_comp(edit: &ReplaceClipEdit) -> bool {

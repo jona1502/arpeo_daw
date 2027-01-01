@@ -16,7 +16,7 @@ fn main() {
         Some("24") => WavFormat::Pcm24,
         Some("32") => WavFormat::Float32,
         Some(other) => {
-            eprintln!("Bittiefe {other} unbekannt, erlaubt sind 16, 24 und 32");
+            eprintln!("unknown bit depth {other}, allowed are 16, 24 and 32");
             std::process::exit(2);
         }
     };
@@ -41,7 +41,7 @@ fn main() {
         std::process::exit(1);
     }
     println!(
-        "{} geschrieben, {} Takte bei {} BPM, Spitzenpegel {:.2}",
+        "wrote {}, {} bars at {} BPM, peak level {:.2}",
         path, bars, bpm, peak
     );
 }

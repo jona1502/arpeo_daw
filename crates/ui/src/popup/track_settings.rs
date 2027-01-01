@@ -1181,7 +1181,7 @@ fn settings_window(
         .children(
             info.layer_of
                 .as_ref()
-                .map(|_| note(LAYER_NO_EFFECT.to_owned(), &t)),
+                .map(|_| note(LAYER_NO_EFFECT.t().to_owned(), &t)),
         )
         .children(insert_rows(info, layout.menu, &t, cx));
     if info.can_send {
