@@ -254,6 +254,21 @@ fn notes_are_plain_text_of_limited_length() {
 }
 
 #[test]
+fn notes_lose_their_markdown_signs() {
+    let notes = "## Neu seit 0.1.2\n\n- **Mixer:** neu\n  * innen\n`arpeo` a*b - c #1";
+    assert_eq!(
+        notes_lines(notes),
+        [
+            "Neu seit 0.1.2",
+            "",
+            "• Mixer: neu",
+            "  • innen",
+            "arpeo a*b - c #1"
+        ]
+    );
+}
+
+#[test]
 fn every_error_has_a_german_text() {
     for error in [
         UpdateError::Signature,

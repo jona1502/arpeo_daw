@@ -260,6 +260,23 @@ pub fn size_text(bytes: u64) -> String {
     format!("{},{} MB", tenths / 10, tenths % 10)
 }
 
+/// Eine Zeile Markdown als einfacher Text: ohne Überschrift Zeichen, Fettdruck und Code Zeichen,
+/// Aufzählungen mit Punkt.
+fn plain_line(line: &str) -> String {
+    let text = line.trim_start_matches('#');
+    let text = if text.len() < line.len() {
+        text.trim_start()
+    } else {
+        text
+    };
+    let text = text.replace("**", "").replace('`', "");
+    let body = text.trim_start();
+    match body.strip_prefix("- ").or_else(|| body.strip_prefix("* ")) {
+        Some(item) => format!("{}• {item}", &text[..text.len() - body.len()]),
+        None => text,
+    }
+}
+
 /// Die Neuerungen als Zeilen: ohne Steuerzeichen und in Länge und Zahl begrenzt. Wird gekürzt,
 /// steht "…" am Ende.
 pub fn notes_lines(notes: &str) -> Vec<String> {
@@ -286,7 +303,7 @@ pub fn notes_lines(notes: &str) -> Vec<String> {
                 c => clean.push(c),
             }
         }
-        lines.push(clean);
+        lines.push(plain_line(&clean));
     }
     if cut {
         lines.push("…".to_owned());
