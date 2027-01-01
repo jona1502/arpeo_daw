@@ -152,15 +152,18 @@ fn the_song_for_the_engine_plays_one_file_for_the_family(cx: &mut TestAppContext
 #[gpui::test]
 fn the_head_of_a_frozen_layer_shows_the_snowflake(cx: &mut TestAppContext) {
     let (shell, cx) = open(cx);
-    for low in [false, true] {
-        if low {
-            page(&shell, cx, |page, cx| page.toggle_collapsed(TWO, cx));
+    // Die drei Köpfe einer Unterspur: groß, mit eigener niedriger Höhe und eingeklappt.
+    for form in ["groß", "niedrig", "eingeklappt"] {
+        match form {
+            "niedrig" => page(&shell, cx, |page, cx| page.set_row_heights("1:36", cx)),
+            "eingeklappt" => page(&shell, cx, |page, cx| page.toggle_collapsed(TWO, cx)),
+            _ => {}
         }
         let row = bounds(cx, "track-row-1");
         let mark = bounds(cx, "layer-frozen-1");
         assert!(
             mark.size.width > px(0.0) && mark.left() >= row.left() && mark.right() <= row.right(),
-            "niedrig {low}: {mark:?} in {row:?}"
+            "{form}: {mark:?} in {row:?}"
         );
         assert!(
             cx.debug_bounds("layer-frozen-0").is_none(),
