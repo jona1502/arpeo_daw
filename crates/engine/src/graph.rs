@@ -1010,7 +1010,7 @@ mod tests {
         };
         assert_eq!(
             e.to_string(),
-            "Kante von Knoten 3 nach Knoten 1 wuerde einen Kreis schliessen"
+            "connection from node 3 to node 1 would create a cycle"
         );
         assert!(!GraphError::NoOutput.to_string().is_empty());
     }

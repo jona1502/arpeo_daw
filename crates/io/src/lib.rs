@@ -701,7 +701,7 @@ mod tests {
     #[test]
     fn limit_messages_are_readable() {
         let text = LoadError::TooLong { max_frames: 5 }.to_string();
-        assert!(text.contains("zu lang"), "{text}");
-        assert!(LoadError::OutOfMemory.to_string().contains("Speicher"));
+        assert!(text.contains("too long"), "{text}");
+        assert!(LoadError::OutOfMemory.to_string().contains("memory"));
     }
 }
