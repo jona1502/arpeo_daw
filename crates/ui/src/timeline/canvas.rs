@@ -1962,3 +1962,16 @@ fn paint_text(
     // Ein Fehler beim Zeichnen eines Textes ist nicht zu beheben, die Leiste bleibt benutzbar.
     let _ = line.paint(top, line_h, TextAlign::Left, None, window, cx);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_playhead_shows_in_full_width_at_position_one() {
+        assert_eq!(playhead_left(0.0), 0.0);
+        assert_eq!(playhead_left(10.0), 10.0 - PLAYHEAD_W / 2.0);
+        // Links aus dem Bild gescrollt läuft er wie bisher hinaus.
+        assert_eq!(playhead_left(-0.5), -0.5 - PLAYHEAD_W / 2.0);
+    }
+}
