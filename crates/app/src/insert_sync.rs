@@ -689,6 +689,40 @@ mod tests {
     }
 
     #[test]
+    fn another_project_gets_a_fresh_tune_in_the_same_slot() {
+        use rustdaw_dsp::rack::RackKind;
+        let tune = InsertKind::Rack(RackKind::Tuner);
+        let (mut tx, mut rx) = command_queue(48_000.0);
+        let mut m = InsertMirror::new();
+        let tracks = [model(1, &[(0, tune, true), (1, InsertKind::Eq, false)])];
+        m.set_model(tracks.to_vec());
+        let _ = deliver(&mut m, &[1]);
+        m.set_param(TrackId(1), 0, tune, 0, 1.0);
+        m.reconcile(&mut tx, None);
+        let c = m.chain_of(TrackId(1)).expect("Kette");
+        assert_eq!(received(&mut rx).len(), 4);
+        // Das neue Projekt nennt Spur und Platz gleich: ohne Vergessen bliebe die Instanz.
+        m.set_model(tracks.to_vec());
+        let _ = deliver(&mut m, &[1]);
+        m.reconcile(&mut tx, None);
+        assert!(received(&mut rx).is_empty());
+        m.forget_learned();
+        m.reconcile(&mut tx, None);
+        assert_eq!(
+            text(&received(&mut rx)),
+            [kind(c, 0, Some(tune)), param(c, 0, 0, 1.0)],
+            "nur Tune, mit seinen Werten, der Bypass bleibt in der Engine stehen"
+        );
+        m.reconcile(&mut tx, None);
+        assert!(received(&mut rx).is_empty(), "nur einmal");
+        // Ein Projekt ohne Tune in dem Platz leert ihn.
+        m.forget_learned();
+        m.set_model(vec![model(1, &[(1, InsertKind::Eq, false)])]);
+        m.reconcile(&mut tx, None);
+        assert_eq!(text(&received(&mut rx)), [kind(c, 0, None)]);
+    }
+
+    #[test]
     fn a_new_engine_gets_every_insert_again() {
         let (mut tx, mut rx) = command_queue(48_000.0);
         let mut m = InsertMirror::new();

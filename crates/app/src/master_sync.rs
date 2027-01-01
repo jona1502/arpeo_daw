@@ -305,6 +305,34 @@ mod tests {
     }
 
     #[test]
+    fn another_project_gets_a_fresh_tune_on_the_master() {
+        let tune = InsertKind::Rack(rustdaw_dsp::rack::RackKind::Tuner);
+        let (_engine, mut tx) = demo_engine(48_000.0);
+        let mut m = MasterMirror::new();
+        m.set_model(slots(&[(0, tune, false), (1, InsertKind::Eq, false)]));
+        m.set_param(0, tune, 0, 1.0);
+        m.reconcile(&mut tx, None);
+        assert!(m.pending(None).is_empty());
+        m.forget_learned();
+        assert_eq!(
+            m.pending(None),
+            [
+                MasterChange::Kind {
+                    slot: 0,
+                    kind: Some(tune)
+                },
+                MasterChange::Param {
+                    slot: 0,
+                    param: 0,
+                    value: 1.0
+                },
+            ]
+        );
+        m.reconcile(&mut tx, None);
+        assert!(m.pending(None).is_empty(), "nur einmal");
+    }
+
+    #[test]
     fn model_slots_reach_the_master_chain_of_the_engine() {
         let (mut engine, mut tx) = demo_engine(48_000.0);
         let mut m = MasterMirror::new();

@@ -529,6 +529,31 @@ fn another_project_starts_at_the_beginning(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn only_another_project_makes_the_effects_forget(cx: &mut TestAppContext) {
+    let probe = crate::link::RecordingLink::new();
+    let link = Box::new(probe.clone());
+    let store = Arc::new(FakeStore::default());
+    put(&store, "/m/a.rustdaw", stored("/m/a.rustdaw"), &[]);
+    let (shell, cx) = cx.add_window_view(|_, cx| {
+        let mut shell = Shell::new(link, crate::mock::demo_rows(), cx);
+        shell.set_project_store(store.clone());
+        shell.set_audio_probe(Arc::new(FakeProbe), cx);
+        shell
+    });
+    cx.run_until_parked();
+    add_track(&shell, cx);
+    shell.update(cx, |s, cx| s.stop(cx));
+    assert_eq!(probe.forgotten(), 0, "nicht beim Bearbeiten und Stoppen");
+    command(&shell, cx, FileCommand::New);
+    answer(cx, "Verwerfen");
+    assert_eq!(probe.forgotten(), 1);
+    command(&shell, cx, FileCommand::Demo);
+    assert_eq!(probe.forgotten(), 2);
+    command(&shell, cx, FileCommand::Open(Some("/m/a.rustdaw".into())));
+    assert_eq!(probe.forgotten(), 3);
+}
+
+#[gpui::test]
 fn saving_while_recording_only_writes_into_the_own_folder(cx: &mut TestAppContext) {
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
