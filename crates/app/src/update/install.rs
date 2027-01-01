@@ -422,6 +422,18 @@ fn is_ours(layout: &Layout, path: &Path, inside: &Path) -> bool {
     if !target.ends_with(inside) {
         return false;
     }
+    // So, wie wir ihn relativ anlegen: erkennbar auch, wenn ein Ordner darüber inzwischen
+    // verschoben und verlinkt ist.
+    let below = path
+        .parent()
+        .and_then(|parent| parent.strip_prefix(&layout.prefix).ok());
+    if let Some(below) = below {
+        let mut up: PathBuf = below.components().map(|_| "..").collect();
+        up.push(inside);
+        if target == up {
+            return true;
+        }
+    }
     let mut base = target.as_path();
     for _ in inside.components() {
         match base.parent() {
