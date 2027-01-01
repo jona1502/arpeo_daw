@@ -6,11 +6,12 @@
 //! dass kein Kürzel des Registers in der Übersicht fehlt.
 
 use crate::commands::{CommandRegistry, fuzzy_score};
+use crate::i18n::{CommonKey, Lang, ShellKey, ShortcutKey, current};
 
 /// Eine Zeile der Übersicht: Kürzel und Beschreibung.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShortcutRow {
-    /// Kürzel oder Geste in deutscher Schreibweise, mehrere getrennt durch " / ".
+    /// Kürzel oder Geste in der gewählten Sprache, mehrere getrennt durch " / ".
     pub keys: String,
     /// Was das Kürzel tut.
     pub text: String,
@@ -29,527 +30,246 @@ pub struct ShortcutGroup {
 #[derive(Clone, Copy, Debug)]
 pub struct ContextGroup {
     /// Name des Bereichs.
-    pub title: &'static str,
-    /// Paare aus Kürzel (deutsch) und Beschreibung.
-    pub rows: &'static [(&'static str, &'static str)],
+    pub title: ShellKey,
+    /// Je Zeile Kürzel und Beschreibung, siehe [`ShortcutKey`].
+    pub rows: &'static [ShortcutKey],
 }
 
 /// Kürzel und Gesten, die nicht im Befehlsregister stehen.
 pub const CONTEXT_GROUPS: &[ContextGroup] = &[
     ContextGroup {
-        title: "Piano Roll",
+        title: ShellKey::GroupPianoRoll,
         rows: &[
-            ("Entf / Rücktaste", "Gewählte Noten löschen"),
-            ("Q", "Gewählte Noten quantisieren"),
-            (
-                "Strg+Q / Umschalt+Q",
-                "Quantisieren Dialog: Raster, Stärke, Swing, Anfänge oder Enden (Umschalt+Q nicht bei Schritteingabe und Tastaturklavier)",
-            ),
-            (
-                "Strg+L",
-                "Legato Dialog: Noten bis zum nächsten Anfang verlängern oder auf Rasterlänge setzen",
-            ),
-            (
-                "Alt+Ziehen in der Velocity Spur",
-                "Linie ziehen: die Noten unter der Linie bekommen deren Velocity",
-            ),
-            (
-                "Rechtsklick in der Velocity Spur",
-                "Menü: Velocity skalieren, fest setzen, Crescendo, Decrescendo",
-            ),
-            (
-                "Enter / Esc (Werkzeug Dialog)",
-                "Dialog anwenden oder schließen",
-            ),
-            ("Strg+A", "Alle Noten wählen"),
-            ("Strg+C", "Auswahl kopieren"),
-            ("Strg+X", "Auswahl ausschneiden"),
-            ("Strg+V", "Einfügen (bei Schritteingabe am Cursor)"),
-            (
-                "Strg+D",
-                "Auswahl direkt hinter sich duplizieren, der Clip wächst mit",
-            ),
-            (
-                "Alt+2 / Alt+3 / Alt+4 / Alt+6 / Alt+8",
-                "Gewählte Noten in gleiche Teile schneiden",
-            ),
-            (
-                "Rechtsklick auf eine Note",
-                "Menü: in 2, 3, 4, 6 oder 8 Teile schneiden",
-            ),
-            (
-                "Ziehen im leeren Raster",
-                "Gummiband: Noten im Rechteck wählen (mit Umschalt zur Auswahl hinzufügen)",
-            ),
-            (
-                "Umschalt+Klick auf eine Note",
-                "Note zur Auswahl hinzufügen oder aus ihr nehmen",
-            ),
-            (
-                "Klick auf eine Taste",
-                "Ton über das Instrument der Spur spielen",
-            ),
-            (
-                "Doppelklick auf eine Taste",
-                "Alle Noten dieser Tonhöhe wählen",
-            ),
-            (
-                "Pfeil hoch / Pfeil runter",
-                "Auswahl um einen Halbton verschieben",
-            ),
-            (
-                "Umschalt+Pfeil hoch / Umschalt+Pfeil runter",
-                "Auswahl um eine Oktave verschieben",
-            ),
-            (
-                "Pfeil links / Pfeil rechts",
-                "Auswahl um einen Rasterschritt verschieben",
-            ),
-            ("Esc", "Ziehen abbrechen"),
-            (
-                "Alt beim Ziehen",
-                "Noten und Clip Länge frei verschieben, ohne Raster",
-            ),
-            ("F", "Ansicht an die Noten anpassen"),
-            (
-                "Klick ins Lineal der Piano Roll",
-                "Abspielkopf auf das Raster setzen (mit Alt genau)",
-            ),
-            (
-                "Strg+Klick auf eine Ghost Note",
-                "Clip der Ghost Note in der Piano Roll öffnen",
-            ),
-            (
-                "Alt+Mausrad / Strg+Umschalt+Mausrad",
-                "Zeilenhöhe ändern (senkrecht zoomen)",
-            ),
-            (
-                "Y S X D C V G B H N J M , L . Ö -",
-                "Schritteingabe: Noten der unteren Tastenreihe setzen",
-            ),
-            (
-                "Q 2 W 3 E R 5 T 6 Z 7 U I 9 O 0 P",
-                "Schritteingabe: Noten der oberen Tastenreihe setzen (eine Oktave höher)",
-            ),
-            (
-                "Pfeil hoch / Pfeil runter",
-                "Schritteingabe: Oktave wechseln",
-            ),
-            (
-                "Pfeil links / Pfeil rechts / Rücktaste",
-                "Schritteingabe: Cursor bewegen",
-            ),
-            (
-                "Strg+K",
-                "Tastaturklavier ein oder aus (leuchtet auf der Klaviatur, nimmt bei Wiedergabe und scharfer Aufnahme auf)",
-            ),
-            (
-                "Pfeil hoch / Pfeil runter (Tastaturklavier)",
-                "Tastaturklavier: Oktave wechseln",
-            ),
-            (
-                "Bild hoch / Bild runter (Tastaturklavier)",
-                "Tastaturklavier: Velocity erhöhen oder senken",
-            ),
+            ShortcutKey::PrDelete,
+            ShortcutKey::PrQuantize,
+            ShortcutKey::PrQuantizeDialog,
+            ShortcutKey::PrLegato,
+            ShortcutKey::PrVelocityLine,
+            ShortcutKey::PrVelocityMenu,
+            ShortcutKey::PrDialogKeys,
+            ShortcutKey::PrSelectAll,
+            ShortcutKey::PrCopy,
+            ShortcutKey::PrCut,
+            ShortcutKey::PrPaste,
+            ShortcutKey::PrDuplicate,
+            ShortcutKey::PrSplit,
+            ShortcutKey::PrSplitMenu,
+            ShortcutKey::PrBand,
+            ShortcutKey::PrShiftClick,
+            ShortcutKey::PrKeyClick,
+            ShortcutKey::PrKeyDouble,
+            ShortcutKey::PrSemitone,
+            ShortcutKey::PrOctave,
+            ShortcutKey::PrStepMove,
+            ShortcutKey::PrEsc,
+            ShortcutKey::PrAltDrag,
+            ShortcutKey::PrFit,
+            ShortcutKey::PrRuler,
+            ShortcutKey::PrGhost,
+            ShortcutKey::PrZoom,
+            ShortcutKey::PrStepLower,
+            ShortcutKey::PrStepUpper,
+            ShortcutKey::PrStepOctave,
+            ShortcutKey::PrStepCursor,
+            ShortcutKey::PrKeyboard,
+            ShortcutKey::PrKeyboardOctave,
+            ShortcutKey::PrKeyboardVelocity,
         ],
     },
     ContextGroup {
-        title: "Zeitleiste",
+        title: ShellKey::GroupTimeline,
         rows: &[
-            ("Entf / Rücktaste", "Gewählte Clips löschen"),
-            ("Strg+A", "Alle Clips wählen"),
-            (
-                "Strg+C / Strg+X",
-                "Gewählte Clips kopieren oder ausschneiden",
-            ),
-            (
-                "Strg+V",
-                "Clips am Abspielkopf einfügen (bei gewählter Spur ab dieser, nur auf gleiche Spurart)",
-            ),
-            (
-                "Strg+D",
-                "Gewählte Clips direkt hinter der Auswahl duplizieren",
-            ),
-            ("S", "Gewählten Clip am Abspielkopf teilen"),
-            ("0", "Gewählte Clips stumm schalten oder wieder laut"),
-            ("E", "Radierer wählen"),
-            (
-                "R",
-                "Werkzeug Zeitbereich wählen (Entf, Strg+C, Strg+X, Strg+D und S gelten dann dem Bereich)",
-            ),
-            ("Umschalt+L", "Zeitbereich als Schleife"),
-            ("L", "Schleife ein oder aus"),
-            ("F", "Mitlaufen mit dem Abspielkopf ein oder aus"),
-            ("Z", "Gewählte Clips zeigen"),
-            ("Umschalt+Z", "Ganzen Song zeigen"),
-            ("M", "Marker am Abspielkopf setzen"),
-            (",", "Zum vorigen Marker springen"),
-            (".", "Zum nächsten Marker springen"),
-            (
-                "Mausrad waagrecht bei laufender Wiedergabe",
-                "Scrollen von Hand pausiert das Mitlaufen, bis der Abspielkopf wieder im Bild ist",
-            ),
-            (
-                "Esc",
-                "Laufenden Zug oder offenes Clip Menü abbrechen, sonst Auswahl aufheben",
-            ),
-            (
-                "Alt beim Ziehen",
-                "Clip oder Sektion frei verschieben oder kürzen, ohne Raster",
-            ),
-            ("Strg beim Loslassen eines Clip Zugs", "Clip kopieren"),
-            (
-                "1 / 2 / 3 / 4",
-                "Edit Modus Grid, Free, Ripple oder Position",
-            ),
-            (
-                "P",
-                "Gewählten Clip an eine eingetippte Position setzen (Modus Position)",
-            ),
-            (
-                "Strg+Alt beim Ziehen im Clip",
-                "Inhalt eines Audio Clips verschieben, Beginn und Länge bleiben",
-            ),
-            (
-                "Umschalt beim Ziehen am Gain Griff",
-                "Clip Gain in feinen Schritten ändern",
-            ),
-            ("Eingabe", "Sektionsnamen übernehmen"),
+            ShortcutKey::TlDelete,
+            ShortcutKey::TlSelectAll,
+            ShortcutKey::TlCopyCut,
+            ShortcutKey::TlPaste,
+            ShortcutKey::TlDuplicate,
+            ShortcutKey::TlSplit,
+            ShortcutKey::TlMute,
+            ShortcutKey::TlEraser,
+            ShortcutKey::TlRange,
+            ShortcutKey::TlLoopRange,
+            ShortcutKey::TlLoop,
+            ShortcutKey::TlFollow,
+            ShortcutKey::TlZoomSelection,
+            ShortcutKey::TlZoomAll,
+            ShortcutKey::TlMarker,
+            ShortcutKey::TlMarkerPrev,
+            ShortcutKey::TlMarkerNext,
+            ShortcutKey::TlWheel,
+            ShortcutKey::TlEsc,
+            ShortcutKey::TlAltDrag,
+            ShortcutKey::TlCtrlDrop,
+            ShortcutKey::TlModes,
+            ShortcutKey::TlSpot,
+            ShortcutKey::TlSlip,
+            ShortcutKey::TlGainFine,
+            ShortcutKey::TlSectionName,
         ],
     },
     ContextGroup {
-        title: "Spurliste",
+        title: ShellKey::GroupTrackList,
         rows: &[
-            (
-                "Pfeil hoch / Pfeil runter",
-                "Vorige oder nächste Spur wählen",
-            ),
-            ("Pos1 / Ende", "Erste oder letzte Spur wählen"),
-            (
-                "Strg+Umschalt+Pfeil hoch / Strg+Umschalt+Pfeil runter",
-                "Gewählte Spur nach oben oder unten verschieben",
-            ),
-            (
-                "Pfeil links / Pfeil rechts",
-                "Gewählte Spur einklappen oder ausklappen",
-            ),
-            ("Umschalt+M", "Gewählte Spur stumm schalten"),
-            ("Umschalt+S", "Solo der gewählten Spur umschalten"),
-            ("Umschalt+R", "Aufnahme der gewählten Spur scharf schalten"),
-            ("Strg+Umschalt+D", "Gewählte Spur duplizieren"),
+            ShortcutKey::TrSelect,
+            ShortcutKey::TrFirstLast,
+            ShortcutKey::TrMove,
+            ShortcutKey::TrCollapse,
+            ShortcutKey::TrMute,
+            ShortcutKey::TrSolo,
+            ShortcutKey::TrArm,
+            ShortcutKey::TrDuplicate,
         ],
     },
     ContextGroup {
-        title: "Beat",
+        title: ShellKey::GroupBeat,
         rows: &[
-            (
-                "Ziehen über Steps",
-                "Steps setzen oder löschen (ein Undo Schritt)",
-            ),
-            (
-                "Rechtsklick auf einen Spurnamen",
-                "Menü: Leeren, Jeder 2. Step, Jeder 4. Step, Umkehren, Verschieben",
-            ),
-            ("Pfeiltasten", "Cursor im Grid bewegen"),
-            ("Eingabe / X", "Step unter dem Cursor umschalten"),
-            ("1 bis 9", "Zeile des Cursors wählen"),
+            ShortcutKey::BeatPaint,
+            ShortcutKey::BeatMenu,
+            ShortcutKey::BeatCursor,
+            ShortcutKey::BeatToggle,
+            ShortcutKey::BeatRow,
         ],
     },
     ContextGroup {
-        title: "Browser",
+        title: ShellKey::GroupBrowser,
         rows: &[
-            ("Pfeil hoch / Pfeil runter", "Auswahl bewegen"),
-            ("Pfeil rechts / Pfeil links", "Ordner öffnen oder schließen"),
-            ("Eingabe", "Auswahl öffnen"),
-            ("Esc", "Filter leeren"),
-            ("Text eingeben", "Liste filtern"),
-            ("Rechtsklick auf einen Ordner", "Zu Favoriten hinzufügen"),
-            ("Rechtsklick auf einen Favoriten", "Aus Favoriten entfernen"),
+            ShortcutKey::BrMove,
+            ShortcutKey::BrFold,
+            ShortcutKey::BrOpen,
+            ShortcutKey::BrEsc,
+            ShortcutKey::BrType,
+            ShortcutKey::BrFavorite,
+            ShortcutKey::BrUnfavorite,
         ],
     },
     ContextGroup {
-        title: "Verlauf",
+        title: ShellKey::GroupHistory,
         rows: &[
-            (
-                "Klick auf einen Schritt",
-                "Zu diesem Zustand zurück oder vor springen",
-            ),
-            (
-                "Pfeil hoch / Pfeil runter",
-                "Einen Schritt rückgängig machen / wiederholen",
-            ),
-            ("Pos1 / Ende", "Zum Ausgangszustand / zum letzten Schritt"),
+            ShortcutKey::HiJump,
+            ShortcutKey::HiStep,
+            ShortcutKey::HiEnds,
         ],
     },
     ContextGroup {
-        title: "Insert Effekte",
+        title: ShellKey::GroupInserts,
         rows: &[
-            (
-                "Ziehen am Effekt",
-                "Auf einen freien Platz verschieben, auf einem belegten tauschen (Spurliste, Mixer, auch auf andere Spuren und den Master)",
-            ),
-            (
-                "Umschalt beim Loslassen",
-                "Effekt kopieren statt verschieben, ein belegter Platz wird ersetzt",
-            ),
-            ("Esc beim Ziehen", "Zug abbrechen"),
+            ShortcutKey::InDrag,
+            ShortcutKey::InCopy,
+            ShortcutKey::InCancel,
         ],
     },
     ContextGroup {
-        title: "Mixer",
+        title: ShellKey::GroupMixer,
         rows: &[
-            ("Klick auf einen Kanalzug", "Spur auf der Song Seite wählen"),
-            ("Doppelklick auf den Namen", "Spur am Ort umbenennen"),
-            (
-                "Rechtsklick auf einen Kanalzug",
-                "Menü mit Umbenennen, Farbe, Stumm, Solo und Zurücksetzen von Fader und Pan",
-            ),
-            (
-                "Eingabe / Esc beim Umbenennen",
-                "Name übernehmen / abbrechen",
-            ),
-            (
-                "Rechtsklick auf einen Insert Platz",
-                "Menü: Öffnen, Bypass, Kopieren, Einfügen, Ersetzen, Entfernen (auch in Spurliste, Master Zeile, Master Spalte und Plugin Reihe)",
-            ),
-            ("Doppelklick auf Fader", "Fader auf 0 dB zurücksetzen"),
-            (
-                "Klick auf die Peak Zahl",
-                "Peak Anzeige und Haltelinien des Kanalzugs zurücksetzen",
-            ),
-            (
-                "Klick auf die Clip Lampe",
-                "Clip-Anzeige des Kanalzugs löschen",
-            ),
-            (
-                "Befehlspalette: Clip-Anzeigen zurücksetzen",
-                "Alle Clip-Anzeigen im Mixer löschen",
-            ),
+            ShortcutKey::MxSelect,
+            ShortcutKey::MxRename,
+            ShortcutKey::MxMenu,
+            ShortcutKey::MxRenameKeys,
+            ShortcutKey::MxInsertMenu,
+            ShortcutKey::MxFader,
+            ShortcutKey::MxPeak,
+            ShortcutKey::MxClipLamp,
+            ShortcutKey::MxClipCommand,
         ],
     },
     ContextGroup {
-        title: "Mixer im Vollbild",
+        title: ShellKey::GroupFullMixer,
         rows: &[
-            (
-                "Esc / Tab",
-                "Vollbild Mixer schließen, zurück zur Seite davor",
-            ),
-            (
-                "Klick auf Channels / Inserts / Sends / Routing",
-                "Abschnitte der Kanalzüge wählen: alles kompakt, alle Inserts, alle Sends, Send Ziele",
-            ),
-            (
-                "Klick auf einen Kanalzug",
-                "Spur wählen (wie in der Spurliste)",
-            ),
-            (
-                "Klick auf den Ring eines Inserts",
-                "Bypass des Effekts ein oder aus",
-            ),
-            (
-                "Klick auf + bei Inserts / Rechtsklick auf einen Insert",
-                "Effekt einsetzen / Menü des Effekts",
-            ),
-            (
-                "Klick auf + bei Sends / Rechtsklick auf einen Send",
-                "Send auf eine Send Spur anlegen / entfernen",
-            ),
-            (
-                "Klick auf einen Send / auf seinen Ring",
-                "Send Fenster mit Ziel, Pegel, Pan und PRE/POST / Send stumm schalten",
-            ),
-            ("Mausrad über einem Send", "Send Pegel in 0,5 dB Schritten"),
-            (
-                "Klick auf In / Out",
-                "Eingang und Ausgang des Kanalzugs wählen",
-            ),
-            (
-                "Rechtsklick auf einen Kanalzug",
-                "Menü mit Umbenennen, Farbe, Spur Einstellungen, Duplizieren und Löschen",
-            ),
-            (
-                "Ziehen / Mausrad / Doppelklick am Pan Regler",
-                "Pan ändern (Umschalt fein) / auf Mitte setzen",
-            ),
-            (
-                "Ziehen / Doppelklick am Fader",
-                "Lautstärke ändern (Umschalt fein) / auf 0 dB setzen",
-            ),
+            ShortcutKey::FmClose,
+            ShortcutKey::FmSections,
+            ShortcutKey::FmStrip,
+            ShortcutKey::FmRing,
+            ShortcutKey::FmInsert,
+            ShortcutKey::FmSend,
+            ShortcutKey::FmSendWindow,
+            ShortcutKey::FmSendWheel,
+            ShortcutKey::FmInOut,
+            ShortcutKey::FmMenu,
+            ShortcutKey::FmPan,
+            ShortcutKey::FmFader,
         ],
     },
     ContextGroup {
-        title: "Maus",
+        title: ShellKey::GroupMouse,
         rows: &[
-            ("Klick auf die Zeitanzeige", "Zeitformat umschalten"),
-            ("Rechtsklick auf das Tempo", "Popup mit Auto BPM"),
-            (
-                "Rechtsklick auf die Taktart",
-                "Popup mit Raster und Einrasten",
-            ),
-            (
-                "Mausrad auf dem Tempo",
-                "Tempo ändern (mit Umschalt schneller)",
-            ),
-            ("Doppelklick auf einen MIDI Clip", "Piano Roll öffnen"),
-            (
-                "Umschalt oder Strg und Klick auf einen Clip",
-                "Clip zur Auswahl hinzufügen oder aus ihr entfernen",
-            ),
-            (
-                "Ziehen auf leerer Fläche",
-                "Rahmen aufziehen und alle Clips darin wählen (mit Umschalt ergänzen)",
-            ),
-            (
-                "Ziehen mit dem Rahmenwerkzeug",
-                "Rahmen aufziehen, auch von einem Clip aus",
-            ),
-            (
-                "Ziehen mit dem Werkzeug Zeitbereich",
-                "Bereich über Spuren wählen (Umschalt erweitert), an den Rändern nachziehen, innen verschieben (Strg kopiert)",
-            ),
-            (
-                "Klick oder Ziehen mit dem Radierer",
-                "Berührte Clips löschen, ein Undo Schritt (Escape beim Ziehen bricht ab)",
-            ),
-            (
-                "Klick auf einen Clip im Modus Position",
-                "Startposition in Takt und Zählzeit oder als Zeit eintippen",
-            ),
-            (
-                "Ziehen am oberen rechten Clip Rand",
-                "Inhalt wiederholen (Schleife), unten am Rand wird weiter getrimmt",
-            ),
-            (
-                "Klick mit der Schere",
-                "Clip an der Maus teilen, eingerastet (mit Alt frei)",
-            ),
-            (
-                "Ziehen am Gain Griff eines Audio Clips",
-                "Clip Gain ändern, bei einer Auswahl für alle gewählten Audio Clips",
-            ),
-            (
-                "Doppelklick auf den Gain Griff",
-                "Clip Gain auf 0 dB zurücksetzen",
-            ),
-            (
-                "Rechtsklick auf einen Clip",
-                "Menü: Umbenennen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Stumm, Schleife aufheben, Teilen, Clips verbinden, In neue Spur rendern, Löschen, Farbe, Clip Gain zurücksetzen",
-            ),
-            (
-                "Audiodatei ablegen",
-                "Neue Spur mit dem Dateinamen (leere Audiospur wird übernommen)",
-            ),
-            (
-                "Alt beim Ablegen",
-                "Clip auf die Spur unter der Maus legen, ohne neue Spur",
-            ),
-            (
-                "Ziehen im oberen Streifen des Lineals",
-                "Schleifenbereich aufziehen (mit Alt frei), seine Ränder ändern die Länge, die Mitte verschiebt ihn",
-            ),
-            (
-                "Doppelklick auf den Schleifenbereich",
-                "Schleifenbereich löschen",
-            ),
-            (
-                "Klick auf einen Marker",
-                "Abspielkopf auf den Marker setzen",
-            ),
-            (
-                "Ziehen eines Markers",
-                "Marker verschieben (mit Alt frei, Esc bricht ab)",
-            ),
-            ("Doppelklick auf einen Marker", "Marker am Ort umbenennen"),
-            (
-                "Rechtsklick auf einen Marker",
-                "Menü mit Umbenennen, Löschen und Schleife bis zum nächsten Marker",
-            ),
-            (
-                "Doppelklick auf einen Spurkopf",
-                "Spur Einstellungen öffnen",
-            ),
-            ("Doppelklick auf eine leere Spur", "Clip anlegen"),
-            (
-                "Doppelklick auf die leere Sektionsleiste",
-                "Sektion anlegen",
-            ),
-            ("Doppelklick auf eine Sektion", "Sektion umbenennen"),
-            ("Klick auf den Pfeil einer Spur", "Spur ein oder ausklappen"),
-            (
-                "Ziehen an einer Spaltengrenze der Spurliste",
-                "Breite von Spur, Inserts, Sends oder der ganzen Liste ändern",
-            ),
-            (
-                "Doppelklick auf eine Spaltengrenze",
-                "Breite der Spalte zurücksetzen",
-            ),
+            ShortcutKey::MoTime,
+            ShortcutKey::MoTempo,
+            ShortcutKey::MoSignature,
+            ShortcutKey::MoTempoWheel,
+            ShortcutKey::MoMidiClip,
+            ShortcutKey::MoClipSelect,
+            ShortcutKey::MoMarquee,
+            ShortcutKey::MoFrameTool,
+            ShortcutKey::MoRangeTool,
+            ShortcutKey::MoEraser,
+            ShortcutKey::MoSpot,
+            ShortcutKey::MoLoopClip,
+            ShortcutKey::MoScissors,
+            ShortcutKey::MoGain,
+            ShortcutKey::MoGainReset,
+            ShortcutKey::MoClipMenu,
+            ShortcutKey::MoDrop,
+            ShortcutKey::MoAltDrop,
+            ShortcutKey::MoRulerLoop,
+            ShortcutKey::MoRulerLoopClear,
+            ShortcutKey::MoMarkerClick,
+            ShortcutKey::MoMarkerDrag,
+            ShortcutKey::MoMarkerRename,
+            ShortcutKey::MoMarkerMenu,
+            ShortcutKey::MoTrackHead,
+            ShortcutKey::MoEmptyTrack,
+            ShortcutKey::MoSectionNew,
+            ShortcutKey::MoSectionRename,
+            ShortcutKey::MoTrackArrow,
+            ShortcutKey::MoColumnDrag,
+            ShortcutKey::MoColumnReset,
         ],
     },
     ContextGroup {
-        title: "Effektfenster",
+        title: ShellKey::GroupEffectWindow,
         rows: &[
-            (
-                "Ziehen an einem Regler",
-                "Wert ändern, nach oben größer, nach unten kleiner",
-            ),
-            (
-                "Umschalt beim Ziehen",
-                "Feinmodus, ein Zehntel der Änderung",
-            ),
-            (
-                "Doppelklick auf einen Regler",
-                "Regler auf den Standardwert zurücksetzen",
-            ),
-            (
-                "Mausrad auf einem Regler",
-                "Wert in Stufen ändern, mit Umschalt fein",
-            ),
-            (
-                "Zurücksetzen",
-                "Knopf in der Titelleiste, setzt alle Regler des Effekts auf den Standard",
-            ),
-            (
-                "Klick auf einen Wert in Multi 4 oder Multi 6",
-                "Wert tippen, Eingabe übernimmt, Esc bricht ab",
-            ),
-            (
-                "Ziehen in der Anzeige von Multi 4 oder Multi 6",
-                "Trennfrequenz, Bereich oder Schwelle stellen, mit Umschalt fein",
-            ),
-            (
-                "Tab / Umschalt+Tab in Multi 4 oder Multi 6",
-                "Nächstes oder voriges Band wählen",
-            ),
-            ("Esc", "Effektfenster schließen"),
+            ShortcutKey::FxDrag,
+            ShortcutKey::FxFine,
+            ShortcutKey::FxReset,
+            ShortcutKey::FxWheel,
+            ShortcutKey::FxResetAll,
+            ShortcutKey::FxBandValue,
+            ShortcutKey::FxBandDrag,
+            ShortcutKey::FxBandTab,
+            ShortcutKey::FxClose,
         ],
     },
 ];
 
-/// Macht aus einem Kürzel im gpui Format die deutsche Anzeige, etwa `ctrl-shift-p` zu
-/// "Strg+Umschalt+P".
-pub fn german_keys(keys: &str) -> String {
+/// Macht aus einem Kürzel im gpui Format die Anzeige in der gewählten Sprache, etwa
+/// `ctrl-shift-p` zu "Ctrl+Shift+P" oder "Strg+Umschalt+P".
+pub fn key_text(keys: &str) -> String {
     keys.split('-')
         .filter(|k| !k.is_empty())
-        .map(|key| match key {
-            "ctrl" => "Strg".to_owned(),
-            "shift" => "Umschalt".to_owned(),
-            "alt" => "Alt".to_owned(),
-            "space" => "Leertaste".to_owned(),
-            "enter" => "Eingabe".to_owned(),
-            "escape" => "Esc".to_owned(),
-            "delete" => "Entf".to_owned(),
-            "backspace" => "Rücktaste".to_owned(),
-            "up" => "Pfeil hoch".to_owned(),
-            "down" => "Pfeil runter".to_owned(),
-            "left" => "Pfeil links".to_owned(),
-            "right" => "Pfeil rechts".to_owned(),
-            other => {
-                let mut chars = other.chars();
-                chars
-                    .next()
-                    .map(|c| c.to_uppercase().chain(chars).collect())
-                    .unwrap_or_default()
-            }
+        .map(|key| {
+            let name = match key {
+                "ctrl" => CommonKey::KeyCtrl,
+                "shift" => CommonKey::KeyShift,
+                "alt" => CommonKey::KeyAlt,
+                "space" => CommonKey::KeySpace,
+                "tab" => CommonKey::KeyTab,
+                "enter" => CommonKey::KeyEnter,
+                "escape" => CommonKey::KeyEsc,
+                "delete" => CommonKey::KeyDelete,
+                "backspace" => CommonKey::KeyBackspace,
+                "up" => CommonKey::KeyUp,
+                "down" => CommonKey::KeyDown,
+                "left" => CommonKey::KeyLeft,
+                "right" => CommonKey::KeyRight,
+                other => {
+                    let mut chars = other.chars();
+                    return chars
+                        .next()
+                        .map(|c| c.to_uppercase().chain(chars).collect())
+                        .unwrap_or_default();
+                }
+            };
+            name.t().to_owned()
         })
         .collect::<Vec<String>>()
         .join("+")
@@ -564,28 +284,31 @@ pub fn all_groups(registry: &CommandRegistry) -> Vec<ShortcutGroup> {
             keys: info
                 .default_keys
                 .iter()
-                .map(|k| german_keys(k))
+                .map(|k| key_text(k))
                 .collect::<Vec<_>>()
                 .join(" / "),
-            text: info.title.to_owned(),
+            text: info.title().to_owned(),
         };
-        match groups.iter_mut().find(|g| g.title == info.category) {
+        match groups.iter_mut().find(|g| g.title == info.category()) {
             Some(group) => group.rows.push(row),
             None => groups.push(ShortcutGroup {
-                title: info.category.to_owned(),
+                title: info.category().to_owned(),
                 rows: vec![row],
             }),
         }
     }
     groups.extend(CONTEXT_GROUPS.iter().map(|g| {
         ShortcutGroup {
-            title: g.title.to_owned(),
+            title: g.title.t().to_owned(),
             rows: g
                 .rows
                 .iter()
-                .map(|(keys, text)| ShortcutRow {
-                    keys: (*keys).to_owned(),
-                    text: (*text).to_owned(),
+                .map(|row| {
+                    let (keys, text) = row.t();
+                    ShortcutRow {
+                        keys: keys.to_owned(),
+                        text: text.to_owned(),
+                    }
                 })
                 .collect(),
         }
@@ -596,6 +319,9 @@ pub fn all_groups(registry: &CommandRegistry) -> Vec<ShortcutGroup> {
 /// Zustand der Übersicht: Filtertext und die dazu passenden Gruppen.
 #[derive(Clone, Debug)]
 pub struct ShortcutsState {
+    registry: CommandRegistry,
+    /// Die Sprache, in der `groups` gebaut ist.
+    lang: Lang,
     groups: Vec<ShortcutGroup>,
     query: String,
 }
@@ -604,8 +330,18 @@ impl ShortcutsState {
     /// Zustand mit leerem Filter, alles ist sichtbar.
     pub fn new(registry: &CommandRegistry) -> Self {
         Self {
+            registry: registry.clone(),
+            lang: current(),
             groups: all_groups(registry),
             query: String::new(),
+        }
+    }
+
+    /// Baut die Gruppen neu, wenn die Sprache gewechselt hat.
+    pub fn sync_language(&mut self) {
+        if self.lang != current() {
+            self.lang = current();
+            self.groups = all_groups(&self.registry);
         }
     }
 
@@ -626,7 +362,14 @@ impl ShortcutsState {
 
     /// Die Gruppen, die zum Filter passen. Leere Gruppen entfallen.
     pub fn visible(&self) -> Vec<ShortcutGroup> {
-        self.groups
+        let rebuilt;
+        let groups = if self.lang == current() {
+            &self.groups
+        } else {
+            rebuilt = all_groups(&self.registry);
+            &rebuilt
+        };
+        groups
             .iter()
             .filter_map(|g| {
                 let rows: Vec<ShortcutRow> = g
@@ -666,28 +409,32 @@ mod tests {
 
     #[test]
     fn keys_are_shown_in_german() {
-        assert_eq!(german_keys("ctrl-shift-p"), "Strg+Umschalt+P");
-        assert_eq!(german_keys("space"), "Leertaste");
-        assert_eq!(german_keys("f1"), "F1");
-        assert_eq!(german_keys("delete"), "Entf");
-        assert_eq!(german_keys("backspace"), "Rücktaste");
-        assert_eq!(german_keys("up"), "Pfeil hoch");
-        assert_eq!(german_keys("down"), "Pfeil runter");
-        assert_eq!(german_keys("left"), "Pfeil links");
-        assert_eq!(german_keys("right"), "Pfeil rechts");
-        assert_eq!(german_keys("enter"), "Eingabe");
-        assert_eq!(german_keys("escape"), "Esc");
-        assert_eq!(german_keys("alt-tab"), "Alt+Tab");
-        assert_eq!(german_keys(""), "");
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
+        assert_eq!(key_text("ctrl-shift-p"), "Strg+Umschalt+P");
+        assert_eq!(key_text("space"), "Leertaste");
+        assert_eq!(key_text("f1"), "F1");
+        assert_eq!(key_text("delete"), "Entf");
+        assert_eq!(key_text("backspace"), "Rücktaste");
+        assert_eq!(key_text("up"), "Pfeil hoch");
+        assert_eq!(key_text("down"), "Pfeil runter");
+        assert_eq!(key_text("left"), "Pfeil links");
+        assert_eq!(key_text("right"), "Pfeil rechts");
+        assert_eq!(key_text("enter"), "Eingabe");
+        assert_eq!(key_text("escape"), "Esc");
+        assert_eq!(key_text("alt-tab"), "Alt+Tab");
+        assert_eq!(key_text(""), "");
     }
 
     #[test]
     fn the_timeline_group_lists_follow_and_fit() {
-        let group = CONTEXT_GROUPS
-            .iter()
-            .find(|g| g.title == "Zeitleiste")
-            .expect("Zeitleiste");
-        let text = |keys: &str| group.rows.iter().find(|(k, _)| *k == keys).map(|(_, t)| *t);
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
+        let groups = all_groups(&default_registry());
+        let rows = rows_of(&groups, "Zeitleiste");
+        let text = |keys: &str| {
+            rows.iter()
+                .find(|r| r.keys == keys)
+                .map(|r| r.text.as_str())
+        };
         assert_eq!(
             text("F"),
             Some("Mitlaufen mit dem Abspielkopf ein oder aus")
@@ -698,11 +445,14 @@ mod tests {
 
     #[test]
     fn the_track_list_group_lists_navigation_and_track_keys() {
-        let group = CONTEXT_GROUPS
-            .iter()
-            .find(|g| g.title == "Spurliste")
-            .expect("Spurliste");
-        let text = |keys: &str| group.rows.iter().find(|(k, _)| *k == keys).map(|(_, t)| *t);
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
+        let groups = all_groups(&default_registry());
+        let rows = rows_of(&groups, "Spurliste");
+        let text = |keys: &str| {
+            rows.iter()
+                .find(|r| r.keys == keys)
+                .map(|r| r.text.as_str())
+        };
         assert_eq!(
             text("Pfeil hoch / Pfeil runter"),
             Some("Vorige oder nächste Spur wählen")
@@ -730,11 +480,14 @@ mod tests {
 
     #[test]
     fn the_beat_group_lists_grid_keys_and_gestures() {
-        let group = CONTEXT_GROUPS
-            .iter()
-            .find(|g| g.title == "Beat")
-            .expect("Beat");
-        let text = |keys: &str| group.rows.iter().find(|(k, _)| *k == keys).map(|(_, t)| *t);
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
+        let groups = all_groups(&default_registry());
+        let rows = rows_of(&groups, "Beat");
+        let text = |keys: &str| {
+            rows.iter()
+                .find(|r| r.keys == keys)
+                .map(|r| r.text.as_str())
+        };
         assert!(text("Pfeiltasten").is_some());
         assert!(text("Eingabe / X").is_some());
         assert!(text("1 bis 9").is_some());
@@ -744,15 +497,16 @@ mod tests {
 
     #[test]
     fn every_registry_key_appears_in_the_overview() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let registry = default_registry();
         let groups = all_groups(&registry);
         for info in registry.all() {
             for keys in info.default_keys {
-                let shown = german_keys(keys);
+                let shown = key_text(keys);
                 let found = groups
                     .iter()
                     .flat_map(|g| &g.rows)
-                    .any(|r| r.text == info.title && r.keys.split(" / ").any(|k| k == shown));
+                    .any(|r| r.text == info.title() && r.keys.split(" / ").any(|k| k == shown));
                 assert!(
                     found,
                     "{} ({keys}) fehlt in der Übersicht",
@@ -764,6 +518,7 @@ mod tests {
 
     #[test]
     fn commands_without_keys_are_not_listed_and_f1_is_the_help_key() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let registry = default_registry();
         let groups = all_groups(&registry);
         let texts: Vec<&str> = groups
@@ -777,6 +532,7 @@ mod tests {
 
     #[test]
     fn the_settings_shortcut_is_in_the_overview() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let row = groups
             .iter()
@@ -788,6 +544,7 @@ mod tests {
 
     #[test]
     fn context_shortcuts_follow_the_global_ones() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
         let first_context = titles.iter().position(|t| *t == "Piano Roll");
@@ -800,6 +557,7 @@ mod tests {
 
     #[test]
     fn piano_roll_lists_the_keys_handled_in_code() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let rows = rows_of(&groups, "Piano Roll");
         for keys in [
@@ -823,6 +581,7 @@ mod tests {
 
     #[test]
     fn piano_roll_lists_the_note_tools() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let rows = rows_of(&groups, "Piano Roll");
         for keys in [
@@ -838,6 +597,7 @@ mod tests {
 
     #[test]
     fn timeline_and_browser_list_their_keys() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let timeline = rows_of(&groups, "Zeitleiste");
         assert!(has_row(timeline, "Strg+D"));
@@ -849,6 +609,7 @@ mod tests {
 
     #[test]
     fn timeline_lists_selection_marquee_and_scissors() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let timeline = rows_of(&groups, "Zeitleiste");
         assert!(has_row(timeline, "Strg+A"));
@@ -863,6 +624,7 @@ mod tests {
 
     #[test]
     fn timeline_lists_the_split_key_and_the_clip_menu() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         assert!(has_row(rows_of(&groups, "Zeitleiste"), "S"));
         assert!(has_row(
@@ -873,6 +635,7 @@ mod tests {
 
     #[test]
     fn timeline_lists_the_clip_gain_handle() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let mouse = rows_of(&groups, "Maus");
         assert!(has_row(mouse, "Ziehen am Gain Griff eines Audio Clips"));
@@ -885,6 +648,7 @@ mod tests {
 
     #[test]
     fn timeline_lists_the_edit_modes_spot_and_content_slip() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let timeline = rows_of(&groups, "Zeitleiste");
         for key in ["1", "2", "3", "4", "P"] {
@@ -899,6 +663,7 @@ mod tests {
 
     #[test]
     fn timeline_lists_the_loop_key_and_the_ruler_gestures() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         assert!(has_row(rows_of(&groups, "Zeitleiste"), "L"));
         let mouse = rows_of(&groups, "Maus");
@@ -908,6 +673,7 @@ mod tests {
 
     #[test]
     fn timeline_lists_the_marker_keys_and_gestures() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let timeline = rows_of(&groups, "Zeitleiste");
         assert!(has_row(timeline, "M"));
@@ -922,6 +688,7 @@ mod tests {
 
     #[test]
     fn empty_filter_shows_everything() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let registry = default_registry();
         let state = ShortcutsState::new(&registry);
         assert_eq!(state.visible(), all_groups(&registry));
@@ -929,6 +696,7 @@ mod tests {
 
     #[test]
     fn filter_keeps_matching_rows_and_drops_empty_groups() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut state = ShortcutsState::new(&default_registry());
         state.push_text("quantis");
         let visible = state.visible();
@@ -942,6 +710,7 @@ mod tests {
 
     #[test]
     fn filter_matches_the_key_text_and_backspace_widens_again() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let registry = default_registry();
         let mut state = ShortcutsState::new(&registry);
         state.push_text("f9");
@@ -963,6 +732,7 @@ mod tests {
 
     #[test]
     fn full_mixer_group_explains_closing_and_the_strip_gestures() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let rows = rows_of(&groups, "Mixer im Vollbild");
         assert!(has_row(rows, "Esc") && has_row(rows, "Tab"));
@@ -974,6 +744,7 @@ mod tests {
 
     #[test]
     fn mixer_group_explains_the_meter_clicks_and_the_reset_command() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let mixer = rows_of(&groups, "Mixer");
         let has = |text: &str| mixer.iter().any(|r| r.text.contains(text));
@@ -988,6 +759,7 @@ mod tests {
 
     #[test]
     fn history_panel_lists_its_keys() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let rows = rows_of(&groups, "Verlauf");
         for keys in ["Klick auf einen Schritt", "Pfeil hoch", "Pos1", "Ende"] {
@@ -1000,6 +772,7 @@ mod tests {
 
     #[test]
     fn effect_window_lists_the_knob_gestures() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let groups = all_groups(&default_registry());
         let rows = rows_of(&groups, "Effektfenster");
         assert!(has_row(rows, "Ziehen an einem Regler"));

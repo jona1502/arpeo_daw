@@ -5,6 +5,7 @@ use gpui::{Hsla, IntoElement, ParentElement, SharedString, Styled, div, px};
 use super::field_bg;
 use super::slider::MIN_DB;
 use crate::design::{FIELD_RADIUS, FONT_VALUE, VALUE_FIELD_H, VALUE_FIELD_W};
+use crate::i18n::localize;
 use crate::theme::Theme;
 
 /// Pegel als Text mit einer Nachkommastelle: "-12.0 dB", "+3.0 dB", "0.0 dB", "-inf dB".
@@ -16,13 +17,13 @@ pub fn format_db(db: f32) -> String {
         return "-inf dB".to_string();
     }
     let tenths = (db * 10.0).round() / 10.0;
-    if tenths == 0.0 {
+    localize(if tenths == 0.0 {
         "0.0 dB".to_string()
     } else if tenths > 0.0 {
         format!("+{tenths:.1} dB")
     } else {
         format!("{tenths:.1} dB")
-    }
+    })
 }
 
 /// Panorama von -1 bis 1 als Text: "C" in der Mitte, sonst "L 20" bzw. "R 35" in Prozent.

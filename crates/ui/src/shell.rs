@@ -65,8 +65,6 @@ type PianoKey = (u64, Option<(TrackId, ClipId)>, Snap);
 /// Höhe der Reiterleiste im unteren Dock.
 const BOTTOM_TAB_H: f32 = 28.0;
 
-/// Meldung, wenn "Tempo erkennen" keinen Audio Clip mit Datei findet.
-const NO_TEMPO_SOURCE: &str = "Kein Audio Clip mit Datei gewählt";
 use crate::chords::{ChordAnalyzer, ChordFlow, ChordPanel, NoAnalyzer};
 use crate::chords_view::{ChordsEvent, ChordsView};
 use crate::dnd::{DragPayload, DropZone, accepts};
@@ -78,6 +76,7 @@ use crate::history::{
     ToggleStepEdit,
 };
 use crate::history_panel::{history_panel, reveal_current};
+use crate::i18n::{ShellKey, ShellMsg};
 use crate::instrument::{INSTRUMENT_SLOT, SoundChange, is_instrument};
 use crate::link::{EngineLink, Landing};
 use crate::live_route::{LiveRouter, live_targets, target_of};
@@ -954,6 +953,8 @@ mod inspector;
 #[cfg(test)]
 mod inspector_tests;
 mod instrument;
+#[cfg(test)]
+mod language_tests;
 mod latency;
 #[cfg(test)]
 mod latency_tests;
@@ -1004,6 +1005,8 @@ mod updates;
 mod updates_tests;
 #[cfg(test)]
 mod voice_pad_tests;
+#[cfg(test)]
+mod window_language_tests;
 
 pub use project::FileCommand;
 use project::ProjectFiles;
@@ -1018,9 +1021,6 @@ struct Begun {
     /// Lage der Clips.
     places: Vec<ClipPlace>,
 }
-
-/// Meldung, wenn das Tempo wechselte, während die Clips ausgewertet wurden.
-const TEMPO_CHANGED: &str = "Tempo inzwischen geändert, Clips bleiben, wo sie liegen";
 
 /// Wurzelansicht des Fensters: obere Leiste mit Transport und Pegel, Step Grid im Hauptbereich.
 pub struct Shell {
@@ -2009,6 +2009,7 @@ impl Shell {
             .update(cx, |browser, cx| browser.set_preferences(prefs.clone(), cx));
         self.chrome.recent = prefs.recent_projects();
         self.prefs = prefs;
+        crate::i18n::set(self.prefs.language());
         self.apply_startup_settings(cx);
     }
 
@@ -2115,10 +2116,7 @@ impl Shell {
                 .is_some_and(|request| page.import_chords(&report, &request, grid, cx))
         });
         if !done {
-            self.status = Some((
-                "Keine sicheren Akkorde zu übernehmen".into(),
-                Instant::now(),
-            ));
+            self.status = Some((ShellKey::StatusNoChords.t().into(), Instant::now()));
             cx.notify();
         }
     }
@@ -2286,7 +2284,11 @@ impl Shell {
     ) {
         let names = file_names(paths);
         self.status = Some((
-            format!("Tempo wird erkannt: {}", names.join(", ")).into(),
+            ShellMsg::DetectingTempo {
+                name: &names.join(", "),
+            }
+            .text()
+            .into(),
             Instant::now(),
         ));
         let detector = self.detector.clone();
@@ -2331,7 +2333,7 @@ impl Shell {
     /// Clip Menü "Clip an Projekt Tempo anpassen": schätzt das Tempo der Datei im Hintergrund
     /// (Vorgabe fürs Fenster, dazu ein Tempo aus dem Dateinamen) und öffnet dann das Fenster.
     fn begin_stretch(&mut self, clip: ClipId, name: &str, path: &PathBuf, cx: &mut Context<Self>) {
-        self.status = Some(("Tempo des Clips wird geschätzt…".into(), Instant::now()));
+        self.status = Some((ShellKey::StatusEstimatingTempo.t().into(), Instant::now()));
         let detector = self.detector.clone();
         let file = file_names(std::slice::from_ref(path))
             .pop()
@@ -2389,7 +2391,7 @@ impl Shell {
 
     /// Meldet in der Statusleiste, dass es keine Audio Datei zum Erkennen gibt.
     fn report_no_tempo_source(&mut self, cx: &mut Context<Self>) {
-        self.status = Some((NO_TEMPO_SOURCE.into(), Instant::now()));
+        self.status = Some((ShellKey::StatusNoAudioClip.t().into(), Instant::now()));
         cx.notify();
     }
 
@@ -2420,8 +2422,7 @@ impl Shell {
         }
         match moved.len() {
             0 => None,
-            1 => Some("Ein verschobener Clip bleibt, wo er liegt".to_owned()),
-            n => Some(format!("{n} verschobene Clips bleiben, wo sie liegen")),
+            count => Some(ShellMsg::MovedClipsStay { count }.text()),
         }
     }
 
@@ -2438,7 +2439,11 @@ impl Shell {
             Some(detected) if self.state.transport.bpm != begun.bpm => {
                 let own = crate::transport::bpm_label(self.state.transport.bpm);
                 let found = detected_message(detected.bpm, &detected.name);
-                format!("{found}, dein Tempo {own} BPM bleibt")
+                ShellMsg::OwnTempoStays {
+                    found: &found,
+                    own: &own,
+                }
+                .text()
             }
             Some(detected) => {
                 let kept = self.keep_moved(begun, &mut found, cx);
@@ -2509,7 +2514,7 @@ impl Shell {
                 page.start_stem_stretch(&stems.clips, source_bpm, bpm, beats, cx);
             });
             let bpm = crate::transport::bpm_label(bpm as f32);
-            return format!("{count} Stems werden gemeinsam auf {bpm} BPM gedehnt…");
+            return ShellMsg::StemsStretch { count, bpm: &bpm }.text();
         }
         let shift = self
             .song_page
@@ -2558,10 +2563,7 @@ impl Shell {
             own_tempo: self.own_tempo_message(cx).is_some(),
             warp: true,
         };
-        self.status = Some((
-            "Neue Dateien werden ans Tempo angepasst…".into(),
-            Instant::now(),
-        ));
+        self.status = Some((ShellKey::StatusFilesToTempo.t().into(), Instant::now()));
         let detector = self.detector.clone();
         let work = cx.background_spawn(async move { plan_files(detector.as_ref(), &job) });
         let epoch = self.song_page.read(cx).epoch();
@@ -2571,7 +2573,8 @@ impl Shell {
                 if shell.song_page.read(cx).epoch() == epoch {
                     // Bei einem anderen Tempo passt das Ergebnis nicht mehr.
                     if shell.state.transport.bpm != begun.bpm {
-                        shell.status = Some((TEMPO_CHANGED.into(), Instant::now()));
+                        shell.status =
+                            Some((ShellKey::StatusTempoChanged.t().into(), Instant::now()));
                         cx.notify();
                         return;
                     }
@@ -2601,7 +2604,7 @@ impl Shell {
         let warped = self.start_warps(&found.warps, bpm, cx);
         let texts: Vec<String> = stems.into_iter().chain(warped).chain(kept).collect();
         let message = if texts.is_empty() {
-            "Loops passen schon zum Projekt Tempo".to_owned()
+            ShellKey::StatusLoopsFit.t().to_owned()
         } else {
             texts.join(". ")
         };
@@ -2618,11 +2621,11 @@ impl Shell {
         let page = self.song_page.read(cx);
         let (beats_per_bar, jobs) = (page.bar_beats(), page.align_targets(clips));
         if jobs.is_empty() {
-            self.status = Some((NO_TEMPO_SOURCE.into(), Instant::now()));
+            self.status = Some((ShellKey::StatusNoAudioClip.t().into(), Instant::now()));
             cx.notify();
             return;
         }
-        self.status = Some(("Takt wird erkannt…".into(), Instant::now()));
+        self.status = Some((ShellKey::StatusDetectingBar.t().into(), Instant::now()));
         let files = page.warp_targets(clips);
         let bpm = f64::from(self.state.transport.bpm);
         let detector = self.detector.clone();
@@ -2637,7 +2640,8 @@ impl Shell {
             this.update(cx, |shell, cx| {
                 if shell.song_page.read(cx).epoch() == epoch {
                     if shell.state.transport.bpm != begun.bpm {
-                        shell.status = Some((TEMPO_CHANGED.into(), Instant::now()));
+                        shell.status =
+                            Some((ShellKey::StatusTempoChanged.t().into(), Instant::now()));
                         cx.notify();
                         return;
                     }
@@ -2842,9 +2846,9 @@ impl Shell {
         // Beim Einschalten ohne Bereich ist der Standardbereich eben entstanden.
         self.sync_loop_range(cx);
         let text = if on {
-            "Punch an: die Aufnahme läuft durch, der Clip gilt nur im Schleifenbereich"
+            ShellKey::StatusPunchOn.t()
         } else {
-            "Punch aus"
+            ShellKey::StatusPunchOff.t()
         };
         self.status = Some((text.into(), Instant::now()));
         cx.notify();
@@ -3993,7 +3997,7 @@ impl Shell {
                     .justify_center()
                     .text_size(px(FONT_LABEL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Die Piano Roll ist im Editor der Beat Seite offen")
+                    .child(ShellKey::StatusPianoRollInBeat.t())
             }
             BottomTab::PianoRoll => div()
                 .id("bottom-piano-roll")
@@ -4075,16 +4079,13 @@ impl Shell {
     pub(crate) fn toggle_recording(&mut self, cx: &mut Context<Self>) {
         // Die Aufnahme landet auf der Zeitleiste, während ein Pad spielt wäre ihre Stelle falsch.
         if !self.chrome.recording && self.song_page.read(cx).pad_playing() {
-            self.status = Some((
-                "Aufnahme geht nicht, solange ein Scratch Pad spielt".into(),
-                Instant::now(),
-            ));
+            self.status = Some((ShellKey::StatusPadPlaying.t().into(), Instant::now()));
             cx.notify();
             return;
         }
         // Beim Speichern ziehen Dateien um, so lange beginnt keine Aufnahme.
         if !self.chrome.recording && self.is_saving() {
-            self.status = Some(("Erst wird noch gespeichert".into(), Instant::now()));
+            self.status = Some((ShellKey::StatusStillSaving.t().into(), Instant::now()));
             cx.notify();
             return;
         }
@@ -4108,10 +4109,7 @@ impl Shell {
             };
             let audio = !armed_audio_tracks(self.song_page.read(cx).project()).is_empty();
             if !self.record_master && !audio && midi.is_empty() {
-                self.status = Some((
-                    "Keine Spur scharf, es wird nichts aufgenommen".into(),
-                    Instant::now(),
-                ));
+                self.status = Some((ShellKey::StatusNothingArmed.t().into(), Instant::now()));
             } else {
                 if self.record_master {
                     self.capturing = true;
@@ -4170,9 +4168,9 @@ impl Shell {
     fn toggle_record_master(&mut self, cx: &mut Context<Self>) {
         self.record_master = !self.record_master;
         let text = if self.record_master {
-            "Aufnahme nimmt den Master auf, Clip auf neuer Spur \"Resample\""
+            ShellKey::StatusRecordMasterOn.t()
         } else {
-            "Aufnahme nimmt wieder vom Eingang auf"
+            ShellKey::StatusRecordMasterOff.t()
         };
         self.status = Some((text.into(), Instant::now()));
         cx.notify();
@@ -4182,10 +4180,10 @@ impl Shell {
     /// wo man ihn einschaltet.
     fn save_audio_log(&mut self, cx: &mut Context<Self>) {
         let text = if self.prefs.audio_log_minutes() == 0 {
-            "Audio Logger ist aus, in den Einstellungen unter Audio einschalten"
+            ShellKey::StatusLoggerOff.t()
         } else {
             self.state.save_audio_log();
-            "Letzte Minuten werden gesichert ..."
+            ShellKey::StatusSavingLog.t()
         };
         self.status = Some((text.into(), Instant::now()));
         cx.notify();
@@ -4223,7 +4221,7 @@ impl Shell {
             };
             let epoch = self.song_page.read(cx).epoch();
             if pending.as_ref().is_some_and(|p| p.epoch != epoch) {
-                let why = "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt";
+                let why = ShellKey::StatusTakeOtherProject.t();
                 let paths = match (&take.landing, &take.path) {
                     (Landing::Tracks(files), _) => files.iter().map(|f| f.path.clone()).collect(),
                     (_, path) => path.clone().into_iter().collect::<Vec<_>>(),
@@ -4245,8 +4243,7 @@ impl Shell {
                         self.status = Some((text.into(), Instant::now()));
                         // Ein Abbruch im Vorzähler ist gewollt, dort gibt es nichts aufzuheben.
                         if !self.state.stopped_counting {
-                            let why = "Aufnahme ohne Clip: die Wiedergabe lief noch nicht, die \
-                                       Datei bleibt";
+                            let why = ShellKey::StatusTakeNotPlaying.t();
                             self.lose_take(why, vec![path], cx);
                         }
                         continue;
@@ -4275,7 +4272,10 @@ impl Shell {
                             page.import_on_new_track(path, Anchor::Ends(take.start), name, cx);
                         }),
                         Landing::SavedOnly => {
-                            let text = format!("Mitschnitt gesichert: {}", path.display());
+                            let text = ShellMsg::LogSaved {
+                                name: &path.display().to_string(),
+                            }
+                            .text();
                             self.status = Some((text.into(), Instant::now()));
                             continue;
                         }
@@ -4291,7 +4291,7 @@ impl Shell {
                         .update(cx, |page, cx| page.clear_live_take(cx));
                     let why = take.note.unwrap_or_default();
                     self.status = Some((
-                        format!("Aufnahme fehlgeschlagen: {why}").into(),
+                        ShellMsg::RecordFailed { why: &why }.text().into(),
                         Instant::now(),
                     ));
                 }
@@ -4915,7 +4915,7 @@ impl Render for Shell {
                                 .flex_none()
                                 .bg(Hsla::from(t.surface))
                                 .p_3()
-                                .child("Inspektor"),
+                                .child(ShellKey::Inspector.t()),
                         )
                     }),
             );

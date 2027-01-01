@@ -15,6 +15,7 @@ use gpui::{
 use rustdaw_model::{Track, TrackId};
 
 use crate::chrome::state::{LevelZone, level_zone};
+use crate::i18n::ShellKey;
 use crate::link::InputPorts;
 use crate::meter::{FLOOR_DB, MeterState};
 use crate::mixer::meters::CLIP_DB;
@@ -98,11 +99,11 @@ impl InputLevel {
     /// Text beim Überfahren.
     fn tip(&self) -> &'static str {
         if self.clipped {
-            "Eingang übersteuert, am Gerät leiser drehen (Klick setzt zurück)"
+            ShellKey::MeterClipped.t()
         } else if self.db() <= FLOOR_DB {
-            "Eingangspegel: kein Signal"
+            ShellKey::MeterSilent.t()
         } else {
-            "Eingangspegel"
+            ShellKey::MeterLevel.t()
         }
     }
 }
@@ -222,6 +223,7 @@ mod tests {
 
     #[test]
     fn an_overload_stays_until_it_is_reset() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut l = InputLevel::default();
         l.tick(0.0, 1.0);
         assert!(l.clipped());

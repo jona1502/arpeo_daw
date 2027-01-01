@@ -1,6 +1,7 @@
 //! Macht Regler von Effekten, Master und Plugins zu Undo Schritten (siehe
 //! [`crate::param_undo`]) und setzt ihre Werte nach Undo und Redo.
 
+use crate::i18n::WindowsMsg;
 use gpui::{DispatchPhase, canvas};
 use rustdaw_model::AutoTarget;
 
@@ -93,8 +94,8 @@ impl Shell {
         let param = self.midi_label(target, cx).unwrap_or_default();
         let window = title.unwrap_or_else(|| param.clone());
         Names {
-            param: format!("{param} ändern"),
-            window: format!("{window} ändern"),
+            param: WindowsMsg::ChangeStep { name: &param }.text(),
+            window: WindowsMsg::ChangeStep { name: &window }.text(),
         }
     }
 
@@ -125,7 +126,7 @@ impl Shell {
         let project = self.song_page.read(cx).project();
         let title = effect_logic::info(project, key).map_or_else(String::new, |i| i.title);
         self.state.record(ValueEdit {
-            label: format!("{title} zurücksetzen"),
+            label: WindowsMsg::ResetStep { name: &title }.text(),
             changes,
         });
         cx.notify();

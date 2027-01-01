@@ -28,6 +28,26 @@ use crate::system_load::LoadView;
 use crate::theme::{Color, Theme};
 use crate::widgets::floating::Floating;
 
+/// Innenabstand eines Menünamens links und rechts.
+const MENU_PAD: f32 = 15.0;
+/// Derselbe bei langen Namen in einem schmalen Fenster.
+const MENU_PAD_NARROW: f32 = 8.0;
+/// Bis zu dieser Fensterbreite gilt ein Fenster als schmal.
+const NARROW_W: f32 = 1400.0;
+/// Ab so vielen Zeichen in allen Menünamen zusammen sind sie lang, etwa auf Deutsch.
+const LONG_MENU_CHARS: usize = 36;
+
+/// Der Innenabstand der Menünamen: nur wenn sie lang sind und das Fenster schmal ist, rücken sie
+/// zusammen, damit Audio Status und Fensterknöpfe Platz behalten.
+fn menu_pad(window: &Window) -> f32 {
+    let chars: usize = Menu::ALL.iter().map(|m| m.label().chars().count()).sum();
+    if chars > LONG_MENU_CHARS && f32::from(window.viewport_size().width) < NARROW_W {
+        MENU_PAD_NARROW
+    } else {
+        MENU_PAD
+    }
+}
+
 /// Was die Titelleiste pro Bild braucht, aus der Shell zusammengestellt.
 pub struct TitleBarProps<'a> {
     /// Zustand der Leisten.
@@ -66,6 +86,7 @@ pub fn view(
     let registry = default_registry();
     // Nur ein Menü ist offen, es bekommt die Ansicht.
     let mut menu_view = Some(props.menu);
+    let pad = menu_pad(window);
     let menus = Menu::ALL.map(|menu| {
         let is_open = open == Some(menu);
         // Der Rahmen setzt das Menü unter die Leiste, so bleiben die anderen Titel frei.
@@ -83,14 +104,14 @@ pub fn view(
             )
         });
         div()
-            .id(menu.label())
-            .debug_selector(move || format!("menu-{}", menu.label()))
+            .id(menu.id())
+            .debug_selector(move || format!("menu-{}", menu.id()))
             .relative()
             .flex()
             .flex_none()
             .items_center()
             .h_full()
-            .px(px(15.0))
+            .px(px(pad))
             .text_size(px(FONT_TITLE))
             .text_color(Hsla::from(t.text))
             .cursor_pointer()
@@ -150,14 +171,14 @@ pub fn view(
                 .mr(px(19.0))
                 .text_size(px(FONT_TITLE))
                 .font_weight(FontWeight::MEDIUM)
-                // Ein nie gespeichertes Projekt heißt "Unbenannt" und steht gedämpft da.
+                // Ein nie gespeichertes Projekt heißt "Untitled" und steht gedämpft da.
                 .when(props.chrome.is_untitled(), |d| {
                     d.text_color(Hsla::from(t.text_muted))
                 })
                 .child(SharedString::from(if props.chrome.unsaved {
-                    format!("{} •", props.chrome.project_name)
+                    format!("{} •", props.chrome.title_name())
                 } else {
-                    props.chrome.project_name.clone()
+                    props.chrome.title_name().to_owned()
                 })),
         )
         .children(menus)

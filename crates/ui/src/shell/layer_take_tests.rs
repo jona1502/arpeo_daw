@@ -806,3 +806,86 @@ fn an_unreadable_file_is_named(cx: &mut TestAppContext) {
         assert!(text.contains("/r/mic.wav"), "{text}");
     }
 }
+
+fn names(project: &Project) -> Vec<String> {
+    project.tracks.iter().map(|t| t.name.clone()).collect()
+}
+
+/// "Mic" mit der automatisch benannten Unterspur "Mic 2" und einer selbst benannten.
+fn add_layers(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| {
+                for name in ["Mic 2", "Doppelung"] {
+                    let id = p.next_track_id();
+                    let mut track = Track::new(id, name, Rgb(4, 5, 6), TrackKind::Audio);
+                    track.parent = Some(MIC);
+                    p.tracks.push(track);
+                }
+            });
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// Mixer und Einstellungsfenster melden denselben Weg.
+fn rename_in_mixer(shell: &Entity<Shell>, cx: &mut VisualTestContext, name: &str) {
+    shell.update(cx, |shell, cx| {
+        let event = MixerEvent::Rename {
+            track: MIC,
+            name: name.into(),
+        };
+        shell.apply_mixer(&event, cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn renaming_the_main_track_takes_its_layers_along_in_one_step(cx: &mut TestAppContext) {
+    for way in ["Mixer", "Spurliste"] {
+        let (shell, _, cx) = open(cx, false);
+        add_layers(&shell, cx);
+        let before = shell.read_with(cx, project);
+        let steps = shell.read_with(cx, |s, _| s.state.history().undo_len());
+        if way == "Mixer" {
+            rename_in_mixer(&shell, cx, "Lead");
+        } else {
+            shell.update(cx, |shell, cx| {
+                shell
+                    .song_page
+                    .update(cx, |page, cx| page.begin_rename(MIC, cx));
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes("backspace backspace backspace");
+            cx.simulate_input("Lead");
+            cx.simulate_keystrokes("enter");
+            cx.run_until_parked();
+        }
+        let after = shell.read_with(cx, project);
+        assert_eq!(names(&after), ["Lead", "Lead 2", "Doppelung"], "{way}");
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.state.history().undo_len(), steps + 1, "{way}");
+        });
+        shell.update(cx, |shell, cx| shell.undo(cx));
+        cx.run_until_parked();
+        assert_eq!(shell.read_with(cx, project).tracks, before.tracks, "{way}");
+        shell.update(cx, |shell, cx| shell.redo(cx));
+        cx.run_until_parked();
+        assert_eq!(shell.read_with(cx, project).tracks, after.tracks, "{way}");
+    }
+}
+
+#[gpui::test]
+fn renaming_while_recording_leaves_the_take_alone(cx: &mut TestAppContext) {
+    let (shell, probe, cx) = open(cx, true);
+    record(&shell, cx);
+    rename_in_mixer(&shell, cx, "Lead");
+    assert_eq!(names(&shell.read_with(cx, project)), ["Lead", "Lead 2"]);
+    assert_eq!(probe.record_tracks().len(), 1, "die Aufnahme läuft weiter");
+    land(&shell, &probe, cx, mic());
+    let after = shell.read_with(cx, project);
+    assert_eq!(names(&after), ["Lead", "Lead 2"]);
+    assert_eq!(taken(&after), 1);
+    assert_eq!(after.tracks[1].clips.len(), 1);
+    history_holds(&shell, cx);
+}

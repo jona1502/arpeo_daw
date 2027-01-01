@@ -33,6 +33,7 @@ fn project() -> Project {
 
 #[test]
 fn only_real_controllers_exist_and_channels_count_from_one() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     assert_eq!(cc(21).to_string(), "CC 21, Kanal 1");
     let pitch = MidiControl::new(15, PITCH).unwrap();
     assert_eq!(pitch.to_string(), "Pitch Rad, Kanal 16");
@@ -107,6 +108,7 @@ fn a_plugin_is_found_by_its_instance_in_any_slot() {
 
 #[test]
 fn labels_name_track_effect_and_knob() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let label = |t: ControlTarget| t.label(&p, |_, _| None);
     assert_eq!(

@@ -2,6 +2,7 @@
 //! Eingänge gebraucht werden, verteilt ihre Pegel an die Ansichten, zeigt die Wahl des Eingangs
 //! und bietet nach einer einseitigen Stereo Aufnahme "Als Mono" an.
 
+use crate::i18n::{WindowsKey, WindowsMsg};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -208,12 +209,12 @@ impl Shell {
         let head = row().text_color(Hsla::from(t.text_muted)).child(
             div()
                 .truncate()
-                .child(format!("Eingang von {}", track.name)),
+                .child(WindowsMsg::InputOf { track: &track.name }.text()),
         );
         let wait = ports.is_none().then(|| {
             row()
                 .text_color(Hsla::from(t.text_dim))
-                .child("Eingänge des Geräts noch nicht bekannt")
+                .child(WindowsKey::InputsUnknown.t())
         });
         let options = input_options(track.input, ports);
         let options = options.into_iter().enumerate().map(|(i, option)| {
@@ -316,20 +317,24 @@ impl Shell {
             .text_size(px(FONT_CHIP))
             .text_color(Hsla::from(t.text))
             .child(one_sided_text(&self.inputs.offer))
-            .child(button("mono-take", "Als Mono", true).on_click(cx.listener(
-                |shell, _, _, cx| {
-                    let found = std::mem::take(&mut shell.inputs.offer);
-                    shell
-                        .song_page
-                        .update(cx, |page, cx| page.record_as_mono(found, cx));
-                    cx.notify();
-                },
-            )))
             .child(
-                button("mono-keep", "So lassen", false).on_click(cx.listener(|shell, _, _, cx| {
-                    shell.inputs.offer.clear();
-                    cx.notify();
-                })),
+                button("mono-take", WindowsKey::AsMono.t(), true).on_click(cx.listener(
+                    |shell, _, _, cx| {
+                        let found = std::mem::take(&mut shell.inputs.offer);
+                        shell
+                            .song_page
+                            .update(cx, |page, cx| page.record_as_mono(found, cx));
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button("mono-keep", WindowsKey::LeaveAsIs.t(), false).on_click(cx.listener(
+                    |shell, _, _, cx| {
+                        shell.inputs.offer.clear();
+                        cx.notify();
+                    },
+                )),
             );
         Some(
             div()

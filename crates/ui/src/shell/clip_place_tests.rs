@@ -169,6 +169,7 @@ fn aligning_does_not_move_a_clip_away_from_zero(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_clip_moved_during_the_detection_stays_there(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx) = open(BpmAnswer::Detect, cx);
     drop_at_mouse(&shell, &["8s.wav"], false, cx);
     step_until(cx, |cx| !clips(&shell, cx).is_empty());

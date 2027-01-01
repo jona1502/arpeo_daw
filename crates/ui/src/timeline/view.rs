@@ -869,6 +869,15 @@ impl TimelineView {
     /// Die eingeklappten Unterspuren des Projekts (ADR 0096). Gilt ab dem nächsten
     /// [`TimelineView::set_project`].
     pub fn set_folded(&mut self, hidden: Vec<Track>) {
+        // Wer eine Familie einklappt, wählt ihre Lagen ab. Schon verdeckte bleiben gewählt,
+        // etwa nach Strg+A.
+        let folding: Vec<ClipId> = hidden
+            .iter()
+            .filter(|t| self.project.track(t.id).is_some())
+            .filter(|t| !self.hidden.iter().any(|h| h.id == t.id))
+            .flat_map(|t| t.clips.iter().map(|c| c.id))
+            .collect();
+        self.selection.remove(&folding);
         self.hidden = hidden;
     }
 
@@ -884,12 +893,27 @@ impl TimelineView {
         }
         let header = self.header_h();
         let rows = self.project.tracks.iter().enumerate();
+        let lit = (self.selection.ids(), self.selected_mark_color());
         rows.flat_map(|(index, track)| {
             let top = header + row_top(index, &*self.rows, self.scroll_y);
             let height = (&*self.rows).height(index);
-            family::layer_marks(&self.hidden, track.id, &self.viewport, top, height)
+            family::layer_marks(&self.hidden, track.id, &self.viewport, top, height, lit)
         })
         .collect()
+    }
+
+    /// Die Farbe der Striche gewählter Clips: die des Auswahlrahmens.
+    fn selected_mark_color(&self) -> Rgb {
+        let accent = self.theme.accent;
+        Rgb(accent.r, accent.g, accent.b)
+    }
+
+    /// Die Zahl der Striche in der Farbe der Auswahl, für Tests.
+    #[cfg(test)]
+    pub(crate) fn selected_mark_count(&self) -> usize {
+        let lit = self.selected_mark_color();
+        let marks = self.layer_marks();
+        marks.iter().filter(|(_, color)| *color == lit).count()
     }
 
     /// Die Flächen der Striche, für Tests.
@@ -928,7 +952,6 @@ impl TimelineView {
         if project.tempo_map != self.project.tempo_map {
             self.peaks.borrow_mut().clear();
         }
-        self.selection.retain_existing(&project);
         self.cancel_range_drag();
         if self
             .time_range
@@ -939,7 +962,9 @@ impl TimelineView {
         }
         self.retain_chord_selection(&project);
         self.ops = family::edit_project(&project, &self.hidden);
+        self.selection.retain_existing(&self.ops);
         self.project = project;
+        self.show_primary();
         self.full = full;
         // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
         self.clock.set_song_len(self.song_len());
@@ -1187,7 +1212,7 @@ impl TimelineView {
         self.sync_width();
         let before = self.viewport;
         let ids = self.selection.ids().to_vec();
-        if !fit_selection(&mut self.viewport, &self.project, &ids) {
+        if !fit_selection(&mut self.viewport, &self.ops, &ids) {
             fit_all(&mut self.viewport, &self.project);
         }
         self.viewport_changed(before, cx);
@@ -1414,8 +1439,16 @@ impl TimelineView {
         cx.emit(TimelineEvent::Select(Some((track, clip))));
     }
 
+    /// Der Hauptclip ist möglichst ein sichtbarer: ihm gelten Taste S und die Piano Roll.
+    fn show_primary(&mut self) {
+        let project = &self.project;
+        self.selection
+            .prefer_primary(|id| placement_of(project, id).is_some());
+    }
+
     /// Meldet den Hauptclip der Auswahl (oder `None`), nachdem sie sich geändert hat.
     fn emit_primary(&mut self, cx: &mut Context<Self>) {
+        self.show_primary();
         let primary = self
             .selection
             .primary()
@@ -1690,7 +1723,7 @@ impl TimelineView {
                 let edit = if self.edit_mode.ripples() {
                     shuffle_delete_edit(&self.ops, many)
                 } else {
-                    group_delete_edit(&self.project, many)
+                    group_delete_edit(&self.ops, many)
                 };
                 let Some(edit) = edit else {
                     return;
@@ -1714,7 +1747,7 @@ impl TimelineView {
             };
             self.emit_group_edit(edit, cx);
         } else {
-            let Some(edit) = delete_edit(&self.project, clip) else {
+            let Some(edit) = delete_edit(&self.ops, clip) else {
                 return;
             };
             self.emit_edit(edit, cx);
@@ -1760,7 +1793,7 @@ impl TimelineView {
             return;
         }
         // Die Kennung erst vergeben, wenn es den Clip gibt.
-        if delete_edit(&self.project, id).is_none() {
+        if delete_edit(&self.ops, id).is_none() {
             return;
         }
         let new_id = Arc::make_mut(&mut self.project).next_clip_id();
@@ -1768,11 +1801,11 @@ impl TimelineView {
             let Some(edit) = shuffle_duplicate_edit(&self.ops, id, new_id) else {
                 return;
             };
-            let target = placement_of(&self.project, id).map(|p| p.track);
+            let target = placement_of(&self.ops, id).map(|p| p.track);
             self.emit_group_edit(edit, cx);
             target
         } else {
-            let Some(edit) = duplicate_edit(&self.project, id, new_id) else {
+            let Some(edit) = duplicate_edit(&self.ops, id, new_id) else {
                 return;
             };
             let target = edit.after.as_ref().map(|a| a.track);
@@ -2450,7 +2483,7 @@ impl TimelineView {
             }
             ClipMenuItem::Transpose => {
                 let clips = self.targets_of(clip);
-                let cents = placement_of(&self.project, clip)
+                let cents = placement_of(&self.ops, clip)
                     .and_then(|p| Variant::of(&p.clip.content))
                     .map_or(0, |v| v.cents);
                 cx.emit(TimelineEvent::TransposeRequest { clips, cents });
@@ -2503,7 +2536,7 @@ impl TimelineView {
             return;
         };
         if self.selection.len() > 1 && self.selection.contains(clip) {
-            if let Some(edit) = group_recolor_edit(&self.project, self.selection.ids(), color) {
+            if let Some(edit) = group_recolor_edit(&self.ops, self.selection.ids(), color) {
                 self.emit_group_edit(edit, cx);
             }
         } else if let Some(edit) = recolor_edit(&self.project, clip, color) {

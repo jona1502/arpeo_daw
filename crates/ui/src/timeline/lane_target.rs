@@ -766,6 +766,7 @@ mod tests {
 
     #[test]
     fn values_are_shown_in_the_unit_of_the_target() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let t = drums(&p);
         let level = describe(&p, AutoTarget::TrackVolume(t)).scale;
@@ -843,6 +844,7 @@ mod tests {
 
     #[test]
     fn delay_time_and_percent_use_their_units() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let t = drums(&p);
         p.track_mut(t).unwrap().inserts[2] = fx("Delay");
@@ -865,6 +867,7 @@ mod tests {
 
     #[test]
     fn a_choice_shows_its_label() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let t = drums(&p);
         p.track_mut(t).unwrap().inserts[2] = fx("Comp");

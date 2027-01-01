@@ -488,6 +488,7 @@ fn the_device_cannot_change_while_recording(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_midi_tab_lists_the_assignments_and_releases_them(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx) = open(cx);
     let control = MidiControl::new(0, 21).unwrap();
     shell.update(cx, |s, cx| {
@@ -497,8 +498,8 @@ fn the_midi_tab_lists_the_assignments_and_releases_them(cx: &mut TestAppContext)
     });
     show(&shell, cx, Tab::Midi);
     assert!(cx.debug_bounds("settings-midi-release-0").is_some());
-    assert!(cx.debug_bounds("audio-label-MIDI Eingang").is_some());
-    assert!(cx.debug_bounds("audio-label-Ausgabegerät").is_none());
+    assert!(cx.debug_bounds("audio-label-midi-input").is_some());
+    assert!(cx.debug_bounds("audio-label-audio-output").is_none());
     click(cx, "settings-midi-release-0");
     assert!(cx.debug_bounds("settings-midi-release-0").is_none());
     assert!(shell.read_with(cx, |s, cx| s.midi_map(cx).entries().is_empty()));

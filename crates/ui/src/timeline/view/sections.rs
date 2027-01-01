@@ -208,7 +208,7 @@ impl TimelineView {
     /// Die Einträge für die freie Fläche der Arranger Spur bei `tick`.
     pub(super) fn section_lane_entries(&self, tick: Tick) -> Vec<(&'static str, ArrangeRequest)> {
         lane_menu(
-            &self.project,
+            &self.ops,
             tick,
             self.loop_range.map(|r| (r.start, r.end)),
             self.selection.ids(),

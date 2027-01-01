@@ -109,6 +109,7 @@ fn a_folder_among_files_keeps_the_order_of_the_drop(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_huge_folder_is_cut_and_the_status_says_so_to_the_end(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let files: Vec<String> = (0..MAX_FOLDER_FILES + 5)
         .map(|i| format!("{i}.wav"))
         .collect();

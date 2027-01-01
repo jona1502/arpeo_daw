@@ -94,6 +94,7 @@ fn without_an_updater_nothing_appears_and_nothing_is_asked(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_first_start_asks_once_and_yes_searches(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, port, cx) = with(MockUpdater::offering("0.2.0"), None, cx);
     let (title, detail) = prompt(cx).expect("die Frage");
     assert_eq!(title, QUESTION);
@@ -113,6 +114,7 @@ fn the_first_start_asks_once_and_yes_searches(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn no_stops_every_automatic_request(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, port, cx) = with(MockUpdater::offering("0.2.0"), None, cx);
     cx.simulate_prompt_answer("Nein");
     cx.run_until_parked();
@@ -130,6 +132,7 @@ fn no_stops_every_automatic_request(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_question_waits_for_playback_and_recording(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let port = Arc::new(MockUpdater::default());
     let (shell, cx) = open_demo(cx);
     shell.update(cx, |shell, cx| shell.run_command(TRANSPORT_PLAY, cx));
@@ -175,6 +178,7 @@ fn an_automatic_check_runs_at_most_once_a_day(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_manual_check_reports_up_to_date_and_errors(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, port, cx) = with(MockUpdater::default(), Some(false), cx);
     manual(&shell, cx);
     let (title, detail) = prompt(cx).expect("Meldung");
@@ -193,6 +197,7 @@ fn a_manual_check_reports_up_to_date_and_errors(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_bad_signature_warns_even_on_the_automatic_check_after_playback(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let port = Arc::new(MockUpdater::default());
     *port.check.lock().unwrap() = Err(UpdateError::Signature);
     let (shell, cx) = open_demo(cx);
@@ -322,6 +327,7 @@ fn cancelling_in_the_title_bar_returns_to_the_offer(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_bad_download_signature_warns_and_offers_no_way_around(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let port = MockUpdater::offering("0.2.0");
     *port.download_error.lock().unwrap() = Some(UpdateError::Signature);
     let (shell, _, cx) = with(port, Some(false), cx);
@@ -337,6 +343,7 @@ fn a_bad_download_signature_warns_and_offers_no_way_around(cx: &mut TestAppConte
 
 #[gpui::test]
 fn restart_is_locked_while_something_runs_and_says_why(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, port, cx) = with(MockUpdater::offering("0.2.0"), Some(false), cx);
     ready(&shell, cx);
     let reason = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
@@ -375,6 +382,7 @@ fn restart_installs_and_restarts_an_untouched_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn cancelling_the_save_question_keeps_the_download_for_later(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, port, cx) = with(MockUpdater::offering("0.2.0"), Some(false), cx);
     shell.update(cx, |shell, cx| shell.run_command(TRACK_ADD_AUDIO, cx));
     ready(&shell, cx);
@@ -395,6 +403,7 @@ fn cancelling_the_save_question_keeps_the_download_for_later(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_failed_install_does_not_restart(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let port = MockUpdater::offering("0.2.0");
     *port.install_error.lock().unwrap() = Some(UpdateError::ReadOnly);
     let (shell, port, cx) = with(port, Some(false), cx);
@@ -432,6 +441,7 @@ fn a_remembered_offer_needs_no_request(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_install_by_hand_is_told_once(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let port = MockUpdater::default();
     *port.check.lock().unwrap() = Err(UpdateError::ManualInstall("0.5.0".to_owned()));
     let (shell, _, cx) = with(port, Some(true), cx);
@@ -447,6 +457,7 @@ fn an_install_by_hand_is_told_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_failed_switch_keeps_arpeo_running_and_says_why(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let port = MockUpdater::offering("0.2.0");
     *port.restart_error.lock().unwrap() = Some(UpdateError::ReadOnly);
     let (shell, port, cx) = with(port, Some(false), cx);

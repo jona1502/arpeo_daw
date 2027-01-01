@@ -125,28 +125,29 @@ fn rows_never_overlap_and_stay_inside_the_content(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn labels_share_one_column_and_controls_another(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let checks: [(Tab, &[(&str, &str)]); 3] = [
         (
             Tab::Appearance,
             &[
-                ("Theme", "settings-theme-0"),
-                ("Akzentfarbe", "settings-accent-0"),
-                ("Insert Plätze in der Spurliste", "settings-insert-slots-0"),
+                ("appearance-theme", "settings-theme-0"),
+                ("appearance-accent", "settings-accent-0"),
+                ("appearance-inserts", "settings-insert-slots-0"),
             ],
         ),
         (
             Tab::Editing,
             &[
-                ("Standard-Raster", "settings-grid-0"),
-                ("Einrasten standardmäßig an", "settings-snap-on"),
-                ("BPM automatisch erkennen?", "settings-answer-0"),
+                ("editing-grid", "settings-grid-0"),
+                ("editing-snap", "settings-snap-on"),
+                ("editing-bpm-answer", "settings-answer-0"),
             ],
         ),
         (
             Tab::Recording,
             &[
-                ("Vorzählen", "settings-count-in-0"),
-                ("Auch beim Abspielen", "settings-count-in-play"),
+                ("recording-count-in", "settings-count-in-0"),
+                ("recording-count-in-play", "settings-count-in-play"),
             ],
         ),
     ];

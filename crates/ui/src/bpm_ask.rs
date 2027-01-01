@@ -4,6 +4,9 @@
 //! Antwort lässt sich merken, das Trait [`crate::prefs::Preferences`] speichert sie (die app setzt
 //! es um). Die Erkennung selbst steht im Trait [`crate::tempo_detect::TempoDetector`].
 
+use crate::i18n::ShellKey;
+use crate::i18n::WindowsMsg;
+
 /// Die Antwort auf "BPM automatisch erkennen?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BpmAnswer {
@@ -36,11 +39,10 @@ pub fn decide(auto_bpm: bool, remembered: Option<BpmAnswer>) -> Decision {
 
 /// Text des Fensters: der Dateiname in Anführungszeichen bei einer Datei, sonst die Anzahl.
 pub fn question_text(names: &[String]) -> String {
-    let what = match names {
-        [one] => format!("„{one}“"),
-        many => format!("{} Dateien", many.len()),
-    };
-    format!("Für {what} das Tempo erkennen und den Song daran anpassen?")
+    match names {
+        [one] => WindowsMsg::BpmOne { name: one }.text(),
+        many => WindowsMsg::BpmMany { count: many.len() }.text(),
+    }
 }
 
 /// Was beim Antworten gemerkt wird: die Antwort bei gesetztem Haken "Antwort merken", sonst nichts.
@@ -51,8 +53,8 @@ pub fn answer_to_store(answer: BpmAnswer, remember: bool) -> Option<BpmAnswer> {
 /// Zeile im Auto BPM Popup, `None` ohne gemerkte Antwort.
 pub fn remembered_label(remembered: Option<BpmAnswer>) -> Option<&'static str> {
     match remembered? {
-        BpmAnswer::Detect => Some("Gemerkt: immer erkennen"),
-        BpmAnswer::Skip => Some("Gemerkt: nie erkennen"),
+        BpmAnswer::Detect => Some(ShellKey::RememberedDetect.t()),
+        BpmAnswer::Skip => Some(ShellKey::RememberedSkip.t()),
     }
 }
 
@@ -76,6 +78,7 @@ mod tests {
 
     #[test]
     fn the_question_names_one_file_or_counts_several() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let one = vec!["kick.mp3".to_owned()];
         assert_eq!(
             question_text(&one),
@@ -104,6 +107,7 @@ mod tests {
 
     #[test]
     fn the_popup_line_names_the_remembered_answer() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             remembered_label(Some(BpmAnswer::Detect)),
             Some("Gemerkt: immer erkennen")

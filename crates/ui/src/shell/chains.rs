@@ -1,6 +1,7 @@
 //! Effektketten in der Shell (ADR 0073): Liste öffnen, laden als ein Undo Schritt, speichern und
 //! löschen. Die Aufträge an die Ablage laufen in derselben Reihe wie die der Presets.
 
+use crate::i18n::WindowsMsg;
 use gpui::{Anchor, AnyElement, Pixels, Point, WeakEntity, anchored};
 
 use super::presets::Job;
@@ -101,7 +102,7 @@ impl Shell {
             return;
         };
         let content = PanelContent {
-            title: Some(format!("Ketten für {name}")),
+            title: Some(WindowsMsg::ChainsFor { name }.text()),
             with_default: false,
             factory: factory().iter().map(|c| c.name).collect(),
         };
@@ -200,7 +201,7 @@ impl Shell {
             return;
         }
         // Kurz, damit sie in die Menüleiste passt. Die Spur ist die eben gewählte.
-        let text = format!("Kette \u{201e}{}\u{201c} geladen", edit.name);
+        let text = WindowsMsg::ChainLoaded { name: &edit.name }.text();
         self.apply_chain(edit, cx);
         self.status = Some((text.into(), Instant::now()));
         self.close_chains(window, cx);
@@ -238,7 +239,10 @@ impl Shell {
             Ok((entry, missing)) => {
                 let note = match missing.as_slice() {
                     [] => String::new(),
-                    names => format!(", ohne {}", fx_chains::listed(names)),
+                    names => WindowsMsg::Without {
+                        names: &fx_chains::listed(names),
+                    }
+                    .text(),
                 };
                 let job = Job::Save {
                     entry,

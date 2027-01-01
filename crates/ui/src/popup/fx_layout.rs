@@ -4,6 +4,7 @@
 //! Die Maße und der Aufbau stehen in [`crate::fx_look`], die Farben kommen aus dem Theme. Kein
 //! Effekt bringt eigenen Code für sein Aussehen mit, nur eine Beschreibung.
 
+use crate::i18n::{FxKey as K, FxMsg, choice_label, knob_label, text_label, title_label};
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, SharedString, Styled, Window, div, prelude::FluentBuilder, px,
@@ -26,9 +27,6 @@ use crate::widgets::segmented::segmented_sized;
 pub const CARD_RADIUS: f32 = 8.0;
 /// Deckkraft eines Reglers, der im gewählten Modus nichts bewirkt.
 pub const IDLE_OPACITY: f32 = 0.4;
-
-/// Hinweis beim Darüberfahren über "Live".
-const LIVE_TIP: &str = "Ohne Verzögerung zum Einsingen. Aus ist genauer, gut fürs Mischen.";
 
 /// Farbe der Schrift auf einer Fläche in der Akzentfarbe, wie bei der Segmentwahl.
 pub fn on_accent(t: &Theme) -> Hsla {
@@ -71,7 +69,7 @@ pub fn display(width: f32, height: f32, content: AnyElement, t: &Theme) -> AnyEl
 /// Karte mit Überschrift.
 pub fn card(title: &'static str, span: usize, height: f32, t: &Theme) -> Div {
     surface(span_w(span), height, t).p(px(CARD_PAD)).child(
-        small(title, t)
+        small(title_label(title), t)
             .flex_none()
             .h(px(TITLE_H))
             .font_weight(FontWeight::SEMIBOLD),
@@ -202,7 +200,8 @@ pub fn main_choice(
                 Hsla::from(t.text_muted),
             )
         };
-        let hint = hints.iter().find(|(l, _)| l == label).map(|(_, h)| *h);
+        let hint = hints.iter().find(|(l, _)| l == label);
+        let hint = hint.map(|(_, h)| text_label(h));
         let set = set.clone();
         div()
             .id(("fx-main", at))
@@ -230,7 +229,7 @@ pub fn main_choice(
                     .line_height(px(19.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(title)
-                    .child(*label),
+                    .child(choice_label(label)),
             )
             .children(hint.map(|hint| small(hint, &t).line_height(px(15.0)).text_color(muted)))
             .into_any_element()
@@ -289,7 +288,13 @@ pub fn view_switch(
 ) -> AnyElement {
     let t = *t;
     let mark = !advanced && !noted.is_empty();
-    let tip = SharedString::from(format!("Wirkt in Erweitert: {}", noted.join(", ")));
+    let list = noted.iter().map(|n| knob_label(n)).collect::<Vec<_>>();
+    let tip = SharedString::from(
+        FxMsg::EditedInAdvanced {
+            list: list.join(", "),
+        }
+        .text(),
+    );
     div()
         .id("effect-view")
         .debug_selector(|| "effect-view".into())
@@ -297,7 +302,7 @@ pub fn view_switch(
         .flex_none()
         .child(segmented_sized(
             "effect-view-part",
-            &["Einfach", "Erweitert"],
+            &[K::ViewSimple.t(), K::ViewAdvanced.t()],
             usize::from(advanced),
             144.0,
             &t,
@@ -328,14 +333,14 @@ pub fn live_switch(
     flip: impl Fn(&mut App) + 'static,
 ) -> AnyElement {
     let t = *t;
-    let button = switch(0, LIVE, on, &t, move |_, _, cx| flip(cx));
+    let button = switch(0, knob_label(LIVE), on, &t, move |_, _, cx| flip(cx));
     div()
         .id("tune-live")
         .flex()
         .flex_none()
         .items_center()
         .gap(px(6.0))
-        .hint(move || NameTip(LIVE_TIP.into(), t))
+        .hint(move || NameTip(K::LiveTip.t().into(), t))
         .child(
             div()
                 .debug_selector(|| "tune-live".into())

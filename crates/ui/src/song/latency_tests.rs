@@ -20,6 +20,7 @@ fn chain(effects: &[(&str, f32)], live: bool) -> ChainLatency {
 
 #[test]
 fn milliseconds_have_one_decimal_below_a_hundred() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     for (ms, want) in [
         (0.0, "0 ms"),
         (0.5, "0,5 ms"),
@@ -34,6 +35,7 @@ fn milliseconds_have_one_decimal_below_a_hundred() {
 
 #[test]
 fn the_sum_counts_every_used_slot_and_an_empty_chain_shows_nothing() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut slots: [Slot; 10] = Default::default();
     assert_eq!(
         read(&slots, InsertOwner::Master, &|_| 5.0, None, false).label(),

@@ -3,6 +3,7 @@
 //! Die Dateien werden nur gelistet, nicht geladen, analysiert oder abgespielt. Eine Datei
 //! lässt sich als `DragPayload::Files` in die Zeitleiste ziehen, wie vom Desktop.
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -108,9 +109,9 @@ pub fn folder_message(folders: usize, dropped: usize, ignored: usize) -> String 
         return drop_message(dropped, ignored);
     }
     let places = if folders == 1 {
-        "1 Ordner als Ort hinzugefügt".to_string()
+        WindowsKey::OnePlaceAdded.t().to_string()
     } else {
-        format!("{folders} Ordner als Orte hinzugefügt")
+        WindowsMsg::PlacesAdded { count: folders }.text()
     };
     if dropped == 0 && ignored == 0 {
         places
@@ -365,10 +366,10 @@ impl Browser {
         let name = BrowserState::display_name(&path);
         let message = match action {
             FavAction::Add if self.add_favorite(&path) => {
-                Some(format!("„{name}“ zu Favoriten hinzugefügt"))
+                Some(WindowsMsg::FavoriteAdded { name: &name }.text())
             }
             FavAction::Remove if self.remove_favorite(&path) => {
-                Some(format!("„{name}“ aus Favoriten entfernt"))
+                Some(WindowsMsg::FavoriteRemoved { name: &name }.text())
             }
             _ => None,
         };
@@ -602,7 +603,7 @@ impl Render for Browser {
         let any_placed = items.iter().any(|i| i.placed);
         let any_tree = items.iter().any(|i| !i.placed);
         if !filtering || any_placed {
-            list = list.child(section_title("Abgelegt", t));
+            list = list.child(section_title(WindowsKey::Dropped.t(), t));
             child += 1;
         }
         if self.state.is_empty() {
@@ -610,7 +611,7 @@ impl Render for Browser {
                 div()
                     .text_sm()
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Audio und MIDI Dateien oder Ordner hierher ziehen"),
+                    .child(WindowsKey::DropHint.t()),
             );
             child += 1;
         }
@@ -620,7 +621,7 @@ impl Render for Browser {
             if !placed && !tree_title_done {
                 tree_title_done = true;
                 if !filtering || any_tree {
-                    list = list.child(div().mt_2().child(section_title("Orte", t)));
+                    list = list.child(div().mt_2().child(section_title(WindowsKey::Places.t(), t)));
                     child += 1;
                 }
             }
@@ -665,7 +666,12 @@ impl Render for Browser {
                             .pl(indent + px(INDENT))
                             .text_sm()
                             .text_color(Hsla::from(t.text_muted))
-                            .child(SharedString::from(row.name)),
+                            .child(match row.kind {
+                                RowKind::More(count) => {
+                                    SharedString::from(WindowsMsg::MoreEntries { count }.text())
+                                }
+                                _ => SharedString::new_static(WindowsKey::Unreadable.t()),
+                            }),
                     );
                 }
                 RowKind::Place | RowKind::Dir => {
@@ -744,7 +750,11 @@ impl Render for Browser {
         let effects = self.effect_rows();
         let any_effect = !effects.is_empty();
         if any_effect {
-            list = list.child(div().mt_2().child(section_title("Effekte", t)));
+            list = list.child(
+                div()
+                    .mt_2()
+                    .child(section_title(WindowsKey::Effects.t(), t)),
+            );
             child += 1;
         }
         let marked = self.effects.position(&effects);
@@ -801,7 +811,7 @@ impl Render for Browser {
                 div()
                     .text_sm()
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Keine Treffer"),
+                    .child(CommonKey::NoMatch.t()),
             );
         }
         if std::mem::take(&mut self.reveal)
@@ -814,7 +824,9 @@ impl Render for Browser {
         } else if filtering {
             div().child(self.filter.clone())
         } else {
-            div().text_color(Hsla::from(t.text_muted)).child("Filter")
+            div()
+                .text_color(Hsla::from(t.text_muted))
+                .child(WindowsKey::Filter.t())
         };
         let field = div()
             .flex_none()
@@ -840,7 +852,7 @@ impl Render for Browser {
                 let focus = focus.clone();
                 move |_, window, cx| window.focus(&focus, cx)
             })
-            .child(div().flex_none().child("Browser"))
+            .child(div().flex_none().child(CommonKey::Browser.t()))
             .child(field)
             .child(list)
             .children(self.menu_view(cx))
@@ -944,6 +956,7 @@ mod tests {
 
     #[test]
     fn folder_message_names_places_and_files() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(folder_message(0, 2, 1), "2 Dateien abgelegt, 1 ignoriert");
         assert_eq!(folder_message(1, 0, 0), "1 Ordner als Ort hinzugefügt");
         assert_eq!(folder_message(3, 0, 0), "3 Ordner als Orte hinzugefügt");

@@ -10,7 +10,7 @@ use rustdaw_model::{
 use super::*;
 use crate::history::Edit;
 use crate::timeline::edit::{Preview, placement_of};
-use crate::timeline::group::GroupClipEdit;
+use crate::timeline::group::{GroupClipEdit, group_previews};
 use crate::timeline::shuffle::{
     shuffle_delete_edit, shuffle_duplicate_edit, shuffle_edit, shuffle_move_previews,
     shuffle_resize_previews,
@@ -318,7 +318,8 @@ fn a_folded_main_track_shows_one_line_per_hidden_lane() {
     third.color = Rgb(9, 9, 9);
     hidden.push(third);
     let viewport = Viewport::new(1000.0, 0.05);
-    let marks = layer_marks(&hidden, VOCAL, &viewport, 100.0, 80.0);
+    let plain = (&[][..], Rgb(0, 0, 0));
+    let marks = layer_marks(&hidden, VOCAL, &viewport, 100.0, 80.0, plain);
     // Zwei Lagen mit je zwei Clips.
     assert_eq!(marks.len(), 4);
     for (rect, _) in &marks {
@@ -327,5 +328,54 @@ fn a_folded_main_track_shows_one_line_per_hidden_lane() {
         assert!(rect.w > 0.0);
     }
     assert!(marks[0].0.y < marks[2].0.y, "je Lage eine eigene Linie");
-    assert!(layer_marks(&hidden, DRUMS, &viewport, 100.0, 80.0).is_empty());
+    assert!(layer_marks(&hidden, DRUMS, &viewport, 100.0, 80.0, plain).is_empty());
+    let lit = (&[ClipId(12)][..], Rgb(0, 0, 0));
+    let marks = layer_marks(&hidden, VOCAL, &viewport, 100.0, 80.0, lit);
+    assert_eq!(marks.iter().filter(|(_, c)| *c == Rgb(0, 0, 0)).count(), 2);
+}
+
+#[test]
+fn dragging_a_folded_family_to_another_takes_the_lanes_along_or_stays() {
+    let mut p = full();
+    let bass = p.next_track_id();
+    p.tracks
+        .push(Track::new(bass, "Bass", Rgb(1, 2, 3), TrackKind::Audio));
+    let two = p.next_track_id();
+    let mut lane = Track::new(two, "Bass 2", Rgb(1, 2, 3), TrackKind::Audio);
+    lane.parent = Some(bass);
+    p.tracks.push(lane);
+    // Beide Familien eingeklappt: Vocal, Drums, Bass sind die Zeilen.
+    let mut view = p.clone();
+    view.tracks.retain(|t| t.parent.is_none());
+    let hidden: Vec<Track> = p
+        .tracks
+        .iter()
+        .filter(|t| t.parent.is_some())
+        .cloned()
+        .collect();
+    let ops = edit_project(&Arc::new(view), &hidden);
+    let tracks = |to: TrackId| {
+        let mut out: Vec<(u32, TrackId)> =
+            group_previews(&ops, &p, &[ClipId(1), ClipId(11)], preview(&ops, 1, to, 0))
+                .iter()
+                .map(|p| (p.clip.0, p.track))
+                .collect();
+        out.sort_by_key(|(c, _)| *c);
+        out
+    };
+    assert_eq!(tracks(bass), [(1, bass), (11, two)]);
+    // Drums hat keine Lage: alle bleiben auf ihren Spuren.
+    assert_eq!(tracks(DRUMS), [(1, VOCAL), (11, TWO)]);
+}
+
+#[test]
+fn rippling_clips_of_a_folded_family_closes_the_gap_only_once() {
+    let ops = ops_folded();
+    let both = shuffle_delete_edit(&ops, &[ClipId(1), ClipId(11)]).expect("Edit");
+    let after = applied(&both);
+    assert_eq!(spans(&after, VOCAL), [(1000, 1000)]);
+    assert_eq!(spans(&after, TWO), [(2500, 1000)]);
+    // Ohne Clip der Hauptspur rückt die Lage für sich.
+    let lane = shuffle_delete_edit(&ops, &[ClipId(11)]).expect("Edit");
+    assert_eq!(spans(&applied(&lane), TWO), [(2500, 1000)]);
 }

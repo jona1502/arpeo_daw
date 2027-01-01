@@ -4,6 +4,7 @@
 //! [`crate::song::plugin_choice`] bleibt, wie er ist, hier entsteht nur die Anzeige. Ordner und
 //! Inhalt stehen nach dem gezeigten Namen, ohne Groß und Klein, Umlaute wie ihr Grundbuchstabe.
 
+use crate::i18n::{FxKey as K, Lang, text_label, text_label_in};
 use std::cmp::Ordering;
 
 use crate::song::plugin_choice::{Choice, choice, choices};
@@ -48,8 +49,19 @@ impl Folder {
         Self::Metering,
     ];
 
+    /// Der Name in beiden Sprachen, die Suche findet beide.
+    fn search_text(self) -> String {
+        let id = self.id();
+        Lang::ALL.map(|lang| text_label_in(id, lang)).join(" ")
+    }
+
     /// Name in der Auswahl.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
+        text_label(self.id())
+    }
+
+    /// Der deutsche Name als Kennung.
+    const fn id(self) -> &'static str {
         match self {
             Self::Eq => "EQ",
             Self::Dynamics => "Dynamik",
@@ -66,9 +78,13 @@ impl Folder {
 }
 
 /// Ordner der gefundenen CLAP, LV2 und VST3 Plugins.
-pub const OWN_PLUGINS: &str = "Eigene Plugins";
+pub fn own_plugins() -> &'static str {
+    K::OwnPlugins.t()
+}
 /// Unterordner für Plugins, die keinen Hersteller nennen.
-const NO_VENDOR: &str = "Ohne Hersteller";
+fn no_vendor() -> &'static str {
+    K::NoVendor.t()
+}
 /// Ab so vielen Plugins bekommt jeder Hersteller einen Unterordner.
 const VENDORS_FROM: usize = 13;
 
@@ -166,8 +182,8 @@ fn entries(instruments: bool) -> Vec<Entry> {
             let choice = choice(index)?;
             Some(Entry {
                 index,
-                label: choice.short(),
-                folder: choice.folder().map_or(OWN_PLUGINS, Folder::label),
+                label: choice.shown(),
+                folder: choice.folder().map_or_else(own_plugins, Folder::label),
                 choice,
             })
         })
@@ -188,7 +204,7 @@ fn rank(entry: &Entry, words: &[&str]) -> Option<u8> {
     if name.starts_with(&query) {
         return Some(1);
     }
-    let text = format!("{name} {}", fold(&entry.choice.detail()));
+    let text = format!("{name} {}", fold(&entry.choice.search_text()));
     let parts = || text.split(|c: char| !c.is_alphanumeric());
     if words.iter().all(|word| parts().any(|part| part == *word)) {
         return Some(2);
@@ -200,14 +216,19 @@ fn rank(entry: &Entry, words: &[&str]) -> Option<u8> {
     if words.iter().all(|word| text.contains(word)) {
         return Some(4);
     }
-    let text = format!("{text} {}", fold(entry.folder));
+    let folder = entry.choice.folder().map(Folder::search_text);
+    let text = format!(
+        "{text} {} {}",
+        fold(entry.folder),
+        fold(&folder.unwrap_or_default())
+    );
     words.iter().all(|word| text.contains(word)).then_some(5)
 }
 
 /// Unterordner eines Eintrags.
 fn vendor(choice: &Choice) -> &str {
     match choice.vendor().map(str::trim) {
-        None | Some("") => NO_VENDOR,
+        None | Some("") => no_vendor(),
         Some(vendor) => vendor,
     }
 }
@@ -246,7 +267,7 @@ impl Folders {
             return hits.into_iter().map(|(_, e)| effect_row(e, 0)).collect();
         }
         let mut names: Vec<&'static str> = Folder::ALL.map(Folder::label).to_vec();
-        names.push(OWN_PLUGINS);
+        names.push(own_plugins());
         names.sort_by(|a, b| by_name(a, b));
         let mut rows = Vec::new();
         for name in names {
@@ -274,12 +295,12 @@ impl Folders {
                 vendors.push(v);
             }
         }
-        if name != OWN_PLUGINS || inside.len() < VENDORS_FROM || vendors.len() < 2 {
+        if name != own_plugins() || inside.len() < VENDORS_FROM || vendors.len() < 2 {
             rows.extend(inside.iter().map(|e| effect_row(e, 1)));
             return;
         }
         vendors.sort_by(|a, b| {
-            let last = |v: &str| v == NO_VENDOR;
+            let last = |v: &str| v == no_vendor();
             last(a).cmp(&last(b)).then_with(|| by_name(a, b))
         });
         for v in vendors {
@@ -387,6 +408,7 @@ fn folder_row(key: FolderKey, count: usize, open: bool) -> Row {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::effect_label;
     use crate::plugin_settings::{EntryKind, PluginEntry};
     use crate::song::inserts::EFFECTS;
     use crate::song::plugin_choice::{set_plugins, tests::entry};
@@ -421,6 +443,7 @@ mod tests {
 
     #[test]
     fn closed_folders_are_sorted_and_empty_ones_missing() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let want = [
             "Dynamik",
             "EQ",
@@ -436,7 +459,7 @@ mod tests {
         assert_eq!(labels(&Folders::default().rows(true, "")), want);
         set_plugins(&[entry("Fremd", EntryKind::AudioEffect)]);
         let rows = Folders::default().rows(true, "");
-        assert_eq!(labels(&rows)[1..3], [OWN_PLUGINS, "EQ"]);
+        assert_eq!(labels(&rows)[1..3], [own_plugins(), "EQ"]);
     }
 
     #[test]
@@ -466,6 +489,7 @@ mod tests {
 
     #[test]
     fn well_known_effects_are_where_one_looks_for_them() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         for (short, folder) in [
             ("EQ", "EQ"),
             ("Comp", "Dynamik"),
@@ -494,6 +518,7 @@ mod tests {
 
     #[test]
     fn only_one_folder_is_open_and_a_second_click_closes_it() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut folders = opened("EQ");
         let names = [
             "Dynamik",
@@ -515,6 +540,7 @@ mod tests {
 
     #[test]
     fn the_search_finds_multi_6_by_name_and_by_its_bands() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         for query in ["multi 6", "sechs"] {
             let rows = Folders::default().rows(true, query);
             assert!(
@@ -528,34 +554,35 @@ mod tests {
     #[test]
     fn a_few_plugins_stay_flat_and_many_are_grouped_by_vendor() {
         set_plugins(&many()[..12]);
-        let rows = opened(OWN_PLUGINS).rows(true, "");
+        let rows = opened(own_plugins()).rows(true, "");
         assert_eq!(rows.iter().filter(|r| r.depth == 1).count(), 12);
         set_plugins(&many());
-        let mut folders = opened(OWN_PLUGINS);
+        let mut folders = opened(own_plugins());
         let inside = |f: &Folders| -> Vec<String> {
             let rows = f.rows(true, "");
             let inside = rows.iter().filter(|r| r.depth > 0);
             inside.map(|r| r.label.clone()).collect()
         };
         // Geschrieben wie beim ersten seiner Plugins.
-        assert_eq!(inside(&folders), ["Alpha", "Zeta", NO_VENDOR]);
+        assert_eq!(inside(&folders), ["Alpha", "Zeta", no_vendor()]);
         let alpha = FolderKey {
-            name: OWN_PLUGINS,
+            name: own_plugins(),
             vendor: Some("Alpha".into()),
         };
         folders.toggle(&alpha);
         assert_eq!(
             inside(&folders),
-            ["Alpha", "aber", "Gerät", "Zeta", NO_VENDOR]
+            ["Alpha", "aber", "Gerät", "Zeta", no_vendor()]
         );
         folders.toggle(&alpha);
         assert_eq!(inside(&folders).len(), 3, "die Hersteller bleiben sichtbar");
-        folders.toggle(&FolderKey::top(OWN_PLUGINS));
+        folders.toggle(&FolderKey::top(own_plugins()));
         assert!(inside(&folders).is_empty());
     }
 
     #[test]
     fn the_search_looks_into_every_folder() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         set_plugins(&[by("Firma", "Fremd")]);
         let hits = |query| -> Vec<String> {
             let rows = opened("EQ").rows(true, query);
@@ -573,6 +600,7 @@ mod tests {
 
     #[test]
     fn the_best_hits_come_first() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         set_plugins(&[by("Firma", "Hallo"), by("Firma", "hall")]);
         let hits = |query| -> Vec<String> {
             let rows = Folders::default().rows(true, query);
@@ -594,13 +622,14 @@ mod tests {
         set_plugins(&[entry("Synth", EntryKind::Instrument)]);
         let has = |instruments| {
             let rows = Folders::default().rows(instruments, "");
-            rows.iter().any(|r| r.label == OWN_PLUGINS)
+            rows.iter().any(|r| r.label == own_plugins())
         };
         assert!(has(true) && !has(false));
     }
 
     #[test]
     fn arrows_and_enter_walk_through_the_folders() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut f = Folders::default();
         let at = |f: &Folders| {
             let rows = f.rows(true, "");
@@ -625,5 +654,18 @@ mod tests {
         f.step(&rows(&f), false);
         assert_eq!(at(&f).as_deref(), Some("Verzerrung"));
         assert!(!f.step(&rows(&f), true), "kein Umlauf");
+    }
+
+    #[test]
+    fn the_search_knows_both_languages() {
+        for lang in Lang::ALL {
+            let _lang = crate::i18n::scoped(lang);
+            for query in ["rauschen senken", "reduce noise", "NS One", "NS Eins"] {
+                let rows = Folders::default().rows(false, query);
+                let found = rows.first().map(|r| r.label.clone());
+                let want = effect_label("NS Eins").to_owned();
+                assert_eq!(found, Some(want), "{lang:?} {query}");
+            }
+        }
     }
 }

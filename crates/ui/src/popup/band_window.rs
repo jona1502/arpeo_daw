@@ -12,6 +12,7 @@
 //! Änderung geht als [`BandEvent`] an die Shell und kommt als [`BandWindow::set_value`] zurück.
 //! Neue Messwerte ([`BandWindow::tick`]) zeichnen nur diese Ansicht neu.
 
+use crate::i18n::{FxKey as K, FxMsg, knob_label};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -206,7 +207,7 @@ impl BandWindow {
             .map(|(which, (name, reach, indices))| {
                 let spec = KnobSpec::new(-reach, reach, 0.0, Mapping::Linear, Unit::Db);
                 let knob = cx.new(|_| {
-                    let mut knob = Knob::new(spec, name, theme);
+                    let mut knob = Knob::new(spec, knob_label(name), theme);
                     // Hinter den Reglern des Effekts, damit die Kennung eigen bleibt.
                     knob.set_typable(params.len() + which);
                     knob
@@ -256,7 +257,7 @@ impl BandWindow {
                 if let Some(Some(knob)) = knobs.get(index) {
                     knob.update(cx, |k, cx| {
                         if let Some(name) = name {
-                            k.dress(SMALL_FACE, SMALL_KNOB_H, name, cx);
+                            k.dress(SMALL_FACE, SMALL_KNOB_H, knob_label(name), cx);
                         }
                         k.set_style(style, cx);
                     });
@@ -291,7 +292,7 @@ impl BandWindow {
         }
         for offset in &self.offsets {
             offset.knob.update(cx, |k, cx| {
-                k.dress(SMALL_FACE, SMALL_KNOB_H, offset.name, cx);
+                k.dress(SMALL_FACE, SMALL_KNOB_H, knob_label(offset.name), cx);
                 k.set_style(round(None), cx);
             });
         }
@@ -684,10 +685,10 @@ impl BandWindow {
         }
         let low = band.checked_sub(1).and_then(|i| scene.split_hz(i));
         match (low, scene.split_hz(band)) {
-            (None, Some(high)) => format!("bis {}", hz(high)),
+            (None, Some(high)) => FxMsg::BandUpTo { value: hz(high) }.text(),
             (Some(low), Some(high)) => format!("{} \u{2013} {}", hz(low), hz(high)),
-            (Some(low), None) => format!("ab {}", hz(low)),
-            (None, None) => "alles".to_owned(),
+            (Some(low), None) => FxMsg::BandFrom { value: hz(low) }.text(),
+            (None, None) => K::BandAll.t().to_owned(),
         }
     }
 
@@ -956,10 +957,18 @@ impl BandWindow {
         };
         let index = scene.main_param(handle)?;
         let tip = match handle {
-            Handle::Split(_) => format!("Trennung {}", text(index)),
-            Handle::Threshold(_) => format!("{}  Schwelle {}", band?, text(index)),
-            Handle::Range(b) if scene.open(b) => format!("{}  Bereich offen", band?),
-            Handle::Range(_) => format!("{}  Bereich {}", band?, text(index)),
+            Handle::Split(_) => FxMsg::SplitAt { value: text(index) }.text(),
+            Handle::Threshold(_) => FxMsg::BandThreshold {
+                band: band?,
+                value: text(index),
+            }
+            .text(),
+            Handle::Range(b) if scene.open(b) => FxMsg::BandOpen { band: band? }.text(),
+            Handle::Range(_) => FxMsg::BandRange {
+                band: band?,
+                value: text(index),
+            }
+            .text(),
             Handle::Node(_) | Handle::Band(_) => format!("{}  Gain {}", band?, text(index)),
         };
         Some((x, y, tip))
@@ -1419,7 +1428,7 @@ impl BandWindow {
                     .h(px(LINE_H))
                     .text_size(px(FONT_CHIP))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Alle Bänder"),
+                    .child(K::AllBands.t()),
             )
             .child(self.grid(rows))
             .into_any_element()

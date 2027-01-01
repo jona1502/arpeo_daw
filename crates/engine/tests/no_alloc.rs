@@ -994,9 +994,9 @@ fn plan_swaps_and_seeks_mid_fade_neither_allocate_nor_free() {
     use rustdaw_engine::PLAN_FADE_FRAMES;
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     // Bloecke kuerzer als die Ueberblendung, damit Tausch und Seek mitten in einer laufenden
-    // Ueberblendung ankommen. So laufen in `begin_fade` beide Zweige mit Schweif Plan (der
-    // laufende Strom ist lauter, der alte Schweif ist lauter) und in `take_plans` der Zweig, der
-    // mehrere Plaene in einem Block verwirft.
+    // Ueberblendung ankommen. So stauen sich auslaufende Stroeme, ein Plan wartet auf den Plan
+    // davor und wird dabei von einem neueren abgeloest, und `take_plans` verwirft mehrere Plaene
+    // in einem Block.
     const SHORT: usize = 10;
     const LATE: usize = 60;
     const { assert!(SHORT < LATE && LATE < PLAN_FADE_FRAMES as usize) };
@@ -1036,8 +1036,7 @@ fn plan_swaps_and_seeks_mid_fade_neither_allocate_nor_free() {
             .unwrap();
         });
         measure(&mut engine, &mut short);
-        // Tausch, dann fast bis zum Ende der Ueberblendung: der laufende Strom ist lauter und
-        // loest den alten Schweif samt Plan ab. Zwei Plaene im selben Block.
+        // Tausch, dann fast bis zum Ende der Ueberblendung. Zwei Plaene im selben Block.
         unmeasured(|| tx.set_plan(next_plan())).unwrap();
         measure(&mut engine, &mut late);
         unmeasured(|| {

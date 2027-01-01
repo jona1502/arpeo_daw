@@ -2,6 +2,8 @@
 //! Master sammeln, den Export im Hintergrund laufen lassen. Das Rechnen erledigt die app
 //! (siehe [`Exporter`]).
 
+use crate::i18n::localize;
+use crate::i18n::{WindowsKey, WindowsMsg};
 use std::time::Duration;
 
 use gpui::{PathPromptOptions, Subscription};
@@ -72,10 +74,7 @@ impl Shell {
     pub(super) fn request_export(&mut self, content: ExportContent, cx: &mut Context<Self>) {
         // Speichern und Öffnen wechseln den Ordner, in den exportiert wird.
         if self.is_file_command_running() {
-            self.status = Some((
-                "Erst das Speichern oder Öffnen abschließen".into(),
-                Instant::now(),
-            ));
+            self.status = Some((WindowsKey::ExportBusyFile.t().into(), Instant::now()));
             cx.notify();
             return;
         }
@@ -262,11 +261,17 @@ impl Shell {
                 };
                 with_notes(done, &progress.notes())
             }
-            Err(_) if progress.is_cancelled() => "Export abgebrochen".to_owned(),
+            Err(_) if progress.is_cancelled() => WindowsKey::ExportCancelled.t().to_owned(),
             Err(e) => {
                 if let Some((dialog, _)) = &self.export.dialog {
                     dialog.update(cx, |d, cx| {
-                        d.set_failed(format!("Export fehlgeschlagen: {e}"), cx)
+                        d.set_failed(
+                            WindowsMsg::ExportFailed {
+                                error: &e.to_string(),
+                            }
+                            .text(),
+                            cx,
+                        )
                     });
                 }
                 return;
@@ -280,24 +285,33 @@ impl Shell {
 
 /// Hinweis, wenn alle Stems um `db` leiser geschrieben wurden.
 fn lowered_message(db: f32) -> Option<String> {
-    let db = (db > 0.0).then(|| format!("{db:.1}").replace('.', ","))?;
-    Some(format!(
-        "Alle Stems {db} dB leiser, damit nichts übersteuert"
-    ))
+    let db = (db > 0.0).then(|| localize(format!("{db:.1}")))?;
+    Some(WindowsMsg::StemsLowered { db: &db }.text())
 }
 
 /// Meldung nach dem Export: die erste Datei und wie viele dazukamen.
 fn exported_message(files: &[PathBuf]) -> String {
     match files {
-        [] => "Nichts exportiert".to_owned(),
-        [one] => format!("Exportiert: {}", one.display()),
+        [] => WindowsKey::NothingExported.t().to_owned(),
+        [one] => WindowsMsg::Exported {
+            file: &one.display().to_string(),
+        }
+        .text(),
         // Der Song liegt neben dem Ordner der Stems.
         [first, rest @ ..] if rest.iter().all(|p| p.parent() != first.parent()) => {
-            format!("Exportiert: {} und {} Stems", first.display(), rest.len())
+            WindowsMsg::ExportedWithStems {
+                file: &first.display().to_string(),
+                count: rest.len(),
+            }
+            .text()
         }
         [first, ..] => {
             let folder = first.parent().unwrap_or(first).display();
-            format!("Exportiert: {} Stems in {folder}", files.len())
+            WindowsMsg::ExportedStems {
+                count: files.len(),
+                folder: &folder.to_string(),
+            }
+            .text()
         }
     }
 }
@@ -316,7 +330,7 @@ fn choose_dir(dialog: Entity<ExportDialog>, cx: &mut Context<Shell>) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Zielordner wählen".into()),
+        prompt: Some(WindowsKey::ChooseTargetFolder.t().into()),
     });
     cx.spawn(async move |_, cx| {
         if let Ok(Ok(Some(dirs))) = chosen.await

@@ -7,6 +7,7 @@
 //! Die Ansicht ruft pro Frame nur [`Viewport::grid_lines`] und [`Viewport::tick_to_x`] auf.
 //! Der Linien Iterator hält seinen Zustand auf dem Stack, es gibt keine Allokation pro Frame.
 
+use crate::i18n::ShellKey;
 use std::ops::Range;
 
 use rustdaw_model::{PPQ, Tick, TimeSig};
@@ -98,9 +99,9 @@ impl Snap {
     /// Anzeigename für die Auswahl, zum Beispiel `1/4` oder `1/8T` für die Achteltriole.
     pub fn label(&self) -> String {
         match self {
-            Snap::Off => "Aus".to_owned(),
-            Snap::Bar => "Takt".to_owned(),
-            Snap::Beat => "Schlag".to_owned(),
+            Snap::Off => ShellKey::SnapOff.t().to_owned(),
+            Snap::Bar => ShellKey::SnapBar.t().to_owned(),
+            Snap::Beat => ShellKey::SnapBeat.t().to_owned(),
             Snap::Div(n) => format!("1/{n}"),
             Snap::Triplet(n) => format!("1/{n}T"),
         }
@@ -621,6 +622,7 @@ mod tests {
 
     #[test]
     fn snap_labels_and_list() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(Snap::Div(4).label(), "1/4");
         assert_eq!(Snap::Div(32).label(), "1/32");
         assert_eq!(Snap::Triplet(8).label(), "1/8T");

@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use crate::bpm_ask::BpmAnswer;
+use crate::i18n::{self, CommonKey, Lang, SettingsKey};
 use crate::prefs::Preferences;
 use crate::song::publish::{ClickSettings, CountIn};
 use crate::song::slot_choice::SlotColumn;
@@ -17,6 +18,8 @@ use crate::timeline::viewport::Snap;
 /// Die Werte im Fenster, so wie sie gerade gelten.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
+    /// Sprache der Oberfläche.
+    pub language: Lang,
     /// Theme.
     pub theme: ThemeMode,
     /// Akzentfarbe.
@@ -66,6 +69,8 @@ pub struct Settings {
 /// Eine Änderung im Fenster.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
+    /// Sprache wählen.
+    Language(Lang),
     /// Theme wählen.
     Theme(ThemeMode),
     /// Akzentfarbe wählen.
@@ -123,8 +128,8 @@ pub enum Change {
 /// Name einer Akzentfarbe in der Auswahl.
 pub fn accent_label(accent: Accent) -> &'static str {
     match accent {
-        Accent::Orange => "Orange",
-        Accent::Green => "Grün",
+        Accent::Orange => SettingsKey::Orange.t(),
+        Accent::Green => SettingsKey::Green.t(),
     }
 }
 
@@ -135,7 +140,7 @@ pub const AUDIO_LOG_CHOICES: [u32; 5] = [0, 1, 5, 10, 15];
 /// Beschriftung einer Länge des Audio Loggers.
 pub fn audio_log_label(minutes: u32) -> String {
     if minutes == 0 {
-        "Aus".to_owned()
+        CommonKey::Off.t().to_owned()
     } else {
         format!("{minutes} min")
     }
@@ -145,6 +150,7 @@ impl Settings {
     /// Liest alle Werte aus dem Speicher.
     pub fn load(prefs: &dyn Preferences) -> Self {
         Self {
+            language: prefs.language(),
             theme: prefs.theme_mode(),
             accent: prefs.accent(),
             auto_bpm: prefs.auto_bpm(),
@@ -184,6 +190,11 @@ impl Settings {
     /// Favorit außerhalb der Liste) ändert nichts. Gibt zurück, ob sich etwas geändert hat.
     pub fn apply(&mut self, change: &Change, prefs: &dyn Preferences) -> bool {
         match change {
+            Change::Language(lang) if *lang != self.language => {
+                self.language = *lang;
+                i18n::set(*lang);
+                prefs.set_language(*lang);
+            }
             Change::Theme(mode) if *mode != self.theme => {
                 self.theme = *mode;
                 prefs.set_theme_mode(*mode);
@@ -333,9 +344,9 @@ impl Settings {
 /// der Auswahl.
 pub fn bpm_answer_choices() -> [(Option<BpmAnswer>, &'static str); 3] {
     [
-        (Some(BpmAnswer::Detect), "Immer erkennen"),
-        (Some(BpmAnswer::Skip), "Nie erkennen"),
-        (None, "Jedes Mal fragen"),
+        (Some(BpmAnswer::Detect), SettingsKey::AnswerDetect.t()),
+        (Some(BpmAnswer::Skip), SettingsKey::AnswerSkip.t()),
+        (None, SettingsKey::AnswerAsk.t()),
     ]
 }
 
@@ -351,8 +362,8 @@ pub fn slot_choice_label(column: SlotColumn, all: bool) -> &'static str {
 /// Beschriftung des Themes.
 pub fn theme_label(mode: ThemeMode) -> &'static str {
     match mode {
-        ThemeMode::Dark => "Dunkel",
-        ThemeMode::Light => "Hell",
+        ThemeMode::Dark => SettingsKey::ThemeDark.t(),
+        ThemeMode::Light => SettingsKey::ThemeLight.t(),
     }
 }
 
@@ -391,6 +402,7 @@ mod tests {
 
     #[test]
     fn the_accent_is_stored_and_read_back() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let prefs = MemoryPreferences::default();
         let mut s = Settings::load(&prefs);
         assert!(!s.apply(&Change::Accent(Accent::Orange), &prefs));
@@ -431,6 +443,7 @@ mod tests {
 
     #[test]
     fn the_audio_log_is_off_by_default_and_only_takes_listed_lengths() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let prefs = MemoryPreferences::default();
         let mut s = Settings::load(&prefs);
         assert_eq!(s.audio_log, 0);
@@ -499,6 +512,7 @@ mod tests {
 
     #[test]
     fn the_answer_choices_cover_every_state_once() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let choices = bpm_answer_choices();
         let answers: Vec<_> = choices.iter().map(|c| c.0).collect();
         assert!(answers.contains(&None));
@@ -537,6 +551,7 @@ mod tests {
 
     #[test]
     fn theme_labels_are_german() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(theme_label(ThemeMode::Light), "Hell");
         assert_eq!(theme_label(ThemeMode::Dark), "Dunkel");
     }

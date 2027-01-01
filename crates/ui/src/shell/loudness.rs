@@ -3,6 +3,7 @@
 
 use super::export::with_notes;
 use super::*;
+use crate::i18n::WindowsKey;
 use crate::loudness::{SongLoudness, is_loudness};
 use crate::popup::effect_logic;
 use crate::popup::loudness_view::{LoudnessView, SongInfo, SongState};
@@ -140,7 +141,7 @@ impl Shell {
                 if !progress.is_cancelled() {
                     let notes = progress.notes();
                     if result.is_ok() && !notes.is_empty() {
-                        let text = with_notes("Ganzer Song gemessen".to_owned(), &notes);
+                        let text = with_notes(WindowsKey::SongMeasured.t().to_owned(), &notes);
                         shell.status = Some((text.into(), Instant::now()));
                     }
                     shell.meters.whole = Some((result, key));

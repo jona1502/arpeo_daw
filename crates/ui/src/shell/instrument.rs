@@ -4,6 +4,7 @@
 //! Der Klang steht im Projekt, jede Änderung ist ein [`InstrumentEdit`]. Zur Engine kommt er mit
 //! dem Stand des Songs, wie Lautstärke und Pan.
 
+use crate::i18n::{WindowsKey, WindowsMsg};
 use std::path::PathBuf;
 
 use gpui::PathPromptOptions;
@@ -95,14 +96,20 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Sample wählen".into()),
+            prompt: Some(WindowsKey::ChooseSample.t().into()),
         });
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
             // Schlägt das fehl, ist das Fenster zu.
             this.update(cx, |shell, cx| match chosen {
                 Ok(Ok(Some(paths))) => shell.drop_samples(key, &paths, cx),
-                Ok(Err(e)) => shell.say_sample(format!("Keine Dateiauswahl: {e}"), cx),
+                Ok(Err(e)) => shell.say_sample(
+                    WindowsMsg::NoFilePicker {
+                        error: &e.to_string(),
+                    }
+                    .text(),
+                    cx,
+                ),
                 _ => {}
             })
             .ok();
@@ -119,7 +126,7 @@ impl Shell {
             return;
         }
         let Some(path) = paths.iter().find(|p| is_audio_path(p)) else {
-            self.say_sample("Der Sampler spielt nur Audio Dateien".to_owned(), cx);
+            self.say_sample(WindowsKey::SamplerOnlyAudio.t().to_owned(), cx);
             return;
         };
         let (path, detector) = (path.clone(), self.detector.clone());
@@ -135,8 +142,10 @@ impl Shell {
         };
         let plugin = instrument::builtin(t).is_none();
         if plugin {
-            let name = instrument::name(t).unwrap_or("ein Plugin").to_owned();
-            self.say_sample(format!("Auf der Spur spielt schon {name}"), cx);
+            let name = instrument::name(t)
+                .unwrap_or(WindowsKey::APlugin.t())
+                .to_owned();
+            self.say_sample(WindowsMsg::TrackPlaysAlready { name: &name }.text(), cx);
         }
         !plugin
     }
@@ -155,12 +164,22 @@ impl Shell {
             Ok(info) => info.clone(),
             Err(why) => {
                 let why = match why {
-                    Skip::NotAudio => "keine Audio Datei".to_owned(),
-                    Skip::Unsupported => "Format nicht unterstützt".to_owned(),
-                    Skip::Empty => "leer".to_owned(),
-                    Skip::Unreadable(e) => format!("nicht lesbar, {e}"),
+                    Skip::NotAudio => WindowsKey::NotAudio.t().to_owned(),
+                    Skip::Unsupported => WindowsKey::Unsupported.t().to_owned(),
+                    Skip::Empty => WindowsKey::EmptyFile.t().to_owned(),
+                    Skip::Unreadable(e) => WindowsMsg::UnreadableWhy {
+                        error: &e.to_string(),
+                    }
+                    .text(),
                 };
-                self.say_sample(format!("\u{201e}{file}\u{201c} nicht geladen: {why}"), cx);
+                self.say_sample(
+                    WindowsMsg::NotLoaded {
+                        file: &file,
+                        why: &why,
+                    }
+                    .text(),
+                    cx,
+                );
                 return;
             }
         };
@@ -185,15 +204,26 @@ impl Shell {
         });
         self.apply_instrument(edit, cx);
         let root = match root {
-            Some(root) => format!("Grundton {}", pitch_name(root.round() as u8)),
-            None => "kein Grundton erkannt, er steht auf C4".to_owned(),
+            Some(root) => WindowsMsg::RootNote {
+                note: &pitch_name(root.round() as u8),
+            }
+            .text(),
+            None => WindowsKey::RootUnknown.t().to_owned(),
         };
         let cut = if long {
-            ", gespielt wird nur die erste Minute"
+            WindowsKey::FirstMinuteOnly.t()
         } else {
             ""
         };
-        self.say_sample(format!("\u{201e}{file}\u{201c} geladen, {root}{cut}"), cx);
+        self.say_sample(
+            WindowsMsg::SampleLoaded {
+                file: &file,
+                root: &root,
+                cut,
+            }
+            .text(),
+            cx,
+        );
         self.open_instrument(track, cx);
     }
 
@@ -222,9 +252,15 @@ impl Shell {
                         let values = instrument::with_root(&values, root);
                         shell.set_instrument(key, SoundChange::Root, &values, cx);
                         let note = pitch_name(root.round() as u8);
-                        shell.say_sample(format!("Grundton {note}"), cx);
+                        shell.say_sample(WindowsMsg::RootNote { note: &note }.text(), cx);
                     }
-                    Err(why) => shell.say_sample(format!("Kein Grundton erkannt: {why}"), cx),
+                    Err(why) => shell.say_sample(
+                        WindowsMsg::NoRoot {
+                            why: &why.to_string(),
+                        }
+                        .text(),
+                        cx,
+                    ),
                 }
             })
             .ok();

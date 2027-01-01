@@ -1,5 +1,7 @@
 //! Zustand des Transports (Play, Stop, Tempo) ohne gpui.
 
+use crate::i18n::decimal;
+use crate::i18n::{ShellKey, WindowsKey};
 use gpui::{
     ClickEvent, Context, Hsla, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, actions, div, px,
@@ -102,7 +104,7 @@ pub fn bpm_label(bpm: f32) -> String {
     if (bpm - bpm.round()).abs() < 0.05 {
         format!("{bpm:.0}")
     } else {
-        format!("{bpm:.1}")
+        decimal(f64::from(bpm), 1)
     }
 }
 
@@ -165,18 +167,22 @@ pub fn view(
         .items_center()
         .gap_2()
         .child(
-            button("transport-play", "Play", state.playing, theme).on_click(cx.listener(
-                |shell, _ev, _window, cx| {
+            button("transport-play", WindowsKey::Play.t(), state.playing, theme).on_click(
+                cx.listener(|shell, _ev, _window, cx| {
                     shell.play(cx);
-                },
-            )),
+                }),
+            ),
         )
         .child(
-            button("transport-stop", "Stop", !state.playing, theme).on_click(cx.listener(
-                |shell, _ev, _window, cx| {
-                    shell.stop(cx);
-                },
-            )),
+            button(
+                "transport-stop",
+                WindowsKey::Stop.t(),
+                !state.playing,
+                theme,
+            )
+            .on_click(cx.listener(|shell, _ev, _window, cx| {
+                shell.stop(cx);
+            })),
         )
         .child(
             div()
@@ -211,7 +217,7 @@ pub fn view(
                         .flex_none()
                         .text_xs()
                         .text_color(Hsla::from(theme.text_muted))
-                        .child("BPM"),
+                        .child(ShellKey::Bpm.t()),
                 ),
         )
 }

@@ -338,6 +338,7 @@ fn the_track_head_still_opens_the_track_menu(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn open_bypass_and_remove_work(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     let id = t.track.0;
     let chip = format!("insert-chip-{id}-1");
@@ -464,6 +465,7 @@ fn a_plugin_copy_gets_its_own_instance_and_state(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_instrument_pastes_only_onto_midi_tracks(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     plugin_choice::set_plugins(&[entry("Synth", EntryKind::Instrument)]);
     let choice = plugin_choice::choices(true).pop().expect("Plugin");

@@ -2,6 +2,7 @@
 //! Mixern, Plugin Reihe und Spur Einstellungen. Die Ansichten melden nur Platz und Stelle, das Menü
 //! und die Zwischenablage gehören der Shell, damit es überall dasselbe ist.
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use std::time::Instant;
 
 use gpui::{
@@ -137,7 +138,10 @@ impl Shell {
             return;
         };
         self.effect_remove(key, cx);
-        self.status = Some((format!("{name} entfernt").into(), Instant::now()));
+        self.status = Some((
+            WindowsMsg::Removed { name: &name }.text().into(),
+            Instant::now(),
+        ));
         cx.notify();
     }
 
@@ -157,7 +161,7 @@ impl Shell {
             self.plugin_instances.hold(plugin.instance);
         }
         self.inserts.clip = Some(Clipboard { slot, values });
-        self.say(format!("{name} kopiert"), cx);
+        self.say(WindowsMsg::Copied { name: &name }.text(), cx);
     }
 
     fn paste_insert(&mut self, key: Key, cx: &mut Context<Self>) {
@@ -322,17 +326,18 @@ impl Shell {
                 shell.close_insert_context(cx);
             }));
         let paste = self.inserts.clip.is_some().then(|| {
-            act!(entry("insert-context-paste", "Einfügen"), |s, key, cx| {
-                s.paste_insert(key, cx)
-            })
+            act!(
+                entry("insert-context-paste", WindowsKey::Paste.t()),
+                |s, key, cx| { s.paste_insert(key, cx) }
+            )
         });
         let info = effect_logic::info(self.song_page.read(cx).project(), key);
         let Some(info) = info else {
             return panel.children(paste).into_any_element();
         };
         let bypass = match self.slot_at(key, cx) {
-            Some(Slot::Plugin { bypass: true, .. }) => "Bypass aufheben",
-            _ => "Bypass",
+            Some(Slot::Plugin { bypass: true, .. }) => WindowsKey::Unbypass.t(),
+            _ => WindowsKey::Bypass.t(),
         };
         panel = panel
             .child(
@@ -341,7 +346,7 @@ impl Shell {
                     .child(div().truncate().child(info.effect)),
             )
             .child(act!(
-                entry("insert-context-open", "Öffnen"),
+                entry("insert-context-open", WindowsKey::Open.t()),
                 |s, key, cx| {
                     s.effects.request(key);
                     cx.notify();
@@ -352,12 +357,12 @@ impl Shell {
                 |s, key, cx| { s.effect_bypass(key, cx) }
             ))
             .child(act!(
-                entry("insert-context-copy", "Kopieren"),
+                entry("insert-context-copy", WindowsKey::Copy.t()),
                 |s, key, cx| { s.copy_insert(key, cx) }
             ))
             .children(paste)
             .child(
-                entry("insert-context-replace", "Ersetzen…").on_click(cx.listener(
+                entry("insert-context-replace", WindowsKey::Replace.t()).on_click(cx.listener(
                     |shell, _, _, cx| {
                         if let Some(menu) = &mut shell.inserts.open {
                             menu.picking = true;
@@ -368,7 +373,7 @@ impl Shell {
             )
             .child(div().my_1().h(px(1.0)).bg(Hsla::from(t.border)))
             .child(act!(
-                entry("insert-context-remove", "Entfernen"),
+                entry("insert-context-remove", CommonKey::Remove.t()),
                 |s, key, cx| { s.remove_insert(key, cx) }
             ));
         panel.into_any_element()

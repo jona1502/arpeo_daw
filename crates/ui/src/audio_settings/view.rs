@@ -4,6 +4,7 @@
 //! [`SettingsModel`]. Beide Seiten, [`AudioPage::Audio`] und [`AudioPage::Midi`], teilen sich
 //! eine Auswahl und "Anwenden".
 
+use crate::i18n::SettingsKey;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla,
@@ -15,7 +16,7 @@ use super::devices::{AudioSelection, DeviceList, StreamTiming};
 use super::model::{MessageKind, SettingsModel};
 use crate::design::{DROPDOWN_H, FIELD_RADIUS, FONT_CHIP, FONT_LABEL};
 use crate::layer;
-use crate::settings_tabs::text as words;
+use crate::settings_tabs::label;
 use crate::theme::Theme;
 use crate::widgets::dropdown::{Dropdown, DropdownEvent};
 
@@ -155,6 +156,11 @@ impl AudioSettings {
         }
     }
 
+    /// Baut die Einträge der Auswahlfelder neu, nach dem Wechsel der Sprache.
+    pub fn relabel(&mut self, cx: &mut Context<Self>) {
+        self.sync(cx);
+    }
+
     /// Zeigt die Zeilen der Seite.
     pub fn set_page(&mut self, page: AudioPage, cx: &mut Context<Self>) {
         if self.page != page {
@@ -180,6 +186,11 @@ impl AudioSettings {
     }
 
     /// Wählt ein Ausgabegerät wie über das Auswahlfeld.
+    #[cfg(test)]
+    pub(crate) fn buffer_items(&self, cx: &App) -> Vec<String> {
+        self.buffer.read(cx).state().items().to_vec()
+    }
+
     #[cfg(test)]
     pub(crate) fn pick_output(&mut self, ix: usize, cx: &mut Context<Self>) {
         if self.model.choose_output(ix) {
@@ -297,7 +308,7 @@ fn row(
     content: impl IntoElement,
 ) -> gpui::Div {
     let mut text = div()
-        .debug_selector(|| format!("audio-label-{label}"))
+        .debug_selector(|| format!("audio-label-{id}"))
         .flex()
         .flex_col()
         .w(px(LABEL_W))
@@ -329,7 +340,7 @@ fn row(
         .child(text)
         .child(
             div()
-                .debug_selector(|| format!("audio-field-{label}"))
+                .debug_selector(|| format!("audio-field-{id}"))
                 .child(content),
         )
 }
@@ -388,14 +399,17 @@ impl Render for AudioSettings {
         let mark = self.highlight;
         let text = Hsla::from(t.text);
         let apply_label = if m.is_busy() {
-            "Wende an …"
+            SettingsKey::Applying.t()
         } else {
-            "Anwenden"
+            SettingsKey::Apply.t()
         };
         let status = if m.is_loading() {
-            Some((MessageKind::Info, "Geräte werden gesucht …".to_owned()))
+            Some((
+                MessageKind::Info,
+                SettingsKey::SearchingDevices.t().to_owned(),
+            ))
         } else {
-            m.message().map(|msg| (msg.kind, msg.text.clone()))
+            m.message().map(|msg| (msg.kind, msg.text()))
         };
         let status = status.map(|(kind, text)| {
             let color = match kind {
@@ -427,17 +441,17 @@ impl Render for AudioSettings {
         let rows = match self.page {
             AudioPage::Midi => rows.child(row(
                 "midi-input",
-                "MIDI Eingang",
-                Some("spielt das Instrument der gewählten MIDI Spur"),
+                label("midi-input"),
+                Some(SettingsKey::MidiPlays.t()),
                 mark,
                 &t,
                 field_with_line(self.midi.clone(), m.midi_text()),
             )),
             AudioPage::Audio => {
                 let advanced_label = if m.shows_advanced() {
-                    "ALSA Geräte ausblenden"
+                    SettingsKey::HideAlsa.t()
                 } else {
-                    "Erweitert: ALSA Geräte zeigen"
+                    SettingsKey::ShowAlsa.t()
                 };
                 let advanced = m.has_advanced().then(|| {
                     div()
@@ -471,14 +485,11 @@ impl Render for AudioSettings {
                         div()
                             .text_size(px(FONT_CHIP))
                             .text_color(Hsla::from(t.text_dim))
-                            .child(
-                                "Zählt Stream Fehler, Unterläufe (Xruns) im Treiber und Blöcke, \
-                                 die länger dauerten als sie lang sind.",
-                            ),
+                            .child(SettingsKey::DropoutsNote.t()),
                     );
                 rows.child(row(
                     "audio-output",
-                    "Ausgabegerät",
+                    label("audio-output"),
                     None,
                     mark,
                     &t,
@@ -486,16 +497,16 @@ impl Render for AudioSettings {
                 ))
                 .child(row(
                     "audio-input",
-                    "Eingabegerät",
-                    Some("für Aufnahme und Mithören"),
+                    label("audio-input"),
+                    Some(SettingsKey::ForRecording.t()),
                     mark,
                     &t,
                     field_with_line(self.input.clone(), m.input_device_text()),
                 ))
                 .child(row(
                     "audio-channels",
-                    "Eingangskanäle",
-                    Some("Mono wird mittig gespielt"),
+                    label("audio-channels"),
+                    Some(SettingsKey::MonoCentered.t()),
                     mark,
                     &t,
                     field_with_line(self.channels.clone(), m.input_channels_text()),
@@ -503,7 +514,7 @@ impl Render for AudioSettings {
                 .children(advanced.map(|toggle| div().pl(px(LABEL_W + LABEL_GAP)).child(toggle)))
                 .child(row(
                     "audio-rate",
-                    "Sample Rate",
+                    label("audio-rate"),
                     None,
                     mark,
                     &t,
@@ -511,7 +522,7 @@ impl Render for AudioSettings {
                 ))
                 .child(row(
                     "audio-buffer",
-                    "Puffergröße",
+                    label("audio-buffer"),
                     None,
                     mark,
                     &t,
@@ -519,23 +530,23 @@ impl Render for AudioSettings {
                 ))
                 .child(row(
                     "audio-latency",
-                    "Latenz",
-                    Some("aus Puffer und Rate"),
+                    label("audio-latency"),
+                    Some(SettingsKey::FromBuffer.t()),
                     mark,
                     &t,
                     value(m.latency_text()),
                 ))
                 .child(row(
                     "audio-measured",
-                    "Gemessen",
-                    Some("Block und Ausgabe Latenz laut Treiber"),
+                    SettingsKey::Measured.t(),
+                    Some(SettingsKey::MeasuredNote.t()),
                     mark,
                     &t,
                     value(m.timing_text()),
                 ))
                 .child(row(
                     "audio-dropouts",
-                    "Aussetzer",
+                    label("audio-dropouts"),
                     None,
                     mark,
                     &t,
@@ -549,7 +560,7 @@ impl Render for AudioSettings {
                 .w_full()
                 .text_size(px(FONT_CHIP))
                 .text_color(Hsla::from(t.rec))
-                .child(words::LOCKED)
+                .child(SettingsKey::Locked.t())
         });
         let buttons = div()
             .flex()
@@ -569,7 +580,7 @@ impl Render for AudioSettings {
             .child(
                 button(
                     "audio-settings-refresh",
-                    "Neu suchen",
+                    SettingsKey::Refresh.t(),
                     false,
                     !m.is_loading(),
                     &t,

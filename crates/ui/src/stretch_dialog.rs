@@ -4,6 +4,7 @@
 //! Verfahren. Die Ansicht zeichnet nur und meldet [`StretchDialogEvent`], Dehnen erledigt die
 //! Shell. Escape bricht ab, Enter bestätigt.
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, StatefulInteractiveElement,
@@ -19,7 +20,7 @@ use crate::theme::Theme;
 
 const WINDOW_W: f32 = 460.0;
 const BUTTON_H: f32 = 30.0;
-const BUTTON_W: f32 = 120.0;
+pub(crate) const BUTTON_W: f32 = 120.0;
 
 /// Was das Fenster seinem Besitzer meldet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,7 +158,7 @@ impl Render for StretchDialog {
             };
         let beats = algo_row("stretch-dialog-beats", StretchAlgo::Beats, self, cx);
         let tonal = algo_row("stretch-dialog-tonal", StretchAlgo::Tonal, self, cx);
-        let ok = button("stretch-dialog-ok", "OK", true, &t).on_mouse_down(
+        let ok = button("stretch-dialog-ok", CommonKey::Ok.t(), true, &t).on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.accept(cx)),
         );
@@ -183,12 +184,15 @@ impl Render for StretchDialog {
                 div()
                     .text_size(px(FONT_POPUP_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Clip an Projekt Tempo anpassen"),
+                    .child(WindowsKey::StretchTitle.t()),
             )
             .child(
-                div()
-                    .text_size(px(FONT_LABEL))
-                    .child(format!("Original Tempo von „{}“ in BPM:", self.clip_name)),
+                div().text_size(px(FONT_LABEL)).child(
+                    WindowsMsg::OriginalTempo {
+                        name: &self.clip_name,
+                    }
+                    .text(),
+                ),
             )
             .child(field)
             .child(
@@ -205,10 +209,11 @@ impl Render for StretchDialog {
                     .justify_end()
                     .gap(px(10.0))
                     .child(
-                        button("stretch-dialog-cancel", "Abbrechen", false, &t).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _, _, cx| cx.emit(StretchDialogEvent::Cancel)),
-                        ),
+                        button("stretch-dialog-cancel", CommonKey::Cancel.t(), false, &t)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, cx| cx.emit(StretchDialogEvent::Cancel)),
+                            ),
                     )
                     .child(ok),
             );

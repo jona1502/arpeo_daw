@@ -4,6 +4,7 @@
 //! Die Ansicht hält ihre eigenen Meter und den Verlauf. Die Shell füttert sie nur, solange das
 //! Panel sichtbar ist (Pegel, Lautheit, Takt), sonst kostet es nichts.
 
+use crate::i18n::FxKey as K;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -211,7 +212,7 @@ impl MeteringView {
             .flex_col()
             .flex_none()
             .gap(px(6.0))
-            .child(self.section_title("Lautheit"))
+            .child(self.section_title(K::Loudness.t()))
             .child(
                 div()
                     .flex()
@@ -248,7 +249,7 @@ impl MeteringView {
             .flex_1()
             .min_w_0()
             .gap(px(6.0))
-            .child(self.section_title("Kurzzeit Lautheit, letzte 60 s"))
+            .child(self.section_title(K::ShortTermHistory.t()))
             .child(
                 div()
                     .relative()
@@ -311,7 +312,7 @@ impl MeteringView {
             .flex_1()
             .min_w_0()
             .gap(px(6.0))
-            .child(self.section_title("Kanäle"))
+            .child(self.section_title(K::Channels.t()))
             .child(
                 div()
                     .id("metering-channels")

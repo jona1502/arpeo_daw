@@ -5,6 +5,7 @@
 //! Maus: Pegel und Pan über das Projekt der Song Seite, Effekte über `set_inspector_param`,
 //! Plugins über `set_plugin_param`, alle mit der Aufnahme von Automation davor.
 
+use crate::i18n::{SettingsKey, SettingsMsg};
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Pixels, Point, anchored};
@@ -146,7 +147,7 @@ impl Shell {
                             shell.close_midi_menu(cx);
                         } else {
                             shell.stop_midi_learn(cx);
-                            shell.midi_say("MIDI Zuweisung abgebrochen".to_owned(), cx);
+                            shell.midi_say(SettingsKey::MidiCancelled.t().to_owned(), cx);
                         }
                     })
                     .ok();
@@ -200,10 +201,20 @@ impl Shell {
         self.midi_learn.revision += 1;
         // Der Regler springt nicht: der Controller muss seinen Wert erst kreuzen.
         self.midi_learn.pickups.insert(control, Pickup::at(value));
-        let mut text = format!("{control} steuert {name}");
-        if let Some(old) = old {
-            text.push_str(&format!(", nicht mehr {old}"));
-        }
+        let control = control.to_string();
+        let text = match &old {
+            Some(old) => SettingsMsg::MidiControlsInstead {
+                control: &control,
+                target: &name,
+                old,
+            }
+            .text(),
+            None => SettingsMsg::MidiControls {
+                control: &control,
+                target: &name,
+            }
+            .text(),
+        };
         self.midi_say(text, cx);
     }
 
@@ -212,7 +223,7 @@ impl Shell {
             self.midi_learn.revision += 1;
             self.sync_midi_claims(cx);
             let name = self.midi_label(target, cx).unwrap_or_default();
-            self.midi_say(format!("MIDI Zuweisung gelöst: {name}"), cx);
+            self.midi_say(SettingsMsg::MidiReleased { target: &name }.text(), cx);
         }
         self.close_midi_menu(cx);
     }
@@ -432,14 +443,14 @@ impl Shell {
                     .child(control.to_string())
             }))
             .child(
-                item("midi-assign", "MIDI zuweisen")
+                item("midi-assign", SettingsKey::AssignMidi.t())
                     .debug_selector(|| "midi-assign".into())
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.start_midi_learn(target, cx);
                     })),
             )
             .children(assigned.map(|_| {
-                item("midi-release", "Zuweisung lösen")
+                item("midi-release", SettingsKey::ReleaseAssignment.t())
                     .debug_selector(|| "midi-release".into())
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.release_midi(target, cx);
@@ -477,7 +488,7 @@ impl Shell {
             .bg(Hsla::from(t.panel))
             .text_size(px(FONT_CHIP))
             .text_color(Hsla::from(t.text))
-            .child(format!("Regler am MIDI Gerät bewegen für {name}"))
+            .child(SettingsMsg::MidiMove { target: &name }.text())
             .child(
                 div()
                     .id("midi-cancel")
@@ -487,7 +498,7 @@ impl Shell {
                     .rounded(px(FIELD_RADIUS))
                     .bg(Hsla::from(t.control))
                     .cursor_pointer()
-                    .child("Abbrechen (Esc)")
+                    .child(SettingsKey::CancelEsc.t())
                     .on_click(cx.listener(|shell, _, _, cx| shell.stop_midi_learn(cx))),
             );
         Some(
