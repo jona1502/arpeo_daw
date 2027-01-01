@@ -14,6 +14,8 @@ use crate::mock::MockEngine;
 use crate::persist::{AutosaveJob, Recovery, Target, document::effect_slots};
 use crate::song::import::{AudioInfo as FileInfo, ProbeError};
 
+mod recent_menu;
+
 #[derive(Default)]
 struct FakeState {
     saves: Vec<SaveRequest>,
@@ -40,6 +42,8 @@ struct FakeState {
     controllers_written: usize,
     /// Ob die zuletzt geschriebene Datei als die eigene galt.
     controllers_own: Option<bool>,
+    /// Projektdateien, die es nicht mehr gibt.
+    gone: std::collections::HashSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -101,6 +105,10 @@ impl ProjectStore for FakeStore {
         let state = self.state();
         let map = state.controllers.get(file).cloned().unwrap_or_default();
         (map, state.controllers_fail.clone())
+    }
+
+    fn exists(&self, file: &Path) -> bool {
+        !self.state().gone.contains(file)
     }
 
     fn release(&self, _release: &Release) {

@@ -343,6 +343,18 @@ mod tests {
     }
 
     #[test]
+    fn file_offers_open_recent_directly_below_open() {
+        use crate::commands::FILE_OPEN;
+        let items = Menu::File.items();
+        let open = items
+            .iter()
+            .position(|i| *i == MenuItem::Command(FILE_OPEN))
+            .expect("Öffnen");
+        assert_eq!(items[open + 1], MenuItem::Submenu(Submenu::OpenRecent));
+        assert_eq!(Submenu::OpenRecent.label(), "Open Recent");
+    }
+
+    #[test]
     fn file_offers_the_export() {
         let items = Menu::File.items();
         let at = |id| items.iter().position(|i| *i == MenuItem::Command(id));

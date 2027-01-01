@@ -18,6 +18,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn at_least_ten_projects_are_kept() {
+        assert!(MAX_RECENT >= 10);
+    }
+
+    #[test]
     fn the_newest_comes_first_without_doubles_and_capped() {
         let mut list = Vec::new();
         for i in 0..12 {
