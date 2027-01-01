@@ -21,6 +21,10 @@
 //! Pegel aus (siehe `transition`). Ein neuer Plan wartet, bis kein Schweif mehr den Plan davor
 //! spielt, hoechstens eine Ueberblendung lang; die Befehle der Engine warten mit ihm.
 //!
+//! **Songanfang.** Startet die Wiedergabe aus dem Stand bei Sample 0, blendet nichts ein: der
+//! erste Ton klingt wie aufgenommen, so wie im Export. Jeder andere Start und jeder Sprung
+//! waehrend der Wiedergabe blendet ein.
+//!
 //! **Noten** (Schritt 6) spielen die eingebauten Instrumente in [`NoteBank`], sample genau in
 //! dieselbe Summe. Seek, Schleifenende, Songende, Stop und Plan Tausch lassen alle Stimmen kurz
 //! ausklingen.
@@ -352,7 +356,8 @@ impl Playback {
         self.pending.is_some()
     }
 
-    /// `Play`: blendet ab der stehenden Position ein, mit `count_in` erst nach dem Vorzaehler.
+    /// `Play`: blendet ab der stehenden Position ein, am Songanfang ohne Einblendung. Mit
+    /// `count_in` erst nach dem Vorzaehler.
     pub(crate) fn play(&mut self, was_playing: bool, count_in: bool) {
         if !was_playing {
             // Ein neuer Lauf, auch wenn Stop und Play im selben Block kamen.
@@ -361,7 +366,12 @@ impl Playback {
             let plan = self.plan.as_ref().filter(|_| count_in);
             self.count_in_left = plan.map_or(0, |p| p.count_in_frames);
             self.count_in_done = 0;
-            self.begin_fade();
+            self.step_hold = 0;
+            if self.pos == 0 {
+                self.transition.start_unfaded();
+            } else {
+                self.transition.begin(self.pos);
+            }
         }
     }
 
@@ -460,7 +470,13 @@ impl Playback {
 
     /// Springt mit Ueberblendung an `start` (Schleifenende und Songende), klingende Noten enden.
     fn wrap_to(&mut self, start: u64) {
-        self.begin_fade();
+        // `Play` hinter dem Songende: noch klingt nichts, das ist ein Start am Anfang.
+        if start == 0 && !self.transition.heard() && !self.transition.fading_out() {
+            self.step_hold = 0;
+            self.transition.start_unfaded();
+        } else {
+            self.begin_fade();
+        }
         self.notes.release_all(&mut self.mixer);
         self.pos = start;
         self.preseek_due = true;

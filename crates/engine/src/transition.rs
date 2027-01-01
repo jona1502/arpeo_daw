@@ -66,6 +66,11 @@ impl Transition {
         self.tails.iter().flatten().any(|t| t.old)
     }
 
+    /// Ob vom aktuellen Strom schon etwas zu hoeren war.
+    pub(crate) fn heard(&self) -> bool {
+        self.heard
+    }
+
     /// Pegel des aktuellen Stroms im zuletzt gespielten Frame.
     fn level(&self) -> f32 {
         if !self.heard {
@@ -79,6 +84,13 @@ impl Transition {
     pub(crate) fn begin(&mut self, pos: u64) {
         self.release(false, pos);
         self.fade_left = PLAN_FADE_FRAMES;
+        self.heard = false;
+    }
+
+    /// Der aktuelle Strom beginnt ohne Einblendung: vom Songanfang klingt der erste Ton wie
+    /// aufgenommen, so wie im Export.
+    pub(crate) fn start_unfaded(&mut self) {
+        self.fade_left = 0;
         self.heard = false;
     }
 
