@@ -12,6 +12,7 @@
 
 mod open_requests;
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use std::path::{Path, PathBuf};
 
 use gpui::{AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, WeakEntity};
@@ -174,7 +175,8 @@ fn listing(lines: &[String]) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     if lines.len() > SHOWN {
-        text.push_str(&format!("\n… und {} weitere", lines.len() - SHOWN));
+        let count = lines.len() - SHOWN;
+        text.push_str(&WindowsMsg::AndMore { count }.text());
     }
     text
 }
@@ -229,7 +231,7 @@ impl Shell {
             return;
         };
         if self.files.busy {
-            self.say("Bitte warten, ein Dateivorgang läuft noch", cx);
+            self.say(WindowsKey::FileBusy.t(), cx);
             return;
         }
         if let Some(reason) = self.blocked(&command, cx) {
@@ -252,7 +254,7 @@ impl Shell {
     /// Ob das Fenster jetzt zugehen darf. Sonst läuft der Ablauf "Schließen" an.
     pub(super) fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
         if self.files.busy {
-            self.say("Bitte warten, ein Dateivorgang läuft noch", cx);
+            self.say(WindowsKey::FileBusy.t(), cx);
             return false;
         }
         // Die Meldung zu einer Aufnahme will erst gelesen sein.
@@ -289,7 +291,7 @@ impl Shell {
             return None;
         }
         if self.capturing {
-            return Some("Erst die Aufnahme stoppen");
+            return Some(WindowsKey::StopRecordingFirst.t());
         }
         // Ein Wechsel wartet selbst auf Aufnahmen, ein Speichern, das Dateien bewegt, nicht.
         let page = self.song_page.read(cx);
@@ -298,11 +300,11 @@ impl Shell {
             _ => page.is_busy_besides_recordings(),
         };
         if *command != FileCommand::Close && busy {
-            return Some("Erst läuft noch ein Import, Dehnen oder Einfrieren");
+            return Some(WindowsKey::BusyImport.t());
         }
         // Das erste Speichern verschiebt `Bounced Files` und die Audiodateien des Exports.
         if *command != FileCommand::Close && self.is_exporting() {
-            return Some("Erst den Export abschließen oder abbrechen");
+            return Some(WindowsKey::BusyExport.t());
         }
         None
     }
@@ -312,7 +314,7 @@ impl Shell {
     fn blocked_now(&self, command: &FileCommand, cx: &App) -> Option<&'static str> {
         self.blocked(command, cx).or_else(|| {
             self.recording_in_flight(cx)
-                .then_some("Erst wird noch die Aufnahme eingelesen")
+                .then_some(WindowsKey::BusyTake.t())
         })
     }
 
@@ -450,7 +452,13 @@ impl Shell {
             };
             this.update(cx, |shell, cx| {
                 shell.files.autosaved = None;
-                shell.say(format!("Automatische Sicherung fehlgeschlagen: {e}"), cx);
+                shell.say(
+                    WindowsMsg::AutosaveFailed {
+                        error: &e.to_string(),
+                    }
+                    .text(),
+                    cx,
+                );
             })
             .ok();
         })
@@ -660,7 +668,7 @@ impl Shell {
         self.store_row_heights(cx);
         self.refresh_unsaved(cx);
         self.remember_recent(&file);
-        self.say(format!("Projekt {name} gespeichert"), cx);
+        self.say(WindowsMsg::ProjectSaved { name: &name }.text(), cx);
     }
 
     /// Merkt die gezogenen Zeilenhöhen zur Projektdatei (ADR 0094), ohne Datei erst beim
@@ -690,7 +698,7 @@ async fn run(this: &WeakEntity<Shell>, command: FileCommand, cx: &mut AsyncWindo
             save(this, true, cx).await;
         }
         FileCommand::New | FileCommand::Demo | FileCommand::Open(_) => {
-            if !finish_recordings(this, cx, "Trotzdem fortfahren").await {
+            if !finish_recordings(this, cx, WindowsKey::ContinueAnyway.t()).await {
                 return;
             }
             match command {
@@ -727,7 +735,7 @@ async fn run(this: &WeakEntity<Shell>, command: FileCommand, cx: &mut AsyncWindo
 /// Alles vor dem Schließen: ausstehende Aufnahmen fertigstellen, ihre Meldungen zeigen und nach
 /// ungespeicherten Änderungen fragen. Was währenddessen verloren ging, wird noch gezeigt.
 async fn leave_for_good(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> bool {
-    if !finish_recordings(this, cx, "Trotzdem schließen").await {
+    if !finish_recordings(this, cx, WindowsKey::CloseAnyway.t()).await {
         return false;
     }
     show_lost(this, cx).await;
@@ -750,11 +758,11 @@ async fn stop_export(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> b
     }
     let answer = cx.prompt(
         PromptLevel::Warning,
-        "Der Export läuft noch",
-        Some("Beim Schließen wird er abgebrochen, es bleibt keine Datei zurück."),
+        WindowsKey::ExportRunning.t(),
+        Some(WindowsKey::ExportRunningDetail.t()),
         &[
-            PromptButton::ok("Abbrechen und schließen"),
-            PromptButton::cancel("Weiter exportieren"),
+            PromptButton::ok(WindowsKey::CancelAndClose.t()),
+            PromptButton::cancel(WindowsKey::KeepExporting.t()),
         ],
     );
     if !matches!(answer.await, Ok(0)) {
@@ -769,9 +777,14 @@ async fn stop_export(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> b
 
 /// Meldet einen Fehler in einem Fenster und wartet, bis es zu ist.
 async fn alert(cx: &mut AsyncWindowContext, level: PromptLevel, message: &str, detail: &str) {
-    cx.prompt(level, message, Some(detail), &[PromptButton::ok("OK")])
-        .await
-        .ok();
+    cx.prompt(
+        level,
+        message,
+        Some(detail),
+        &[PromptButton::ok(CommonKey::Ok.t())],
+    )
+    .await
+    .ok();
 }
 
 /// Fragt bei ungespeicherten Änderungen: speichern, verwerfen oder abbrechen. Gibt den Stand
@@ -796,12 +809,12 @@ async fn confirm_discard(
         let answer = cx
             .prompt(
                 PromptLevel::Warning,
-                &format!("Änderungen an „{name}“ speichern?"),
-                Some("Ohne Speichern gehen sie verloren."),
+                &WindowsMsg::SaveChanges { name: &name }.text(),
+                Some(WindowsKey::UnsavedLost.t()),
                 &[
-                    PromptButton::ok("Speichern"),
-                    PromptButton::new("Verwerfen"),
-                    PromptButton::cancel("Abbrechen"),
+                    PromptButton::ok(WindowsKey::Save.t()),
+                    PromptButton::new(WindowsKey::Discard.t()),
+                    PromptButton::cancel(CommonKey::Cancel.t()),
                 ],
             )
             .await;
@@ -888,7 +901,7 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
                     files: true,
                     directories: false,
                     multiple: false,
-                    prompt: Some("Öffnen".into()),
+                    prompt: Some(WindowsKey::Open.t().into()),
                 })
             }) else {
                 return;
@@ -900,7 +913,13 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
                 },
                 Ok(Err(e)) => {
                     let detail = e.to_string();
-                    alert(cx, PromptLevel::Critical, "Keine Dateiauswahl", &detail).await;
+                    alert(
+                        cx,
+                        PromptLevel::Critical,
+                        WindowsKey::NoFileDialog.t(),
+                        &detail,
+                    )
+                    .await;
                     return;
                 }
                 _ => return,
@@ -941,7 +960,7 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
             if gone {
                 super::title_menu::offer_removal(this, &asked, cx).await;
             } else {
-                alert(cx, PromptLevel::Critical, "Öffnen fehlgeschlagen", &e).await;
+                alert(cx, PromptLevel::Critical, WindowsKey::OpenFailed.t(), &e).await;
             }
             return;
         }
@@ -983,7 +1002,7 @@ async fn report(
     this.update(cx, |shell, _| shell.set_missing(missing)).ok();
     if !repairs.is_empty() {
         let detail = listing(repairs);
-        let message = "Beim Öffnen wurde die Datei repariert";
+        let message = WindowsKey::Repaired.t();
         alert(cx, PromptLevel::Warning, message, &detail).await;
     }
     if !missing.is_empty() {
@@ -1010,11 +1029,11 @@ async fn recover(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) {
     let answer = cx
         .prompt(
             PromptLevel::Warning,
-            "Nach einem Absturz: ungespeicherten Stand wiederherstellen?",
+            WindowsKey::RecoverQuestion.t(),
             Some(&recovery.label),
             &[
-                PromptButton::ok("Wiederherstellen"),
-                PromptButton::new("Verwerfen"),
+                PromptButton::ok(WindowsKey::Recover.t()),
+                PromptButton::new(WindowsKey::Discard.t()),
             ],
         )
         .await;
@@ -1051,7 +1070,7 @@ async fn recover(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) {
     let (opened, probed, controllers) = match reading.await {
         Ok(read) => read,
         Err(e) => {
-            let message = "Wiederherstellen fehlgeschlagen";
+            let message = WindowsKey::RecoverFailed.t();
             alert(cx, PromptLevel::Critical, message, &e).await;
             return;
         }
@@ -1126,7 +1145,13 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
                 Ok(Ok(Some(chosen))) => chosen,
                 Ok(Err(e)) => {
                     let detail = e.to_string();
-                    alert(cx, PromptLevel::Critical, "Keine Dateiauswahl", &detail).await;
+                    alert(
+                        cx,
+                        PromptLevel::Critical,
+                        WindowsKey::NoFileDialog.t(),
+                        &detail,
+                    )
+                    .await;
                     return false;
                 }
                 _ => return false,
@@ -1138,7 +1163,13 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
             let target = match target {
                 Ok(target) => target,
                 Err(e) => {
-                    alert(cx, PromptLevel::Critical, "Speichern geht dort nicht", &e).await;
+                    alert(
+                        cx,
+                        PromptLevel::Critical,
+                        WindowsKey::CannotSaveThere.t(),
+                        &e,
+                    )
+                    .await;
                     return false;
                 }
             };
@@ -1149,8 +1180,8 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
                         question,
                         Some(&target.file.display().to_string()),
                         &[
-                            PromptButton::new("Überschreiben"),
-                            PromptButton::cancel("Abbrechen"),
+                            PromptButton::new(WindowsKey::Overwrite.t()),
+                            PromptButton::cancel(CommonKey::Cancel.t()),
                         ],
                     )
                     .await;
@@ -1209,7 +1240,12 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
                     Some((Err(e), _, own)) => {
                         shell.files.midi_own = own;
                         shell.files.midi_saved = MidiMap::default();
-                        Some(format!("MIDI Zuweisungen nicht gespeichert: {e}"))
+                        Some(
+                            WindowsMsg::MidiMapNotSaved {
+                                error: &e.to_string(),
+                            }
+                            .text(),
+                        )
                     }
                     None => None,
                 };
@@ -1225,7 +1261,7 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
     match done {
         Ok(Ok(())) => true,
         Ok(Err(e)) => {
-            alert(cx, PromptLevel::Critical, "Speichern fehlgeschlagen", &e).await;
+            alert(cx, PromptLevel::Critical, WindowsKey::SaveFailed.t(), &e).await;
             false
         }
         Err(_) => false,

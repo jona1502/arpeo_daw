@@ -298,6 +298,7 @@ fn a_cancelled_measurement_leaves_the_old_result(cx: &mut TestAppContext) {
 /// Wie beim Export: ein abgelehntes Kabel ändert den Klang, das muss dastehen.
 #[gpui::test]
 fn notes_of_the_measurement_are_shown_like_those_of_an_export(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(false, cx);
     let fake = Fake {
         seen: Mutex::default(),

@@ -8,6 +8,7 @@
 //! [`crate::mixer::wiring::MixerEdit`]). Die Ansicht in [`crate::popup::track_settings`] zeichnet
 //! nur, was hier entschieden wird.
 
+use crate::i18n::WindowsMsg;
 use std::collections::HashMap;
 
 use rustdaw_model::{InputChannels, Project, Rgb, SEND_SLOTS, Slot, Track, TrackId, TrackKind};
@@ -123,7 +124,7 @@ pub fn info(
     let all = output_options(project, track);
     let layer_of = crate::song::layer_view::main_name(project, track).map(str::to_owned);
     let output_label = match &layer_of {
-        Some(main) => format!("über {main}"),
+        Some(main) => WindowsMsg::Via { main }.text(),
         None => all
             .iter()
             .find(|o| o.current)
@@ -202,7 +203,7 @@ pub fn info(
 
 /// Titel des Fensters.
 pub fn title(name: &str) -> String {
-    format!("{name} \u{b7} Spur Einstellungen")
+    WindowsMsg::TrackSettingsTitle { name }.text()
 }
 
 /// Das Ereignis für einen neuen Pegel, `from` ist der Pegel im Projekt.

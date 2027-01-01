@@ -4,6 +4,7 @@
 //! zeichnet nur und meldet [`TransposeDialogEvent`]. Escape bricht ab, Enter bestätigt, Tab
 //! wechselt das Feld.
 
+use crate::i18n::{CommonKey, WindowsKey};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, StatefulInteractiveElement,
@@ -16,7 +17,7 @@ use crate::theme::Theme;
 
 const WINDOW_W: f32 = 420.0;
 const BUTTON_H: f32 = 30.0;
-const BUTTON_W: f32 = 116.0;
+pub(crate) const BUTTON_W: f32 = 116.0;
 const FIELD_W: f32 = 84.0;
 
 /// Was das Fenster seinem Besitzer meldet.
@@ -169,17 +170,23 @@ impl Render for TransposeDialog {
                     .child(label.to_owned())
                     .child(input)
             };
-        let semitones = field(0, "transpose-semitones", "Halbtöne", self, cx);
-        let cents = field(1, "transpose-cents", "Cent", self, cx);
-        let ok = button("transpose-ok", "OK", true, &t).on_mouse_down(
+        let semitones = field(
+            0,
+            "transpose-semitones",
+            WindowsKey::Semitones.t(),
+            self,
+            cx,
+        );
+        let cents = field(1, "transpose-cents", WindowsKey::Cent.t(), self, cx);
+        let ok = button("transpose-ok", CommonKey::Ok.t(), true, &t).on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.accept(cx)),
         );
-        let reset = button("transpose-reset", "Zurücksetzen", false, &t).on_mouse_down(
+        let reset = button("transpose-reset", WindowsKey::Reset.t(), false, &t).on_mouse_down(
             MouseButton::Left,
             cx.listener(|_, _, _, cx| cx.emit(TransposeDialogEvent::Accept(0))),
         );
-        let cancel = button("transpose-cancel", "Abbrechen", false, &t).on_mouse_down(
+        let cancel = button("transpose-cancel", CommonKey::Cancel.t(), false, &t).on_mouse_down(
             MouseButton::Left,
             cx.listener(|_, _, _, cx| cx.emit(TransposeDialogEvent::Cancel)),
         );
@@ -205,12 +212,12 @@ impl Render for TransposeDialog {
                 div()
                     .text_size(px(FONT_POPUP_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Tonhöhe"),
+                    .child(WindowsKey::Pitch.t()),
             )
             .child(
                 div()
                     .text_size(px(FONT_LABEL))
-                    .child("Die Länge bleibt, höchstens ±24 Halbtöne."),
+                    .child(WindowsKey::PitchNote.t()),
             )
             .child(div().flex().gap(px(18.0)).child(semitones).child(cents))
             .child(

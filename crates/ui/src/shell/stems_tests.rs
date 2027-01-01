@@ -418,6 +418,7 @@ fn stems_moved_during_the_detection_stay_as_they_are(cx: &mut TestAppContext) {
 /// Projekt, das schon Audio hat.
 #[gpui::test]
 fn with_an_own_tempo_stems_stay_untouched(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let song = [
         file("drums_100bpm.wav", 180.0, 0.3, Some((100.0, 0.3, 0.95))),
         file("vocals_100bpm.wav", 180.0, 21.0, Some((131.0, 21.7, 0.8))),

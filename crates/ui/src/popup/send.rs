@@ -1,5 +1,6 @@
 //! Send Fenster: Ziel, PRE/POST, Pegel, Panorama und Mute eines Sends.
 
+use crate::i18n::WindowsKey;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FontWeight, Hsla, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Render, Styled, Window, div, px,
@@ -266,13 +267,13 @@ impl Render for SendPopup {
                 &t,
                 on_segment,
             )))
-            .child(row_label("Level", POPUP_LEVEL_Y))
+            .child(row_label(WindowsKey::Level.t(), POPUP_LEVEL_Y))
             .child(at(POPUP_SLIDER_X, slider_y(POPUP_LEVEL_Y)).child(self.level.clone()))
             .child(
                 at(POPUP_VALUE_X, POPUP_LEVEL_Y)
                     .child(value_field(format_db(self.send.level_db), &t)),
             )
-            .child(row_label("Pan", POPUP_PAN_Y))
+            .child(row_label(WindowsKey::Pan.t(), POPUP_PAN_Y))
             .child(at(POPUP_SLIDER_X, slider_y(POPUP_PAN_Y)).child(self.pan.clone()))
             .child(at(POPUP_VALUE_X, POPUP_PAN_Y).child(value_field(format_pan(self.send.pan), &t)))
             .child(at(POPUP_METER_X, POPUP_METER_Y).child(mini_meter(
@@ -282,7 +283,7 @@ impl Render for SendPopup {
             )))
             .child(at(POPUP_MUTE_X, POPUP_MUTE_Y).child(checkbox(
                 "send-mute",
-                "Mute",
+                WindowsKey::Mute.t(),
                 self.send.mute,
                 &t,
                 on_mute,

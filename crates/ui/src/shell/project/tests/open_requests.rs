@@ -46,6 +46,7 @@ fn a_request_opens_the_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn unsaved_changes_are_asked_about_first(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, requests) = watching(cx);
     add_track(&shell, cx);
     requests.push(FILE.into());
@@ -59,6 +60,7 @@ fn unsaved_changes_are_asked_about_first(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn nothing_is_opened_during_a_recording(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, requests) = watching(cx);
     // Auch eine reine MIDI Aufnahme, die nichts in eine Datei schreibt.
     for midi_only in [false, true] {
@@ -84,6 +86,7 @@ fn nothing_is_opened_during_a_recording(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_request_waits_for_a_running_dialog_and_the_latest_wins(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, requests) = watching(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::New);
@@ -99,6 +102,7 @@ fn a_request_waits_for_a_running_dialog_and_the_latest_wins(cx: &mut TestAppCont
 
 #[gpui::test]
 fn the_open_project_is_not_opened_again(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, requests) = watching(cx);
     requests.push(FILE.into());
     wait(cx);
