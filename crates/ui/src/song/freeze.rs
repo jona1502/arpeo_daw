@@ -102,7 +102,7 @@ impl FrozenTracks {
         self.map.get(&track)
     }
 
-    /// Ob die Spur eingefroren ist: die Datei passt ([`Self::is_current`]) und keine ihrer
+    /// Ob die Spur eingefroren ist: die Datei passt zu Inhalt und Tempo und keine ihrer
     /// Unterspuren steht auf Solo.
     pub fn is_frozen(&self, project: &Project, track: TrackId, bpm: f32) -> bool {
         self.is_current(project, track, bpm) && !soloed_layer(project, track)
