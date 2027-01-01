@@ -15,6 +15,7 @@ use crate::popup::effect_logic::InsertOwner;
 use crate::song::clip_lanes::{
     SavedLanes, restore_lanes, retarget_slots, saved_bytes, saved_lanes,
 };
+use crate::song::families::{LAYER_NO_EFFECT, is_layer};
 
 /// Die Zeile in den Menüs der Plätze.
 pub const CHAINS_ENTRY: &str = "Ketten \u{2026}";
@@ -181,6 +182,11 @@ impl LoadChainEdit {
         owner: InsertOwner,
         chain: &Chain,
     ) -> Result<Self, String> {
+        if let InsertOwner::Track(id) = owner
+            && is_layer(project, id)
+        {
+            return Err(LAYER_NO_EFFECT.to_owned());
+        }
         let (track, slots) = owner_slots(project, owner).ok_or("Die Spur gibt es nicht mehr")?;
         let instrument = |s: &Slot| s.external().is_some_and(|p| p.instrument);
         let start = slots.iter().rposition(instrument).map_or(0, |i| i + 1);

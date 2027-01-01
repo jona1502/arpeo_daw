@@ -207,6 +207,10 @@ fn every_knob_of_every_band_is_there_at_once(cx: &mut TestAppContext) {
                 );
             }
         }
+        assert!(
+            s.cx.debug_bounds(name(format!("band-extern-{band}")))
+                .is_none()
+        );
         for switch in ["band-solo", "band-bypass"] {
             let b = s.bounds(name(format!("{switch}-{band}")));
             assert!(
@@ -568,12 +572,7 @@ fn multi_6_shows_all_six_bands_on_a_small_screen(cx: &mut TestAppContext) {
             );
             assert!(b.bottom() <= column.bottom(), "{what}");
         }
-        // "Extern" bleibt verborgen, bis der Sidechain je Band etwas tut.
-        assert!(
-            s.cx.debug_bounds(name(format!("band-extern-{band}")))
-                .is_none()
-        );
-        for switch in ["band-solo", "band-bypass"] {
+        for switch in ["band-extern", "band-solo", "band-bypass"] {
             let b = s.bounds(name(format!("{switch}-{band}")));
             assert!(
                 b.left() >= column.left() && b.right() <= column.right(),
@@ -582,6 +581,20 @@ fn multi_6_shows_all_six_bands_on_a_small_screen(cx: &mut TestAppContext) {
             assert!(b.size.width >= px(22.0) && b.size.height >= px(22.0));
         }
     }
+}
+
+/// "E" je Band laesst dessen Detektor auf den Sidechain hoeren, die Wahl der Quelle steht dabei.
+#[gpui::test]
+fn the_e_switch_of_every_band_of_multi_6_turns_extern(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, "Multi 6");
+    s.bounds("effect-sidechain");
+    for band in 0..6 {
+        s.click(name(format!("band-extern-{band}")));
+        assert_eq!(s.value(65 + band), 1.0, "{band}");
+    }
+    assert_eq!(s.steps(), 6);
+    s.click("band-extern-5");
+    assert_eq!(s.value(70), 0.0);
 }
 
 #[gpui::test]

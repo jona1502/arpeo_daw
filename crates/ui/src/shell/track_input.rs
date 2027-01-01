@@ -145,14 +145,17 @@ impl Shell {
         &mut self,
         files: TakeFiles,
         timing: TakeTiming,
+        key: Option<u64>,
+        (punch, looped): super::layer_take::TakeRanges,
         note: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let job = TakeJob {
             files,
             timing,
-            punch: self.punch_take.take(),
-            looped: self.loop_take.take(),
+            punch,
+            looped,
+            take: key,
             note,
         };
         self.song_page

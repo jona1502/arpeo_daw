@@ -59,6 +59,11 @@ pub trait Preferences {
     fn auto_crossfade(&self) -> bool;
     /// Merkt, ob überlappende Clips von selbst überblendet werden.
     fn set_auto_crossfade(&self, on: bool);
+    /// Ob eine Aufnahme über vorhandenem Material eine Unterspur anlegt (ADR 0096), ohne
+    /// Angabe ja.
+    fn record_layers(&self) -> bool;
+    /// Merkt sich die Wahl.
+    fn set_record_layers(&self, on: bool);
     /// Das Standard Raster neuer Sitzungen, nie [`Snap::Off`], ohne Angabe [`Snap::DEFAULT`].
     fn default_grid(&self) -> Snap;
     /// Merkt das Standard Raster. [`Snap::Off`] ist kein Raster und wird übergangen.
@@ -114,6 +119,7 @@ pub struct MemoryPreferences {
     auto_bpm: Cell<bool>,
     warp_import: Cell<bool>,
     crossfade: Cell<bool>,
+    record_layers: Cell<bool>,
     grid: Cell<Snap>,
     snap_on: Cell<bool>,
     track_view: Cell<TrackView>,
@@ -140,6 +146,7 @@ impl Default for MemoryPreferences {
             auto_bpm: Cell::new(true),
             warp_import: Cell::new(true),
             crossfade: Cell::new(true),
+            record_layers: Cell::new(true),
             grid: Cell::new(Snap::DEFAULT),
             snap_on: Cell::new(true),
             track_view: Cell::new(TrackView::default()),
@@ -239,6 +246,14 @@ impl Preferences for MemoryPreferences {
         } else {
             all.insert(project.to_path_buf(), heights.to_owned());
         }
+    }
+
+    fn record_layers(&self) -> bool {
+        self.record_layers.get()
+    }
+
+    fn set_record_layers(&self, on: bool) {
+        self.record_layers.set(on);
     }
 
     fn default_grid(&self) -> Snap {

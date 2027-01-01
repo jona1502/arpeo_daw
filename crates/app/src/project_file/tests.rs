@@ -947,3 +947,21 @@ fn the_new_clip_fields_survive_the_round_trip() {
     assert_eq!(loaded.repairs, []);
     assert_eq!(loaded.document.project.tracks[0].clips[0], clip);
 }
+
+#[test]
+fn both_extensions_are_recognised_in_any_case() {
+    for (name, expected) in [
+        ("a.arpeo", Some(EXTENSION)),
+        ("a.ARPEO", Some(EXTENSION)),
+        ("a.rustdaw", Some(LEGACY_EXTENSION)),
+        ("a.RustDaw", Some(LEGACY_EXTENSION)),
+        ("a.arpeo.json", None),
+        ("a.wav", None),
+        ("arpeo", None),
+        (".arpeo", None),
+    ] {
+        assert_eq!(extension_of(Path::new(name)), expected, "{name}");
+        assert_eq!(is_project(Path::new(name)), expected.is_some(), "{name}");
+    }
+    assert_eq!(EXTENSION, "arpeo");
+}

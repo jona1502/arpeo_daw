@@ -6,7 +6,7 @@
 //! benutztem Projekt, das neueste zuerst), `plugin_dir=<Pfad>` (eine Zeile je eigenem
 //! Plugin Ordner, nach den Standardordnern durchsucht) und die Einstellungen `theme` (`dark`, `light`),
 //! `accent` (`orange`, `green`),
-//! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade` und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
+//! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade`, `record_layers` (Unterspur beim Aufnehmen) und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
 //! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
 //! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen, das neueste
@@ -155,6 +155,8 @@ pub struct UiConf {
     pub warp_import: Option<bool>,
     /// Überlappende Clips von selbst überblenden (`auto_crossfade=on` oder `off`), `None` heißt an.
     pub auto_crossfade: Option<bool>,
+    /// Unterspur beim Aufnehmen über Material (`record_layers=on` oder `off`), `None` heißt an.
+    pub record_layers: Option<bool>,
     /// Standard Raster (`default_grid=`), `None` heißt 1/16.
     pub grid: Option<GridSetting>,
     /// Einrasten beim Start (`snap_on=on` oder `off`), `None` heißt an.
@@ -267,6 +269,9 @@ pub fn parse(text: &str) -> Loaded {
             "warp_import" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.warp_import),
             "auto_crossfade" => parse_switch(&mut loaded, line_no, key, value, |c| {
                 &mut c.auto_crossfade
+            }),
+            "record_layers" => parse_switch(&mut loaded, line_no, key, value, |c| {
+                &mut c.record_layers
             }),
             "snap_on" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.snap_on),
             "track_inserts" => {
@@ -509,6 +514,9 @@ pub fn render(conf: &UiConf) -> String {
     }
     if let Some(on) = conf.auto_crossfade {
         text.push_str(&format!("auto_crossfade={}\n", switch(on)));
+    }
+    if let Some(on) = conf.record_layers {
+        text.push_str(&format!("record_layers={}\n", switch(on)));
     }
     if let Some(grid) = conf.grid {
         text.push_str(&format!("default_grid={}\n", grid.render()));
@@ -803,6 +811,14 @@ mod file_prefs {
             self.update(|conf| conf.auto_crossfade = Some(on));
         }
 
+        fn record_layers(&self) -> bool {
+            self.conf.borrow().record_layers.unwrap_or(true)
+        }
+
+        fn set_record_layers(&self, on: bool) {
+            self.update(|conf| conf.record_layers = Some(on));
+        }
+
         fn default_grid(&self) -> Snap {
             let grid = self.conf.borrow().grid;
             grid.map_or(Snap::DEFAULT, grid_from_conf)
@@ -994,6 +1010,17 @@ mod file_prefs {
             prefs.set_warp_import(false);
             let again = FilePreferences::open(Some(path));
             assert!(!again.warp_import());
+        }
+
+        #[test]
+        fn record_layers_defaults_to_on_and_persists() {
+            let dir = TempDir::new("prefs-layers");
+            let path = dir.0.join("ui.conf");
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert!(prefs.record_layers());
+            prefs.set_record_layers(false);
+            let again = FilePreferences::open(Some(path));
+            assert!(!again.record_layers());
         }
 
         #[test]

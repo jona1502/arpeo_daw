@@ -60,9 +60,9 @@ pub fn slot_letter(slot: usize) -> char {
 }
 
 /// Ob die Spur Sends haben darf. Send Spuren (Bus) haben in v1 keine, damit keine Schleifen
-/// entstehen.
+/// entstehen. Eine Unterspur geht durch die Sends ihrer Hauptspur (ADR 0096).
 pub fn can_have_sends(track: &Track) -> bool {
-    track.kind != TrackKind::Bus
+    track.kind != TrackKind::Bus && track.parent.is_none()
 }
 
 /// Wo das Menü hinter dem "+" erscheint: unter dem gemessenen Feld des Platzes, fehlen seine

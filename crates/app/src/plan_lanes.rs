@@ -50,7 +50,7 @@ use rustdaw_model::{
 };
 
 use crate::insert_params::{kind_from_name, param_scale};
-use crate::plan_build::plan_sends;
+use crate::plan_build::{layer_parent, plan_sends};
 
 /// Stützpunkte der Pegel Kennlinie (Anteil der Bahn, dB), wie `LEVEL_POINTS` in
 /// `crates/ui/src/widgets/slider.rs`. Der erste Wert ist die Untergrenze `MIN_DB`.
@@ -144,6 +144,10 @@ fn target_of(
         AutoTarget::MasterVolume if master_list => (PlanTarget::MasterVolume, Unit::Level, None),
         AutoTarget::Insert { track, slot, param } if !master_list => {
             let at = index(track)?;
+            // Eine Unterspur hat keine eigene Kette (ADR 0096).
+            if layer_parent(project, project.tracks.get(at)?).is_some() {
+                return None;
+            }
             if is_external(&project.tracks.get(at)?.inserts, slot) {
                 let target = PlanTarget::External {
                     track: at,

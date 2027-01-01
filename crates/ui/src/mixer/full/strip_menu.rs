@@ -14,13 +14,15 @@ use super::view::FullMixerView;
 use crate::design::{
     CHIP_RADIUS, FIELD_RADIUS, FONT_CHIP, FONT_LABEL, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X,
 };
+use crate::mixer::layer_strip::layer_name;
 use crate::mixer::menu::{
-    StripAction, StripKind, action_event, action_label, color_event, full_strip_menu,
+    StripAction, StripKind, action_event, action_label, color_event, for_strip, full_strip_menu,
 };
 use crate::mixer::view::{MixerEvent, NameTip};
 use crate::palette::OpenCommandPalette;
 use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
 use crate::song::colors::swatches;
+use crate::song::layer_view::layer_count;
 use crate::song::track_list::rgb_hsla;
 use crate::song::track_manage_view::RenameTrack;
 use crate::song::track_ops::NameInput;
@@ -29,6 +31,8 @@ use crate::widgets::caret::typed;
 use crate::widgets::floating::Floating;
 
 const MENU_W: f32 = 160.0;
+/// Breite des Menüs einer Familie aus Haupt- und Unterspuren mit ihren längeren Einträgen.
+const FAMILY_MENU_W: f32 = 220.0;
 const SWATCH_SIZE: f32 = 16.0;
 const SWATCH_GAP: f32 = 4.0;
 const SWATCH_COLUMNS: usize = 8;
@@ -267,9 +271,14 @@ impl FullMixerView {
                 };
                 let tip = SharedString::from(format!("{full} \u{b7} {kind}"));
                 let theme = t;
+                let shown = if track.parent.is_some() {
+                    layer_name(&full, format!("name-number-{}", id.0)).into_any_element()
+                } else {
+                    full.into_any_element()
+                };
                 base.id(format!("full-mixer-name-{}", id.0))
                     .truncate()
-                    .child(full)
+                    .child(shown)
                     .hint(move || NameTip(tip.clone(), theme))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -292,7 +301,13 @@ impl FullMixerView {
         let mut panel = div()
             .flex()
             .flex_col()
-            .w(px(MENU_W))
+            .w(px(
+                if track.parent.is_some() || layer_count(self.project(), track.id) > 0 {
+                    FAMILY_MENU_W
+                } else {
+                    MENU_W
+                },
+            ))
             .py_1()
             .occlude()
             .rounded(px(FIELD_RADIUS))
@@ -345,11 +360,16 @@ impl FullMixerView {
             }
             panel = panel.child(grid);
         } else {
-            for (i, action) in full_strip_menu(StripKind::Track)
-                .iter()
-                .copied()
-                .enumerate()
-            {
+            let items = for_strip(track, full_strip_menu(StripKind::Track));
+            let layers = layer_count(self.project(), track.id);
+            for (i, action) in items.into_iter().enumerate() {
+                let label = match (action, layers) {
+                    (StripAction::Delete, 1) => "Löschen (mit 1 Unterspur)".to_owned(),
+                    (StripAction::Delete, 2..) => {
+                        format!("Löschen (mit {layers} Unterspuren)")
+                    }
+                    _ => action_label(action, track),
+                };
                 panel = panel.child(
                     div()
                         .id(format!("full-mixer-strip-menu-{i}"))
@@ -362,7 +382,7 @@ impl FullMixerView {
                         .text_color(Hsla::from(t.text))
                         .cursor_pointer()
                         .hover(|s| s.bg(Hsla::from(t.control)))
-                        .child(action_label(action, track))
+                        .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.pick_strip_action(action, cx);
                         })),

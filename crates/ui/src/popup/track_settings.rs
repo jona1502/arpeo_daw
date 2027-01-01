@@ -39,6 +39,7 @@ use crate::shell::midi_learn::with_midi_menu;
 use crate::shell::{Redo, Shell, ShowMixer, ToggleMixerFull, TogglePage, Undo};
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
+use crate::song::families::LAYER_NO_EFFECT;
 use crate::song::sends::send_targets;
 use crate::song::track_input::{input_label, input_missing};
 use crate::song::track_list::rgb_hsla;
@@ -586,6 +587,16 @@ fn section(text: &'static str, t: &Theme) -> Div {
         .text_size(px(FONT_CHIP))
         .font_weight(FontWeight::MEDIUM)
         .text_color(Hsla::from(t.text_muted))
+        .child(text)
+}
+
+/// Ein ruhiger Satz statt eines Reglers, der bei dieser Spur fehlt.
+fn note(text: String, t: &Theme) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(FONT_SMALL))
+        .text_color(Hsla::from(t.text_dim))
         .child(text)
 }
 
@@ -1144,7 +1155,10 @@ fn settings_window(
                 &t,
             )
         }))
-        .child(row("Ausgang", panel.output.clone(), &t))
+        .child(match &info.layer_of {
+            Some(_) => row("Ausgang", note(info.output_label.clone(), &t), &t),
+            None => row("Ausgang", panel.output.clone(), &t),
+        })
         .children(info.instrument.clone().map(|name| {
             let open = button(
                 format!("ts-instrument-{}", track.0),
@@ -1157,6 +1171,11 @@ fn settings_window(
             row("Instrument", open, &t)
         }))
         .child(section("Inserts", &t))
+        .children(
+            info.layer_of
+                .as_ref()
+                .map(|_| note(LAYER_NO_EFFECT.to_owned(), &t)),
+        )
         .children(insert_rows(info, layout.menu, &t, cx));
     if info.can_send {
         body = body.child(section("Sends", &t));
@@ -1170,9 +1189,14 @@ fn settings_window(
         }
     }
     let frozen = info.frozen;
-    body = body
-        .child(section("Freeze", &t))
-        .child(div().flex().child(button(
+    body = body.child(section("Freeze", &t));
+    body = if info.layer_of.is_some() {
+        body.child(note(
+            "Unterspuren lassen sich noch nicht einfrieren".to_owned(),
+            &t,
+        ))
+    } else {
+        body.child(div().flex().child(button(
             format!("ts-freeze-{}", track.0),
             if frozen {
                 "Auftauen"
@@ -1183,7 +1207,8 @@ fn settings_window(
             &t,
             cx,
             move |shell, _, cx| shell.settings_freeze(track, frozen, cx),
-        )));
+        )))
+    };
 
     let panel_el = div()
         .id(format!("ts-window-{}", track.0))

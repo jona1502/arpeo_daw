@@ -67,7 +67,8 @@ pub fn move_step(project: &Project, track: TrackId, dir: MoveDir) -> Option<Move
     // Zeile runter heißt Lücke hinter dem Nachbarn.
     let gap = match dir {
         MoveDir::Up => pos.checked_sub(1)?,
-        MoveDir::Down => pos + 2,
+        // Eine Hauptspur überspringt den ganzen Block ihrer Familie.
+        MoveDir::Down => pos + 2 + project.layers(track).count(),
     };
     move_edit(project, track, gap)
 }

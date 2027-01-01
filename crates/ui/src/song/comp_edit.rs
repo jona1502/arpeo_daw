@@ -11,8 +11,9 @@ use std::collections::BTreeSet;
 
 use rustdaw_model::{AssetId, Clip, Project, TakeGroup, TakeGroupId, Track, TrackId};
 
-use crate::history::{Commands, Edit, insert_track_in_order};
+use crate::history::{Commands, Edit};
 use crate::history_size::{clip_heap, take_group_heap, track_heap};
+use crate::song::families::insert_behind_family;
 use crate::song::import::{clip_assets, track_assets};
 
 /// Stand einer Spur, soweit eine Gruppe ihn betrifft.
@@ -254,10 +255,7 @@ impl Edit for CompEdit {
         if let Some((behind, track)) = &self.new_track
             && project.track(track.id).is_none()
         {
-            match behind.and_then(|id| project.tracks.iter().position(|t| t.id == id)) {
-                Some(at) => project.tracks.insert(at + 1, track.clone()),
-                None => insert_track_in_order(project, track.clone()),
-            }
+            insert_behind_family(project, *behind, track.clone());
         }
     }
 

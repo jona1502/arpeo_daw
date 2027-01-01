@@ -16,6 +16,7 @@ use crate::mixer::master::MASTER_NAME;
 use crate::mixer::move_effect::accepts;
 use crate::mixer::view::MixerEvent;
 use crate::popup::effect_logic::InsertOwner;
+use crate::song::families::{LAYER_NO_EFFECT, is_layer};
 #[cfg(test)]
 use crate::song::inserts::EFFECTS;
 use crate::song::plugin_choice::{choice, fits};
@@ -138,6 +139,11 @@ pub fn plan_drop(
     copy: bool,
 ) -> Result<Option<MixerEvent>, String> {
     let (owner, wanted) = target.place();
+    if let FxOwner::Track(track) = owner
+        && is_layer(project, track)
+    {
+        return Err(LAYER_NO_EFFECT.to_owned());
+    }
     let slots = match owner {
         FxOwner::Track(t) => project.track(t).map(|t| &t.inserts),
         FxOwner::Master => Some(&project.master_inserts),

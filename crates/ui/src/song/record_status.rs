@@ -29,6 +29,8 @@ pub struct OneSided {
     pub side: u16,
     /// Der Eingang dieser Seite als Mono Wahl.
     pub input: InputChannels,
+    /// Die scharfe Spur, wenn die Aufnahme von ihr auf eine Unterspur auswich (ADR 0096).
+    pub armed: Option<TrackId>,
 }
 
 /// Aufzählung wie "a, b und c", bei vielen "a, b und 4 weitere".
@@ -88,6 +90,7 @@ pub fn one_sided(
                 asset,
                 side,
                 input,
+                armed: None,
             })
         })
         .collect()
@@ -179,6 +182,7 @@ mod tests {
             asset: AssetId(0),
             side,
             input: InputChannels::Mono(side),
+            armed: None,
         };
         assert_eq!(
             one_sided_text(&[one(0)]),

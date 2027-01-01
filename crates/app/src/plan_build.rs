@@ -20,6 +20,8 @@
 //! * Spuren in der Reihenfolge des Projekts, der Index im Plan ist der Index in
 //!   `Project::tracks`. Der Ausgang einer Spur (`Track::output`) wird zum Index ihres Busses im
 //!   Plan, ein Ausgang, den `Project::check_output` ablehnt, geht auf den Master.
+//! * Eine Unterspur (`Track::parent`, ADR 0096, `layer_parent`) gibt in ihre Hauptspur
+//!   (`PlanTrack::layer`). Inserts, Sends, Ausgang und Instrument hat sie im Plan nie.
 //! * Sends (`Track::sends`) werden zu `PlanTrack::sends`, Platz für Platz ([`plan_sends`]): nur
 //!   von Audio und MIDI Spuren, nur auf Bus Spuren, die es gibt (nie auf die Spur selbst). Alles
 //!   andere fällt weg. Ein stummer Send bleibt mit Pegel 0 im Plan, so ist Mute ein Live Wert.
@@ -122,17 +124,20 @@ pub fn build_live_plan(
     plan.tracks = project
         .tracks
         .iter()
-        .map(|t| PlanTrack {
-            gain: db_to_gain(t.volume_db),
-            pan: t.pan,
-            mute: t.mute,
-            solo: t.solo,
-            // Die Kette vergibt die Brücke je `TrackId` (`insert_sync`).
-            inserts: None,
-            output: plan_output(project, t),
-            layer: false,
-            sends: plan_sends(project, t),
-            instrument: plan_instrument(t),
+        .map(|t| {
+            let parent = layer_parent(project, t);
+            PlanTrack {
+                gain: db_to_gain(t.volume_db),
+                pan: t.pan,
+                mute: t.mute,
+                solo: t.solo,
+                // Die Kette vergibt die Brücke je `TrackId` (`insert_sync`).
+                inserts: None,
+                output: parent.or_else(|| plan_output(project, t)),
+                layer: parent.is_some(),
+                sends: plan_sends(project, t),
+                instrument: plan_instrument(t),
+            }
         })
         .collect();
     (plan.keys, plan.taps) = plan_cables(project);
@@ -372,6 +377,19 @@ pub fn plan_instrument(track: &Track) -> Option<PlanInstrument> {
     }
 }
 
+/// Index der Hauptspur, durch deren Kette die Unterspur klingt (ADR 0096), `None` für jede
+/// andere Spur. Die Verknüpfung gilt, wenn beide Audio Spuren sind und die Hauptspur selbst
+/// keine Unterspur ist, eine Unterspur mit eigenen Inserts, Sends oder Ausgang bleibt eine:
+/// die wirken dann nie.
+pub(crate) fn layer_parent(project: &Project, track: &Track) -> Option<usize> {
+    let parent = track.parent.filter(|&p| p != track.id)?;
+    if track.kind != TrackKind::Audio {
+        return None;
+    }
+    let main = |t: &Track| t.id == parent && t.kind == TrackKind::Audio && t.parent.is_none();
+    project.tracks.iter().position(main)
+}
+
 /// Index der Plan Spur, in deren Bus die Spur ausgibt. `None` (Master), wenn das Modell den
 /// Ausgang ablehnen würde (kein Bus, die Spur selbst, ein Kreis, ein verschwundenes Ziel).
 fn plan_output(project: &Project, track: &Track) -> Option<usize> {
@@ -385,7 +403,8 @@ pub fn plan_cables(project: &Project) -> (Vec<PlanKey>, Vec<PlanTap>) {
     let index = |id| project.tracks.iter().position(|t| t.id == id);
     let (mut keys, mut taps) = (Vec::new(), Vec::new());
     for (track, t) in project.tracks.iter().enumerate() {
-        for (slot, cables) in project.active_cables(t) {
+        let own = layer_parent(project, t).is_none();
+        for (slot, cables) in project.active_cables(t).into_iter().filter(|_| own) {
             keys.extend(cables.sidechain.and_then(index).map(|source| PlanKey {
                 track,
                 slot,
@@ -409,7 +428,7 @@ pub fn plan_cables(project: &Project) -> (Vec<PlanKey>, Vec<PlanTap>) {
 /// `Plan::normalize` prüft es trotzdem). Der Pegel ist 0 für einen stummen Send.
 pub fn plan_sends(project: &Project, track: &Track) -> [Option<PlanSend>; MAX_SENDS] {
     let mut out = [None; MAX_SENDS];
-    if track.kind == TrackKind::Bus {
+    if track.kind == TrackKind::Bus || layer_parent(project, track).is_some() {
         return out;
     }
     for (slot, send) in out.iter_mut().zip(&track.sends) {
