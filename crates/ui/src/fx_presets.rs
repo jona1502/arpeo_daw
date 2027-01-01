@@ -4,6 +4,7 @@
 //! Datei lesbar, und ein Preset überlebt neue Regler. Dateien liest und schreibt die app hinter
 //! [`EffectPresets`], immer aus einem Hintergrund Task.
 
+use crate::i18n::{FxMsg, preset_label};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -225,7 +226,8 @@ impl Edit for LoadPresetEdit {
     }
 
     fn label(&self) -> String {
-        format!("Preset \u{201e}{}\u{201c} laden", self.name)
+        let name = preset_label(&self.name).to_owned();
+        FxMsg::PresetLoad { name }.text()
     }
 }
 

@@ -7,6 +7,7 @@
 //! schließt es die Liste. Beim Öffnen und nach einem Klick in die Liste gehören die Tasten dem Feld,
 //! nach dem Laden wieder dem Fenster.
 
+use crate::i18n::{FxKey as K, FxMsg, preset_label};
 use gpui::{
     AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
@@ -159,7 +160,7 @@ impl<T: PresetEntry> PresetPanel<T> {
     /// Zeigt die gelesenen Einträge oder warum das Lesen scheiterte.
     pub fn set_list(&mut self, list: Result<PresetList<T>, String>, cx: &mut Context<Self>) {
         self.own = Some(list.unwrap_or_else(|e| {
-            self.message = Some((format!("Eigene nicht lesbar: {e}"), true));
+            self.message = Some((FxMsg::OwnUnreadable { error: e }.text(), true));
             PresetList::default()
         }));
         cx.notify();
@@ -193,7 +194,7 @@ impl<T: PresetEntry> PresetPanel<T> {
     /// Speichert unter dem eingegebenen Namen, ein vorhandener fragt erst nach.
     fn save(&mut self, cx: &mut Context<Self>) {
         let Some(name) = clean_name(&self.name) else {
-            return self.set_message("Bitte einen Namen eingeben".into(), true, cx);
+            return self.set_message(K::EnterName.t().into(), true, cx);
         };
         self.name.clone_from(&name);
         let known = self
@@ -373,15 +374,20 @@ impl<T: PresetEntry> PresetPanel<T> {
             .max_h(room.min(px(LIST_H)).max(px(3.0 * ROW_H)))
             .overflow_y_scroll()
             .text_size(px(FONT_CHIP))
-            .child(self.heading("Ab Werk"));
+            .child(self.heading(K::FactoryHeading.t()));
         if self.content.with_default {
-            list = list.child(self.row("preset-default".into(), DEFAULT_NAME, Choice::Default, cx));
+            list = list.child(self.row(
+                "preset-default".into(),
+                preset_label(DEFAULT_NAME),
+                Choice::Default,
+                cx,
+            ));
         }
         for (i, name) in self.content.factory.iter().enumerate() {
             let id = format!("preset-factory-{i}");
-            list = list.child(self.row(id, name, Choice::Factory(i), cx));
+            list = list.child(self.row(id, preset_label(name), Choice::Factory(i), cx));
         }
-        list = list.child(self.heading("Eigene"));
+        list = list.child(self.heading(K::OwnHeading.t()));
         let note = |text: &'static str| {
             div()
                 .flex_none()
@@ -391,9 +397,9 @@ impl<T: PresetEntry> PresetPanel<T> {
                 .child(text)
         };
         match &self.own {
-            None => list = list.child(note("Lädt …")),
+            None => list = list.child(note(K::Loading.t())),
             Some(own) if own.presets.is_empty() => {
-                list = list.child(note("Noch keine gespeichert"));
+                list = list.child(note(K::NoneSaved.t()));
             }
             Some(own) => {
                 for (i, p) in own.presets.iter().enumerate() {
@@ -417,10 +423,12 @@ impl<T: PresetEntry> PresetPanel<T> {
             .px(px(8.0))
             .text_size(px(FONT_SMALL))
             .text_color(Hsla::from(self.theme.meter_warn))
-            .child(match skipped.len() {
-                1 => "1 Datei übersprungen:".to_owned(),
-                n => format!("{n} Dateien übersprungen:"),
-            });
+            .child(
+                FxMsg::FilesSkipped {
+                    count: skipped.len(),
+                }
+                .text(),
+            );
         for line in skipped.iter().take(SKIPPED_SHOWN) {
             out = out.child(one_line(line.clone()));
         }
@@ -436,11 +444,11 @@ impl<T: PresetEntry> PresetPanel<T> {
         if let Some(question) = &self.question {
             let (text, yes) = match question {
                 Question::Overwrite(n) => (
-                    format!("\u{201e}{n}\u{201c} überschreiben?"),
-                    "Überschreiben",
+                    FxMsg::AskOverwrite { name: n.clone() }.text(),
+                    K::Overwrite.t(),
                 ),
-                Question::Delete(n) => (format!("\u{201e}{n}\u{201c} löschen?"), "Löschen"),
-                Question::Replace { text, .. } => (text.clone(), "Ersetzen"),
+                Question::Delete(n) => (FxMsg::AskDelete { name: n.clone() }.text(), K::Delete.t()),
+                Question::Replace { text, .. } => (text.clone(), K::Replace.t()),
             };
             return div()
                 .flex()
@@ -453,7 +461,7 @@ impl<T: PresetEntry> PresetPanel<T> {
                         .justify_end()
                         .gap(px(8.0))
                         .child(
-                            button("preset-no", "Abbrechen", false, &t)
+                            button("preset-no", K::Cancel.t(), false, &t)
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                         )
                         .child(
@@ -465,7 +473,7 @@ impl<T: PresetEntry> PresetPanel<T> {
         let focused = self.focus.is_focused(window);
         let empty = self.name.is_empty();
         let shown = match (empty, focused) {
-            (true, false) => one_line("Name".to_owned()),
+            (true, false) => one_line(K::Name.t().to_owned()),
             (_, true) => typed(self.name.clone()),
             _ => one_line(self.name.clone()),
         };
@@ -486,7 +494,7 @@ impl<T: PresetEntry> PresetPanel<T> {
             .text_size(px(FONT_CHIP))
             .text_color(Hsla::from(if empty { t.text_muted } else { t.text }));
         div().flex().items_center().gap(px(8.0)).child(field).child(
-            button("preset-save", "Speichern", true, &t)
+            button("preset-save", K::Save.t(), true, &t)
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
         )
     }

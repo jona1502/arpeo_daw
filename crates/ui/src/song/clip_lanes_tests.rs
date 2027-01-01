@@ -211,6 +211,7 @@ fn moving_an_effect_to_another_track_removes_its_clip_automation() {
 
 #[test]
 fn a_chain_that_replaces_an_effect_removes_its_clip_automation() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = with_inserts();
     let chain = Chain {
         name: "k".into(),
