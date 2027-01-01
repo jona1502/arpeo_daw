@@ -9,8 +9,8 @@
 //! gleichmaessig und braucht nur eine halbe Periode Vorlauf. Die Latenz von 20 ms gleicht zugleich
 //! die Verspaetung der Erkennung aus.
 //!
-//! Die Marken folgen der Phase des Grundtons. Passt eine nicht zur Wellenform der vorigen, etwa
-//! beim Knarren, richtet sie sich an dieser aus (Modul `align`), damit die Stuecke sich nicht
+//! Die Marken folgen der Phase des Grundtons. Wird die unsicher, etwa beim Knarren, richten sie
+//! sich an der Wellenform der vorigen aus (Modul `align`), damit die Stuecke sich nicht
 //! gegenseitig ausloeschen. Springt die Erkennung um eine Oktave, bleibt die Note dieselbe.
 //!
 //! Mit "Live" meldet der Effekt 0 Samples Latenz und liest nur Vergangenes. Stimmloses und richtig
@@ -66,6 +66,7 @@ use super::{Param, PitchKey, PitchReading, PitchTone, RackEffect, Unit};
 use crate::effect::Effect;
 use crate::sanitize::sanitize;
 use crate::smooth::{Smoothed, coef};
+use align::Marks;
 use guide::Guide;
 pub use key::Key;
 use key::KeyFinder;
@@ -367,9 +368,7 @@ pub struct Tuner {
     lowered: (i32, i32),
     /// Mitte des naechsten Stuecks.
     next: f64,
-    /// Marke des letzten Stuecks und ihr Abstand zur Schaetzung der Erkennung.
-    anchor: Option<f64>,
-    offset: f64,
+    marks: Marks,
     /// Breite der naechsten steigenden Flanke in Perioden, `None` solange sich die Stuecke ganz
     /// ueberlappen.
     flank: Option<f64>,
@@ -453,8 +452,7 @@ impl Tuner {
             }; GRAINS],
             lowered: (0, 0),
             next: 0.0,
-            anchor: None,
-            offset: 0.0,
+            marks: Marks::default(),
             flank: None,
             width: 1.0,
             dry: Dry::On,
@@ -757,7 +755,7 @@ impl Tuner {
                 if self.is_live() && speed != 1.0 {
                     mark -= (Self::span(speed, period) / period).ceil() * period;
                 }
-                self.offset = 0.0;
+                self.marks = Marks::default();
                 self.launch(mark, centre, period, target);
                 self.dry = Dry::Out(centre, period.min(centre - now));
             }
@@ -769,7 +767,7 @@ impl Tuner {
                         self.past_mark(centre, period)
                     } else {
                         let mark = self.tracker.mark_near(centre - self.latency as f64);
-                        self.aligned(mark, period)
+                        self.marks.follow(&self.tracker, mark, period)
                     };
                     self.launch(mark, centre, period, target);
                 }
@@ -778,7 +776,7 @@ impl Tuner {
                 // Die Kopie uebernimmt die Stelle des naechsten Stuecks.
                 let end = self.next.max(now + 0.25 * self.width);
                 self.dry = Dry::In(end, end - now);
-                (self.anchor, self.offset) = (None, 0.0);
+                self.marks = Marks::default();
                 self.release(now, end - now);
             }
             _ => {}
@@ -829,32 +827,8 @@ impl Tuner {
         };
         let last = centre - least;
         let mark = self.tracker.mark_near(last);
-        let mark = self.aligned(mark, period);
+        let mark = self.marks.follow(&self.tracker, mark, period);
         if mark > last { mark - period } else { mark }
-    }
-
-    /// Die Marke zur Schaetzung `guess`, passend zur Marke des letzten Stuecks. Springt die
-    /// Schaetzung gegen die Wellenform, bleibt die Marke in ihrer Reihe, bis die Schaetzung wieder
-    /// genau dazu passt: an rauen Stimmen und doppelt so langen Perioden sagt die Phase des
-    /// Grundtons nicht mehr, wo die Perioden liegen.
-    fn aligned(&mut self, guess: f64, period: f64) -> f64 {
-        let Some(anchor) = self.anchor else {
-            return guess;
-        };
-        // Passt die Schaetzung selbst wieder, gilt sie sofort.
-        if self.offset != 0.0 && self.tracker.align(guess, anchor, align::SURE).is_none() {
-            self.offset = 0.0;
-            return guess;
-        }
-        let mark = guess + self.offset;
-        let mark = self
-            .tracker
-            .align(mark, anchor, align::ROUGHLY)
-            .unwrap_or(mark);
-        // Ganze Perioden zaehlen nicht.
-        let offset = mark - guess;
-        self.offset = offset - (offset / period).round() * period;
-        mark
     }
 
     /// Laesst Stuecke, die darauf warten, ab `from` in der Zeit `len` ausklingen.
@@ -868,7 +842,7 @@ impl Tuner {
         let spacing = self.spacing(centre - mark, period, f64::from(self.sr / target));
         self.next = centre + spacing;
         self.width = period;
-        self.anchor = Some(mark);
+        self.marks.used(mark);
         let now = self.now as f64;
         // Lesestelle = Zeit - (Mitte - Marke), nie aus der Zukunft. Ganz nah am Jetzt fehlen die
         // Werte zum gebrochenen Lesen, dort reicht das naechste Sample.
@@ -992,7 +966,7 @@ impl Effect for Tuner {
         self.now = 0;
         self.live = f32::from(self.is_live());
         self.dry = Dry::On;
-        (self.anchor, self.offset) = (None, 0.0);
+        self.marks = Marks::default();
         self.started = false;
         // Wie weit die Stimme danebenliegt, bleibt bekannt.
         if self.auto() {

@@ -617,6 +617,20 @@ impl Tracker {
         }
     }
 
+    /// Wie viel besser sich die Wellenform nach zwei Perioden wiederholt als nach einer: groesser
+    /// als 0, wenn jeder zweite Impuls anders ist.
+    pub fn alternation(&self) -> f32 {
+        let Some(period) = self.period.filter(|p| 2.0 * p + 2.0 <= LAGS as f32) else {
+            return 0.0;
+        };
+        let least = |lag: f32| {
+            let near = (lag.round() as usize).clamp(1, LAGS - 1);
+            let around = self.noise[near - 1..=near + 1].iter().copied();
+            around.fold(f32::MAX, f32::min)
+        };
+        least(period) - least(2.0 * period)
+    }
+
     /// Fuellt `noise` aus den Teilsummen.
     fn compare(&mut self) {
         self.noise = [0.0; LAGS + 1];

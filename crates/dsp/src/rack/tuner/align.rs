@@ -2,21 +2,82 @@
 //!
 //! Die Stuecke passen nur zueinander, wenn ihre Marken um ganze Perioden auseinanderliegen. Die
 //! Phase des Grundtons sagt das nicht mehr, wenn sein Pegel klein ist: an einer rauen Stimme, beim
-//! Knarren oder wenn die Erkennung die doppelte Periode haelt. Passt die geschaetzte Marke dann
-//! nicht zur vorigen, wird um sie herum gesucht, wo sich die Wellenform am besten wiederholt.
+//! Knarren oder wenn die Erkennung die doppelte Periode haelt. Man sieht es daran, dass die
+//! Schaetzung von Marke zu Marke springt oder jeder zweite Impuls anders ist. Nur dann wird um sie
+//! herum gesucht, wo sich die Wellenform am besten wiederholt. An klaren Stimmen gilt die
+//! Schaetzung unveraendert: eine Suche fuehrt dort in die Irre, weil sie Vergangenes vergleicht und
+//! ein Vibrato dort eine andere Periode hat.
 
-use super::track::{Line, vertex};
+use super::track::{Line, Tracker, vertex};
 
+/// Springt die Schaetzung von Marke zu Marke um mehr als so viele Perioden, ist sie unsicher.
+/// Auch ein weites Vibrato bleibt darunter.
+const JUMP: f64 = 0.15;
+/// Passt die doppelte Periode um so viel besser, knarrt die Stimme.
+const ALTERNATE: f32 = 0.2;
+/// So viele Marken lang wird danach noch neu ausgerichtet.
+const HOLD: u32 = 16;
 /// So viel weniger aehnlich als beim besten Abstand darf eine Marke sein, ehe sie verschoben wird.
-pub const ROUGHLY: f32 = 0.7;
+const ROUGHLY: f32 = 0.4;
 /// So genau muss die Schaetzung wieder passen, damit eine verschobene Marke zu ihr zurueckkehrt.
-pub const SURE: f32 = 0.05;
+const SURE: f32 = 0.05;
 /// So viel Aehnlichkeit kostet ein Abstand von einer Periode zur Schaetzung.
 const NEAR: f32 = 0.05;
 /// Bis zu diesem Abstand in Samples der Leitung gilt die Schaetzung ohnehin.
 const CLOSE: f64 = 1.0;
 /// Platz fuer die Abstaende: eine laengste Periode und am Rand ein paar mehr.
 const SPREAD: usize = 320;
+
+/// Die Reihe der Marken eines Tons.
+#[derive(Default)]
+pub struct Marks {
+    /// Die letzte benutzte Marke und ihr Abstand zur Schaetzung.
+    anchor: Option<f64>,
+    offset: f64,
+    /// Die vorige Schaetzung.
+    guessed: Option<f64>,
+    /// So viele Marken wird noch neu ausgerichtet.
+    unsure: u32,
+}
+
+impl Marks {
+    /// Die Marke zur Schaetzung `guess` bei der Periode `period`, beides in Samples des Eingangs.
+    /// Solange die Schaetzung sicher ist, gilt sie. Sonst richtet sich die Marke an der vorigen
+    /// aus und bleibt in dieser Reihe, bis die Schaetzung wieder nahtlos passt oder der Ton endet.
+    pub fn follow(&mut self, tracker: &Tracker, guess: f64, period: f64) -> f64 {
+        let jumped = self.guessed.replace(guess).is_some_and(|before| {
+            let moved = (guess - before) / period;
+            (moved - moved.round()).abs() > JUMP
+        });
+        self.unsure = if jumped || tracker.alternation() > ALTERNATE {
+            HOLD
+        } else {
+            self.unsure.saturating_sub(1)
+        };
+        let Some(anchor) = self.anchor else {
+            self.offset = 0.0;
+            return guess;
+        };
+        if self.offset != 0.0 && tracker.align(guess, anchor, SURE).is_none() {
+            self.offset = 0.0;
+            return guess;
+        }
+        // Der Versatz bleibt auch danach: ihn auf einmal loszulassen waere ein Phasensprung.
+        let mut mark = guess + self.offset;
+        if self.unsure > 0 {
+            mark = tracker.align(mark, anchor, ROUGHLY).unwrap_or(mark);
+        }
+        // Ganze Perioden zaehlen nicht.
+        let offset = mark - guess;
+        self.offset = offset - (offset / period).round() * period;
+        mark
+    }
+
+    /// An `mark` liegt jetzt ein Stueck.
+    pub fn used(&mut self, mark: f64) {
+        self.anchor = Some(mark);
+    }
+}
 
 /// Sucht um die Schaetzung `guess` den Abstand zu `anchor`, bei dem sich die Wellenform am besten
 /// wiederholt, alles in Samples der Leitung mit `count` geschriebenen Werten. Liefert den Abstand
