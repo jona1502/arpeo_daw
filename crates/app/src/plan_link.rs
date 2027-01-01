@@ -375,6 +375,13 @@ impl PlanInbox {
         }
     }
 
+    /// Ein anderes Projekt: Effekte, die beim Hören gelernt haben, beginnen mit dem nächsten
+    /// Abgleich von vorn, siehe [`InsertMirror::forget_learned`].
+    pub fn forget_learned(&mut self) {
+        self.inserts.forget_learned();
+        self.master.forget_learned();
+    }
+
     /// Ein Reglerwert der Oberfläche für den Insert Platz `slot` der Spur `track` mit der Art
     /// `kind`. Geht sofort an die Engine, wenn die Spur im laufenden Plan diese Art im Platz hat,
     /// sonst, sobald es so weit ist. `true`, wenn der Wert zurückgehalten wird.

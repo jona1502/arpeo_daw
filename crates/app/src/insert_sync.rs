@@ -27,6 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rustdaw_dsp::rack::RackKind;
 use rustdaw_engine::{
     Command, CommandSender, INSERT_SLOTS, InsertKind, InsertTarget, PLAN_MIX_TRACKS, Plan,
     PlanTarget,
@@ -62,6 +63,14 @@ struct Sent {
     bypass: bool,
     /// Gesendete Werte je Parameter der Art, `None` für den Startwert der Instanz.
     params: Vec<Option<f32>>,
+    /// Die Instanz stammt aus einem anderen Projekt und wird neu eingesetzt.
+    stale: bool,
+}
+
+/// Ob die Art beim Hören lernt und deshalb nicht in ein anderes Projekt mitkommen darf: Tune
+/// merkt sich, wie weit die Stimme danebenliegt.
+pub(crate) fn learns(kind: InsertKind) -> bool {
+    kind == InsertKind::Rack(RackKind::Tuner)
 }
 
 /// Sagt, welche Reglerwerte warten müssen. Eine frische Instanz bekommt ihre Werte trotzdem, sonst
@@ -314,6 +323,15 @@ impl InsertMirror {
         self.dirty = true;
     }
 
+    /// Ein anderes Projekt: der nächste Abgleich setzt die lernenden Effekte (Tune) neu ein,
+    /// auch wenn Spur und Platz dort gleich heißen.
+    pub fn forget_learned(&mut self) {
+        for sent in self.engine.iter_mut().flatten() {
+            sent.stale |= sent.kind.is_some_and(learns);
+        }
+        self.dirty = true;
+    }
+
     /// Schickt den Unterschied zwischen Soll und Ist an die Engine, siehe Moduldoku. Kehrt ohne
     /// Arbeit sofort zurück, wenn sich seit dem letzten vollständigen Abgleich nichts geändert
     /// hat.
@@ -378,6 +396,7 @@ fn clear_chain(tx: &mut CommandSender, chain: usize, sent: &mut [Sent]) -> bool 
             sent.kind = None;
         }
         sent.params.clear();
+        sent.stale = false;
     }
     true
 }
@@ -436,13 +455,14 @@ fn sync_slot(
     sent: &mut Sent,
 ) -> bool {
     let kind = want.and_then(|(k, _)| resolve(rack, k));
-    let fresh = sent.kind != kind;
+    let fresh = sent.kind != kind || sent.stale;
     if fresh {
         if !install(tx, rack, target, slot, want.map(|(k, _)| k), kind) {
             return false;
         }
         sent.kind = kind;
         sent.params.clear();
+        sent.stale = false;
     }
     let (Some(kind), Some((_, bypass))) = (kind, want) else {
         return true;
@@ -690,7 +710,6 @@ mod tests {
 
     #[test]
     fn another_project_gets_a_fresh_tune_in_the_same_slot() {
-        use rustdaw_dsp::rack::RackKind;
         let tune = InsertKind::Rack(RackKind::Tuner);
         let (mut tx, mut rx) = command_queue(48_000.0);
         let mut m = InsertMirror::new();

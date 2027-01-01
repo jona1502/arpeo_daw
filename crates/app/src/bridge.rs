@@ -1673,6 +1673,13 @@ impl BridgeCore {
             .send(EngineCommand::SetMasterLive(self.master_fader));
     }
 
+    /// Ein anderes Projekt: was Effekte beim Hören gelernt haben, gilt nicht mehr.
+    pub fn forget_learned(&mut self) {
+        if let Some(plans) = &mut self.plans {
+            plans.forget_learned();
+        }
+    }
+
     /// Ein Reglerwert eines Insert Effekts der Song Spur `track` im Platz `slot` mit der Art
     /// `kind` (Parameter Index wie in der Engine). Geht sofort an die Engine, wenn der Platz
     /// diese Art trägt, sonst sobald das Modell sie bringt. Ohne Song (Mock, ohne Plan Kanal)
@@ -2752,6 +2759,10 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
             );
         }
         self.core.borrow_mut().poll(sink);
+    }
+
+    fn forget_learned(&mut self) {
+        self.core.borrow_mut().forget_learned();
     }
 
     fn set_insert_param(

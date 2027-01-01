@@ -494,6 +494,12 @@ pub trait EngineLink: 'static {
         let _ = (controls, learning);
     }
 
+    /// Die Oberfläche ersetzt das Projekt (Neu, Öffnen, Demo, Wiederherstellen). Was Effekte beim
+    /// Hören gelernt haben, darf nicht mitkommen, obwohl Spuren und Plätze gleich heißen können.
+    /// Vor den Reglerwerten des neuen Projekts. Wer keine Effekte hat, ignoriert es
+    /// (Voreinstellung).
+    fn forget_learned(&mut self) {}
+
     /// Teilt der Engine einen Reglerwert eines Insert Effekts mit: Spur `track`, Platz `slot`
     /// (0 ist A), Art `kind` und Parameter `index` in der Reihenfolge der Engine
     /// ([`crate::fx_params`]), `value` schon geklemmt.

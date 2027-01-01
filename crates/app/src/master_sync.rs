@@ -17,7 +17,7 @@
 use rustdaw_engine::{Command, CommandSender, INSERT_SLOTS, InsertKind, InsertTarget};
 
 use crate::insert_params::param_start;
-use crate::insert_sync::{Hold, SlotState, install, resolve, waits};
+use crate::insert_sync::{Hold, SlotState, install, learns, resolve, waits};
 use crate::plugin_rack::PluginRack;
 
 /// Soll aller Master Plätze (A bis J), je Platz Art und Bypass wie bei den Spuren.
@@ -76,6 +76,8 @@ struct Sent {
     params: Vec<Option<f32>>,
     /// Der Bypass bleibt in der Engine über einen Wechsel der Art und das Leeren hinweg stehen.
     bypass: bool,
+    /// Die Instanz stammt aus einem anderen Projekt und wird neu eingesetzt.
+    stale: bool,
 }
 
 impl MasterChange {
@@ -107,6 +109,7 @@ impl MasterChange {
             MasterChange::Kind { kind, .. } => {
                 sent.kind = kind;
                 sent.params.clear();
+                sent.stale = false;
             }
             MasterChange::Param { param, value, .. } => {
                 let i = usize::from(param);
@@ -224,7 +227,8 @@ impl MasterMirror {
         let mut out = Vec::new();
         for (slot, (want, sent)) in self.model.iter().zip(&self.engine).enumerate() {
             let kind = want.and_then(|(k, _)| resolve(rack, k));
-            if sent.kind != kind {
+            let fresh = sent.kind != kind || sent.stale;
+            if fresh {
                 out.push(MasterChange::Kind { slot, kind });
             }
             if let Some((_, bypass)) = *want
@@ -241,8 +245,8 @@ impl MasterMirror {
                 continue;
             }
             // Gegen den Ist Stand nach einem Wechsel der Art in diesem Abgleich.
-            let sent_params: &[Option<f32>] = if sent.kind == kind { &sent.params } else { &[] };
-            let hold = self.hold.filter(|_| sent.kind == kind);
+            let sent_params: &[Option<f32>] = if fresh { &[] } else { &sent.params };
+            let hold = self.hold.filter(|_| !fresh);
             for (i, value) in values.iter().enumerate() {
                 let Some(value) =
                     value.filter(|v| sent_params.get(i).copied().flatten() != Some(*v))
@@ -282,6 +286,13 @@ impl MasterMirror {
             if let Some(sent) = self.engine.get_mut(change.slot()) {
                 change.apply_to(sent);
             }
+        }
+    }
+
+    /// Wie `InsertMirror::forget_learned` für die Master Kette.
+    pub fn forget_learned(&mut self) {
+        for sent in &mut self.engine {
+            sent.stale |= sent.kind.is_some_and(learns);
         }
     }
 
