@@ -15,7 +15,7 @@
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
 //! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll, `update_check`
 //! (`on`, `off`, leer heißt noch nicht gefragt), `update_checked` (Sekunden seit 1970 der letzten
-//! Suche) und `update_skip` (übersprungene Version).
+//! Suche), `update_skip` (übersprungene Version) und `language` (`en`, `de`, leer ist Englisch).
 //! Fehlt ein Schlüssel oder ist er leer, gilt der Standard. Zeilen unbekannter Schlüssel bleiben
 //! beim Schreiben erhalten. Pfade mit Zeilenumbruch, relative und solche mit
 //! Leerraum am Rand lassen sich in einer Zeile nicht sicher ablegen und werden nicht geschrieben.
@@ -47,6 +47,15 @@ pub enum Answer {
     Detect,
     /// `skip`: nie erkennen.
     Skip,
+}
+
+/// Sprache in der Datei (`language=en` oder `language=de`), wie `Lang` in `rustdaw_ui`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LanguageSetting {
+    /// `en`: Englisch.
+    En,
+    /// `de`: Deutsch.
+    De,
 }
 
 /// Theme in der Datei (`theme=dark` oder `theme=light`). Die Oberfläche kennt `ThemeMode`, hier steht
@@ -200,6 +209,8 @@ pub struct UiConf {
     pub update_checked: Option<u64>,
     /// Übersprungene Version (`update_skip=0.2.0`).
     pub update_skip: Option<String>,
+    /// Sprache (`language=`), `None` heißt Englisch.
+    pub language: Option<LanguageSetting>,
     /// Zeilen mit Schlüsseln, die diese Version nicht kennt. Sie bleiben beim Schreiben erhalten,
     /// damit eine ältere Version Einstellungen einer neueren nicht löscht.
     pub extra: Vec<String>,
@@ -258,6 +269,14 @@ pub fn parse(text: &str) -> Loaded {
                 loaded.conf.plugin_dirs = list;
             }
             "row_heights" => parse_heights_line(&mut loaded, number + 1, value),
+            "language" => match value {
+                "" => loaded.conf.language = None,
+                "en" => loaded.conf.language = Some(LanguageSetting::En),
+                "de" => loaded.conf.language = Some(LanguageSetting::De),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf line {line_no}: \"language\" is en, de or empty, skipped"
+                )),
+            },
             "theme" => match value {
                 "" => loaded.conf.theme = None,
                 "dark" => loaded.conf.theme = Some(ThemeSetting::Dark),
@@ -618,6 +637,13 @@ pub fn render(conf: &UiConf) -> String {
     if let Some(minutes) = conf.audio_log {
         text.push_str(&format!("audio_log={minutes}\n"));
     }
+    if let Some(language) = conf.language {
+        let code = match language {
+            LanguageSetting::En => "en",
+            LanguageSetting::De => "de",
+        };
+        text.push_str(&format!("language={code}\n"));
+    }
     for line in &conf.extra {
         text.push_str(line);
         text.push('\n');
@@ -668,6 +694,7 @@ mod file_prefs {
     use std::path::{Path, PathBuf};
 
     use rustdaw_ui::bpm_ask::BpmAnswer;
+    use rustdaw_ui::i18n::Lang;
     use rustdaw_ui::prefs::Preferences;
     use rustdaw_ui::song::publish::{ClickSettings, CountIn};
     use rustdaw_ui::song::track_view::{TrackView, TrackViewMode};
@@ -675,8 +702,8 @@ mod file_prefs {
     use rustdaw_ui::timeline::viewport::Snap;
 
     use super::{
-        AccentSetting, Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf,
-        load, save,
+        AccentSetting, Answer, CountInSetting, GridSetting, LanguageSetting, ThemeSetting,
+        TrackModeSetting, UiConf, load, save,
     };
 
     /// Das Raster der Oberfläche als Wert der Datei, `None` für [`Snap::Off`].
@@ -794,6 +821,22 @@ mod file_prefs {
 
         fn set_plugin_dirs(&self, dirs: &[PathBuf]) {
             self.update(|conf| conf.plugin_dirs = dirs.to_vec());
+        }
+
+        fn language(&self) -> Lang {
+            match self.conf.borrow().language {
+                Some(LanguageSetting::De) => Lang::De,
+                Some(LanguageSetting::En) | None => Lang::En,
+            }
+        }
+
+        fn set_language(&self, lang: Lang) {
+            self.update(|conf| {
+                conf.language = Some(match lang {
+                    Lang::En => LanguageSetting::En,
+                    Lang::De => LanguageSetting::De,
+                });
+            });
         }
 
         fn theme_mode(&self) -> ThemeMode {

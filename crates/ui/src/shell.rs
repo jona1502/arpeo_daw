@@ -2004,6 +2004,7 @@ impl Shell {
             .update(cx, |browser, cx| browser.set_preferences(prefs.clone(), cx));
         self.chrome.recent = prefs.recent_projects();
         self.prefs = prefs;
+        crate::i18n::set(self.prefs.language());
         self.apply_startup_settings(cx);
     }
 
