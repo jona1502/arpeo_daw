@@ -35,6 +35,12 @@ const TITLE_SENDS: &str = "Sends";
 const TITLE_IO: &str = "I/O";
 /// Knopf der Pad Ansicht.
 const PADS_LABEL: &str = "Pads";
+/// Schalter des Ansichtsmenüs für die Insert Spalte.
+pub(crate) const ITEM_INSERTS: &str = TITLE_INSERTS;
+/// Schalter des Ansichtsmenüs für die Send Spalte.
+pub(crate) const ITEM_SENDS: &str = TITLE_SENDS;
+/// Schalter des Ansichtsmenüs für die Seitenleiste.
+pub(crate) const ITEM_SIDEBAR: &str = "Seitenleiste";
 /// Hinweis am Knopf des Ansichtsmenüs.
 const VIEW_HINT: &str = "Ansicht der Spurliste";
 

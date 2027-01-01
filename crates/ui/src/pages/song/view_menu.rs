@@ -11,11 +11,8 @@ use gpui::{
 
 use super::*;
 use crate::design::{CHECKBOX, FIELD_RADIUS, FONT_CHIP, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X};
+use crate::song::list_header::{ITEM_INSERTS, ITEM_SENDS, ITEM_SIDEBAR};
 
-/// Schalter für die Insert Spalte.
-const ITEM_INSERTS: &str = "Inserts";
-/// Schalter für die Send Spalte.
-const ITEM_SENDS: &str = "Sends";
 /// Breite des Menüs.
 const MENU_W: f32 = 180.0;
 
@@ -103,13 +100,7 @@ impl SongPage {
                 page.toggle_sends_column(cx);
             }),
         );
-        let sidebar = row(
-            "view-menu-sidebar",
-            TrackViewMode::Sidebar.label(),
-            !columns,
-            true,
-        )
-        .on_mouse_down(
+        let sidebar = row("view-menu-sidebar", ITEM_SIDEBAR, !columns, true).on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
