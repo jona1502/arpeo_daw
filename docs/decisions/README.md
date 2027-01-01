@@ -118,3 +118,4 @@ Was dadurch einfacher oder schwerer wird.
 | 0099 | Projektdateien heißen .arpeo und öffnen per Doppelklick | [0099-arpeo-dateien.md](0099-arpeo-dateien.md) |
 | 0100 | Updates aus signierten GitHub Releases | [0100-updater.md](0100-updater.md) |
 | 0101 | Ein Einstellungsfenster mit Reitern | [0101-ein-einstellungsfenster.md](0101-ein-einstellungsfenster.md) |
+| 0102 | Englisch als Standard, Deutsch umschaltbar | [0102-englisch-und-deutsch.md](0102-englisch-und-deutsch.md) |
