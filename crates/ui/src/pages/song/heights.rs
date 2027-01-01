@@ -275,7 +275,7 @@ impl SongPage {
         bottom: f32,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<gpui::Div>> {
-        (!self.compact && !self.collapsed.is_slim()).then(|| {
+        (!self.compact && !self.collapsed.is_slim() && self.master_shown()).then(|| {
             grip(
                 selector.to_owned(),
                 None,

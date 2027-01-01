@@ -1,4 +1,5 @@
-//! Das Ansichtsmenü der Spalten Ansicht: die Schalter Inserts und Sends. Es bleibt beim
+//! Das Ansichtsmenü der Spurliste: die Schalter Inserts und Sends (nur bei den Spalten) und
+//! Master Spur. Es bleibt beim
 //! Umschalten offen und schließt mit Escape, dem Knopf oder einem Klick daneben.
 
 use std::cell::Cell;
@@ -11,7 +12,7 @@ use gpui::{
 
 use super::*;
 use crate::design::{CHECKBOX, FIELD_RADIUS, FONT_CHIP, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X};
-use crate::song::list_header::{ITEM_INSERTS, ITEM_SENDS};
+use crate::song::list_header::{ITEM_INSERTS, ITEM_MASTER, ITEM_SENDS};
 
 /// Breite des Menüs.
 const MENU_W: f32 = 180.0;
@@ -46,7 +47,7 @@ impl SongPage {
 
     /// Das offene Menü unter seinem Knopf.
     pub(super) fn view_menu_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.view_menu.open || self.compact || self.inspector_on() {
+        if !self.view_menu.open || self.compact {
             return None;
         }
         let t = self.theme;
@@ -100,6 +101,15 @@ impl SongPage {
                 page.toggle_sends_column(cx);
             }),
         );
+        let columns = view.toggles_active();
+        let master = row("view-menu-master", ITEM_MASTER, view.master()).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|page, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let view = page.track_view();
+                page.change_track_view(view.with_master(!view.master()), cx);
+            }),
+        );
         let panel = div()
             .id("view-menu")
             .debug_selector(|| "view-menu".into())
@@ -118,8 +128,8 @@ impl SongPage {
                     page.close_view_menu(cx);
                 }
             }))
-            .child(inserts)
-            .child(sends);
+            .when(columns, |d| d.child(inserts).child(sends))
+            .child(master);
         Some(
             deferred(
                 anchored()

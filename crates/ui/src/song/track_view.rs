@@ -45,6 +45,10 @@ pub struct TrackView {
     pub inserts_all: bool,
     /// Die großen Zeilen zeigen alle Send Plätze A bis J statt A bis E.
     pub sends_all: bool,
+    /// Die Master Zeile in der Spalten Ansicht.
+    pub master_columns: bool,
+    /// Die Master Zeile neben den Kanalzügen, dort steht der Master schon links.
+    pub master_sidebar: bool,
 }
 
 impl Default for TrackView {
@@ -55,6 +59,8 @@ impl Default for TrackView {
             mode: TrackViewMode::Columns,
             inserts_all: false,
             sends_all: false,
+            master_columns: true,
+            master_sidebar: false,
         }
     }
 }
@@ -67,7 +73,26 @@ impl TrackView {
         mode: TrackViewMode::Columns,
         inserts_all: false,
         sends_all: false,
+        master_columns: true,
+        master_sidebar: false,
     };
+
+    /// Ob die Ansicht die Master Zeile zeigt.
+    pub fn master(&self) -> bool {
+        match self.mode {
+            TrackViewMode::Columns => self.master_columns,
+            TrackViewMode::Sidebar => self.master_sidebar,
+        }
+    }
+
+    /// Dieselbe Ansicht mit der Master Zeile an oder aus, die andere Ansicht behält ihre Wahl.
+    pub fn with_master(mut self, on: bool) -> Self {
+        match self.mode {
+            TrackViewMode::Columns => self.master_columns = on,
+            TrackViewMode::Sidebar => self.master_sidebar = on,
+        }
+        self
+    }
 
     /// Die Spalten, die neben TRACK gezeichnet werden. In der Seitenleiste keine.
     pub fn shown(&self) -> Shown {

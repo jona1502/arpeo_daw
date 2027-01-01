@@ -40,6 +40,8 @@ const PADS_LABEL: &str = "Pads";
 pub(crate) const ITEM_INSERTS: &str = TITLE_INSERTS;
 /// Schalter des Ansichtsmenüs für die Send Spalte.
 pub(crate) const ITEM_SENDS: &str = TITLE_SENDS;
+/// Schalter des Ansichtsmenüs für die Master Zeile.
+pub(crate) const ITEM_MASTER: &str = "Master Spur";
 /// Hinweis am Symbol der Spalten Ansicht.
 const COLUMNS_HINT: &str = "Ansicht Spalten";
 /// Hinweis am Symbol der Ansicht mit Kanalzügen.
@@ -186,28 +188,26 @@ fn icon_button(
         .hint(move || NameTip(tip.into(), t))
 }
 
-/// Rechts neben dem Titel: der Regler Knopf (nur bei den Spalten) und die zwei Ansichten.
+/// Rechts neben dem Titel: der Regler Knopf und die zwei Ansichten.
 fn view_buttons(
     t: &Theme,
     mode: TrackViewMode,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     cx: &mut Context<SongPage>,
 ) -> Div {
-    let options = (mode == TrackViewMode::Columns).then(|| {
-        icon_button(t, "view-menu-button", Icon::ViewOptions, false, VIEW_HINT)
-            .child(
-                canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|page, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    page.toggle_view_menu(cx);
-                }),
-            )
-    });
+    let options = icon_button(t, "view-menu-button", Icon::ViewOptions, false, VIEW_HINT)
+        .child(
+            canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+                .absolute()
+                .size_full(),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|page, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                page.toggle_view_menu(cx);
+            }),
+        );
     let switch = |id, glyph, to: TrackViewMode, tip| {
         icon_button(t, id, glyph, mode == to, tip).on_click(cx.listener(move |page, _, _, cx| {
             page.close_view_menu(cx);
@@ -232,7 +232,7 @@ fn view_buttons(
         .right(px(VIEW_BUTTON_PAD_R))
         .flex()
         .gap(px(VIEW_BUTTON_GAP))
-        .children(options)
+        .child(options)
         .child(columns)
         .child(sidebar)
 }

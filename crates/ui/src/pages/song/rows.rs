@@ -87,6 +87,8 @@ impl SongPage {
     /// Gibt der Zeitleiste den Stand des Projekts samt den Kurven der Spurzeilen.
     pub(super) fn push_timeline(&mut self, cx: &mut Context<Self>) {
         self.collapsed.follow_layers(&self.project);
+        let hidden = !self.master_shown();
+        self.lanes_shown.set_master_hidden(hidden);
         self.lanes_shown.follow_rows(&self.collapsed, &self.project);
         // Eingeklappte Unterspuren fehlen in der Zeitleiste, das Lied endet trotzdem erst mit
         // ihren Clips.
@@ -111,6 +113,11 @@ impl SongPage {
         });
     }
 
+    /// Ob die gezeichnete Ansicht die Master Zeile hat.
+    pub(super) fn master_shown(&self) -> bool {
+        self.shown_view().master()
+    }
+
     /// Ob die Master Zeile die niedrige Form hat.
     pub(super) fn master_is_low(&self) -> bool {
         self.collapsed.is_low() || self.collapsed.is_slim() || self.master.collapsed
@@ -118,7 +125,9 @@ impl SongPage {
 
     /// Höhe der Master Zeile.
     pub(super) fn master_height(&self) -> f32 {
-        if self.collapsed.is_slim() {
+        if !self.master_shown() {
+            0.0
+        } else if self.collapsed.is_slim() {
             TRACK_SLIM_ROW_H
         } else if self.master_is_low() {
             TRACK_ROW_H

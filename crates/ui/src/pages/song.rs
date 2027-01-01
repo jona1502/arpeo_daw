@@ -1650,7 +1650,7 @@ impl SongPage {
                 self.auto.dragged = None;
             }
             self.follow_slot_choice(old, cx);
-            self.follow_slim_rows(cx);
+            self.follow_view_rows(cx);
             cx.notify();
         }
     }
@@ -1680,9 +1680,15 @@ impl SongPage {
         cx.notify();
     }
 
-    /// Passt die Zeilen der Ansicht an: schmal neben den Kanalzügen.
-    fn follow_slim_rows(&mut self, cx: &mut Context<Self>) {
-        if self.collapsed.set_slim(self.inspector_on()) {
+    /// Passt die Zeilen der Ansicht an: schmal neben den Kanalzügen, mit oder ohne Master.
+    fn follow_view_rows(&mut self, cx: &mut Context<Self>) {
+        let hidden = !self.master_shown();
+        let master = self.lanes_shown.set_master_hidden(hidden);
+        if hidden {
+            self.close_master_menu(cx);
+            self.close_master_auto_menu(cx);
+        }
+        if self.collapsed.set_slim(self.inspector_on()) | master {
             self.cancel_height_drag(cx);
             self.rows.reset();
             self.refresh_lane_rows(cx);
@@ -2658,11 +2664,13 @@ impl Render for SongPage {
         let list_grips = self.row_grips("row-grip", 0.0, view_h, cx);
         let master_h = self.master_height();
         let master_grip = self.master_grip("row-grip-master", master_h, cx);
-        let master_row = div()
-            .relative()
-            .flex_none()
-            .child(master_row)
-            .children(master_grip);
+        let master_row = self.master_shown().then(|| {
+            div()
+                .relative()
+                .flex_none()
+                .child(master_row)
+                .children(master_grip)
+        });
         let header_h_tl = self.timeline.read(cx).header_h();
         let timeline_grips = self.row_grips("row-grip-timeline", self.scroll.y(), view_h, cx);
         let timeline_master_grip = self.master_grip("row-grip-timeline-master", header_h_tl, cx);
@@ -2794,7 +2802,7 @@ impl Render for SongPage {
                 cx.listener(|page, event: &ScrollEvent, _window, cx| page.on_list_wheel(event, cx)),
             )
             .child(header)
-            .child(master_row)
+            .children(master_row)
             // Die Zeilen liegen in einem Rahmen, der sie abschneidet. Die Scroll Position kommt
             // aus der Seite und nicht aus gpui, damit die Zeitleiste dieselbe nutzt.
             .child(

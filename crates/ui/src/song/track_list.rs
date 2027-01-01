@@ -232,7 +232,7 @@ pub fn list_rows_with<'a>(project: &'a Project, shown: &LanesShown) -> Vec<ListR
         }
     };
     let mut rows: Vec<ListRow<'a>> = Vec::new();
-    if shown.master() {
+    if shown.master_rows() {
         rows.extend(visible_master_lanes(project).map(ListRow::MasterLane));
         if has_add_row(project, LaneOwner::Master) {
             rows.push(ListRow::MasterAddLane);
