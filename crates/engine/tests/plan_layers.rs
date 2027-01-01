@@ -1008,3 +1008,33 @@ fn a_silent_lane_value_on_a_layer_is_silent() {
     let (mut e, _tx) = playing(p);
     assert_frame(settled(&mut e), A + C, D, "leise");
 }
+
+#[test]
+fn a_deleted_family_with_a_solo_layer_never_flashes() {
+    // Der Inhalt der Hauptspur schweigt wegen des Solos, auch waehrend die Familie ausspielt.
+    for latent in [false, true] {
+        for ids in [&[0usize, 1, 4][..], &[4, 0, 1], &[3, 0, 1, 4]] {
+            for block in [1usize, 16, 32, 64, 256] {
+                let what = format!("Latenz {latent}, {ids:?}, Block {block}");
+                let (mut e, mut tx) = start(arranged(1, ids, true), |tx| {
+                    if latent {
+                        insert(tx, InsertTarget::Plan(4), 0, InsertKind::Denoise);
+                    }
+                });
+                render(&mut e, 4_000, 256);
+                let before = settled(&mut e);
+                assert_frame(before, 0.1, 0.0, &what);
+                let rest: Vec<_> = ids.iter().copied().filter(|&c| c > 1).collect();
+                tx.set_plan(arranged(2, &rest, false)).unwrap();
+                let out = render(&mut e, 2_048, block);
+                for (i, f) in out.iter().enumerate() {
+                    assert!(
+                        f[0] <= before[0] + TOL,
+                        "{what}, Frame {i}: {f:?} ueber {before:?}"
+                    );
+                }
+                assert!(out[out.len() - 1][0].abs() <= TOL, "{what}");
+            }
+        }
+    }
+}

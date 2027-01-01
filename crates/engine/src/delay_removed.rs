@@ -1,5 +1,9 @@
 //! Geloeschte Spuren im Latenzausgleich (ADR 0055).
 //!
+//! Jede geloeschte Spur spielt aus, auch ohne Latenz: die Ausblendung des alten Plans geht durch
+//! ihre Insert Kette (deren Ausgang danach ebenfalls ausblendet), ihren Fader, ihre Sends und in
+//! ihr bisheriges Ziel.
+//!
 //! Verschwindet eine Spur aus dem Plan, steckt in ihren Leitungen noch bis zu einer Verzoegerung
 //! lang Signal, das niemand gehoert hat. Ihre Leitungen und Abgriffe bleiben deshalb, bis es
 //! ausgespielt ist, auf einem Index hinter den Spuren des Plans und mit dem Weg, den die Spur
@@ -34,8 +38,10 @@ pub(crate) enum Exit {
 pub(crate) struct Removed {
     /// Ob der Platz noch die Fahne einer geloeschten Spur ausspielt.
     draining: Box<[bool]>,
-    /// Ob auf dem Platz zuletzt eine Unterspur lag.
-    layer: Box<[bool]>,
+    /// Ob die Spur auf dem Platz die Insert Kette mit dieser Nummer hatte.
+    chain: Box<[bool]>,
+    /// Frames, die diese Kette nach dem Loeschen noch rechnet, `u32::MAX` vor dem ersten Stueck.
+    ring: Box<[u32]>,
     /// Platz des Ausgangsziels.
     out: Box<[usize]>,
     /// `MAX_SENDS` je Platz: Platz des Ziels und ob der Send vor dem Fader abgreift.
@@ -48,7 +54,8 @@ impl Removed {
     pub(crate) fn new() -> Self {
         Self {
             draining: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
-            layer: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
+            chain: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
+            ring: vec![0; PLAN_MIX_TRACKS].into_boxed_slice(),
             out: vec![MASTER; PLAN_MIX_TRACKS].into_boxed_slice(),
             sends: vec![None; PLAN_MIX_TRACKS * MAX_SENDS].into_boxed_slice(),
             fade: vec![0; PLAN_MIX_TRACKS].into_boxed_slice(),
@@ -61,20 +68,30 @@ impl Removed {
 
     pub(crate) fn set_draining(&mut self, slot: usize, on: bool) {
         if let Some(d) = self.draining.get_mut(slot) {
-            if on
-                && !*d
-                && let Some(f) = self.fade.get_mut(slot)
-            {
-                *f = PLAN_FADE_FRAMES;
+            if on && !*d {
+                if let Some(f) = self.fade.get_mut(slot) {
+                    *f = PLAN_FADE_FRAMES;
+                }
+                if let Some(ring) = self.ring.get_mut(slot) {
+                    *ring = u32::MAX;
+                }
             }
             *d = on;
         }
     }
 
-    /// Ob auf dem Platz zuletzt eine Unterspur lag. Sie spielt auch ohne Latenz ueber ihre
-    /// Hauptspur aus, sonst ginge ihr Rest an deren Kette und Fader vorbei.
-    pub(crate) fn was_layer(&self, slot: usize) -> bool {
-        self.layer.get(slot).copied().unwrap_or(false)
+    /// Ob die Spur auf dem Platz eine Insert Kette hatte.
+    pub(crate) fn had_chain(&self, slot: usize) -> bool {
+        self.chain.get(slot).copied().unwrap_or(false)
+    }
+
+    /// Frames, die die Kette noch rechnet, danach um `n` weniger. `first` gilt beim ersten Mal.
+    pub(crate) fn take_ring(&mut self, slot: usize, n: usize, first: u32) -> u32 {
+        self.ring.get_mut(slot).map_or(0, |ring| {
+            let left = if *ring == u32::MAX { first } else { *ring };
+            *ring = left.saturating_sub(n as u32);
+            left
+        })
     }
 
     /// Verbleibende Frames der Ausblendung, danach um `n` weniger.
@@ -151,8 +168,8 @@ impl Removed {
         track: &PlanTrack,
         slot_of: impl Fn(usize) -> Option<usize>,
     ) {
-        if let Some(layer) = self.layer.get_mut(slot) {
-            *layer = track.layer;
+        if let Some(chain) = self.chain.get_mut(slot) {
+            *chain = track.inserts == Some(slot);
         }
         if let Some(out) = self.out.get_mut(slot) {
             *out = track.output.and_then(&slot_of).unwrap_or(MASTER);
