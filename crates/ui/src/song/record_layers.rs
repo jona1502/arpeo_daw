@@ -78,6 +78,29 @@ fn is_empty(track: &Track) -> bool {
     track.clips.is_empty() && track.take_groups.is_empty() && track.lanes.is_empty()
 }
 
+/// So heißt eine neu angelegte Unterspur: Name der Hauptspur und Nummer.
+pub(crate) fn layer_name(main: &str, number: u32) -> String {
+    format!("{main} {number}")
+}
+
+/// Die Nummer in `name`, wenn [`layer_name`] ihn für die Hauptspur `main` so gebildet hat,
+/// `None` für jeden selbst vergebenen Namen.
+pub(crate) fn layer_number(name: &str, main: &str) -> Option<u32> {
+    let number = name.strip_prefix(main)?.strip_prefix(' ')?.parse().ok()?;
+    (number >= 2 && layer_name(main, number) == name).then_some(number)
+}
+
+/// Der Name mit der ersten Nummer ab 2, die `used` nicht kennt.
+pub(crate) fn free_layer_name(main: &str, used: impl Fn(&str) -> bool) -> String {
+    let mut number = 2u32;
+    let mut name = layer_name(main, number);
+    while used(&name) {
+        number += 1;
+        name = layer_name(main, number);
+    }
+    name
+}
+
 /// Eine neue, noch nicht eingefügte Unterspur von `root`: "Vocal 2", mit der ersten freien
 /// Nummer. `taken` sind Namen, die gleich dazukommen.
 fn new_layer(project: &mut Project, root: TrackId, taken: &[String]) -> Track {
@@ -85,14 +108,9 @@ fn new_layer(project: &mut Project, root: TrackId, taken: &[String]) -> Track {
     let (main, color) = project
         .track(root)
         .map_or_else(Default::default, |t| (t.name.clone(), t.color));
-    let used =
-        |name: &String| taken.contains(name) || project.tracks.iter().any(|t| t.name == *name);
-    let mut number = 2u32;
-    let mut name = format!("{main} {number}");
-    while used(&name) {
-        number += 1;
-        name = format!("{main} {number}");
-    }
+    let name = free_layer_name(&main, |name| {
+        taken.iter().any(|t| t == name) || project.tracks.iter().any(|t| t.name == name)
+    });
     let mut track = Track::new(id, name, lighter(color), TrackKind::Audio);
     track.parent = Some(root);
     track
