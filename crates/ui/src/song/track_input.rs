@@ -39,9 +39,22 @@ fn channel_label(input: InputChannels, names: &[String]) -> String {
         .filter(|n| !n.is_empty())
         .collect();
     if named.len() == width {
-        format!("{} ({})", input.label(), named.join(", "))
+        format!("{} ({})", channels_label(input), named.join(", "))
     } else {
-        input.label()
+        channels_label(input)
+    }
+}
+
+/// Der Name der Wahl in der gewählten Sprache. [`InputChannels::label`] im Model ist deutsch.
+fn channels_label(input: InputChannels) -> String {
+    let number = |c: u16, plus: u32| (u32::from(c) + plus).to_string();
+    match input {
+        InputChannels::Mono(c) => SongMsg::MonoInput { n: &number(c, 1) }.text(),
+        InputChannels::Stereo(c) => SongMsg::StereoInput {
+            left: &number(c, 1),
+            right: &number(c, 2),
+        }
+        .text(),
     }
 }
 
@@ -67,7 +80,7 @@ pub fn input_label(input: Option<InputChannels>, ports: Option<&InputPorts>) -> 
         }
         .text(),
         (Some(input), Some(global)) if is_missing(input, ports) => SongMsg::InputMissing {
-            input: &input.label(),
+            input: &channels_label(input),
             global: &global,
         }
         .text(),

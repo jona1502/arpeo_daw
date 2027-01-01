@@ -1181,6 +1181,13 @@ pub enum SongMsg<'a> {
         plugin: &'a str,
         name: &'a str,
     },
+    MonoInput {
+        n: &'a str,
+    },
+    StereoInput {
+        left: &'a str,
+        right: &'a str,
+    },
 }
 
 impl SongMsg<'_> {

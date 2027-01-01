@@ -837,5 +837,7 @@ pub(crate) fn msg(msg: SongMsg<'_>) -> String {
             name,
         } => format!("{plugin} und {other} in {name} tauschen"),
         SongMsg::InsertShifted { plugin, name } => format!("{plugin} in {name} verschieben"),
+        SongMsg::MonoInput { n } => format!("Mono Eingang {n}"),
+        SongMsg::StereoInput { left, right } => format!("Stereo {left}+{right}"),
     }
 }
