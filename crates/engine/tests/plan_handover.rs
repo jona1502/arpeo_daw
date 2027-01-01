@@ -117,12 +117,28 @@ fn render(e: &mut Engine, frames: usize, block: usize) -> Vec<[f32; 2]> {
     out.as_chunks::<2>().0.to_vec()
 }
 
+/// Eine Verzoegerung auf der Spur `OTHER`, die laenger ist als die des Busses: dann wartet auch
+/// der Bus hinter seiner Kette auf sie.
+fn install_lag(tx: &mut CommandSender, lag: usize) {
+    if lag > 0 {
+        tx.install(InsertTarget::Plan(OTHER), 0, switched::delay(lag))
+            .unwrap();
+    }
+}
+
 /// Spielt `before`, wechselt zu `after` und prueft den Uebergang: kein Sprung, nie ueber oder
 /// unter beiden Endpegeln, am Ende wie ein Lauf, der `after` von Anfang an spielt.
-fn check(before: &[Spec], after: &[Spec], chain: Chain, cleared: bool, block: usize, what: &str) {
+fn check(
+    before: &[Spec],
+    after: &[Spec],
+    (chain, cleared, lag): (Chain, bool, usize),
+    block: usize,
+    what: &str,
+) {
     let (mut e, mut tx) = demo_engine(SR as f32);
     tx.send(Command::SetMaster(1.0)).unwrap();
     install(&mut tx, chain);
+    install_lag(&mut tx, lag);
     tx.set_plan(plan(1, before)).unwrap();
     tx.send(Command::Play).unwrap();
     e.prepare();
@@ -131,6 +147,7 @@ fn check(before: &[Spec], after: &[Spec], chain: Chain, cleared: bool, block: us
     let want = {
         let (mut e, mut tx) = demo_engine(SR as f32);
         tx.send(Command::SetMaster(1.0)).unwrap();
+        install_lag(&mut tx, lag);
         tx.set_plan(plan(1, after)).unwrap();
         tx.send(Command::Play).unwrap();
         e.prepare();
@@ -146,7 +163,7 @@ fn check(before: &[Spec], after: &[Spec], chain: Chain, cleared: bool, block: us
         })
         .unwrap();
     }
-    let out = render(&mut e, 4_096, block);
+    let out = render(&mut e, 8_192, block);
     // Doppelt so viel wie die gerade Rampe, der Ausklang einer geleerten Kette laeuft mit.
     let step = 2.0 * (want[0] - from[0]).abs() / PLAN_FADE_FRAMES as f32 + 1e-5;
     let (low, high) = (want[0].min(from[0]) - 1e-4, want[0].max(from[0]) + 1e-4);
@@ -196,7 +213,7 @@ fn members_of_a_deleted_group_fade_over_to_the_master() {
         for (chain, cleared, block) in cases() {
             for order in [[member, bus], [bus, member]] {
                 let what = format!("Bus {gain}, {chain:?}, geleert {cleared}, Block {block}");
-                check(&order, &[free], chain, cleared, block, &what);
+                check(&order, &[free], (chain, cleared, 0), block, &what);
             }
         }
     }
@@ -222,7 +239,7 @@ fn members_of_a_deleted_subgroup_fade_over_to_the_parent_group() {
     for before in [[member, bus, parent], [parent, bus, member]] {
         for (chain, cleared, block) in cases() {
             let what = format!("{chain:?}, geleert {cleared}, Block {block}");
-            check(&before, &[parent, moved], chain, cleared, block, &what);
+            check(&before, &[parent, moved], (chain, cleared, 0), block, &what);
         }
     }
 }
@@ -239,7 +256,33 @@ fn a_send_into_a_deleted_bus_fades_out() {
         for (chain, cleared, block) in cases() {
             for order in [[member, bus], [bus, member]] {
                 let what = format!("vor {pre}, {chain:?}, geleert {cleared}, Block {block}");
-                check(&order, &[dry], chain, cleared, block, &what);
+                check(&order, &[dry], (chain, cleared, 0), block, &what);
+            }
+        }
+    }
+}
+
+/// Eine andere Spur hat mehr Latenz als der Bus: der Bus wartet hinter seiner Kette auf sie, das
+/// Mitglied darf erst danach auf seinem neuen Weg kommen.
+#[test]
+fn a_slower_track_elsewhere_does_not_double_the_members() {
+    let member = Spec {
+        output: Some(BUS),
+        ..spec(MEMBER, 0.4)
+    };
+    let sender = Spec {
+        send: Some((BUS, 0.5, false)),
+        ..spec(MEMBER, 0.4)
+    };
+    let bus = spec(BUS, 0.0);
+    let slow = spec(OTHER, 0.0);
+    let free = spec(MEMBER, 0.4);
+    for lag in [300, 2_048, 4_000] {
+        for (chain, cleared, block) in cases() {
+            for (source, name) in [(member, "Gruppe"), (sender, "Send")] {
+                let what = format!("{name}, {lag}, {chain:?}, geleert {cleared}, Block {block}");
+                let with = (chain, cleared, lag);
+                check(&[source, bus, slow], &[free, slow], with, block, &what);
             }
         }
     }
