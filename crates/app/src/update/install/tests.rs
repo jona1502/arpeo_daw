@@ -63,9 +63,45 @@ pub(crate) fn bundle(tmp: &Tmp, version: &str) -> PathBuf {
         "[Desktop Entry]\nName=Arpeo\nExec=arpeo %f\n",
         0o644,
     );
+    write(&dir.join("install.sh"), "#!/bin/sh\n", 0o755);
     write(&dir.join("share/mime/packages/arpeo.xml"), version, 0o644);
     write(&dir.join("share/licenses/arpeo/LICENSE"), "frei", 0o644);
     dir
+}
+
+/// Das Update, wie das Programm es macht: im Hintergrund ablegen, dann umschalten.
+fn upgrade(layout: &Layout, bundle: &Path, version: &Version) -> io::Result<()> {
+    upgrade_with(layout, bundle, version, &mut |_| Ok(()))
+}
+
+fn upgrade_with(
+    layout: &Layout,
+    bundle: &Path,
+    version: &Version,
+    step: Hook<'_>,
+) -> io::Result<()> {
+    let _held = stage_with(layout, bundle, version, step)?;
+    activate_with(layout, version, step)
+}
+
+/// Alle Einträge unter `dir` mit Inhalt oder Ziel, ohne die Sperren.
+fn snapshot(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        let shown = path.display().to_string();
+        let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+        if kind.is_symlink() {
+            found.push(format!("{shown} -> {}", link_of(&path)));
+        } else if kind.is_dir() {
+            found.extend(snapshot(&path));
+        } else if !shown.ends_with(".lock") {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            found.push(format!("{shown}: {text}"));
+        }
+    }
+    found.sort();
+    found
 }
 
 pub(crate) fn installed(tmp: &Tmp, version: &str) {
@@ -624,4 +660,166 @@ fn only_version_numbers_name_folders() {
     ] {
         assert!(bad.parse::<Version>().is_err(), "{bad}");
     }
+}
+
+/// `arpeo --install=<prefix>` aus einer flachen Installation darf nie den ganzen Prefix für ein
+/// Archiv halten.
+#[test]
+fn only_an_unpacked_archive_is_installed() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    flat(&t);
+    write(&layout.prefix.join("share/fremd/daten"), "meins", 0o600);
+    let good = bundle(&t, "0.2.0");
+    let inside = layout.prefix.join("arpeo-0.2.0-x86_64-linux");
+    std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+    assert!(
+        Command::new("cp")
+            .arg("-a")
+            .arg(&good)
+            .arg(&inside)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let renamed = t.0.join("arpeo");
+    assert!(
+        Command::new("cp")
+            .arg("-a")
+            .arg(&good)
+            .arg(&renamed)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let partial = t.0.join("halb/arpeo-0.2.0-x86_64-linux");
+    std::fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    assert!(
+        Command::new("cp")
+            .arg("-a")
+            .arg(&good)
+            .arg(&partial)
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::fs::remove_file(partial.join("install.sh")).unwrap();
+    let before = snapshot(&layout.prefix);
+
+    for bundle in [&layout.prefix, &inside, &renamed, &partial] {
+        let refused = install(&layout, bundle, &v("0.2.0")).unwrap_err();
+        assert_eq!(
+            refused.kind(),
+            ErrorKind::InvalidInput,
+            "{}",
+            bundle.display()
+        );
+        assert!(stage(&layout, bundle, &v("0.2.0")).is_err());
+    }
+    // Auch das Ziel darf nicht im Archiv liegen.
+    let within = Layout::new(good.join("prefix"));
+    assert!(install(&within, &good, &v("0.2.0")).is_err());
+    assert!(!within.prefix.exists());
+    assert_eq!(snapshot(&layout.prefix), before);
+}
+
+#[test]
+fn the_archive_is_never_the_home_folder() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    let good = bundle(&t, "0.2.0");
+    check_bundle(&layout, &good, &v("0.2.0"), Some(&t.0)).unwrap();
+    assert!(check_bundle(&layout, &good, &v("0.2.0"), Some(&good)).is_err());
+}
+
+#[test]
+fn foreign_files_in_the_target_stop_the_install() {
+    type Put = fn(&Path);
+    let cases: [(&str, Put); 7] = [
+        ("bin/arpeo", |p| write(p, "fremd", 0o755)),
+        ("bin/arpeo", |p| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            symlink("/usr/bin/true", p).unwrap();
+        }),
+        (DESKTOP, |p| write(p, "mein Eintrag", 0o644)),
+        ("share/mime/packages/arpeo.xml", |p| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            symlink("/etc/hostname", p).unwrap();
+        }),
+        ("share/licenses", |p| {
+            write(p, "eine Datei, kein Ordner", 0o644)
+        }),
+        ("lib/arpeo/notizen.txt", |p| write(p, "meins", 0o644)),
+        ("lib/arpeo/versions/0.2.0/fremd", |p| {
+            write(p, "meins", 0o644)
+        }),
+    ];
+    for (path, put) in cases {
+        let t = Tmp::new();
+        let layout = t.layout();
+        put(&layout.prefix.join(path));
+        let before = snapshot(&layout.prefix);
+
+        let refused = install(&layout, &bundle(&t, "0.2.0"), &v("0.2.0")).unwrap_err();
+
+        assert_eq!(
+            refused.kind(),
+            ErrorKind::AlreadyExists,
+            "{path}: {refused}"
+        );
+        assert!(refused.to_string().contains("nicht zu Arpeo"), "{refused}");
+        assert_eq!(snapshot(&layout.prefix), before, "{path}");
+    }
+}
+
+/// Auch beim Update aus dem Programm: erst abbrechen, dann gar nichts ändern.
+#[test]
+fn a_replaced_entry_stops_the_update() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    installed(&t, "0.2.0");
+    let entry = layout.prefix.join(DESKTOP);
+    let new = bundle(&t, "0.3.0");
+    let held = stage(&layout, &new, &v("0.3.0")).unwrap();
+    std::fs::remove_file(&entry).unwrap();
+    std::fs::write(&entry, "mein Eintrag").unwrap();
+    let before = snapshot(&layout.prefix);
+
+    assert!(stage(&layout, &new, &v("0.3.0")).is_err());
+    let refused = activate(&layout, &v("0.3.0")).unwrap_err();
+
+    assert_eq!(refused.kind(), ErrorKind::AlreadyExists, "{refused}");
+    assert_eq!(snapshot(&layout.prefix), before);
+    drop(held);
+}
+
+#[test]
+fn a_foreign_version_folder_is_never_removed() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    let foreign = layout.version_dir(&v("0.0.1")).join("daten");
+    installed(&t, "0.2.0");
+    write(&foreign, "meins", 0o644);
+    installed(&t, "0.3.0");
+    installed(&t, "0.4.0");
+    assert!(foreign.exists());
+}
+
+#[test]
+fn a_staged_version_waits_for_the_switch() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    installed(&t, "0.2.0");
+    let held = stage(&layout, &bundle(&t, "0.5.0"), &v("0.5.0")).unwrap();
+    assert_eq!(starts(&layout), "0.2.0", "Ablegen schaltet nicht um");
+
+    // Andere Installationen räumen sie nicht weg.
+    installed(&t, "0.3.0");
+    installed(&t, "0.4.0");
+    activate(&layout, &v("0.5.0")).unwrap();
+    assert_eq!(starts(&layout), "0.5.0");
+    drop(held);
+
+    let missing = activate(&layout, &v("0.9.0")).unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound, "{missing}");
 }
