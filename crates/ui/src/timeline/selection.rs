@@ -119,6 +119,26 @@ impl Selection {
         self.primary = self.clips.last().copied();
     }
 
+    /// Wählt die Clips `ids` ab.
+    pub fn remove(&mut self, ids: &[ClipId]) {
+        self.clips.retain(|id| !ids.contains(id));
+        if self.primary.is_some_and(|p| !self.clips.contains(&p)) {
+            self.primary = self.clips.last().copied();
+        }
+    }
+
+    /// Macht den zuletzt gewählten Clip, für den `shown` gilt, zum Hauptclip, wenn der
+    /// bisherige nicht dazu gehört. Ohne einen solchen bleibt er.
+    pub fn prefer_primary(&mut self, shown: impl Fn(ClipId) -> bool) {
+        if self.primary.is_some_and(&shown) {
+            return;
+        }
+        let found = self.clips.iter().rev().copied().find(|id| shown(*id));
+        if found.is_some() {
+            self.primary = found;
+        }
+    }
+
     /// Wirft Clips hinaus, die es im Projekt nicht mehr gibt. `true`, wenn sich etwas
     /// geändert hat.
     pub fn retain_existing(&mut self, project: &Project) -> bool {

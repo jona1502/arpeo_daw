@@ -38,7 +38,7 @@ impl TimelineView {
         }
         self.chord_sel.clear();
         self.drop_time_range();
-        self.selection.select_all(&self.project);
+        self.selection.select_all(&self.ops);
         self.emit_primary(cx);
         cx.notify();
     }
@@ -108,20 +108,25 @@ impl TimelineView {
             return Vec::new();
         };
         if self.group_active() {
-            group_previews(&self.project, self.selection.ids(), pv)
+            self.group_move_previews(pv)
         } else if let Some(zone) = self.group_resize_zone() {
-            group_resize_previews(
-                &self.project,
-                self.selection.ids(),
-                pv,
-                zone,
-                self.drag_snap,
-            )
+            group_resize_previews(&self.ops, self.selection.ids(), pv, zone, self.drag_snap)
         } else if self.edit_mode.ripples() {
             self.shuffle_previews(pv)
         } else {
             vec![pv]
         }
+    }
+
+    /// Die Vorschauen des Gruppenzugs, verdeckte Clips eingeschlossen.
+    fn group_move_previews(&self, primary: Preview) -> Vec<Preview> {
+        // Ohne verdeckte Lagen ist kein verdeckter Clip gewählt.
+        let families = if self.hidden.is_empty() {
+            self.ops.clone()
+        } else {
+            Arc::new(self.families())
+        };
+        group_previews(&self.ops, &families, self.selection.ids(), primary)
     }
 
     /// Die Vorschauen eines einzelnen Zugs im Modus Shuffle: der Clip und die nachrückenden.
@@ -178,13 +183,13 @@ impl TimelineView {
             self.drag.cancel();
             if let Some(preview) = preview {
                 let previews = group_resize_previews(
-                    &self.project,
+                    &self.ops,
                     self.selection.ids(),
                     preview,
                     zone,
                     self.drag_snap,
                 );
-                if let Some(edit) = group_resize_edit(&self.project, &previews) {
+                if let Some(edit) = group_resize_edit(&self.ops, &previews) {
                     self.emit_group_edit(edit, cx);
                 }
             }
@@ -221,10 +226,10 @@ impl TimelineView {
 
     /// Meldet den Gruppenzug als einen Edit. Bei einer Kopie sind danach die Kopien gewählt.
     fn finish_group_drag(&mut self, primary: Preview, copy: bool, cx: &mut Context<Self>) {
-        let previews = group_previews(&self.project, self.selection.ids(), primary);
+        let previews = self.group_move_previews(primary);
         // Die Kennungen kommen von einer Kopie des Zählers, `emit_group_edit` zieht ihn nach.
         let mut counter = (*self.project).clone();
-        let Some(edit) = group_move_edit(&self.project, &previews, copy, || counter.next_clip_id())
+        let Some(edit) = group_move_edit(&self.ops, &previews, copy, || counter.next_clip_id())
         else {
             return;
         };
@@ -243,9 +248,9 @@ impl TimelineView {
         }
         // Die Kennungen kommen von einer Kopie des Zählers, `emit_group_edit` zieht ihn nach.
         let mut counter = (*self.project).clone();
-        let Some(edit) = group_duplicate_edit(&self.project, self.selection.ids(), || {
-            counter.next_clip_id()
-        }) else {
+        let Some(edit) =
+            group_duplicate_edit(&self.ops, self.selection.ids(), || counter.next_clip_id())
+        else {
             return;
         };
         let copies = edit.new_clip_ids();
@@ -404,7 +409,7 @@ impl TimelineView {
             many => {
                 if let Some(edit) = erase_edit(&self.ops, many, self.edit_mode.ripples()) {
                     self.emit_group_edit(edit, cx);
-                    self.selection.retain_existing(&self.project);
+                    self.selection.retain_existing(&self.ops);
                     self.emit_primary(cx);
                 }
             }

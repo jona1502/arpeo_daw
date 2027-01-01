@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use gpui::Context;
 use rustdaw_model::{AssetId, ClipId, TrackId};
 
-use super::TimelineView;
+use super::{TimelineEvent, TimelineView};
 use crate::timeline::clipboard::Clipboard;
+use crate::timeline::timerange::Refusal;
 
 impl TimelineView {
     /// Wählt genau die Clips `ids` und meldet den Hauptclip.
@@ -63,11 +64,19 @@ impl TimelineView {
         }
         // Die Kennungen kommen von einer Kopie des Zählers, `emit_group_edit` zieht ihn nach.
         let mut counter = (*self.project).clone();
-        let paste = self
-            .clipboard
-            .paste(&self.ops, self.playhead, self.snap, track, || {
-                counter.next_clip_id()
-            });
+        let paste = self.clipboard.paste_in(
+            &self.ops,
+            &self.families(),
+            self.playhead,
+            self.snap,
+            track,
+            || counter.next_clip_id(),
+        );
+        // Fehlt der Zielspur eine Lage, bleibt alles, wie es war (ADR 0096).
+        if paste.unlayered > 0 {
+            cx.emit(TimelineEvent::Status(Refusal::Layers.message()));
+            return 0;
+        }
         if let Some(edit) = paste.edit {
             let ids = edit.new_clip_ids();
             self.emit_group_edit(edit, cx);
