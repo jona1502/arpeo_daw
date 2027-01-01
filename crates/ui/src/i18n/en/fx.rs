@@ -1,7 +1,116 @@
-//! English: Effekte und Instrumente, füllt P2.
+//! English: Effekte und Instrumente (ADR 0102). Texte mit Werten stehen in `fx/msg.rs`.
 
-use crate::i18n::FxKey;
+use crate::i18n::FxKey as K;
 
-pub(crate) fn text(key: FxKey) -> &'static str {
-    match key {}
+mod msg;
+pub(crate) use msg::msg;
+
+pub(crate) fn text(key: K) -> &'static str {
+    match key {
+        K::ChainsEntry => "Chains \u{2026}",
+        K::TrackGone => "The track no longer exists",
+        K::NothingToSave => "There is no effect to save here",
+        K::OneAutomationGone => "One automation is lost.",
+        K::Copy => "Copy",
+        K::Swap => "Swap",
+        K::Move => "Move",
+        K::DragHint => "Drag: move or swap · Shift: copy",
+        K::DetectRoot => "Detect root",
+        K::OnTarget => "right on target",
+        K::OnLimit => "right at the limit",
+        K::Loudness => "Loudness",
+        K::ShortTermHistory => "Short-term loudness, last 60 s",
+        K::Channels => "Channels",
+        K::AllBands => "All bands",
+        K::EchoTip => "Sets the time once at the current tempo. It does not follow the tempo.",
+        K::InTime => "In time",
+        K::Reset => "Reset",
+        K::Remove => "Remove",
+        K::BandHint => {
+            "Drag splits, range and threshold \u{b7} Shift: fine \u{b7} Double-click: default \u{b7} Tab: next band"
+        }
+        K::ControlsPending => "Controls follow once the engine provides the effect (track A).",
+        K::Off => "Off",
+        K::NoTrack => "No track",
+        K::OwnNotes => "Own notes",
+        K::Octave => "Octave",
+        K::PluginsUnavailable => "Plugins are not connected",
+        K::Loading => "Loading …",
+        K::PluginResting => "Idle while the track is frozen",
+        K::PluginCrashed => {
+            "Crashed, the song keeps playing without the plugin. “Reload” restarts it with its last state."
+        }
+        K::PluginReady => "Ready",
+        K::CloseWindow => "Close window",
+        K::OpenWindow => "Open window",
+        K::Reload => "Reload",
+        K::Before => "Before",
+        K::Peaks => "Peaks",
+        K::EqHint => {
+            "Drag: frequency and gain · Wheel or Alt+drag: Q · Double-click: 0 dB · Right-click: on/off"
+        }
+        K::LiveTip => "No delay, for tracking vocals. Off is more accurate, good for mixing.",
+        K::ViewSimple => "Simple",
+        K::ViewAdvanced => "Advanced",
+        K::Reduction => "Reduction",
+        K::HoldValues => "Keep values",
+        K::HoldValuesTip => "Play and jumps do not start a new measurement",
+        K::Cancel => "Cancel",
+        K::MeasureSong => "Measure whole song",
+        K::MeasureTip => "Measures the song without playing it",
+        K::BeforeLastChange => "before the last change",
+        K::WholeSong => "Whole song",
+        K::WholeSongTitle => "WHOLE SONG",
+        K::PlayForHistory => "Play the song to see its history here",
+        K::ShortTerm => "Short-term",
+        K::Momentary => "Momentary",
+        K::OverLimit => "Over the limit",
+        K::Distribution => "Distribution",
+        K::ShortTermLufs => "Short-term in LUFS",
+        K::MomentaryMax => "Momentary / Max",
+        K::ShortTermMax => "Short-term / Max",
+        K::Range => "Range (LRA)",
+        K::MeasuredOutput => "Measured at the output, like the exported file",
+        K::MeasuredSlot => "Measured at this slot of the track",
+        K::EnterName => "Please enter a name",
+        K::FactoryHeading => "Factory",
+        K::OwnHeading => "Own",
+        K::NoneSaved => "None saved yet",
+        K::Overwrite => "Overwrite",
+        K::Delete => "Delete",
+        K::Replace => "Replace",
+        K::Save => "Save",
+        K::Name => "Name",
+        K::DropSample => "Drop an audio file here or choose one",
+        K::SampleMissing => "File is missing, the track stays silent",
+        K::NoFile => "No file",
+        K::ChooseFile => "Choose file",
+        K::OnlyPeaks => "only cuts what sticks out",
+        K::CreateMelodyTrack => "Create a MIDI track with the melody",
+        K::MelodyRhythm => "Only the pitch follows, the rhythm stays as sung",
+        K::TrackMissing => "Track missing, choose again",
+        K::ChooseTrack => "Choose track",
+        K::TuneTarget => "Tune target",
+        K::TuneOwnNotes => "Own notes in Tune",
+        K::Sung => "Sung",
+        K::Target => "Target",
+        K::Deviation => "Offset",
+        K::Correction => "Correction",
+        K::NoVoice => "No voice heard yet",
+        K::Detected => "Detected",
+        K::Apply => "Apply",
+        K::NoProjectKey => "The project has no key",
+        K::MelodyNote => "Melody note",
+        K::AllowedNotes => "Allowed notes",
+        K::PadHint => "Drag: pitch and formant · Shift: fine · Double-click: 0",
+        K::AutoAdvanced => "Auto (Advanced)",
+        K::NoMatches => "No matches",
+        K::Search => "Search",
+        K::OwnPlugins => "My plugins",
+        K::NoVendor => "No vendor",
+        K::Control => "Control",
+        K::On => "on",
+        K::Frozen => "frozen",
+        K::BandAll => "everything",
+    }
 }
