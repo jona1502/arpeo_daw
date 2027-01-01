@@ -1,9 +1,10 @@
 //! Die Datei des Samplers in seinem Fenster (ADR 0077): Name, Wellenform mit ziehbarem Anfang und
-//! Ende, dazu "Datei wählen" und "Grundton erkennen". Dateien lassen sich darauf ablegen.
+//! Ende, dazu K::ChooseFile.t() und "Grundton erkennen". Dateien lassen sich darauf ablegen.
 //!
 //! Wie [`crate::popup::eq_plot`] hält die Ansicht keine eigene Wahrheit: jede Änderung geht als
 //! [`SampleEvent`] an die Shell und kommt als [`SampleView::set_value`] zurück.
 
+use crate::i18n::FxKey as K;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -52,7 +53,7 @@ pub enum SampleEvent {
         /// Neuer Wert, ein Anteil der Datei.
         value: f32,
     },
-    /// "Datei wählen".
+    /// K::ChooseFile.t().
     Pick,
     /// "Grundton erkennen".
     Detect,
@@ -268,8 +269,8 @@ impl SampleView {
     /// Was statt der Wellenform steht, `None`, wenn es eine gibt.
     fn hint(&self) -> Option<&'static str> {
         match (self.file.asset, self.file.found) {
-            (None, _) => Some("Audio Datei hierher ziehen oder wählen"),
-            (Some(_), false) => Some("Datei fehlt, die Spur bleibt still"),
+            (None, _) => Some(K::DropSample.t()),
+            (Some(_), false) => Some(K::SampleMissing.t()),
             _ => None,
         }
     }
@@ -360,16 +361,10 @@ impl Render for SampleView {
         let name = if self.file.asset.is_some() {
             self.file.name.clone()
         } else {
-            "Keine Datei".to_owned()
+            K::NoFile.t().to_owned()
         };
-        let detect = (self.file.asset.is_some() && self.file.found).then(|| {
-            self.button(
-                "sample-detect",
-                "Grundton erkennen",
-                SampleEvent::Detect,
-                cx,
-            )
-        });
+        let detect = (self.file.asset.is_some() && self.file.found)
+            .then(|| self.button("sample-detect", K::DetectRoot.t(), SampleEvent::Detect, cx));
         let head = div()
             .flex()
             .flex_none()
@@ -387,7 +382,7 @@ impl Render for SampleView {
                     .child(name),
             )
             .children(detect)
-            .child(self.button("sample-pick", "Datei wählen", SampleEvent::Pick, cx));
+            .child(self.button("sample-pick", K::ChooseFile.t(), SampleEvent::Pick, cx));
         let hint = self.hint();
         let body = div()
             .id("sample-wave")

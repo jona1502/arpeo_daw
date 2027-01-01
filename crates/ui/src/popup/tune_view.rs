@@ -5,6 +5,7 @@
 //! kommt als [`TuneView::set_value`] zurück. Die Messwerte reicht die Shell bei jedem Takt
 //! herein, solange das Fenster offen ist. Ohne neue Werte zeichnet nichts neu.
 
+use crate::i18n::{FxKey as K, FxMsg, choice_label, choice_segments};
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, ContentMask, Context, Div, Entity, EventEmitter,
     FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
@@ -47,9 +48,7 @@ const TRACK_W: f32 = 200.0;
 const GOAL_W: f32 = 176.0;
 const OCTAVE_W: f32 = 132.0;
 /// Statt der Liste, solange es keine Spur mit Noten geben kann.
-const NO_TRACK: &str = "Lege eine MIDI Spur mit der Melodie an";
 /// Was die Melodie nicht tut.
-const RHYTHM: &str = "Nur die Tonhöhe folgt, der Rhythmus bleibt wie gesungen";
 /// Weiße Tasten einer Oktave, als Noten ab C.
 const WHITE: [usize; 7] = [0, 2, 4, 5, 7, 9, 11];
 /// Schwarze Tasten und nach der wievielten weißen sie sitzen.
@@ -130,7 +129,8 @@ impl TuneView {
         let mut subscriptions = Vec::new();
         let mut list = |index: Option<usize>, width: f32| {
             let index = index?;
-            let items = map.labels(index).iter().map(|l| (*l).to_owned()).collect();
+            let labels = map.labels(index).iter();
+            let items = labels.map(|l| choice_label(l).to_owned()).collect();
             let list = cx.new(|_| {
                 Dropdown::new(items, None, theme)
                     .on_layer(layer::EFFECT_WINDOW)
@@ -190,7 +190,7 @@ impl TuneView {
                 let shown = self.map.shown(index, self.simple, &self.values);
                 list.update(cx, |l, cx| match shown {
                     Ok(at) => l.set_selected(Some(at), cx),
-                    Err(text) => l.show(text, cx),
+                    Err(text) => l.show(choice_label(text), cx),
                 });
             }
         }
@@ -202,8 +202,8 @@ impl TuneView {
         let at = self.tracks.iter().position(|t| Some(t.id) == wanted);
         self.track.update(cx, |l, cx| match at {
             Some(at) => l.set_selected(Some(at), cx),
-            None if wanted.is_some() => l.show("Spur fehlt, neu wählen", cx),
-            None => l.show("Spur wählen", cx),
+            None if wanted.is_some() => l.show(K::TrackMissing.t(), cx),
+            None => l.show(K::ChooseTrack.t(), cx),
         });
     }
 
@@ -224,7 +224,10 @@ impl TuneView {
     fn choose_track(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(track) = self.tracks.get(at) {
             let changes = self.map.follow(&self.values, track.id);
-            let label = format!("Tune folgt \u{201e}{}\u{201c}", track.name);
+            let label = FxMsg::TuneFollows {
+                track: track.name.clone(),
+            }
+            .text();
             cx.emit(TuneEvent::Set { changes, label });
         }
     }
@@ -233,7 +236,7 @@ impl TuneView {
     fn choose_goal(&mut self, at: usize, cx: &mut Context<Self>) {
         let changes = self.map.switch_goal(&self.values, at, &self.tracks);
         if !changes.is_empty() {
-            let label = "Ziel von Tune".to_owned();
+            let label = K::TuneTarget.t().to_owned();
             cx.emit(TuneEvent::Set { changes, label });
         }
     }
@@ -333,7 +336,10 @@ impl TuneView {
     fn adopt(&self, (tonic, mode): (u8, KeyMode), cx: &mut Context<Self>) {
         cx.emit(TuneEvent::Set {
             changes: self.map.adopt(&self.values, tonic, mode),
-            label: format!("Tonart {} in Tune übernehmen", key_name(tonic, mode)),
+            label: FxMsg::TuneTakeKey {
+                key: key_name(tonic, mode),
+            }
+            .text(),
         });
     }
 
@@ -342,7 +348,7 @@ impl TuneView {
         let mut changes = self.map.toggle_note(&self.values, self.detected(), note);
         let only_note = |c: &(usize, f32)| self.map.notes.contains(&Some(c.0));
         if changes.len() > 1 || !changes.iter().all(only_note) {
-            let label = "Eigene Noten in Tune".to_owned();
+            let label = K::TuneOwnNotes.t().to_owned();
             cx.emit(TuneEvent::Set { changes, label });
         } else if let Some((index, value)) = changes.pop() {
             cx.emit(TuneEvent::Param { index, value });
@@ -456,12 +462,17 @@ impl TuneView {
                 div()
                     .flex()
                     .child(note(
-                        "Gesungen",
+                        K::Sung.t(),
                         voice.map(|v| v.sung),
                         t.text,
                         t.text_muted,
                     ))
-                    .child(note("Ziel", voice.map(|v| v.target), t.accent, t.accent)),
+                    .child(note(
+                        K::Target.t(),
+                        voice.map(|v| v.target),
+                        t.accent,
+                        t.accent,
+                    )),
             )
             .child(div().flex().flex_col().gap(px(3.0)).child(bar).child(scale))
             .child(
@@ -469,8 +480,8 @@ impl TuneView {
                     .flex()
                     .flex_col()
                     .gap(px(4.0))
-                    .child(line("Abweichung", voice.map(|v| v.off)))
-                    .child(line("Korrektur", voice.map(|v| v.fix))),
+                    .child(line(K::Deviation.t(), voice.map(|v| v.off)))
+                    .child(line(K::Correction.t(), voice.map(|v| v.fix))),
             )
             .into_any_element()
     }
@@ -528,7 +539,7 @@ impl TuneView {
                         .justify_center()
                         .text_size(px(FONT_CHIP))
                         .text_color(Hsla::from(t.text_muted))
-                        .child("Noch keine Stimme zu hören"),
+                        .child(K::NoVoice.t()),
                 )
             })
             .into_any_element()
@@ -556,9 +567,10 @@ impl TuneView {
         cx: &Context<Self>,
     ) -> Div {
         let view = cx.entity();
+        let (labels, count) = choice_segments(self.map.labels(index));
         let switch = segmented_sized(
             id,
-            self.map.labels(index),
+            &labels[..count],
             self.map.chosen(index, &self.values),
             width,
             &self.theme,
@@ -578,7 +590,7 @@ impl TuneView {
     fn track_list(&self) -> Div {
         let frame = div().debug_selector(|| "tune-source".into()).flex_none();
         if self.tracks.is_empty() {
-            frame.child(small(NO_TRACK, &self.theme))
+            frame.child(small(K::CreateMelodyTrack.t(), &self.theme))
         } else {
             frame.child(self.track.clone())
         }
@@ -594,14 +606,14 @@ impl TuneView {
                 }
             };
             let switch = self.segments("tune-octave", index, OCTAVE_W, pick, cx);
-            [small("Oktave", &self.theme), switch]
+            [small(K::Octave.t(), &self.theme), switch]
         });
         let line = || div().flex().items_center().gap(px(8.0)).h(px(DROPDOWN_H));
         [
             line()
                 .child(self.track_list())
                 .children(octave.into_iter().flatten()),
-            line().child(small(RHYTHM, &self.theme)),
+            line().child(small(K::MelodyRhythm.t(), &self.theme)),
         ]
     }
 
@@ -627,9 +639,10 @@ impl TuneView {
             let values: Vec<Option<f32>> = (0..self.map.labels(index).len())
                 .map(|at| self.map.choice_value(index, at))
                 .collect();
+            let (labels, count) = choice_segments(self.map.labels(index));
             let switch = segmented_sized(
                 "tune-key-mode",
-                self.map.labels(index),
+                &labels[..count],
                 self.map.chosen(index, &self.values),
                 116.0,
                 &t,
@@ -662,7 +675,7 @@ impl TuneView {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(small("Erkannt", &t))
+            .child(small(K::Detected.t(), &t))
             .child(
                 div()
                     .w(px(62.0))
@@ -683,7 +696,7 @@ impl TuneView {
                 found.map_or_else(String::new, |d| format!("{} %", d.percent)),
                 &t,
             )))
-            .child(self.adopt_button("tune-adopt", "Übernehmen".to_owned(), self.detected(), cx));
+            .child(self.adopt_button("tune-adopt", K::Apply.t().to_owned(), self.detected(), cx));
         let project = div()
             .flex()
             .items_center()
@@ -692,10 +705,13 @@ impl TuneView {
             .children(self.goal_switch(cx));
         let project = match self.project_key {
             Some(key) => {
-                let text = format!("Aus Projekt: {}", key_name(key.0, key.1));
+                let text = FxMsg::FromProject {
+                    key: key_name(key.0, key.1),
+                }
+                .text();
                 project.child(self.adopt_button("tune-project-key", text, Some(key), cx))
             }
-            None => project.child(small("Das Projekt hat keine Tonart", &t)),
+            None => project.child(small(K::NoProjectKey.t(), &t)),
         };
         Some(
             card("Ziel", 2, TUNE_KEY_H, &t)
@@ -816,9 +832,9 @@ impl TuneView {
             keys = keys.child(place.w(px(black_w)).h(px(KEYS_H * 0.6)));
         }
         let title = if led {
-            "Note der Melodie"
+            K::MelodyNote.t()
         } else {
-            "Erlaubte Noten"
+            K::AllowedNotes.t()
         };
         card(title, 2, TUNE_KEY_H, &t)
             .child(keys)

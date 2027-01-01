@@ -4,6 +4,7 @@
 //! wächst von rechts nach links, springt sofort auf eine größere Absenkung und fällt weich zurück,
 //! damit kurze Spitzen sichtbar bleiben. Steht der Wert, zeichnet nichts neu.
 
+use crate::i18n::FxKey as K;
 use crate::i18n::localize;
 use gpui::{
     Context, FontWeight, Hsla, IntoElement, ParentElement, Render, Styled, Window, div, px,
@@ -123,7 +124,8 @@ impl Render for GrMeter {
             .w_full()
             .gap(px(4.0))
             .child(
-                line("Absenkung".to_owned(), self.reading.text()).font_weight(FontWeight::MEDIUM),
+                line(K::Reduction.t().to_owned(), self.reading.text())
+                    .font_weight(FontWeight::MEDIUM),
             )
             .child(
                 div()

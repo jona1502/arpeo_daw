@@ -5,6 +5,7 @@
 //! der Engine: den Ton von jetzt, den Verlauf der letzten Sekunden und die erkannte Tonart.
 
 use crate::i18n::localize;
+use crate::i18n::{FxKey as K, choice_label};
 use std::collections::VecDeque;
 
 use rustdaw_analysis::theory::ScaleKind;
@@ -22,9 +23,6 @@ pub const NOTE_NAMES: [&str; 12] = [
 const ALL_NOTES: u16 = 0xfff;
 /// Beschriftung der festen Tonart im Regler "Tonart".
 const FIXED: &str = "Fest";
-
-/// Steht in der einfachen Ansicht statt des Grundtons, solange der Effekt die Tonart sucht.
-const AUTO_TEXT: &str = "Auto (Erweitert)";
 
 /// Der Regler für den Betrieb ohne Verzögerung und sein Eintrag, bei dem er gilt.
 pub const LIVE: &str = "Live";
@@ -62,7 +60,8 @@ pub fn key_name(tonic: u8, mode: KeyMode) -> String {
         KeyMode::Major => "Major",
         KeyMode::Minor => "Minor",
     };
-    format!("{} {mode}", NOTE_NAMES[usize::from(tonic % 12)])
+    let tonic = choice_label(NOTE_NAMES[usize::from(tonic % 12)]);
+    format!("{tonic} {mode}")
 }
 
 /// Name einer Tonhöhe mit Oktave, 60 ist "C4".
@@ -70,7 +69,7 @@ pub fn note_name(note: i32) -> String {
     let name = NOTE_NAMES
         .get(note.rem_euclid(12) as usize)
         .copied()
-        .unwrap_or("?");
+        .map_or("?", |name| choice_label(name));
     format!("{name}{}", note.div_euclid(12) - 1)
 }
 
@@ -245,7 +244,7 @@ impl TuneMap {
         if !self.automatic(values) {
             Ok(at)
         } else if simple && self.root == Some(index) {
-            Err(AUTO_TEXT)
+            Err(K::AutoAdvanced.t())
         } else {
             Err(self.labels(index).get(at).copied().unwrap_or_default())
         }
@@ -569,6 +568,7 @@ mod tests {
 
     #[test]
     fn live_is_found_by_name_and_flips_between_its_entries() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         use crate::fx_params::{choice, toggle};
         let params = vec![
             toggle("Mix", false),
@@ -664,6 +664,7 @@ mod tests {
 
     #[test]
     fn with_automatic_key_the_lists_show_no_choice() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (map, mut v) = full();
         v[0] = 9.0;
         assert_eq!(map.shown(0, true, &v), Err("Auto (Erweitert)"));
@@ -898,6 +899,7 @@ mod tests {
 
     #[test]
     fn texts_and_places() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(note_name(60), "C4");
         assert_eq!(note_name(59), "H3");
         assert_eq!(note_name(-1), "H-2");
@@ -908,6 +910,8 @@ mod tests {
         assert_eq!(y_of_pitch(60.0, 60.0, 130.0), 65.0);
         assert_eq!(y_of_pitch(61.0, 60.0, 130.0), 55.0);
         assert_eq!(visible_notes(60.0), 53..=67);
+        crate::i18n::set(crate::i18n::Lang::En);
+        assert_eq!(note_name(59), "B3");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! die Listen dahinter, aus denen man die andere Spur wählt. Ein eingebauter Kompressor oder ein
 //! Gate hat stattdessen eine Auswahl in der Fußzeile ([`SidechainPick`]).
 
+use crate::i18n::{FxKey as K, FxMsg};
 use std::collections::HashSet;
 
 use gpui::{
@@ -103,7 +104,7 @@ impl Wiring {
                     name: t.name.clone(),
                     source: reason(project.check_sidechain(track, t.id)),
                     target: reason(project.check_plugin_output(track, t.id))
-                        .or_else(|| frozen.contains(&t.id).then(|| "eingefroren".to_owned())),
+                        .or_else(|| frozen.contains(&t.id).then(|| K::Frozen.t().to_owned())),
                 })
                 .collect(),
         })
@@ -113,7 +114,9 @@ impl Wiring {
     /// nicht geht, dazu der gewählte.
     fn sources(&self) -> (Vec<String>, Option<usize>) {
         let others = self.others.iter().map(|o| label(o, &o.source));
-        let items = std::iter::once("Aus".to_owned()).chain(others).collect();
+        let items = std::iter::once(K::Off.t().to_owned())
+            .chain(others)
+            .collect();
         let wired = self.others.iter();
         let mut wired = wired.map(|o| Some(o.id) == self.cables.sidechain);
         (items, Some(wired.position(|on| on).map_or(0, |i| i + 1)))
@@ -146,7 +149,11 @@ impl Wiring {
                 i < view.outputs && self.other(Some(t)).is_some_and(|o| o.target.is_none())
             };
             let n = self.cables.targets().filter(|&c| wired(c)).count();
-            let label = format!("Ausgänge: {n} von {}", view.outputs);
+            let label = FxMsg::Outputs {
+                wired: n,
+                total: view.outputs,
+            }
+            .text();
             out.push(("outputs", label, PluginList::Outputs));
         }
         out
@@ -160,11 +167,11 @@ impl Wiring {
             PluginList::Outputs if view.outputs > 0 => {
                 let row = |i| Row {
                     // Der Haupt Ausgang ist der erste.
-                    label: format!(
-                        "Ausgang {}: {}",
-                        i + 2,
-                        self.name(self.cables.output(i), |o| &o.target)
-                    ),
+                    label: FxMsg::Output {
+                        number: i + 2,
+                        target: self.name(self.cables.output(i), |o| &o.target),
+                    }
+                    .text(),
                     marked: false,
                     act: Some(Act::Show(PluginList::Output(i))),
                 };
@@ -173,7 +180,7 @@ impl Wiring {
             _ => return None,
         };
         let none = Row {
-            label: "Keine Spur".to_owned(),
+            label: K::NoTrack.t().to_owned(),
             marked: current.is_none(),
             act: Some(Act::Wire(list, None)),
         };
@@ -479,6 +486,7 @@ mod tests {
 
     #[test]
     fn an_edit_wires_the_plugin_and_undo_removes_the_cable() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let before = p.clone();
         let edit = cable_edit(&p, BASS, 4, PluginList::Sidechain, Some(DRUMS)).unwrap();
@@ -503,6 +511,7 @@ mod tests {
 
     #[test]
     fn the_lists_offer_what_the_plugin_has_and_say_what_is_blocked() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let of = |p: &Project| Wiring::of(p, KEY, &HashSet::new()).unwrap();
         let w = of(&p);
@@ -579,6 +588,7 @@ mod tests {
 
     #[test]
     fn a_built_in_compressor_takes_a_source_and_undo_takes_it_back() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         for name in ["Comp", "Gate", "Vintage"] {
             p.tracks[1].inserts[4] = Slot::built_in(name);

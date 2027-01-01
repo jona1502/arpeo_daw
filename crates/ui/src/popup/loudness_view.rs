@@ -5,6 +5,7 @@
 //! an die Shell. Messwerte reicht die Shell herein, solange das Fenster offen ist, ohne neue
 //! zeichnet nichts neu.
 
+use crate::i18n::{FxKey as K, FxMsg};
 use gpui::{
     AnyElement, App, Bounds, Context, Div, EventEmitter, FontWeight, Hsla, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Styled, Window,
@@ -280,13 +281,13 @@ impl LoudnessView {
             .into_any_element()
     }
 
-    /// "Zurücksetzen" und "Werte behalten".
+    /// "Zurücksetzen" und K::HoldValues.t().
     fn actions(&self, cx: &Context<Self>) -> Div {
         let on = self.values.get(KEEP).is_some_and(|v| *v >= 0.5);
         let view = cx.entity();
         let keep = switch(
             KEEP,
-            "Werte behalten",
+            K::HoldValues.t(),
             on,
             &self.theme,
             move |on: bool, _: &mut Window, cx: &mut App| {
@@ -302,13 +303,13 @@ impl LoudnessView {
             .debug_selector(|| "loudness-keep".into())
             .flex_none()
             .w(px(116.0))
-            .hint(move || NameTip("Start und Sprung beginnen keine neue Messung".into(), theme))
+            .hint(move || NameTip(K::HoldValuesTip.t().into(), theme))
             .child(keep);
         div()
             .flex()
             .flex_none()
             .gap(px(8.0))
-            .child(self.button("loudness-reset", "Zurücksetzen", LoudnessEvent::Reset, cx))
+            .child(self.button("loudness-reset", K::Reset.t(), LoudnessEvent::Reset, cx))
             .child(with_menu(keep, KEEP, cx))
     }
 
@@ -426,11 +427,11 @@ impl LoudnessView {
     fn measure_button(&self, cx: &Context<Self>) -> Div {
         match self.whole {
             SongState::Running(_) => {
-                self.button("loudness-abort", "Abbrechen", LoudnessEvent::Abort, cx)
+                self.button("loudness-abort", K::Cancel.t(), LoudnessEvent::Abort, cx)
             }
             _ => self.button(
                 "loudness-song",
-                "Ganzen Song messen",
+                K::MeasureSong.t(),
                 LoudnessEvent::Measure,
                 cx,
             ),
@@ -458,7 +459,7 @@ impl LoudnessView {
         let t = self.theme;
         match &self.whole {
             SongState::Idle => {
-                vec![small("Misst den Song ohne Abspielen", &t).into_any_element()]
+                vec![small(K::MeasureTip.t(), &t).into_any_element()]
             }
             SongState::Running(f) => vec![
                 self.progress(*f).into_any_element(),
@@ -490,7 +491,7 @@ impl LoudnessView {
                     .peak_tick
                     .map(|tick| self.jump("loudness-song-place", tick, cx));
                 let lufs = value(format!("{} LUFS", reading(result.integrated)), t.text);
-                let old = stale.then(|| small("vor der letzten Änderung", &t).into_any_element());
+                let old = stale.then(|| small(K::BeforeLastChange.t(), &t).into_any_element());
                 [Some(peak), place, Some(lufs), old]
                     .into_iter()
                     .flatten()
@@ -517,7 +518,7 @@ impl LoudnessView {
             .items_center()
             .gap(px(10.0))
             .h(px(LINE_H))
-            .child(small("Ganzer Song", &t).flex_none())
+            .child(small(K::WholeSong.t(), &t).flex_none())
             .children(self.whole_parts(cx));
         column().child(cards).child(actions).child(whole)
     }
@@ -527,7 +528,7 @@ impl LoudnessView {
         surface(span_w(1), CARD_H, &t)
             .justify_between()
             .p(px(CARD_PAD + 2.0))
-            .child(title("GANZER SONG", &t))
+            .child(title(K::WholeSongTitle.t(), &t))
             .child(
                 div()
                     .flex()
@@ -612,7 +613,7 @@ impl LoudnessView {
                                 .justify_center()
                                 .text_size(px(FONT_CHIP))
                                 .text_color(Hsla::from(t.text_muted))
-                                .child("Song abspielen, dann steht hier der Verlauf"),
+                                .child(K::PlayForHistory.t()),
                         )
                     }),
             )
@@ -636,9 +637,13 @@ impl LoudnessView {
                 div()
                     .flex()
                     .gap(px(14.0))
-                    .child(legend(Hsla::from(t.accent), 3.0, "Kurzzeit"))
-                    .child(legend(Hsla::from(t.accent).opacity(0.3), 9.0, "Momentan"))
-                    .child(legend(Hsla::from(t.meter_clip), 9.0, "Über der Grenze")),
+                    .child(legend(Hsla::from(t.accent), 3.0, K::ShortTerm.t()))
+                    .child(legend(
+                        Hsla::from(t.accent).opacity(0.3),
+                        9.0,
+                        K::Momentary.t(),
+                    ))
+                    .child(legend(Hsla::from(t.meter_clip), 9.0, K::OverLimit.t())),
             )
             .child(self.actions(cx));
         surface(TRACE_W, GRAPH_H, &t)
@@ -650,7 +655,11 @@ impl LoudnessView {
     /// Eine anklickbare Stelle über der Grenze.
     fn marker(&self, index: usize, m: Marker, x: f32, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let tip = format!("{} dBTP bei {}", reading(Some(m.peak)), self.place(m.tick));
+        let tip = FxMsg::PeakAt {
+            value: reading(Some(m.peak)),
+            place: self.place(m.tick),
+        }
+        .text();
         let red = Hsla::from(t.meter_clip);
         div()
             .id(("loudness-marker", index))
@@ -722,7 +731,7 @@ impl LoudnessView {
                     .items_center()
                     .h(px(SWITCH_H))
                     .mb(px(6.0))
-                    .child(small("Verteilung", &t)),
+                    .child(small(K::Distribution.t(), &t)),
             )
             .child(
                 div()
@@ -735,7 +744,7 @@ impl LoudnessView {
                     .child(drawing.size_full()),
             )
             .child(
-                small("Kurzzeit in LUFS", &t)
+                small(K::ShortTermLufs.t(), &t)
                     .mt(px(1.0))
                     .line_height(px(BARS_H - 2.0)),
             )
@@ -748,12 +757,12 @@ impl LoudnessView {
         let with_max = |now, max| format!("{} / {}", reading(now), reading(max));
         let cells = [
             (
-                "Momentan / Max",
+                K::MomentaryMax.t(),
                 with_max(f.momentary, f.max_momentary),
                 "LUFS",
             ),
-            ("Kurzzeit / Max", with_max(f.short, f.max_short), "LUFS"),
-            ("Spanne (LRA)", reading(f.range), "LU"),
+            (K::ShortTermMax.t(), with_max(f.short, f.max_short), "LUFS"),
+            (K::Range.t(), reading(f.range), "LU"),
             ("True Peak L / R", pair(f.true_peaks), "dBTP"),
             ("Sample Peak L / R", pair(f.sample_peaks), "dBFS"),
             ("PLR", reading(f.plr), "LU"),
@@ -810,9 +819,9 @@ impl LoudnessView {
     /// Zeile für den Fuß des Fensters: was gemessen wird.
     pub fn source(&self) -> &'static str {
         if self.master {
-            "Gemessen am Ausgang, wie die exportierte Datei"
+            K::MeasuredOutput.t()
         } else {
-            "Gemessen an diesem Platz der Spur"
+            K::MeasuredSlot.t()
         }
     }
 }
