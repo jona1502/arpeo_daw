@@ -9,6 +9,9 @@
 //! * **Sprünge.** Liegt der Kopf links vom Ausschnitt (Schleifen Wrap, Seek zurück) oder
 //!   rechts hinter dem Rand (Seek nach vorn), gilt dieselbe Landung bei 10 %. Beginnt die Schleife
 //!   am Anfang des Songs, klemmt der Ausschnitt bei Tick 0.
+//! * **Songende.** Ist das Ende des Inhalts ([`content_end`]) sichtbar, wird nicht geblättert,
+//!   solange der Kopf sichtbar ist. Ein Sprung geht höchstens so weit, dass das Ende mit etwa
+//!   10 % Luft rechts steht, außer der Kopf ist schon dahinter.
 //! * **Pause.** Scrollt der Nutzer während der Wiedergabe von Hand, pausiert das Mitlaufen. Es
 //!   läuft wieder, sobald der Kopf nach dem Verlassen des Ausschnitts wieder darin erscheint
 //!   (durch Scrollen oder weil ein Wrap ihn zurückbringt), oder wenn die Wiedergabe neu startet,
@@ -16,7 +19,7 @@
 //!   Ausschnitt, pausiert es, bis er ihn einmal verlassen hat und zurück ist.
 //! * **Stillstand.** Ohne Wiedergabe bewegt sich der Ausschnitt nie von selbst.
 
-use rustdaw_model::Tick;
+use rustdaw_model::{Project, Tick};
 
 use super::viewport::Viewport;
 
@@ -32,8 +35,28 @@ pub fn playhead_in_view(viewport: &Viewport, playhead: Tick) -> bool {
     x >= 0.0 && x <= viewport.width_px()
 }
 
+/// Wie weit der Inhalt reicht: letzter Clip, Automationspunkt, Abschnitt oder das Ende der
+/// eingeschalteten Schleife. `None` ohne Inhalt.
+pub fn content_end(project: &Project, loop_end: Option<Tick>) -> Option<Tick> {
+    let clips = project
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .map(|c| c.end());
+    let points = project
+        .tracks
+        .iter()
+        .flat_map(|t| &t.lanes)
+        .chain(&project.master_lanes)
+        .flat_map(|l| &l.points)
+        .map(|p| p.tick);
+    let sections = project.sections.iter().map(|s| s.end());
+    clips.chain(points).chain(sections).chain(loop_end).max()
+}
+
 /// Neue Scroll Position (Ticks), wenn der Ausschnitt dem Kopf folgen muss, sonst `None`.
-pub fn follow_target(viewport: &Viewport, playhead: Tick) -> Option<f64> {
+/// `end` ist das Ende des Inhalts, `None` blättert ohne Rücksicht darauf (Aufnahme).
+pub fn follow_target(viewport: &Viewport, playhead: Tick, end: Option<Tick>) -> Option<f64> {
     let width = viewport.width_px();
     if width <= 0.0 {
         return None;
@@ -42,7 +65,18 @@ pub fn follow_target(viewport: &Viewport, playhead: Tick) -> Option<f64> {
     if x >= 0.0 && x <= TRIGGER * width {
         return None;
     }
-    let target = (playhead.0 as f64 - LANDING * width / viewport.px_per_tick()).max(0.0);
+    if playhead_in_view(viewport, playhead)
+        && end.is_some_and(|end| (0.0..=width + 1e-6).contains(&viewport.tick_to_x(end)))
+    {
+        return None;
+    }
+    let visible = width / viewport.px_per_tick();
+    let mut target = playhead.0 as f64 - LANDING * visible;
+    // Bis zum Ende nicht weiter als nötig. Der Kopf steht dann höchstens bei 90 %.
+    if let Some(end) = end.filter(|end| playhead <= *end) {
+        target = target.min(end.0 as f64 - TRIGGER * visible);
+    }
+    let target = target.max(0.0);
     // Steht der Ausschnitt schon dort (Kopf am Songanfang), gibt es nichts zu tun.
     ((target - viewport.scroll_ticks()).abs() > 1e-9).then_some(target)
 }
@@ -108,7 +142,14 @@ impl Follow {
     }
 
     /// Ein Bild lang: liefert die neue Scroll Position, falls der Ausschnitt folgen soll.
-    pub fn step(&mut self, viewport: &Viewport, playhead: Tick, playing: bool) -> Option<f64> {
+    /// `end` wie bei [`follow_target`].
+    pub fn step(
+        &mut self,
+        viewport: &Viewport,
+        playhead: Tick,
+        playing: bool,
+        end: Option<Tick>,
+    ) -> Option<f64> {
         let started = playing && !self.was_playing;
         self.was_playing = playing;
         if !(self.enabled && playing) {
@@ -127,7 +168,7 @@ impl Follow {
             }
             self.paused = None;
         }
-        follow_target(viewport, playhead)
+        follow_target(viewport, playhead, end)
     }
 }
 
@@ -312,7 +353,10 @@ mod tests {
         let (v, end) = user_view();
         // 90 % von 82 Takten sind 73,8 Takte, vorher sprang der Ausschnitt dort weiter.
         let head = t(74 * BAR);
-        assert!(follow_target(&v, head, None).is_some(), "ohne Ende wie bisher");
+        assert!(
+            follow_target(&v, head, None).is_some(),
+            "ohne Ende wie bisher"
+        );
         assert_eq!(follow_target(&v, head, Some(end)), None);
         // Bis an den rechten Rand bleibt er stehen, auch hinter dem Songende.
         assert_eq!(follow_target(&v, t(82 * BAR), Some(end)), None);
@@ -342,7 +386,10 @@ mod tests {
         let s = follow_target(&bars20(0), t(90 * BAR), Some(end)).expect("Sprung");
         assert!((s - (88 * BAR) as f64).abs() < 1e-6, "{s}");
         // Ein Song kürzer als der Ausschnitt klemmt bei 0.
-        assert_eq!(follow_target(&bars20(40), t(BAR), Some(t(8 * BAR))), Some(0.0));
+        assert_eq!(
+            follow_target(&bars20(40), t(BAR), Some(t(8 * BAR))),
+            Some(0.0)
+        );
     }
 
     /// Lässt den Kopf in Sechzehnteln laufen und liefert die Sprungziele. Rückwärts darf keiner
