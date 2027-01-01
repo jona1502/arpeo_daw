@@ -185,3 +185,17 @@ fn recent_row(ix: usize, file: &Path, t: &Theme, cx: &mut Context<Shell>) -> gpu
             shell.file_command(FileCommand::Open(Some(chosen.clone())), cx);
         }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::TRANSPORT_TOGGLE_PUNCH;
+
+    #[test]
+    fn the_punch_entry_carries_a_check_mark_only_while_on() {
+        let label = |on| checked_label(TRANSPORT_TOGGLE_PUNCH, "Punch", on);
+        assert_eq!(label(false), "Punch");
+        assert_eq!(label(true), "\u{2713} Punch");
+        assert_eq!(checked_label(EDIT_UNDO, "Undo", true), "Undo");
+    }
+}

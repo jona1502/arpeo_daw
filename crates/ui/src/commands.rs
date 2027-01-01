@@ -1122,6 +1122,7 @@ mod tests {
         assert_eq!(info.category, "Transport");
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "punch").contains(&TRANSPORT_TOGGLE_PUNCH));
+        assert_eq!(info.title, "Nur Loop Bereich aufnehmen (Punch)");
     }
 
     #[test]

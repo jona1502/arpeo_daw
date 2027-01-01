@@ -472,6 +472,17 @@ mod tests {
     }
 
     #[test]
+    fn tools_offers_punch_after_the_master_recording() {
+        use crate::commands::{RECORD_MASTER_TOGGLE, TRANSPORT_TOGGLE_PUNCH};
+        let items = Menu::Tools.items();
+        let pos = |id| items.iter().position(|i| *i == MenuItem::Command(id));
+        assert_eq!(
+            pos(TRANSPORT_TOGGLE_PUNCH),
+            pos(RECORD_MASTER_TOGGLE).map(|p| p + 1)
+        );
+    }
+
+    #[test]
     fn tools_offers_saving_the_audio_log() {
         assert!(
             Menu::Tools
