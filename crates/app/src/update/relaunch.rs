@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::Version;
-use super::install::{Layout, fall_back};
+use super::install::{Layout, fall_back, spawn_written};
 
 /// `--watch-restart`: nur Aufpasser sein.
 pub const WATCH: &str = "--watch-restart";
@@ -110,9 +110,8 @@ pub fn watch(layout: &Layout, own: &Version, project: Option<&Path>, timeout: Du
 }
 
 fn start_and_wait(exe: &Path, ready: &Path, project: Option<&Path>, timeout: Duration) -> bool {
-    let spawned = Command::new(exe)
-        .args(args(Some(switch(RESTARTED, ready)), project))
-        .spawn();
+    let spawned =
+        spawn_written(Command::new(exe).args(args(Some(switch(RESTARTED, ready)), project)));
     let mut child = match spawned {
         Ok(child) => child,
         Err(e) => {

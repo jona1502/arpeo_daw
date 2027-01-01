@@ -20,7 +20,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::Version;
@@ -668,26 +668,31 @@ fn preflight(dir: &Path, version: &Version) -> io::Result<()> {
     Ok(())
 }
 
-/// Die erste Zeile von `exe --version`.
-fn probe(exe: &Path) -> io::Result<String> {
-    let failed = |why: String| io::Error::other(format!("Die neue Version startet nicht: {why}"));
+/// Startet ein eben geschriebenes Programm. Solange nebenher ein anderes startet, kann die Datei
+/// noch kurz als offen gelten („Text file busy“), dann wird es noch einmal versucht.
+pub(super) fn spawn_written(command: &mut Command) -> io::Result<Child> {
     let mut tries = 0;
-    let mut child = loop {
-        let spawned = Command::new(exe)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        match spawned {
-            // Kurz möglich, wenn nebenher ein anderes Programm gestartet wird.
+    loop {
+        match command.spawn() {
             Err(e) if e.kind() == ErrorKind::ExecutableFileBusy && tries < 50 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            other => break other.map_err(|e| failed(e.to_string()))?,
+            other => return other,
         }
-    };
+    }
+}
+
+/// Die erste Zeile von `exe --version`.
+fn probe(exe: &Path) -> io::Result<String> {
+    let failed = |why: String| io::Error::other(format!("Die neue Version startet nicht: {why}"));
+    let mut command = Command::new(exe);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = spawn_written(&mut command).map_err(|e| failed(e.to_string()))?;
     let start = Instant::now();
     while child.try_wait()?.is_none() {
         if start.elapsed() > PROBE_TIMEOUT {
