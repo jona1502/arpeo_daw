@@ -252,3 +252,134 @@ fn the_watcher_of_the_old_version_waits_for_the_new_one() {
     // Der Aufpasser hat keine Daten angelegt.
     assert!(!tmp.0.join("data").exists() && !tmp.0.join("config").exists());
 }
+
+/// Aus einer flachen Installation darf `--install` nie den Prefix selbst für ein Archiv halten.
+#[test]
+fn the_installed_program_does_not_take_its_prefix_for_an_archive() {
+    let tmp = Tmp::new();
+    let prefix = tmp.prefix();
+    let program = prefix.join("bin/arpeo");
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    if std::fs::hard_link(ARPEO, &program).is_err() {
+        std::fs::copy(ARPEO, &program).unwrap();
+    }
+    write(&prefix.join("share/licenses/arpeo/LICENSE"), "alt", 0o644);
+    write(&prefix.join("share/fremd/daten"), "meins", 0o600);
+
+    let argument = format!("--install={}", prefix.display());
+    let out = tmp.run(tmp.command(&program).arg(argument));
+
+    assert!(!out.status.success(), "{out:?}");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("wird nicht installiert"), "{said}");
+    assert!(!prefix.join("lib").exists());
+    assert!(
+        prefix
+            .join("share/fremd/daten")
+            .symlink_metadata()
+            .unwrap()
+            .is_file()
+    );
+}
+
+#[test]
+fn remove_refuses_while_arpeo_runs() {
+    let tmp = Tmp::new();
+    let prefix = tmp.prefix();
+    let bundle = real_bundle(&tmp);
+    tmp.install_sh(&bundle, &[]);
+    // Ein Programm aus dem Versionsordner, das auf seine Eingabe wartet.
+    let running = prefix.join(format!("lib/arpeo/versions/{VERSION}/bin/wartet"));
+    std::fs::copy("/bin/sh", &running).unwrap();
+    let mut child = loop {
+        let spawned = Command::new(&running)
+            .args(["-c", "read line"])
+            .stdin(Stdio::piped())
+            .spawn();
+        match spawned {
+            Ok(child) => break child,
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            Err(e) => panic!("{e}"),
+        }
+    };
+
+    let mut command = tmp.command("sh");
+    command
+        .arg(bundle.join("install.sh"))
+        .arg("--remove")
+        .env("PREFIX", &prefix);
+    let out = tmp.run(&mut command);
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    assert!(!out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("läuft noch"));
+    assert_eq!(tmp.version(), format!("Arpeo {VERSION}"));
+    tmp.install_sh(&bundle, &["--remove"]);
+    assert!(!prefix.join("lib/arpeo").exists());
+}
+
+#[test]
+fn remove_waits_for_a_running_installation() {
+    let tmp = Tmp::new();
+    let prefix = tmp.prefix();
+    let bundle = real_bundle(&tmp);
+    tmp.install_sh(&bundle, &[]);
+    let lock = std::fs::File::options()
+        .append(true)
+        .open(prefix.join("lib/arpeo/update.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+
+    let mut command = tmp.command("sh");
+    command
+        .arg(bundle.join("install.sh"))
+        .arg("--remove")
+        .env("PREFIX", &prefix)
+        .stdout(Stdio::null());
+    let mut child = command.spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(child.try_wait().unwrap().is_none(), "sollte warten");
+    assert!(prefix.join("bin/arpeo").exists());
+    drop(lock);
+
+    assert!(child.wait().unwrap().success());
+    assert!(!prefix.join("lib/arpeo").exists());
+}
+
+#[test]
+fn remove_leaves_what_is_not_arpeos() {
+    let tmp = Tmp::new();
+    let prefix = tmp.prefix();
+    let bundle = real_bundle(&tmp);
+    tmp.install_sh(&bundle, &[]);
+    let desktop = prefix.join("share/applications/arpeo.desktop");
+    std::fs::remove_file(&desktop).unwrap();
+    write(&desktop, "mein Eintrag", 0o644);
+    let mime = prefix.join("share/mime/packages/arpeo.xml");
+    std::fs::remove_file(&mime).unwrap();
+    // Zeigt in ein anderes Arpeo, nicht in dieses.
+    symlink(
+        "/anderswo/lib/arpeo/current/share/mime/packages/arpeo.xml",
+        &mime,
+    )
+    .unwrap();
+    let helper = prefix.join("bin/rustdaw-plugin-host");
+    write(&helper, "meins", 0o755);
+    let foreign = prefix.join("lib/arpeo/versions/0.0.1/daten");
+    write(&foreign, "meins", 0o644);
+
+    tmp.install_sh(&bundle, &["--remove"]);
+
+    assert_eq!(std::fs::read_to_string(&desktop).unwrap(), "mein Eintrag");
+    assert!(mime.symlink_metadata().is_ok());
+    assert!(helper.exists() && foreign.exists());
+    assert!(prefix.join("bin/arpeo").symlink_metadata().is_err());
+    assert!(
+        !prefix
+            .join(format!("lib/arpeo/versions/{VERSION}"))
+            .exists()
+    );
+    let license = prefix.join("share/licenses/arpeo/LICENSE");
+    assert!(license.symlink_metadata().is_err());
+}
