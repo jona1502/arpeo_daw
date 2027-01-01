@@ -25,7 +25,7 @@
 
 use rustdaw_dsp::sanitize::{flush_denormal, sanitize};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering, fence};
 
 /// Zeitkonstante des Effektivwerts in Millisekunden.
 pub const RMS_TIME_MS: f32 = 300.0;
@@ -89,6 +89,27 @@ struct Bank {
     tracks: usize,
     /// Anzahl der Plan Spuren, ihre Plaetze folgen den Spuren.
     plan_tracks: usize,
+    /// Kennung des Plans, zu dem die Plaetze der Plan Spuren gehoeren (siehe [`MeterLayout`]).
+    plan: AtomicU32,
+    /// Ungerade, solange die Plaetze umgelegt werden.
+    seq: AtomicU32,
+}
+
+/// Zu welchem Plan die Plaetze der Plan Spuren gehoeren. Ein neuer Plan kommt erst mit dem
+/// naechsten Block an, bis dahin liegen die Pegel noch nach dem alten. Wer sie Spuren zuordnet,
+/// liest dies davor und danach: gleich und nicht [`MeterLayout::is_moving`], dann gilt `plan`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MeterLayout {
+    /// Kennung des Plans, 0 ohne.
+    pub plan: u32,
+    seq: u32,
+}
+
+impl MeterLayout {
+    /// Ob die Engine die Plaetze gerade umlegt.
+    pub fn is_moving(self) -> bool {
+        !self.seq.is_multiple_of(2)
+    }
 }
 
 /// Lesezugriff auf die Pegel, fuer jeden Thread. Klonen kopiert nur den `Arc`.
@@ -110,6 +131,16 @@ impl MeterReader {
     /// `PLAN_MIX_TRACKS`. Gemessen wird nach dem Fader der Plan Spur.
     pub fn plan_track_count(&self) -> usize {
         self.bank.plan_tracks
+    }
+
+    /// Nach welchem Plan die Plaetze der Plan Spuren gerade belegt sind.
+    pub fn layout(&self) -> MeterLayout {
+        // Die Messwerte davor sind gelesen, ehe der Zaehler gelesen wird.
+        fence(Ordering::Acquire);
+        MeterLayout {
+            seq: self.bank.seq.load(Ordering::Acquire),
+            plan: self.bank.plan.load(Ordering::Acquire),
+        }
     }
 
     /// Liest eine Plan Spur, ohne zurueckzusetzen. `None` bei Spuren ohne Meter.
@@ -223,6 +254,8 @@ impl MeterWriter {
                 slots,
                 tracks,
                 plan_tracks,
+                plan: AtomicU32::new(0),
+                seq: AtomicU32::new(0),
             }),
             mean_sq: vec![[0.0; 2]; len].into_boxed_slice(),
             held: vec![Held::default(); plan_tracks].into_boxed_slice(),
@@ -246,10 +279,22 @@ impl MeterWriter {
         self.mean_sq.len().saturating_sub(1)
     }
 
-    /// Legt die Messwerte der Plan Spuren nach einem Planwechsel um: die Spur auf Index `i` lag
-    /// vorher auf `from[i]`, ein Wert ausserhalb ist eine neue Spur und beginnt bei 0. Ohne
-    /// Allokation. Ein Leser zwischen Abholen und Ablegen sieht hoechstens eine Spitze nicht.
-    pub(crate) fn follow_plan(&mut self, from: &[usize]) {
+    /// Die Plaetze der Plan Spuren gehoeren ab jetzt zum Plan `plan`. Hat er Spuren verschoben
+    /// oder neu, lag die Spur auf Index `i` vorher auf `from[i]`, ein Wert ausserhalb ist eine
+    /// neue Spur und beginnt bei 0. Ohne Allokation, siehe [`MeterLayout`].
+    pub(crate) fn follow_plan(&mut self, plan: u32, from: Option<&[usize]>) {
+        let Some(from) = from else {
+            self.bank.plan.store(plan, Ordering::Release);
+            return;
+        };
+        self.bank.seq.fetch_add(1, Ordering::Relaxed);
+        fence(Ordering::Release);
+        self.move_slots(from);
+        self.bank.plan.store(plan, Ordering::Release);
+        self.bank.seq.fetch_add(1, Ordering::Release);
+    }
+
+    fn move_slots(&mut self, from: &[usize]) {
         let range = self.bank.tracks..self.bank.tracks + self.bank.plan_tracks;
         let (Some(slots), Some(mean_sq)) = (
             self.bank.slots.get(range.clone()),

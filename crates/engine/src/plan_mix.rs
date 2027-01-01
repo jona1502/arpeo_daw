@@ -1900,10 +1900,12 @@ impl PlanMixer {
     }
 
     /// Schreibt die seit dem letzten Aufruf gesammelten Werte in die Meter der Plan Spuren, als
-    /// ein Stueck von `frames` Frames. Spuren ohne Signal messen Stille.
-    pub(crate) fn commit_meters(&mut self, meters: &mut MeterWriter, frames: usize) {
-        if std::mem::take(&mut self.meters_moved) {
-            meters.follow_plan(&self.meter_from);
+    /// ein Stueck von `frames` Frames. Spuren ohne Signal messen Stille. `plan` ist die Kennung
+    /// des Plans, dessen Spuren gemischt wurden, 0 ohne.
+    pub(crate) fn commit_meters(&mut self, meters: &mut MeterWriter, frames: usize, plan: u32) {
+        let moved = std::mem::take(&mut self.meters_moved);
+        meters.follow_plan(plan, moved.then_some(&self.meter_from));
+        if moved {
             for (i, from) in self.meter_from.iter_mut().enumerate() {
                 *from = i;
             }

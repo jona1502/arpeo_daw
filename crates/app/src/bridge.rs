@@ -1869,8 +1869,36 @@ impl BridgeCore {
                 step: u16::try_from(head).unwrap_or(u16::MAX),
             });
         }
-        let plan_tracks = self.plans.as_ref().map_or(&[][..], PlanInbox::tracks);
-        meter_events_with_plan(&self.meters, &self.meter_tracks, plan_tracks, sink);
+        self.meter_levels(sink);
+    }
+
+    /// Die Pegel aller Spuren und des Masters. Die Plan Spuren liegen in der Engine nach dem Plan,
+    /// den sie zuletzt genommen hat, nicht nach dem zuletzt übergebenen: sonst läse eine neue Spur
+    /// die Spitze einer anderen und behielte deren Clip Zeichen.
+    fn meter_levels(&mut self, sink: &mut dyn FnMut(Event)) {
+        let layout = self.meters.layout();
+        let plan_tracks = match &mut self.plans {
+            Some(plans) => plans.metered_tracks(layout.plan),
+            None => &[],
+        };
+        let mut levels = Vec::new();
+        meter_events_with_plan(&self.meters, &self.meter_tracks, plan_tracks, &mut |e| {
+            levels.push(e);
+        });
+        // Hat die Engine inzwischen umgelegt, ist kein Platz sicher einer Spur zuzuordnen.
+        let kept = !layout.is_moving() && self.meters.layout() == layout;
+        for event in levels {
+            let master = matches!(
+                event,
+                Event::Level {
+                    target: MeterTarget::Master,
+                    ..
+                }
+            );
+            if kept || master {
+                sink(event);
+            }
+        }
     }
 
     /// Meldet einmal je Überschreitung, dass der Latenzausgleich an seine Grenze stößt
