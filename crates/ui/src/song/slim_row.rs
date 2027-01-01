@@ -91,7 +91,10 @@ pub fn row(
     let width = ui.cols.total();
     let frozen = ui.is_frozen(id);
     let chip = layer_row::fold_chip(project, track, ui, t, cx);
-    let narrow = is_narrow(width, usize::from(frozen) + usize::from(chip.is_some()));
+    // Eine Unterspur steckt in der Datei der eingefrorenen Hauptspur.
+    let layer_frozen = layer_row::frozen_mark(track, t, ui);
+    let marks = usize::from(frozen || layer_frozen.is_some()) + usize::from(chip.is_some());
+    let narrow = is_narrow(width, marks);
     let (button_w, gap) = if narrow {
         (NARROW_BUTTON_W, NARROW_GAP)
     } else {
@@ -132,6 +135,7 @@ pub fn row(
         .child(track_list::chevron(id, false, t, cx))
         .child(track_manage_view::name(track, ui, t, cx))
         .when(frozen, |d| d.child(track_list::freeze_mark(t)))
+        .children(layer_frozen)
         .children(chip);
     let dragging = ui.volume_drag == Some(id);
     let bounds = ui.volume_bounds.cloned().unwrap_or_default();
