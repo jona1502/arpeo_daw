@@ -61,7 +61,7 @@ ui/src/song/demo.rs	17
 ui/src/song/export.rs	16
 ui/src/song/families.rs	2
 ui/src/song/folders.rs	5
-ui/src/song/freeze.rs	19
+ui/src/song/freeze.rs	20
 ui/src/song/import.rs	16
 ui/src/song/lane_rows_view.rs	1
 ui/src/song/latency.rs	5
