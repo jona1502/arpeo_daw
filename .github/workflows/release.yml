@@ -113,13 +113,21 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       inputs.schritt == 'veroeffentlichen'
     runs-on: ubuntu-latest
+    # Arch: dessen minisign (ab 2.0) kann SLH-DSA, das von Ubuntu nicht.
+    container: archlinux:latest
     permissions:
       contents: write
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Install system packages
+        run: pacman -Syu --noconfirm --needed git github-cli minisign python zstd
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Signatur prüfen und veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
@@ -132,14 +140,14 @@ jobs:
           if [ "${#keys[@]}" -eq 0 ]; then
             echo "::notice::Kein Schlüssel in packaging/keys, $tag wird ohne Signatur veröffentlicht"
           else
-            sudo apt-get update
-            sudo apt-get install -y minisign
+            minisign -v | grep -q '^minisign [2-9]' ||
+              { echo "Dieses minisign kann kein SLH-DSA"; exit 1; }
             mkdir release
             gh release download "$tag" --dir release --pattern "$name.tar.zst" \
               --pattern "$name.manifest.json" --pattern "$name.manifest.json.minisig"
             manifest="release/$name.manifest.json"
-            # Die App nimmt nur Signaturen mit Hash vorab an, ihre zweite Zeile beginnt mit RU.
-            sed -n 2p "$manifest.minisig" | grep -q '^RU'
+            # Die App nimmt nur SLH-DSA an, in Base64 beginnt die zweite Zeile dann mit „SL“.
+            sed -n 2p "$manifest.minisig" | grep -q '^U0[w-z]'
             valid=
             for key in "${keys[@]}"; do
               if minisign -V -q -p "$key" -m "$manifest" -x "$manifest.minisig"; then valid=1; fi
