@@ -132,7 +132,9 @@ fn the_setting_and_the_header_toggle_mean_the_same_value(cx: &mut TestAppContext
     };
     let stored =
         |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.prefs.track_view().inserts_all);
-    shell.update_in(cx, |shell, window, cx| shell.toggle_settings(window, cx));
+    shell.update(cx, |shell, cx| {
+        shell.run_command(crate::commands::SETTINGS_APPEARANCE, cx)
+    });
     cx.run_until_parked();
     click(cx, "settings-insert-slots-1");
     assert_eq!((window_of(cx), stored(cx)), (SlotWindow::All, true));

@@ -394,6 +394,34 @@ mod tests {
     }
 
     #[test]
+    fn the_scattered_settings_are_stored_by_the_window() {
+        use crate::song::publish::{ClickSettings, CountIn};
+        use crate::song::track_view::TrackViewMode;
+        let prefs = MemoryPreferences::default();
+        let mut s = Settings::load(&prefs);
+        assert!(s.apply(&Change::CountIn(CountIn::TwoBars), &prefs));
+        assert!(!s.apply(&Change::CountIn(CountIn::TwoBars), &prefs));
+        assert!(s.apply(&Change::CountInPlay(true), &prefs));
+        assert!(s.apply(&Change::ClickVolume(ClickSettings::VOLUMES[0]), &prefs));
+        assert!(!s.apply(&Change::ClickVolume(7), &prefs), "keine Stufe");
+        let accent = !s.click.accent;
+        assert!(s.apply(&Change::ClickAccent(accent), &prefs));
+        assert!(s.apply(&Change::AdvancedEffects(true), &prefs));
+        assert!(s.apply(&Change::NoteAudition(false), &prefs));
+        assert!(s.apply(&Change::OverviewStrip(false), &prefs));
+        assert!(s.apply(&Change::TrackMode(TrackViewMode::Sidebar), &prefs));
+        assert!(s.apply(&Change::InsertColumn(false), &prefs));
+        assert!(s.apply(&Change::SendColumn(false), &prefs));
+        assert_eq!(s, Settings::load(&prefs));
+        assert_eq!(prefs.click_settings(), s.click);
+        assert_eq!(prefs.click_settings().count_in, CountIn::TwoBars);
+        assert!(prefs.advanced_effects() && !prefs.note_audition() && !prefs.overview_strip());
+        let view = prefs.track_view();
+        assert_eq!(view.mode, TrackViewMode::Sidebar);
+        assert!(!view.inserts && !view.sends);
+    }
+
+    #[test]
     fn theme_labels_are_german() {
         assert_eq!(theme_label(ThemeMode::Light), "Hell");
         assert_eq!(theme_label(ThemeMode::Dark), "Dunkel");

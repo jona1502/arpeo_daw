@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn menus_are_named_like_the_design() {
         let labels: Vec<&str> = Menu::ALL.iter().map(|m| m.label()).collect();
-        assert_eq!(labels, ["File", "Edit", "View", "Track", "Tools"]);
+        assert_eq!(labels, ["File", "Edit", "View", "Track", "Tools", "Settings"]);
     }
 
     #[test]
@@ -277,7 +277,6 @@ mod tests {
         assert!(has(Menu::Edit, EDIT_UNDO));
         assert!(has(Menu::Edit, EDIT_REDO));
         for id in [
-            VIEW_TOGGLE_THEME,
             VIEW_TOGGLE_LEFT_DOCK,
             VIEW_TOGGLE_RIGHT_DOCK,
             VIEW_TOGGLE_BOTTOM_DOCK,
@@ -407,39 +406,68 @@ mod tests {
     }
 
     #[test]
-    fn tools_opens_the_audio_settings() {
-        use crate::commands::AUDIO_SETTINGS;
-        assert!(
-            Menu::Tools
-                .items()
-                .contains(&MenuItem::Command(AUDIO_SETTINGS))
+    fn settings_has_one_entry_per_tab_in_the_order_of_the_window() {
+        use crate::settings_tabs::Tab;
+        let expected: Vec<MenuItem> = Tab::ALL
+            .map(|tab| MenuItem::Command(tab.command()))
+            .to_vec();
+        assert_eq!(Menu::Settings.items(), expected);
+    }
+
+    #[test]
+    fn settings_entries_are_named_like_the_tabs() {
+        let registry = default_registry();
+        let labels: Vec<&str> = Menu::Settings
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Command(id) => Some(Menu::Settings.entry_label(
+                    *id,
+                    registry.get(*id).expect("Befehl").title,
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "General",
+                "Appearance",
+                "Audio",
+                "MIDI",
+                "Editing",
+                "Recording",
+                "Plugins",
+                "Shortcuts"
+            ]
         );
     }
 
     #[test]
-    fn tools_opens_the_settings_before_the_help_group() {
-        use crate::commands::{HELP_SHORTCUTS, SETTINGS_OPEN};
-        let items = Menu::Tools.items();
-        let at = items
-            .iter()
-            .position(|i| *i == MenuItem::Command(SETTINGS_OPEN))
-            .expect("Eintrag fehlt");
-        let help = items
-            .iter()
-            .position(|i| *i == MenuItem::Command(HELP_SHORTCUTS))
-            .expect("Eintrag fehlt");
-        assert!(at < help);
+    fn what_is_only_a_setting_lives_in_the_settings_menu_alone() {
+        use crate::commands::{AUDIO_SETTINGS, HELP_SHORTCUTS, SETTINGS_OPEN};
+        for menu in [Menu::File, Menu::Edit, Menu::View, Menu::Track, Menu::Tools] {
+            for id in [AUDIO_SETTINGS, SETTINGS_OPEN, HELP_SHORTCUTS, VIEW_TOGGLE_THEME] {
+                assert!(
+                    !menu.items().contains(&MenuItem::Command(id)),
+                    "{menu:?} {}",
+                    id.as_str()
+                );
+            }
+        }
     }
 
     #[test]
-    fn tools_lists_the_shortcut_overview_after_a_separator() {
-        use crate::commands::HELP_SHORTCUTS;
-        let items = Menu::Tools.items();
-        let at = items
-            .iter()
-            .position(|i| *i == MenuItem::Command(HELP_SHORTCUTS))
-            .expect("Eintrag fehlt");
-        assert_eq!(items[at - 1], MenuItem::Separator);
+    fn no_command_sits_in_two_menus() {
+        let mut seen = Vec::new();
+        for menu in Menu::ALL {
+            for item in menu.items() {
+                if let MenuItem::Command(id) = item {
+                    assert!(!seen.contains(id), "{menu:?} doppelt {}", id.as_str());
+                    seen.push(*id);
+                }
+            }
+        }
     }
 
     #[test]

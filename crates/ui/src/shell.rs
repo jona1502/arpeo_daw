@@ -967,6 +967,8 @@ mod midi_take;
 mod mixer_master_tests;
 #[cfg(test)]
 mod narrow_song_tests;
+#[cfg(test)]
+mod settings_window_tests;
 mod pads;
 mod param_undo;
 mod piano;
