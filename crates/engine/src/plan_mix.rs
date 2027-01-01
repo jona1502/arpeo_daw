@@ -1806,9 +1806,12 @@ impl PlanMixer {
             let lost = handing.then(|| comp.handover_output(i)).flatten();
             if let Some(old) = lost {
                 let chain = comp.removed_chain(old).and_then(|c| chains.get(c));
+                // Was in den alten Bus geht, kommt erst nach seiner Kette und seiner Wartezeit
+                // auf andere Spuren heraus.
                 let late = chain
                     .filter(|c| !c.is_leaving())
-                    .map_or(0, InsertChain::latency);
+                    .map_or(0, InsertChain::latency)
+                    + comp.removed_out_delay(old);
                 let blend = comp.handover_blend(i, n, late);
                 let (Some(sl), Some(sr)) = (blend_l.get_mut(..n), blend_r.get_mut(..n)) else {
                     continue; // kann nicht vorkommen, `n` ist hoechstens `NOTE_BLOCK`

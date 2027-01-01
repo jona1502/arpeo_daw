@@ -3,9 +3,10 @@
 //! Der Planwechsel haengt die Quelle sofort um, auch die Ausblendung des alten Plans laeuft schon
 //! auf dem neuen Weg. Ohne Uebergabe endete der Send hart, und die Mitglieder einer Gruppe
 //! spraengen auf den Master. Deshalb geht das Signal noch `PLAN_FADE_FRAMES` lang auch in den
-//! ausspielenden Bus (`delay_removed`), dort aus, auf dem neuen Weg ein. Latenzt die Kette des
-//! alten Busses, beginnt der neue Weg erst, wenn die Blende durch sie durch ist, sonst klaenge
-//! beides zugleich. Ein Send faehrt dafuer nur seine Rampe auf 0, sein Weg bleibt so lange.
+//! ausspielenden Bus (`delay_removed`), dort aus, auf dem neuen Weg ein. Kommt der alte Bus erst
+//! spaet heraus (Latenz seiner Kette, Warten hinter seinem Fader auf langsamere Spuren), beginnt
+//! der neue Weg erst, wenn die Blende dort durch ist, sonst klaenge beides zugleich. Ein Send
+//! faehrt dafuer nur seine Rampe auf 0, sein Weg bleibt so lange.
 //!
 //! Waehrend einer Uebergabe rechnet der ausspielende Bus hinter seinen Quellen und vor seinen
 //! Zielen, siehe [`reorder`]. Alles steht je Platz und ist beim Anlegen reserviert.

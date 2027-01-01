@@ -508,6 +508,11 @@ impl Compensation {
         self.draining_index(target)
     }
 
+    /// So lange wartet der Ausgang der geloeschten Spur auf Index `i` noch hinter ihrem Fader.
+    pub(crate) fn removed_out_delay(&self, i: usize) -> usize {
+        self.out_taps.get(self.slot_of(i)).map_or(0, Tap::current)
+    }
+
     /// Die Blende dieses Ausgangs fuer `n` Frames, `late` gilt beim ersten Mal.
     pub(crate) fn handover_blend(&mut self, i: usize, n: usize, late: usize) -> Blend {
         let slot = self.slot_of(i);
