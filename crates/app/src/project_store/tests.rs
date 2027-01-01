@@ -405,6 +405,7 @@ fn only_a_file_that_is_gone_counts_as_missing() {
     fs::write(&file, "x").unwrap();
     assert!(store.exists(&file));
     assert!(!store.exists(&t.path("weg.arpeo")));
-    // Nicht zu prüfen heißt nicht: fehlt.
+    // Nicht zu prüfen heißt nicht: fehlt. Windows nennt so einen Pfad schlicht nicht vorhanden.
+    #[cfg(unix)]
     assert!(store.exists(&file.join("darunter")));
 }
