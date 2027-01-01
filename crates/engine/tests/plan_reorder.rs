@@ -568,3 +568,82 @@ fn a_deleted_track_leaves_through_its_own_chain() {
         }
     }
 }
+
+// Gelöschte Spuren mit verzögertem Eigeninhalt.
+
+#[test]
+fn a_deleted_track_plays_out_what_waits_before_its_chain() {
+    // Spur 1 (DC 0.1 links) hoert mit ihrem Kompressor auf die stumme Spur 3, deren Effekt 2048
+    // Frames verzoegert: so lange wartet der Inhalt von Spur 1 vor ihrer Kette.
+    const LATE: usize = 2_048;
+    let sources = Sources::new();
+    let build = |id: u32, ids: &[usize]| {
+        let specs: Vec<_> = ids
+            .iter()
+            .map(|&id| Spec {
+                pan: if id == 1 { -1.0 } else { 1.0 },
+                mute: id == 3,
+                key: (id == 1).then_some(3),
+                ..spec(id, Content::Nothing)
+            })
+            .collect();
+        let mut p = sources.plan(id, &specs);
+        // Auch die stumme Quelle hat eine Region (Nullen), ohne Inhalt spielte das Testmuster.
+        for (i, &id) in ids.iter().enumerate() {
+            let level = match id {
+                1 => 0.1,
+                2 => 0.2,
+                _ => 0.0,
+            };
+            p.regions.push(AudioRegion {
+                audio: Arc::new(ClipAudio::mono(vec![level; LONG])),
+                ..region(i, 0.0, 1.0)
+            });
+        }
+        p
+    };
+    for (before_ids, after_ids) in [
+        (&[1, 3][..], &[3][..]),
+        (&[3, 1], &[3]),
+        (&[1, 2, 3], &[2, 3]),
+        (&[2, 3, 1], &[2, 3]),
+    ] {
+        for block in [1usize, 37, 256, 1000] {
+            let what = format!("{before_ids:?}, Block {block}");
+            let (mut e, mut tx) = demo_engine(SR as f32);
+            tx.send(Command::SetMaster(1.0)).unwrap();
+            tx.send(Command::SetInsertKind {
+                target: InsertTarget::Plan(1),
+                slot: 0,
+                kind: Some(InsertKind::Compressor),
+            })
+            .unwrap();
+            tx.install(InsertTarget::Plan(3), 0, switched::delay(LATE))
+                .unwrap();
+            tx.set_plan(build(1, before_ids)).unwrap();
+            tx.send(Command::Play).unwrap();
+            e.prepare();
+            let settled = render(&mut e, 12_000, 256);
+            let mut last = settled[settled.len() - 1];
+            assert!((last[0] - 0.1).abs() < 1e-4, "{what}: {last:?}");
+            let right = last[1];
+            tx.set_plan(build(2, after_ids)).unwrap();
+            let out = render(&mut e, 2 * LATE, block);
+            for (i, f) in out.iter().enumerate() {
+                assert!(
+                    (f[0] - last[0]).abs() <= 0.1 / 40.0,
+                    "{what}, Frame {i}: Sprung von {} auf {}",
+                    last[0],
+                    f[0]
+                );
+                assert!((f[1] - right).abs() <= 1e-5, "{what}, Frame {i}: {f:?}");
+                // Was vor der Kette wartete, klingt noch.
+                if i < LATE {
+                    assert!(f[0] > 0.099, "{what}, Frame {i}: {}", f[0]);
+                }
+                last = *f;
+            }
+            assert!(last[0].abs() <= 1e-6, "{what}: {last:?}");
+        }
+    }
+}
