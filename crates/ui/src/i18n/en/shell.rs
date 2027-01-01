@@ -50,7 +50,9 @@ pub(crate) fn text(key: ShellKey) -> &'static str {
         K::StatusFilesToTempo => "Fitting new files to the tempo…",
         K::StatusLoopsFit => "Loops already match the project tempo",
         K::StatusDetectingBar => "Detecting the downbeat…",
-        K::StatusPunchOn => "Punch on: recording runs through, the clip only counts inside the loop range",
+        K::StatusPunchOn => {
+            "Punch on: recording runs through, the clip only counts inside the loop range"
+        }
         K::StatusPunchOff => "Punch off",
         K::StatusPianoRollInBeat => "The piano roll is open in the editor of the Beat page",
         K::StatusPadPlaying => "Recording is not possible while a scratch pad is playing",
@@ -60,9 +62,24 @@ pub(crate) fn text(key: ShellKey) -> &'static str {
         K::StatusRecordMasterOff => "Recording takes the input again",
         K::StatusLoggerOff => "The audio logger is off, switch it on in Settings under Audio",
         K::StatusSavingLog => "Saving the last minutes …",
-        K::StatusTakeOtherProject => "Recording without a clip, another project is open. The file is kept",
-        K::StatusTakeNotPlaying => "Recording without a clip: playback had not started yet, the file is kept",
+        K::StatusTakeOtherProject => {
+            "Recording without a clip, another project is open. The file is kept"
+        }
+        K::StatusTakeNotPlaying => {
+            "Recording without a clip: playback had not started yet, the file is kept"
+        }
         K::Inspector => "Inspector",
+        K::GroupPianoRoll => "Piano Roll",
+        K::GroupTimeline => "Timeline",
+        K::GroupTrackList => "Track list",
+        K::GroupBeat => "Beat",
+        K::GroupBrowser => "Browser",
+        K::GroupHistory => "History",
+        K::GroupInserts => "Insert effects",
+        K::GroupMixer => "Mixer",
+        K::GroupFullMixer => "Full screen mixer",
+        K::GroupMouse => "Mouse",
+        K::GroupEffectWindow => "Effect window",
     }
 }
 
@@ -77,6 +94,9 @@ pub(crate) fn msg(msg: ShellMsg<'_>) -> String {
             format!("{count} {stems} stretched together to {bpm} BPM…")
         }
         ShellMsg::LogSaved { name } => format!("Recording saved: {name}"),
+        ShellMsg::TimeSignature { signature } => format!("Time signature {signature}"),
         ShellMsg::RecordFailed { why } => format!("Recording failed: {why}"),
+        ShellMsg::TempoDetected { bpm, name } => format!("Tempo detected: {bpm} BPM ({name})"),
+        ShellMsg::NoTempo { names } => format!("No tempo detected: {names}"),
     }
 }

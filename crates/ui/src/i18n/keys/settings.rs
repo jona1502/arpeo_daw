@@ -181,38 +181,113 @@ keys! {
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
 pub enum SettingsMsg<'a> {
-    ScanAdded { count: usize },
-    ScanRemoved { count: usize },
-    ScanBlocked { count: usize },
-    ScanFailed { count: usize },
-    ScanLast { report: &'a str },
-    PluginsKnown { count: usize },
-    DevicesUnavailable { reason: &'a str },
-    PlayingOn { device: &'a str },
-    DeviceIs { device: &'a str },
-    NotConnected { name: &'a str },
-    MonoInput { number: u16 },
-    StereoInputs { first: u16, second: u16 },
-    DeviceInputs { count: u16 },
-    Block { frames: u32 },
-    OutputDelay { ms: &'a str },
-    ExperimentalBuffer { frames: u32 },
-    DefaultDevice { name: &'a str },
-    RateUnsupported { wanted: &'a str, device: &'a str, chosen: &'a str },
-    NoSampleRate { device: &'a str },
-    BufferUnsupported { buffer: u32, device: &'a str },
-    OutputNotFound { name: &'a str, fallback: &'a str },
-    InputNotFound { name: &'a str, fallback: &'a str },
-    ChannelsMismatch { key: &'a str, device: &'a str },
-    PitchWheel { channel: u8 },
-    ControlChange { number: u8, channel: u8 },
-    TrackVolume { track: &'a str },
-    TrackPan { track: &'a str },
-    PluginParameter { id: u32 },
-    MidiControls { control: &'a str, target: &'a str },
-    MidiControlsInstead { control: &'a str, target: &'a str, old: &'a str },
-    MidiReleased { target: &'a str },
-    MidiMove { target: &'a str },
+    ScanAdded {
+        count: usize,
+    },
+    ScanRemoved {
+        count: usize,
+    },
+    ScanBlocked {
+        count: usize,
+    },
+    ScanFailed {
+        count: usize,
+    },
+    ScanLast {
+        report: &'a str,
+    },
+    PluginsKnown {
+        count: usize,
+    },
+    DevicesUnavailable {
+        reason: &'a str,
+    },
+    PlayingOn {
+        device: &'a str,
+    },
+    DeviceIs {
+        device: &'a str,
+    },
+    NotConnected {
+        name: &'a str,
+    },
+    MonoInput {
+        number: u16,
+    },
+    StereoInputs {
+        first: u16,
+        second: u16,
+    },
+    DeviceInputs {
+        count: u16,
+    },
+    Block {
+        frames: u32,
+    },
+    OutputDelay {
+        ms: &'a str,
+    },
+    ExperimentalBuffer {
+        frames: u32,
+    },
+    DefaultDevice {
+        name: &'a str,
+    },
+    RateUnsupported {
+        wanted: &'a str,
+        device: &'a str,
+        chosen: &'a str,
+    },
+    NoSampleRate {
+        device: &'a str,
+    },
+    BufferUnsupported {
+        buffer: u32,
+        device: &'a str,
+    },
+    OutputNotFound {
+        name: &'a str,
+        fallback: &'a str,
+    },
+    InputNotFound {
+        name: &'a str,
+        fallback: &'a str,
+    },
+    ChannelsMismatch {
+        key: &'a str,
+        device: &'a str,
+    },
+    PitchWheel {
+        channel: u8,
+    },
+    ControlChange {
+        number: u8,
+        channel: u8,
+    },
+    TrackVolume {
+        track: &'a str,
+    },
+    TrackPan {
+        track: &'a str,
+    },
+    PluginParameter {
+        id: u32,
+    },
+    MidiControls {
+        control: &'a str,
+        target: &'a str,
+    },
+    MidiControlsInstead {
+        control: &'a str,
+        target: &'a str,
+        old: &'a str,
+    },
+    MidiReleased {
+        target: &'a str,
+    },
+    MidiMove {
+        target: &'a str,
+    },
 }
 
 impl SettingsMsg<'_> {

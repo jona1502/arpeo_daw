@@ -50,19 +50,38 @@ pub(crate) fn text(key: ShellKey) -> &'static str {
         K::StatusFilesToTempo => "Neue Dateien werden ans Tempo angepasst…",
         K::StatusLoopsFit => "Loops passen schon zum Projekt Tempo",
         K::StatusDetectingBar => "Takt wird erkannt…",
-        K::StatusPunchOn => "Punch an: die Aufnahme läuft durch, der Clip gilt nur im Schleifenbereich",
+        K::StatusPunchOn => {
+            "Punch an: die Aufnahme läuft durch, der Clip gilt nur im Schleifenbereich"
+        }
         K::StatusPunchOff => "Punch aus",
         K::StatusPianoRollInBeat => "Die Piano Roll ist im Editor der Beat Seite offen",
         K::StatusPadPlaying => "Aufnahme geht nicht, solange ein Scratch Pad spielt",
         K::StatusStillSaving => "Erst wird noch gespeichert",
         K::StatusNothingArmed => "Keine Spur scharf, es wird nichts aufgenommen",
-        K::StatusRecordMasterOn => "Aufnahme nimmt den Master auf, Clip auf neuer Spur \"Resample\"",
+        K::StatusRecordMasterOn => {
+            "Aufnahme nimmt den Master auf, Clip auf neuer Spur \"Resample\""
+        }
         K::StatusRecordMasterOff => "Aufnahme nimmt wieder vom Eingang auf",
         K::StatusLoggerOff => "Audio Logger ist aus, in den Einstellungen unter Audio einschalten",
         K::StatusSavingLog => "Letzte Minuten werden gesichert ...",
-        K::StatusTakeOtherProject => "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt",
-        K::StatusTakeNotPlaying => "Aufnahme ohne Clip: die Wiedergabe lief noch nicht, die Datei bleibt",
+        K::StatusTakeOtherProject => {
+            "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt"
+        }
+        K::StatusTakeNotPlaying => {
+            "Aufnahme ohne Clip: die Wiedergabe lief noch nicht, die Datei bleibt"
+        }
         K::Inspector => "Inspektor",
+        K::GroupPianoRoll => "Piano Roll",
+        K::GroupTimeline => "Zeitleiste",
+        K::GroupTrackList => "Spurliste",
+        K::GroupBeat => "Beat",
+        K::GroupBrowser => "Browser",
+        K::GroupHistory => "Verlauf",
+        K::GroupInserts => "Insert Effekte",
+        K::GroupMixer => "Mixer",
+        K::GroupFullMixer => "Mixer im Vollbild",
+        K::GroupMouse => "Maus",
+        K::GroupEffectWindow => "Effektfenster",
     }
 }
 
@@ -81,6 +100,9 @@ pub(crate) fn msg(msg: ShellMsg<'_>) -> String {
             format!("{count} {stems} gemeinsam auf {bpm} BPM gedehnt…")
         }
         ShellMsg::LogSaved { name } => format!("Mitschnitt gesichert: {name}"),
+        ShellMsg::TimeSignature { signature } => format!("Taktart {signature}"),
         ShellMsg::RecordFailed { why } => format!("Aufnahme fehlgeschlagen: {why}"),
+        ShellMsg::TempoDetected { bpm, name } => format!("Tempo erkannt: {bpm} BPM ({name})"),
+        ShellMsg::NoTempo { names } => format!("Kein Tempo erkannt: {names}"),
     }
 }

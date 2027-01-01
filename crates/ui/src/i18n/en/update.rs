@@ -8,12 +8,20 @@ pub(crate) fn text(key: UpdateKey) -> &'static str {
         K::TitleSignature => "Update discarded: invalid signature",
         K::TitleManual => "Please install once by hand",
         K::TitleFailed => "Update not possible",
-        K::DetailSignature => "The file is not verifiably from the Arpeo project or it was changed. It will not be installed, your current version stays as it is.",
-        K::DetailOffline => "No connection to GitHub. Check your internet connection and try again.",
-        K::DetailRateLimited => "GitHub is not accepting requests from here right now. Try again later.",
+        K::DetailSignature => {
+            "The file is not verifiably from the Arpeo project or it was changed. It will not be installed, your current version stays as it is."
+        }
+        K::DetailOffline => {
+            "No connection to GitHub. Check your internet connection and try again."
+        }
+        K::DetailRateLimited => {
+            "GitHub is not accepting requests from here right now. Try again later."
+        }
         K::DetailCancelled => "Cancelled.",
         K::DetailDiskFull => "Not enough free disk space for the update.",
-        K::DetailReadOnly => "Arpeo is not allowed to write to its program folder. Download the new version from https://github.com/jona1502/arpeo_daw/releases and install it yourself.",
+        K::DetailReadOnly => {
+            "Arpeo is not allowed to write to its program folder. Download the new version from https://github.com/jona1502/arpeo_daw/releases and install it yourself."
+        }
         K::Disabled => "Updates are off.",
         K::BlockRecording => "Stop the recording first",
         K::BlockPlaying => "Stop playback first",
@@ -28,7 +36,9 @@ pub(crate) fn text(key: UpdateKey) -> &'static str {
         K::Loaded => "Update downloaded, press “Restart” above",
         K::DownloadCancelled => "Download cancelled",
         K::QuestionTitle => "Check for updates at startup?",
-        K::QuestionDetail => "When checking, Arpeo asks GitHub for new versions. GitHub sees your IP address and the time; Arpeo sends no identifier and no usage data.",
+        K::QuestionDetail => {
+            "When checking, Arpeo asks GitHub for new versions. GitHub sees your IP address and the time; Arpeo sends no identifier and no usage data."
+        }
         K::QuestionYes => "Yes, check",
         K::QuestionNo => "No",
         K::Cancelling => "Cancelling …",

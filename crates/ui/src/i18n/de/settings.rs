@@ -25,7 +25,9 @@ pub(crate) fn text(key: SettingsKey) -> &'static str {
         K::SecFolders => "Ordner",
         K::SecPlugins => "Plugins",
         K::NoUpdater => "Updates sind in diesem Build aus",
-        K::NoAssignment => "Keine Zuweisungen. Rechtsklick auf einen Regler, dann \"MIDI zuweisen\".",
+        K::NoAssignment => {
+            "Keine Zuweisungen. Rechtsklick auf einen Regler, dann \"MIDI zuweisen\"."
+        }
         K::Release => "Lösen",
         K::Locked => "Während der Aufnahme lässt sich das Gerät nicht wechseln",
         K::TabGeneral => "Allgemein",
@@ -154,7 +156,9 @@ pub(crate) fn text(key: SettingsKey) -> &'static str {
         K::MidiPlays => "spielt das Instrument der gewählten MIDI Spur",
         K::HideAlsa => "ALSA Geräte ausblenden",
         K::ShowAlsa => "Erweitert: ALSA Geräte zeigen",
-        K::DropoutsNote => "Zählt Stream Fehler, Unterläufe (Xruns) im Treiber und Blöcke, die länger dauerten als sie lang sind.",
+        K::DropoutsNote => {
+            "Zählt Stream Fehler, Unterläufe (Xruns) im Treiber und Blöcke, die länger dauerten als sie lang sind."
+        }
         K::ForRecording => "für Aufnahme und Mithören",
         K::MonoCentered => "Mono wird mittig gespielt",
         K::FromBuffer => "aus Puffer und Rate",
@@ -165,7 +169,9 @@ pub(crate) fn text(key: SettingsKey) -> &'static str {
         K::DriverDefaultBuffer => "Treiber Standard",
         K::ChannelsUnknown => "Eingänge des Geräts unbekannt",
         K::OneInput => "Das Gerät hat 1 Eingang",
-        K::NotConnected => "Nicht angeschlossen, der Eingang verbindet sich wieder, sobald das Gerät da ist",
+        K::NotConnected => {
+            "Nicht angeschlossen, der Eingang verbindet sich wieder, sobald das Gerät da ist"
+        }
         K::NoMidiDevice => "Kein MIDI Gerät gefunden",
         K::NoMidiInput => "Kein MIDI Eingang",
         K::Applied => "Angewendet",

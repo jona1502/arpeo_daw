@@ -63,6 +63,17 @@ keys! {
         StatusTakeOtherProject,
         StatusTakeNotPlaying,
         Inspector,
+        GroupPianoRoll,
+        GroupTimeline,
+        GroupTrackList,
+        GroupBeat,
+        GroupBrowser,
+        GroupHistory,
+        GroupInserts,
+        GroupMixer,
+        GroupFullMixer,
+        GroupMouse,
+        GroupEffectWindow,
 }
 
 /// Texte mit Werten im Rahmen.
@@ -71,10 +82,13 @@ keys! {
 pub enum ShellMsg<'a> {
     DetectingTempo { name: &'a str },
     MovedClipsStay { count: usize },
-    OwnTempoStays { found: &'a str, own: f64 },
-    StemsStretch { count: usize, bpm: f64 },
+    OwnTempoStays { found: &'a str, own: &'a str },
+    StemsStretch { count: usize, bpm: &'a str },
     LogSaved { name: &'a str },
+    TimeSignature { signature: &'a str },
     RecordFailed { why: &'a str },
+    TempoDetected { bpm: &'a str, name: &'a str },
+    NoTempo { names: &'a str },
 }
 
 impl ShellMsg<'_> {

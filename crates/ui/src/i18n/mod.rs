@@ -110,6 +110,6 @@ pub fn plural<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod tests;

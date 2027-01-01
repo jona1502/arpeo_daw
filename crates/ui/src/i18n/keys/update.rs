@@ -48,14 +48,32 @@ keys! {
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
 pub enum UpdateMsg<'a> {
-    MissingTool { name: &'a str },
-    ManualInstall { version: &'a str },
-    UpToDate { version: &'a str },
-    Mark { version: &'a str },
-    Progress { percent: u8 },
-    VersionReady { version: &'a str },
-    Headline { version: &'a str, size: &'a str, current: &'a str },
-    NewFormat { version: &'a str },
+    MissingTool {
+        name: &'a str,
+    },
+    ManualInstall {
+        version: &'a str,
+    },
+    UpToDate {
+        version: &'a str,
+    },
+    Mark {
+        version: &'a str,
+    },
+    Progress {
+        percent: u8,
+    },
+    VersionReady {
+        version: &'a str,
+    },
+    Headline {
+        version: &'a str,
+        size: &'a str,
+        current: &'a str,
+    },
+    NewFormat {
+        version: &'a str,
+    },
 }
 
 impl UpdateMsg<'_> {

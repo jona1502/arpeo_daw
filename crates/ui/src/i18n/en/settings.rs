@@ -154,7 +154,9 @@ pub(crate) fn text(key: SettingsKey) -> &'static str {
         K::MidiPlays => "plays the instrument of the selected MIDI track",
         K::HideAlsa => "Hide ALSA devices",
         K::ShowAlsa => "Advanced: show ALSA devices",
-        K::DropoutsNote => "Counts stream errors, underruns (xruns) in the driver and blocks that took longer than they last.",
+        K::DropoutsNote => {
+            "Counts stream errors, underruns (xruns) in the driver and blocks that took longer than they last."
+        }
         K::ForRecording => "for recording and monitoring",
         K::MonoCentered => "Mono is played in the center",
         K::FromBuffer => "from buffer and rate",
