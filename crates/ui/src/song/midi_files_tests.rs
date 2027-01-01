@@ -69,6 +69,7 @@ fn names(p: &Project) -> Vec<&str> {
 
 #[test]
 fn an_empty_project_gets_a_track_per_part_and_the_tempo_of_the_file() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = empty_project();
     let message = import(&mut p, song(), DropTarget::new_track(Tick::ZERO));
     assert_eq!(names(&p), ["Bass", "Lead"]);
@@ -96,6 +97,7 @@ fn an_empty_project_gets_a_track_per_part_and_the_tempo_of_the_file() {
 
 #[test]
 fn an_instrument_track_takes_the_first_part_and_new_tracks_follow_below() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = empty_project();
     let keys = track(&mut p, "Keys", TrackKind::Midi);
     track(&mut p, "Vocals", TrackKind::Audio);
@@ -123,6 +125,7 @@ fn other_tracks_stay_untouched() {
 
 #[test]
 fn a_project_with_content_keeps_its_tempo_and_the_message_says_so() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = demo_project();
     let before = p.tempo_map.clone();
     let message = import(&mut p, song(), DropTarget::new_track(Tick::ZERO));
@@ -143,6 +146,7 @@ fn a_project_with_content_keeps_its_tempo_and_the_message_says_so() {
 
 #[test]
 fn later_tempos_and_bars_move_with_the_clips() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let three = TimeSig::new(3, 4).unwrap();
     let file = MidiSong {
         tempos: vec![(Tick(BAR), 90.0)],
@@ -175,6 +179,7 @@ fn later_tempos_and_bars_move_with_the_clips() {
 
 #[test]
 fn a_drop_stays_on_its_bar_when_the_file_brings_other_bars() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let three = TimeSig::new(3, 4).unwrap();
     let place = |project: TimeSig, file: TimeSig, tick: u64| {
         let mut p = empty_project();
@@ -230,6 +235,7 @@ fn the_import_is_one_undo_step_with_the_tempo() {
 
 #[test]
 fn unreadable_and_silent_files_are_named_and_the_rest_is_imported() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = empty_project();
     let files = vec![
         read("a.mid", Err("keine MIDI Datei".into())),
@@ -256,6 +262,7 @@ fn unreadable_and_silent_files_are_named_and_the_rest_is_imported() {
 
 #[test]
 fn what_the_project_cannot_hold_is_counted() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = empty_project();
     let file = |controllers| {
         let dropped = MidiDropped {

@@ -59,6 +59,7 @@ fn the_sum_counts_every_used_slot_and_an_empty_chain_shows_nothing() {
 
 #[test]
 fn ten_milliseconds_warn_only_while_the_input_is_heard_or_armed() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     assert!(chain(&[("Tune", 20.0)], true).warns());
     assert!(chain(&[("A", 6.0), ("B", 4.0)], true).warns());
     assert!(!chain(&[("A", 9.9)], true).warns());

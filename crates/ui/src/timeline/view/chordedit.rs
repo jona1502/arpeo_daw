@@ -6,6 +6,7 @@
 //! [`TimelineEvent::ChordEdit`] oder [`TimelineEvent::KeyEdit`], der Besitzer wendet sie an und
 //! legt sie in die Historie. Ein Zug ist ein Edit beim Loslassen.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::Stateful;
 use rustdaw_analysis::theory::{ChordQuality, PitchClass};
 use rustdaw_model::{ChordSym, KeyMode, Project};
@@ -128,9 +129,9 @@ impl TimelineView {
         }
         let after = without(&self.project.chords, &self.chord_sel);
         let label = if self.chord_sel.len() == 1 {
-            "Akkord löschen"
+            SongKey::DeleteChord.t()
         } else {
-            "Akkorde löschen"
+            SongKey::DeleteChords.t()
         };
         if let Some(edit) = ChordEdit::new(label, &self.project, after) {
             self.emit_chords(edit, cx);
@@ -143,7 +144,7 @@ impl TimelineView {
     fn transpose_chords(&mut self, all: bool, semitones: i32, cx: &mut Context<Self>) {
         let ids = (!all).then_some(self.chord_sel.as_slice());
         let after = transposed(&self.project.chords, ids, semitones);
-        if let Some(edit) = ChordEdit::new("Akkorde transponieren", &self.project, after) {
+        if let Some(edit) = ChordEdit::new(SongKey::TransposeChords.t(), &self.project, after) {
             self.emit_chords(edit, cx);
         }
     }
@@ -309,7 +310,7 @@ impl TimelineView {
             }
             Action::RemoveKey(key) => {
                 let after = without_key(&self.project.keys, key);
-                if let Some(edit) = KeyEdit::new("Tonart entfernen", &self.project, after) {
+                if let Some(edit) = KeyEdit::new(SongKey::RemoveKey.t(), &self.project, after) {
                     self.emit_keys(edit, cx);
                 }
             }
@@ -332,36 +333,43 @@ impl TimelineView {
         let mut add = |label: &str, action| entries.push((label.to_string(), action));
         match under {
             ChordHit::Chord(id, _) => {
-                add("Akkord bearbeiten…", Action::Edit);
-                add("Löschen", Action::Delete);
-                add("Halbton höher", Action::Transpose(1));
-                add("Halbton tiefer", Action::Transpose(-1));
+                add(SongKey::EditChordDots.t(), Action::Edit);
+                add(SongKey::Delete.t(), Action::Delete);
+                add(SongKey::SemitoneUp.t(), Action::Transpose(1));
+                add(SongKey::SemitoneDown.t(), Action::Transpose(-1));
                 if let Some(event) = self.project.chords.iter().find(|e| e.id == id)
                     && let Some(range) = LoopRange::new(event.start, event.end())
                 {
-                    add("Als Schleife wählen", Action::Loop(range));
+                    add(SongKey::SelectAsLoop.t(), Action::Loop(range));
                 }
             }
             ChordHit::Key(key) => {
-                add("Tonart ändern…", Action::Edit);
-                add("Tonart entfernen", Action::RemoveKey(key));
+                add(SongKey::EditKeyDots.t(), Action::Edit);
+                add(SongKey::RemoveKey.t(), Action::RemoveKey(key));
             }
             ChordHit::KeyStrip | ChordHit::Empty => {
-                add("Akkord hier einfügen…", Action::Add);
-                add("Tonart hier setzen…", Action::AddKey);
+                add(SongKey::InsertChordHere.t(), Action::Add);
+                add(SongKey::SetKeyHere.t(), Action::AddKey);
                 if let Some(range) = block_at(&self.chord_blocks, at).and_then(block_range) {
-                    add("Erkannten Bereich als Schleife", Action::Loop(range));
+                    add(SongKey::DetectedAsLoop.t(), Action::Loop(range));
                 }
             }
         }
         if !self.project.chords.is_empty() {
-            add("Alle Akkorde höher", Action::TransposeAll(1));
-            add("Alle Akkorde tiefer", Action::TransposeAll(-1));
+            add(SongKey::AllChordsUp.t(), Action::TransposeAll(1));
+            add(SongKey::AllChordsDown.t(), Action::TransposeAll(-1));
         }
         let current = reference_track(&self.project, self.chord_choice);
         for (id, name) in audio_tracks(&self.project) {
             let mark = if Some(id) == current { "\u{2713} " } else { "" };
-            entries.push((format!("{mark}Erkennung aus {name}"), Action::Reference(id)));
+            entries.push((
+                SongMsg::DetectionFrom {
+                    mark,
+                    name: &name.to_string(),
+                }
+                .text(),
+                Action::Reference(id),
+            ));
         }
         entries
     }
@@ -471,7 +479,7 @@ impl TimelineView {
                 let chord = rustdaw_analysis::theory::Chord::new(PitchClass::C, quality);
                 let kind = from_theory(chord).kind;
                 let label = match quality.symbol() {
-                    "" => "Major".to_string(),
+                    "" => SongKey::Major.t().to_string(),
                     symbol => symbol.to_string(),
                 };
                 let on = current.is_some_and(|c| c.kind == kind);
@@ -495,31 +503,33 @@ impl TimelineView {
                         ..d.chord.unwrap_or(base)
                     });
                 };
-                let label = bass.map_or_else(|| "ohne".to_string(), name);
+                let label = bass.map_or_else(|| SongKey::NoBass.t().to_string(), name);
                 self.pick_button(("pick-bass", ix), label, on, change, cx)
             })
             .collect();
         let none = vec![self.pick_button(
             ("pick-none", 0),
-            "kein Akkord".to_string(),
+            SongKey::NoChord.t().to_string(),
             current.is_none(),
             |d| d.chord = None,
             cx,
         )];
         let title = match current {
-            Some(c) if to_theory(c).is_none() => {
-                format!("{} (unbekannte Art {})", chord_name(c, flats), c.kind)
+            Some(c) if to_theory(c).is_none() => SongMsg::UnknownQuality {
+                a0: &(chord_name(c, flats)).to_string(),
+                a1: &c.kind.to_string(),
             }
+            .text(),
             Some(c) => chord_name(c, flats),
-            None => "kein Akkord".to_string(),
+            None => SongKey::NoChord.t().to_string(),
         };
         vec![
             div().child(title),
-            div().child("Grundton"),
+            div().child(SongKey::Root.t()),
             self.pick_row(roots),
-            div().child("Art"),
+            div().child(SongKey::Quality.t()),
             self.pick_row(kinds),
-            div().child("Basston"),
+            div().child(SongKey::BassNote.t()),
             self.pick_row(basses),
             self.pick_row(none),
         ]
@@ -536,16 +546,24 @@ impl TimelineView {
                 self.pick_button(("pick-tonic", pc.into()), label, pc == tonic, change, cx)
             })
             .collect();
-        let modes = [(KeyMode::Major, "Major"), (KeyMode::Minor, "Minor")]
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (m, label))| {
-                let change = move |d: &mut Draft| d.key.1 = m;
-                self.pick_button(("pick-mode", ix), label.to_string(), m == mode, change, cx)
-            })
-            .collect();
+        let modes = [
+            (KeyMode::Major, SongKey::Major.t()),
+            (KeyMode::Minor, SongKey::Minor.t()),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(ix, (m, label))| {
+            let change = move |d: &mut Draft| d.key.1 = m;
+            self.pick_button(("pick-mode", ix), label.to_string(), m == mode, change, cx)
+        })
+        .collect();
         vec![
-            div().child(format!("Tonart {}", key_name(tonic, mode))),
+            div().child(
+                SongMsg::KeyNamed {
+                    a0: &(key_name(tonic, mode)).to_string(),
+                }
+                .text(),
+            ),
             self.pick_row(tonics),
             self.pick_row(modes),
         ]
@@ -585,14 +603,14 @@ impl TimelineView {
         let actions = div()
             .flex()
             .gap(px(6.0))
-            .child(button("pick-ok", "Übernehmen").on_mouse_down(
+            .child(button("pick-ok", SongKey::Apply.t()).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     this.commit_chord_picker(cx);
                 }),
             ))
-            .child(button("pick-cancel", "Abbrechen").on_mouse_down(
+            .child(button("pick-cancel", SongKey::Cancel.t()).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();

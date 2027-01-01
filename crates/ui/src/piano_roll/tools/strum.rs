@@ -9,6 +9,7 @@
 //! rutscht hinter das Clipende. Auf Wunsch ändert sich die Velocity pro Schritt um
 //! `velocity_slope`.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Note, TempoMap, Tick};
 
 use super::{Edited, chords};
@@ -48,9 +49,9 @@ impl StrumCurve {
     /// Deutscher Name für den Dialog.
     pub fn label(self) -> &'static str {
         match self {
-            StrumCurve::Linear => "Gleichmäßig",
-            StrumCurve::EaseIn => "Anfang eng",
-            StrumCurve::EaseOut => "Ende eng",
+            StrumCurve::Linear => SongKey::StrumEven.t(),
+            StrumCurve::EaseIn => SongKey::StrumTightStart.t(),
+            StrumCurve::EaseOut => SongKey::StrumTightEnd.t(),
         }
     }
 

@@ -4,6 +4,7 @@
 //! Die Höhen rechnet [`heights`]: reicht der Platz nicht für alle zehn Plätze, scrollt deren
 //! Liste, mehr Platz geht an den Fader und das Spektrum.
 
+use crate::i18n::SongKey;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Stateful,
@@ -135,7 +136,12 @@ impl FullMixerView {
                     .rounded(px(3.0))
                     .bg(Hsla::from(t.text)),
             )
-            .child(div().flex_none().text_size(px(FONT_LABEL)).child("Master"))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(FONT_LABEL))
+                    .child(SongKey::Master.t()),
+            )
             .child(
                 div()
                     .debug_selector(|| "fm-master-device".into())
@@ -181,7 +187,7 @@ impl FullMixerView {
             ))
             .child(self.master_field(
                 "fm-master-peak",
-                "True Peak",
+                SongKey::TruePeak.t(),
                 true_peak_text(true_peak_dbtp),
                 true_peak_over(true_peak_dbtp),
                 cx,
@@ -286,7 +292,7 @@ impl FullMixerView {
             .flex()
             .flex_col()
             .flex_none()
-            .child(title("Plugins", &t))
+            .child(title(SongKey::Plugins.t(), &t))
             .child(
                 div()
                     .id("fm-master-plugins")
@@ -310,7 +316,7 @@ impl FullMixerView {
             .flex()
             .flex_col()
             .flex_none()
-            .child(title("Spektrum", &t))
+            .child(title(SongKey::Spectrum.t(), &t))
             .children(self.spectrum())
     }
 
@@ -325,7 +331,7 @@ impl FullMixerView {
     fn master_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let Listen { mono, dim } = listen::current(cx);
         let export = self
-            .master_button("fm-master-export", "Export \u{2026}", None)
+            .master_button("fm-master-export", SongKey::Export.t(), None)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(FullMixerEvent::Export)));
         div()
             .flex()
@@ -334,14 +340,18 @@ impl FullMixerView {
             .child(
                 self.master_button(
                     "fm-master-mono",
-                    "Mono",
+                    SongKey::Mono.t(),
                     mono.then_some("fm-master-mono-on"),
                 )
                 .on_click(|_, _, cx| listen::change(cx, |l| l.mono = !l.mono)),
             )
             .child(
-                self.master_button("fm-master-dim", "Dim", dim.then_some("fm-master-dim-on"))
-                    .on_click(|_, _, cx| listen::change(cx, |l| l.dim = !l.dim)),
+                self.master_button(
+                    "fm-master-dim",
+                    SongKey::Dim.t(),
+                    dim.then_some("fm-master-dim-on"),
+                )
+                .on_click(|_, _, cx| listen::change(cx, |l| l.dim = !l.dim)),
             )
             .child(export)
     }

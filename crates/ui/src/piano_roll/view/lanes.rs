@@ -1,6 +1,7 @@
 //! Titelzeile der Velocity Spur: links ihr Name, rechts die Note unter dem Zeiger und der Hinweis
 //! des Tastaturklaviers.
 
+use crate::i18n::SongKey;
 use gpui::{
     Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
     SharedString, Styled, div, px,
@@ -40,7 +41,7 @@ impl PianoRollView {
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
             })
-            .child("Velocity")
+            .child(SongKey::Velocity.t())
             .child(div().flex_1())
             .children(self.typing_hint().map(SharedString::from))
             .children(self.hover_text().map(SharedString::from));

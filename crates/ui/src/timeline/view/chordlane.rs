@@ -6,6 +6,7 @@
 use super::*;
 use crate::chords::ChordBlock;
 use crate::design::CHORD_LANE_H;
+use crate::i18n::SongMsg;
 use crate::timeline::chordlane::{confidence_text, in_lane as lane_contains};
 
 impl TimelineView {
@@ -144,10 +145,13 @@ impl TimelineView {
                 .rounded(px(4.0))
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text))
-                .child(format!(
-                    "{name} \u{b7} Sicherheit {} \u{b7} erkannt",
-                    confidence_text(block.confidence)
-                )),
+                .child(
+                    SongMsg::ChordConfidence {
+                        name: &name.to_string(),
+                        a1: &(confidence_text(block.confidence)).to_string(),
+                    }
+                    .text(),
+                ),
         )
     }
 }

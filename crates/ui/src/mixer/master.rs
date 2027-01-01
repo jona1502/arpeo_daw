@@ -4,12 +4,14 @@
 //! und Bypass sind Projekt Edits mit Undo, genau wie [`crate::song::inserts::SetSlotEdit`] für
 //! Spuren. Die Ansichten zeigen die Plätze über dieselben Zeilen und Menüs wie bei Spuren.
 
+use crate::i18n::effect_label;
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Project, Slot};
 
 use crate::history::{Commands, Edit};
 
 /// Name des Masters in Labels und Menüs.
-pub const MASTER_NAME: &str = "Master";
+pub const MASTER_NAME: SongKey = SongKey::Master;
 
 /// Setzt einen Master Platz von `old` auf `new`. Zurücknehmen stellt `old` wieder her.
 ///
@@ -47,21 +49,31 @@ impl Edit for SetMasterSlotEdit {
     }
 
     fn label(&self) -> String {
-        let name = MASTER_NAME;
+        let name = MASTER_NAME.t();
         match (&self.old, &self.new) {
-            (Slot::Empty, Slot::Plugin { name: plugin, .. }) => {
-                format!("{plugin} in {name} einsetzen")
+            (Slot::Empty, Slot::Plugin { name: plugin, .. }) => SongMsg::UndoPluginAdd {
+                plugin: effect_label(plugin),
+                name,
             }
-            (Slot::Plugin { name: plugin, .. }, Slot::Empty) => {
-                format!("{plugin} aus {name} entfernen")
+            .text(),
+            (Slot::Plugin { name: plugin, .. }, Slot::Empty) => SongMsg::UndoPluginRemove {
+                plugin: effect_label(plugin),
+                name,
             }
+            .text(),
             (Slot::Plugin { name: plugin, .. }, Slot::Plugin { bypass: false, .. }) => {
-                format!("{plugin} in {name} nicht mehr umgehen")
+                SongMsg::UndoBypassOn {
+                    plugin: effect_label(plugin),
+                    name,
+                }
+                .text()
             }
-            (Slot::Plugin { name: plugin, .. }, Slot::Plugin { .. }) => {
-                format!("{plugin} in {name} umgehen")
+            (Slot::Plugin { name: plugin, .. }, Slot::Plugin { .. }) => SongMsg::UndoBypass {
+                plugin: effect_label(plugin),
+                name,
             }
-            (Slot::Empty, Slot::Empty) => format!("Insert in {name}"),
+            .text(),
+            (Slot::Empty, Slot::Empty) => SongMsg::UndoInsert { name }.text(),
         }
     }
 }
@@ -135,6 +147,7 @@ mod tests {
 
     #[test]
     fn insert_remove_and_bypass_edit_the_master_slots() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = Project::new("t");
         let limiter = EFFECTS
             .iter()

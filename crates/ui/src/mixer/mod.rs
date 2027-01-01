@@ -16,6 +16,7 @@ pub mod view;
 pub mod wiring;
 
 use crate::fxdrop::FxOwner;
+use crate::i18n::SongKey;
 use crate::song::plugin_choice::choice;
 use crate::widgets::slider::{MAX_DB, Scale};
 
@@ -73,9 +74,9 @@ fn slot_menu_with(
 /// Beschriftung eines Menü Eintrags: Kurzname des Effekts oder "Entfernen".
 pub fn choice_label(picked: InsertChoice) -> String {
     match picked {
-        InsertChoice::Effect(i) => choice(i).map_or(String::new(), |c| c.short()),
-        InsertChoice::Copy(..) => "Kopie".to_string(),
-        InsertChoice::Remove => "Entfernen".to_string(),
+        InsertChoice::Effect(i) => choice(i).map_or(String::new(), |c| c.shown()),
+        InsertChoice::Copy(..) => SongKey::Copy.t().to_string(),
+        InsertChoice::Remove => SongKey::Remove.t().to_string(),
     }
 }
 
@@ -242,6 +243,7 @@ mod tests {
 
     #[test]
     fn choice_labels_use_short_names_and_german_remove() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(choice_label(InsertChoice::Effect(0)), "EQ");
         assert_eq!(choice_label(InsertChoice::Remove), "Entfernen");
         assert_eq!(choice_label(InsertChoice::Effect(99)), "");

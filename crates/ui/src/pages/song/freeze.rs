@@ -6,6 +6,7 @@
 //! live, die Seite meldet es einmal in der Statuszeile (siehe [`SongPage::refresh_frozen`]). Ein
 //! Undo, das den Inhalt zurückbringt, friert sie wieder ein, die Datei ist ja noch da.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -38,7 +39,7 @@ impl SongPage {
     /// Warum die Spur sich nicht einfrieren lässt, `None` wenn es geht.
     pub fn freeze_blocker(&self, track: TrackId) -> Option<String> {
         if self.freezing.contains(&track) {
-            return Some("Die Spur wird gerade eingefroren".to_owned());
+            return Some(SongKey::TrackBeingFrozen.t().to_owned());
         }
         let assets = self.assets.borrow();
         freeze_blocker(&self.project, track, |a| assets.get(a).is_some())
@@ -58,9 +59,12 @@ impl SongPage {
     /// Reglerwerten der Inserts (`SongEvent::FreezeRequest`), die das Modell nicht kennt.
     pub fn request_freeze(&mut self, track: TrackId, cx: &mut Context<Self>) {
         if let Some(reason) = self.freeze_blocker(track) {
-            cx.emit(SongEvent::Status(format!(
-                "Einfrieren nicht möglich: {reason}"
-            )));
+            cx.emit(SongEvent::Status(
+                SongMsg::FreezeImpossible {
+                    reason: &reason.to_string(),
+                }
+                .text(),
+            ));
         } else {
             cx.emit(SongEvent::FreezeRequest(track));
         }
@@ -77,9 +81,12 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         if let Some(reason) = self.freeze_blocker(track) {
-            cx.emit(SongEvent::Status(format!(
-                "Einfrieren nicht möglich: {reason}"
-            )));
+            cx.emit(SongEvent::Status(
+                SongMsg::FreezeImpossible {
+                    reason: &reason.to_string(),
+                }
+                .text(),
+            ));
             return;
         }
         let snapshot = build_snapshot(
@@ -150,11 +157,14 @@ impl SongPage {
     ) {
         self.freezing.remove(&track);
         let text = match result {
-            Err(e) => format!("Einfrieren fehlgeschlagen: {e}"),
+            Err(e) => SongMsg::FreezeFailed { e: &e.to_string() }.text(),
             Ok(file) => {
                 // Hat sich die Spur während des Renderns geändert, passt die Datei nicht mehr.
                 if self.frozen.hash_of(&self.project, track) != Some(hash) {
-                    format!("Spur {name} wurde beim Einfrieren bearbeitet, bitte erneut einfrieren")
+                    SongMsg::FrozenTrackEdited {
+                        name: &name.to_string(),
+                    }
+                    .text()
                 } else {
                     self.frozen.insert(
                         track,
@@ -168,7 +178,10 @@ impl SongPage {
                     );
                     self.tempo_bpm = bpm;
                     self.refresh_frozen(cx);
-                    format!("Spur {name} eingefroren")
+                    SongMsg::TrackFrozen {
+                        name: &name.to_string(),
+                    }
+                    .text()
                 }
             }
         };
@@ -186,7 +199,12 @@ impl SongPage {
             .track(track)
             .map_or_else(String::new, |t| t.name.clone());
         self.refresh_frozen(cx);
-        cx.emit(SongEvent::Status(format!("Spur {name} aufgetaut")));
+        cx.emit(SongEvent::Status(
+            SongMsg::TrackUnfrozen {
+                name: &name.to_string(),
+            }
+            .text(),
+        ));
     }
 
     /// Merkt die Spur als eingefroren, wie sie ist, ohne zu rendern.

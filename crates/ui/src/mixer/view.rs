@@ -4,6 +4,7 @@
 //! Fader flüssig folgt, und als [`MixerEvent`] gemeldet. Wer die Ansicht besitzt, zeichnet die
 //! Edits auf und gibt mit [`MixerView::set_project`] den maßgeblichen Stand zurück.
 
+use crate::i18n::effect_label;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1552,7 +1553,10 @@ impl MixerView {
             .map(|row| {
                 let (label, color) = match &row.plugin {
                     None => ("+".to_string(), t.text_muted),
-                    Some(name) => (name.clone(), if row.bypass { t.text_dim } else { t.text }),
+                    Some(name) => (
+                        effect_label(name).to_owned(),
+                        if row.bypass { t.text_dim } else { t.text },
+                    ),
                 };
                 let slot = row.slot;
                 let filled = row.plugin.is_some();

@@ -1,6 +1,7 @@
 //! Normalisieren auf der Song Seite: die Spitzen werden im Hintergrund aus den Dateien gelesen,
 //! die Regeln stehen in [`crate::timeline::normalize`].
 
+use crate::i18n::SongKey;
 use rustdaw_model::ClipId;
 
 use super::*;
@@ -16,9 +17,7 @@ impl SongPage {
     pub fn normalize_clips(&mut self, clips: &[ClipId], cx: &mut Context<Self>) {
         let jobs = jobs(&self.project, &self.assets.borrow(), clips);
         if jobs.is_empty() {
-            cx.emit(SongEvent::Status(
-                "Normalisieren nicht möglich: kein Clip mit Datei".to_owned(),
-            ));
+            cx.emit(SongEvent::Status(SongKey::NormalizeNoFile.t().to_owned()));
             return;
         }
         let probe = self.audio_probe();
@@ -160,6 +159,7 @@ mod tests {
 
     #[gpui::test]
     fn normalizing_two_clips_is_one_undo_step(cx: &mut TestAppContext) {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (page, cx, events, ids) = page(cx);
         page.update(cx, |p, cx| p.normalize_clips(&ids, cx));
         cx.run_until_parked();

@@ -112,6 +112,7 @@ fn layer_rows_are_lower_and_can_be_dragged_like_any_row() {
 
 #[test]
 fn the_texts_name_the_main_track() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = family();
     assert_eq!(over_hint(&p, TWO).as_deref(), Some("über Vocal"));
     assert_eq!(over_hint(&p, VOCAL), None);
@@ -182,6 +183,7 @@ fn mixer_strips_follow_the_fold_and_the_filter() {
 
 #[test]
 fn the_menu_of_a_layer_offers_only_what_works() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let items = TrackMenuItem::for_layer(false);
     for wanted in [
         TrackMenuItem::Detach,

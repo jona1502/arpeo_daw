@@ -6,6 +6,7 @@
 //! Noten vor dem Schnitt bleiben links, Noten ab dem Schnitt gehen nach rechts und werden
 //! zurückgesetzt, eine Note über den Schnitt wird links gekürzt und rechts als Rest angelegt.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick};
 
 use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of, snap_at};
@@ -82,36 +83,36 @@ impl ClipMenuItem {
     /// Beschriftung im Menü.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rename => "Umbenennen",
-            Self::Duplicate => "Duplizieren",
-            Self::Mute => "Stumm",
-            Self::Unmute => "Stumm aufheben",
-            Self::Unloop => "Schleife aufheben",
-            Self::SplitAtPlayhead => "Teilen am Abspielkopf",
-            Self::SplitAtMouse => "Teilen an der Maus",
-            Self::Join => "Clips verbinden",
-            Self::Bounce => "In neue Spur rendern",
-            Self::OpenPianoRoll => "In Piano Roll öffnen",
-            Self::Normalize => "Normalisieren",
-            Self::ResetGain => "Clip Gain zurücksetzen",
-            Self::Crossfade => "Crossfade",
-            Self::Automation => "Automation im Clip",
-            Self::FadeInCurve => "Form der Einblendung",
-            Self::FadeOutCurve => "Form der Ausblendung",
-            Self::DetectTempo => "Tempo aus Clip erkennen",
-            Self::AlignToBeat => "Auf Takt ausrichten",
-            Self::ToggleTransients => "Transienten anzeigen",
-            Self::SplitAtTransients => "An Transienten teilen",
-            Self::Quantize => "Quantisieren an Raster",
-            Self::StretchToTempo => "Clip an Projekt Tempo anpassen",
-            Self::Reverse => "Rückwärts",
-            Self::Transpose => "Tonhöhe…",
-            Self::Warp => "Warp Marker…",
-            Self::Delete => "Löschen",
-            Self::DissolveComp => "Comp auflösen",
-            Self::Cut => "Ausschneiden",
-            Self::Copy => "Kopieren",
-            Self::Paste => "Einfügen",
+            Self::Rename => SongKey::Rename.t(),
+            Self::Duplicate => SongKey::Duplicate.t(),
+            Self::Mute => SongKey::MuteItem.t(),
+            Self::Unmute => SongKey::VerbUnmute.t(),
+            Self::Unloop => SongKey::VerbUnloop.t(),
+            Self::SplitAtPlayhead => SongKey::SplitAtPlayhead.t(),
+            Self::SplitAtMouse => SongKey::SplitAtMouse.t(),
+            Self::Join => SongKey::JoinClipsItem.t(),
+            Self::Bounce => SongKey::BounceTrack.t(),
+            Self::OpenPianoRoll => SongKey::OpenInPianoRoll.t(),
+            Self::Normalize => SongKey::Normalize.t(),
+            Self::ResetGain => SongKey::ResetClipGain.t(),
+            Self::Crossfade => SongKey::Crossfade.t(),
+            Self::Automation => SongKey::ClipAutomation.t(),
+            Self::FadeInCurve => SongKey::FadeInShape.t(),
+            Self::FadeOutCurve => SongKey::FadeOutShape.t(),
+            Self::DetectTempo => SongKey::DetectClipTempo.t(),
+            Self::AlignToBeat => SongKey::AlignToBar.t(),
+            Self::ToggleTransients => SongKey::ShowTransients.t(),
+            Self::SplitAtTransients => SongKey::SplitAtTransientsItem.t(),
+            Self::Quantize => SongKey::QuantizeToGrid.t(),
+            Self::StretchToTempo => SongKey::FitClipToTempo.t(),
+            Self::Reverse => SongKey::Reverse.t(),
+            Self::Transpose => SongKey::PitchDots.t(),
+            Self::Warp => SongKey::WarpMarkersDots.t(),
+            Self::Delete => SongKey::Delete.t(),
+            Self::DissolveComp => SongKey::DissolveComp.t(),
+            Self::Cut => SongKey::Cut.t(),
+            Self::Copy => SongKey::Copy2.t(),
+            Self::Paste => SongKey::Paste.t(),
         }
     }
 }
@@ -377,6 +378,7 @@ mod tests {
 
     #[test]
     fn the_edit_is_one_step_with_the_label_and_reports_the_new_id() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let edit = split_edit(&p, ClipId(10), Tick(1800), ClipId(30)).expect("Edit");
         assert_eq!(edit.label(), "Clip teilen");
@@ -469,6 +471,7 @@ mod tests {
 
     #[test]
     fn reset_gain_is_offered_only_for_audio_clips_off_zero_db() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let at = |p: &Project, id: u32| menu_items(p, ClipId(id), Tick(0), Tick(0));
         assert!(at(&p, 10).contains(&ClipMenuItem::ResetGain));
@@ -488,6 +491,7 @@ mod tests {
 
     #[test]
     fn normalize_is_offered_for_audio_clips_only() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let at = |id: u32| menu_items(&p, ClipId(id), Tick(0), Tick(0));
         assert!(at(10).contains(&ClipMenuItem::Normalize));
@@ -497,6 +501,7 @@ mod tests {
 
     #[test]
     fn stretch_to_tempo_is_offered_for_audio_clips_only() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let at = |id: u32| menu_items(&p, ClipId(id), Tick(0), Tick(0));
         assert!(at(10).contains(&ClipMenuItem::StretchToTempo));
@@ -522,6 +527,7 @@ mod tests {
 
     #[test]
     fn labels_are_german() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             ClipMenuItem::SplitAtPlayhead.label(),
             "Teilen am Abspielkopf"
@@ -532,6 +538,7 @@ mod tests {
 
     #[test]
     fn only_audio_clips_offer_the_tempo_detection_before_delete() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let audio = menu_items(&p, ClipId(10), Tick(0), Tick(1000));
         assert_eq!(

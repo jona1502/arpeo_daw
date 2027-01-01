@@ -11,13 +11,14 @@
 //!
 //! Ungültige Eingaben liefern `None`, die Ansicht lässt das Feld dann offen.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{BarBeat, Clip, ClipId, Project, TempoMap, Tick};
 
 use super::edit::{ClipEditKind, ClipPlacement, Preview, ReplaceClipEdit, placement_of};
 use crate::chrome::time_display::TICKS_PER_STEP;
 
 /// Hinweis unter dem Eingabefeld.
-pub const SPOT_HINT: &str = "Takt.Zählzeit.16tel oder m:ss.mmm, Enter setzt, Esc bricht ab";
+pub const SPOT_HINT: SongKey = SongKey::SpotHint;
 
 /// Eine Zahl ohne Vorzeichen aus Ziffern, sonst `None`.
 fn digits(part: &str) -> Option<u64> {

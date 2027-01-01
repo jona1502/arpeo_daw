@@ -14,6 +14,7 @@
 //! Datei lassen Sends nie auf eine Spur zeigen, die nicht da ist: der kombinierte Edit
 //! [`AddSendTrackEdit`] nimmt Spur und Send gemeinsam zurück.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::any::Any;
 
 use rustdaw_model::{Project, SEND_SLOTS, Send, Track, TrackId, TrackKind};
@@ -168,9 +169,9 @@ impl Edit for SetSendEdit {
     fn label(&self) -> String {
         let letter = slot_label(SlotColumn::Sends, self.slot);
         match (self.old.target, self.new.target) {
-            (None, Some(_)) => format!("Send {letter} anlegen"),
-            (Some(_), None) => format!("Send {letter} entfernen"),
-            _ => format!("Send {letter} ändern"),
+            (None, Some(_)) => SongMsg::UndoAddSend { letter }.text(),
+            (Some(_), None) => SongMsg::UndoRemoveSend { letter }.text(),
+            _ => SongMsg::UndoChangeSend { letter }.text(),
         }
     }
 
@@ -243,11 +244,11 @@ impl Edit for AddSendTrackEdit {
     }
 
     fn label(&self) -> String {
-        format!(
-            "{} und Send {} anlegen",
-            self.add.track.name,
-            slot_label(SlotColumn::Sends, self.send.slot)
-        )
+        SongMsg::UndoSendAndTrack {
+            track: &self.add.track.name,
+            letter: slot_label(SlotColumn::Sends, self.send.slot),
+        }
+        .text()
     }
 }
 
@@ -382,8 +383,8 @@ impl MenuEntry {
     pub fn label(&self) -> String {
         match self {
             Self::Target(t) => t.name.clone(),
-            Self::NewSendTrack => "Neue Send Spur".to_string(),
-            Self::Remove => "Entfernen".to_string(),
+            Self::NewSendTrack => SongKey::NewSendTrack.t().to_string(),
+            Self::Remove => SongKey::Remove.t().to_string(),
         }
     }
 }
@@ -626,6 +627,7 @@ mod tests {
 
     #[test]
     fn labels_name_the_slot_and_the_action() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let s = new_send(TrackId(1));
         let id = TrackId(0);
         assert_eq!(set(id, 0, Send::default(), s).label(), "Send A anlegen");
@@ -664,6 +666,7 @@ mod tests {
 
     #[test]
     fn new_send_track_and_send_undo_in_one_step() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project(0);
         let drums = id_of(&p, "Drums");
         let before = p.tracks.clone();
@@ -930,6 +933,7 @@ mod tests {
 
     #[test]
     fn plus_menu_without_send_tracks_offers_a_new_one() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project(0);
         let entries = add_menu_entries(&p, id_of(&p, "Drums"));
         assert_eq!(entries, [MenuEntry::NewSendTrack]);
@@ -939,6 +943,7 @@ mod tests {
 
     #[test]
     fn chip_menu_only_removes() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(chip_menu_entries(), [MenuEntry::Remove]);
         assert_eq!(MenuEntry::Remove.label(), "Entfernen");
     }

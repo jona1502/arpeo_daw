@@ -6,6 +6,7 @@
 //! wandern, noch ohne Schritt in der Historie. Liegt die Aufnahme, macht [`LayerTake::finish`]
 //! daraus mit den Clips einen [`LayerTakeEdit`], sonst räumt [`LayerTake::abort`] auf.
 
+use crate::i18n::SongKey;
 use std::collections::BTreeSet;
 use std::iter::once;
 
@@ -587,7 +588,7 @@ impl Edit for LayerTakeEdit {
     }
 
     fn label(&self) -> String {
-        "Aufnahme".to_owned()
+        SongKey::Recording2.t().to_owned()
     }
 }
 

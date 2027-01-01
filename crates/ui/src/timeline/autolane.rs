@@ -11,6 +11,7 @@
 //! (Lautstärke über `Scale::Level`, Pan, Mute, Send, Insert Parameter), steht in
 //! [`super::lane_target`].
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{AutoLane, AutoMode, AutoPoint, PointCurve, Project, Tick};
 
 use super::looprange::snap_tick;
@@ -29,7 +30,7 @@ pub const DRAG_SLOP_PX: f32 = 3.0;
 /// durchläuft.
 pub const BEND_PX: f32 = 60.0;
 /// Hinweis in einer leeren Lane.
-pub const EMPTY_HINT: &str = "Klick setzt einen Punkt";
+pub const EMPTY_HINT: SongKey = SongKey::ClickSetsPoint;
 /// Schritt der Linie in Pixel, an dem sie gezeichnet wird.
 const LINE_STEP_PX: f32 = 2.0;
 /// Wie weit die Linie über den sichtbaren Rand hinaus gerechnet wird.
@@ -188,11 +189,11 @@ pub fn cycle_mode(lane: &AutoLane) -> AutoLane {
 /// Beschriftung des Modus im Kopf der Lane.
 pub fn mode_label(mode: AutoMode) -> &'static str {
     match mode {
-        AutoMode::Off => "Aus",
-        AutoMode::Read => "Lesen",
-        AutoMode::Touch => "Touch",
-        AutoMode::Latch => "Latch",
-        AutoMode::Write => "Write",
+        AutoMode::Off => SongKey::Off.t(),
+        AutoMode::Read => SongKey::AutoRead.t(),
+        AutoMode::Touch => SongKey::Touch.t(),
+        AutoMode::Latch => SongKey::Latch.t(),
+        AutoMode::Write => SongKey::Write.t(),
     }
 }
 
@@ -545,12 +546,12 @@ pub struct Entry {
 }
 
 /// Die Verläufe, die das Menü anbietet, in dieser Reihenfolge.
-pub const CURVE_CHOICES: [(&str, PointCurve); 5] = [
-    ("Hold (Stufe)", PointCurve::Hold),
-    ("Linear", PointCurve::Linear),
-    ("Ease In", PointCurve::EaseIn),
-    ("Ease Out", PointCurve::EaseOut),
-    ("S Kurve", PointCurve::SCurve),
+pub const CURVE_CHOICES: [(SongKey, PointCurve); 5] = [
+    (SongKey::HoldStep, PointCurve::Hold),
+    (SongKey::Linear, PointCurve::Linear),
+    (SongKey::EaseIn, PointCurve::EaseIn),
+    (SongKey::EaseOut, PointCurve::EaseOut),
+    (SongKey::SCurve, PointCurve::SCurve),
 ];
 
 /// Das Menü für `target`: bei einem Segment die Verläufe, bei einem Punkt Löschen (bei einem
@@ -561,6 +562,7 @@ pub fn menu(lane: &AutoLane, target: Hit, selected: &[Tick]) -> Vec<Entry> {
         Hit::Segment(tick) => {
             let current = lane.points.iter().find(|p| p.tick == tick).map(|p| p.curve);
             for (label, curve) in CURVE_CHOICES {
+                let label = label.t();
                 out.push(Entry {
                     label: label.to_owned(),
                     action: Action::Curve(tick, curve),
@@ -572,13 +574,16 @@ pub fn menu(lane: &AutoLane, target: Hit, selected: &[Tick]) -> Vec<Entry> {
             let many = selected.len() > 1 && selected.contains(&tick);
             out.push(if many {
                 Entry {
-                    label: format!("{} Punkte löschen", selected.len()),
+                    label: SongMsg::DeletePoints {
+                        a0: &selected.len().to_string(),
+                    }
+                    .text(),
                     action: Action::DeleteSelected,
                     checked: false,
                 }
             } else {
                 Entry {
-                    label: "Punkt löschen".to_owned(),
+                    label: SongKey::DeletePoint.t().to_owned(),
                     action: Action::DeletePoint(tick),
                     checked: false,
                 }
@@ -587,7 +592,7 @@ pub fn menu(lane: &AutoLane, target: Hit, selected: &[Tick]) -> Vec<Entry> {
         Hit::None => {}
     }
     out.push(Entry {
-        label: "Lane entfernen".to_owned(),
+        label: SongKey::RemoveLane.t().to_owned(),
         action: Action::RemoveLane,
         checked: false,
     });
@@ -877,6 +882,7 @@ mod tests {
 
     #[test]
     fn the_mode_cycles_through_all_five_and_back() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut l = lane(&[]);
         assert_eq!(l.mode, AutoMode::Read);
         let mut seen = Vec::new();
@@ -1159,6 +1165,7 @@ mod tests {
 
     #[test]
     fn the_point_menu_deletes_one_or_the_whole_selection() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let l = lane(&[(0, 0.0), (100, 1.0), (200, 0.5)]);
         let one = menu(&l, Hit::Point(Tick(100)), &[]);
         assert_eq!(one[0].action, Action::DeletePoint(Tick(100)));

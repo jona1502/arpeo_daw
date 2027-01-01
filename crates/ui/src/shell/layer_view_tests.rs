@@ -220,6 +220,7 @@ fn nothing_overlaps_in_a_layer_row_at_1280(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn recording_shows_the_new_layer_at_once_and_says_so(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(cx, false, (1280.0, 720.0));
     shell.update(cx, |shell, cx| {
         shell.song_page.update(cx, |page, cx| {
@@ -496,6 +497,7 @@ fn narrow_strips_cut_on_the_right_and_keep_the_number(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_hint_of_the_arrow_follows_the_new_state(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (_shell, _, cx) = open(cx, true, (1920.0, 1080.0));
     let wait = |cx: &mut VisualTestContext| {
         cx.executor()

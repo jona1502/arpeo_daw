@@ -125,6 +125,7 @@ fn a_huge_folder_is_cut_and_the_status_says_so_to_the_end(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_folder_without_audio_says_so(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let folder = Folder::new("leer", &["notiz.txt"]);
     let (shell, cx) = open(cx);
     let gone = folder.0.join("gibt es nicht");

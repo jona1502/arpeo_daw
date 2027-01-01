@@ -2,6 +2,8 @@
 //!
 //! Hier steht nur das Regelwerk. Das Ziehen und Ablegen selbst übernimmt gpui in den Ansichten.
 
+use crate::i18n::SongKey;
+use crate::i18n::SongMsg;
 use std::path::{Path, PathBuf};
 
 use rustdaw_model::TrackId;
@@ -87,11 +89,24 @@ pub fn is_song_file(path: &Path) -> bool {
 /// `dropped` sind die angenommenen Dateien, `ignored` die verworfenen. Ohne verworfene Dateien
 /// entfällt der zweite Teil.
 pub fn drop_message(dropped: usize, ignored: usize) -> String {
-    let noun = if dropped == 1 { "Datei" } else { "Dateien" };
-    if ignored == 0 {
-        format!("{dropped} {noun} abgelegt")
+    let noun = if dropped == 1 {
+        SongKey::DroppedFile.t()
     } else {
-        format!("{dropped} {noun} abgelegt, {ignored} ignoriert")
+        SongKey::DroppedFiles.t()
+    };
+    if ignored == 0 {
+        SongMsg::Dropped {
+            n: &dropped.to_string(),
+            noun,
+        }
+        .text()
+    } else {
+        SongMsg::DroppedIgnored {
+            n: &dropped.to_string(),
+            noun,
+            ignored: &ignored.to_string(),
+        }
+        .text()
     }
 }
 
@@ -184,6 +199,7 @@ mod tests {
 
     #[test]
     fn message_uses_singular_and_plural() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(drop_message(1, 0), "1 Datei abgelegt");
         assert_eq!(drop_message(2, 0), "2 Dateien abgelegt");
         assert_eq!(drop_message(0, 0), "0 Dateien abgelegt");
@@ -191,6 +207,7 @@ mod tests {
 
     #[test]
     fn message_reports_ignored_files() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(drop_message(2, 1), "2 Dateien abgelegt, 1 ignoriert");
         assert_eq!(drop_message(1, 3), "1 Datei abgelegt, 3 ignoriert");
         assert_eq!(drop_message(0, 2), "0 Dateien abgelegt, 2 ignoriert");

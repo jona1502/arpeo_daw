@@ -3,6 +3,7 @@
 //! Menü, das ihr Knopf öffnet. Die Zeile in der Zeitleiste zeichnet `timeline::canvas`, beide sind gleich hoch und liegen auf
 //! gleicher Höhe.
 
+use crate::i18n::SongKey;
 use gpui::{
     Anchor, AnyElement, Context, Div, Hsla, InteractiveElement, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Pixels, Point, Stateful, StatefulInteractiveElement, Styled,
@@ -190,7 +191,7 @@ pub fn add_lane_row(
                 .flex_none()
                 .text_color(Hsla::from(t.text_muted)),
         )
-        .child("Lane")
+        .child(SongKey::Lane.t())
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |page, event: &MouseDownEvent, _, cx| {

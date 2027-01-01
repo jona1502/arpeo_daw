@@ -526,6 +526,7 @@ mod tests {
 
     #[test]
     fn gain_edit_sets_and_undoes() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let edit = gain_edit(&p, ClipId(1), 4.5).expect("Edit");
         edit.apply_project(&mut p);
@@ -632,6 +633,7 @@ mod tests {
 
     #[test]
     fn one_target_is_a_single_edit_and_several_one_group_step() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let single = gain_edits(&p, &[(ClipId(1), 0.0)]).expect("Edit");
         assert!(matches!(single, GainEdit::Single(_)));

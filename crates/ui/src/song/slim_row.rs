@@ -204,7 +204,7 @@ pub fn master_row(
                 .debug_selector(|| "master-label".into())
                 .ml(px(TRACK_NAME_GAP))
                 .text_size(px(FONT_TRACK))
-                .child(MASTER_LABEL),
+                .child(MASTER_LABEL.t()),
         );
     let volume = line()
         .child(master_row_view::slider(state, slider_w, t, cx))

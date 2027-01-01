@@ -2,6 +2,7 @@
 //! Knöpfe "Pads" und "Abschnitte" und die Wahl der Fenster, neben dem Titel "Spuren" die zwei
 //! Ansichten und der Knopf des Ansichtsmenüs (`pages::song::view_menu`).
 
+use crate::i18n::SongKey;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -27,27 +28,27 @@ use crate::timeline::arrange::{SECTION_HINT, SECTION_LANE_LABEL};
 use crate::widgets::floating::Floating;
 
 /// Titel der Spurspalte.
-const TITLE_TRACKS: &str = "Spuren";
+const TITLE_TRACKS: SongKey = SongKey::Tracks;
 /// Titel der Insert Spalte.
-const TITLE_INSERTS: &str = "Inserts";
+const TITLE_INSERTS: SongKey = SongKey::Inserts;
 /// Titel der Send Spalte.
-const TITLE_SENDS: &str = "Sends";
+const TITLE_SENDS: SongKey = SongKey::Sends;
 /// Titel der Spalte der Ein- und Ausgänge.
 const TITLE_IO: &str = "I/O";
 /// Knopf der Pad Ansicht.
-const PADS_LABEL: &str = "Pads";
+const PADS_LABEL: SongKey = SongKey::Pads;
 /// Schalter des Ansichtsmenüs für die Insert Spalte.
-pub(crate) const ITEM_INSERTS: &str = TITLE_INSERTS;
+pub(crate) const ITEM_INSERTS: SongKey = TITLE_INSERTS;
 /// Schalter des Ansichtsmenüs für die Send Spalte.
-pub(crate) const ITEM_SENDS: &str = TITLE_SENDS;
+pub(crate) const ITEM_SENDS: SongKey = TITLE_SENDS;
 /// Schalter des Ansichtsmenüs für die Master Zeile.
-pub(crate) const ITEM_MASTER: &str = "Master Spur";
+pub(crate) const ITEM_MASTER: SongKey = SongKey::MasterTrackItem;
 /// Hinweis am Symbol der Spalten Ansicht.
-const COLUMNS_HINT: &str = "Ansicht Spalten";
+const COLUMNS_HINT: SongKey = SongKey::ColumnsViewHint;
 /// Hinweis am Symbol der Ansicht mit Kanalzügen.
-const SIDEBAR_HINT: &str = "Ansicht Seitenleiste";
+const SIDEBAR_HINT: SongKey = SongKey::SidebarViewHint;
 /// Hinweis am Knopf des Ansichtsmenüs.
-const VIEW_HINT: &str = "Ansicht der Spurliste";
+const VIEW_HINT: SongKey = SongKey::TrackListViewHint;
 
 /// Höhe der zweiten Reihe: das Band der Übersichtsleiste ohne die Trennlinie des Kopfs.
 const ROW_H: f32 = SECTION_H - 1.0;
@@ -111,7 +112,7 @@ pub fn header(theme: &Theme, head: Header, cx: &mut Context<SongPage>) -> Div {
                     .child(title),
             )
     };
-    let tracks = column("tracks", cols.track, TITLE_TRACKS, HEADER_TRACK_PAD_L)
+    let tracks = column("tracks", cols.track, TITLE_TRACKS.t(), HEADER_TRACK_PAD_L)
         .children(
             head.view
                 .map(|(mode, bounds)| view_buttons(&t, mode, bounds, cx)),
@@ -129,20 +130,22 @@ pub fn header(theme: &Theme, head: Header, cx: &mut Context<SongPage>) -> Div {
         .child(tracks)
         .when(cols.inserts > 0.0, |d| {
             d.child(
-                column("inserts", cols.inserts, TITLE_INSERTS, INSERTS_PAD_L).child(window_toggle(
-                    SlotColumn::Inserts,
-                    "inserts-window",
-                    head.inserts,
-                    INSERTS_PAD_L,
-                    &t,
-                    cx,
-                    SongPage::set_insert_window,
-                )),
+                column("inserts", cols.inserts, TITLE_INSERTS.t(), INSERTS_PAD_L).child(
+                    window_toggle(
+                        SlotColumn::Inserts,
+                        "inserts-window",
+                        head.inserts,
+                        INSERTS_PAD_L,
+                        &t,
+                        cx,
+                        SongPage::set_insert_window,
+                    ),
+                ),
             )
         })
         .when(cols.sends > 0.0, |d| {
             d.child(
-                column("sends", cols.sends, TITLE_SENDS, SENDS_PAD_L).child(window_toggle(
+                column("sends", cols.sends, TITLE_SENDS.t(), SENDS_PAD_L).child(window_toggle(
                     SlotColumn::Sends,
                     "sends-window",
                     head.sends,
@@ -195,19 +198,25 @@ fn view_buttons(
     bounds: Rc<Cell<Bounds<Pixels>>>,
     cx: &mut Context<SongPage>,
 ) -> Div {
-    let options = icon_button(t, "view-menu-button", Icon::ViewOptions, false, VIEW_HINT)
-        .child(
-            canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                .absolute()
-                .size_full(),
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|page, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                page.toggle_view_menu(cx);
-            }),
-        );
+    let options = icon_button(
+        t,
+        "view-menu-button",
+        Icon::ViewOptions,
+        false,
+        VIEW_HINT.t(),
+    )
+    .child(
+        canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+            .absolute()
+            .size_full(),
+    )
+    .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|page, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            page.toggle_view_menu(cx);
+        }),
+    );
     let switch = |id, glyph, to: TrackViewMode, tip| {
         icon_button(t, id, glyph, mode == to, tip).on_click(cx.listener(move |page, _, _, cx| {
             page.close_view_menu(cx);
@@ -218,13 +227,13 @@ fn view_buttons(
         "view-mode-columns",
         Icon::ViewColumns,
         TrackViewMode::Columns,
-        COLUMNS_HINT,
+        COLUMNS_HINT.t(),
     );
     let sidebar = switch(
         "view-mode-sidebar",
         Icon::ViewSidebar,
         TrackViewMode::Sidebar,
-        SIDEBAR_HINT,
+        SIDEBAR_HINT.t(),
     );
     div()
         .absolute()
@@ -252,7 +261,7 @@ fn section_lane_label(
         .border_1()
         .border_color(Hsla::from(if playing { t.accent } else { t.border }))
         .when(playing, |d| d.text_color(Hsla::from(t.accent)))
-        .child(PADS_LABEL)
+        .child(PADS_LABEL.t())
         .when(playing, |d| d.child(" \u{25CF}"))
         .flex()
         .on_mouse_down(
@@ -276,8 +285,8 @@ fn section_lane_label(
         .text_size(px(FONT_SMALL))
         .text_color(Hsla::from(t.text_muted))
         .child(pads)
-        .child(SECTION_LANE_LABEL)
-        .hint(move || NameTip(SECTION_HINT.into(), t))
+        .child(SECTION_LANE_LABEL.t())
+        .hint(move || NameTip(SECTION_HINT.t().into(), t))
 }
 
 /// Die Wahl "A-E F-J A-J": das aktive Fenster in Akzentfarbe und unterstrichen, die anderen

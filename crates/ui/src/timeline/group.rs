@@ -13,6 +13,7 @@
 //!   Clip nicht (Ende der Spurliste, andere Spurart), bleibt die ganze Gruppe auf ihren Spuren.
 //! * Unveränderte Clips tauchen im Edit nicht auf.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::any::Any;
 use std::collections::HashMap;
 
@@ -83,31 +84,34 @@ impl Edit for GroupClipEdit {
             return op.label().to_owned();
         }
         if self.kind == ClipEditKind::Crossfade {
-            return "Crossfade".to_owned();
+            return SongKey::VerbCrossfade2.t().to_owned();
         }
         if self.kind == ClipEditKind::Split {
-            return "Clip an Transienten teilen".to_owned();
+            return SongKey::SplitAtTransients.t().to_owned();
         }
         if self.kind == ClipEditKind::Join {
-            return format!("{} Clips verbinden", self.edits.len());
+            return SongMsg::JoinClips {
+                a0: &self.edits.len().to_string(),
+            }
+            .text();
         }
         let what = match self.kind {
-            ClipEditKind::Copy => "kopieren",
-            ClipEditKind::Delete => "löschen",
-            ClipEditKind::Duplicate => "duplizieren",
-            ClipEditKind::Resize => "in der Länge ändern",
-            ClipEditKind::Mute(true) => "stumm schalten",
-            ClipEditKind::Mute(false) => "Stumm aufheben",
-            ClipEditKind::Unloop => "Schleife aufheben",
-            ClipEditKind::Recolor => "umfärben",
-            ClipEditKind::Gain => "Gain ändern",
-            ClipEditKind::Quantize => "quantisieren",
-            ClipEditKind::Align => "auf Takt ausrichten",
-            ClipEditKind::Paste => "einfügen",
-            ClipEditKind::Fade => "Blende ändern",
-            ClipEditKind::Reverse => "rückwärts",
-            ClipEditKind::Transpose => "Tonhöhe ändern",
-            _ => "verschieben",
+            ClipEditKind::Copy => SongKey::VerbCopy.t(),
+            ClipEditKind::Delete => SongKey::VerbDelete.t(),
+            ClipEditKind::Duplicate => SongKey::VerbDuplicate.t(),
+            ClipEditKind::Resize => SongKey::VerbResize.t(),
+            ClipEditKind::Mute(true) => SongKey::VerbMute.t(),
+            ClipEditKind::Mute(false) => SongKey::VerbUnmute.t(),
+            ClipEditKind::Unloop => SongKey::VerbUnloop.t(),
+            ClipEditKind::Recolor => SongKey::VerbRecolor.t(),
+            ClipEditKind::Gain => SongKey::VerbGain.t(),
+            ClipEditKind::Quantize => SongKey::VerbQuantize.t(),
+            ClipEditKind::Align => SongKey::VerbAlign.t(),
+            ClipEditKind::Paste => SongKey::VerbPaste.t(),
+            ClipEditKind::Fade => SongKey::VerbFade.t(),
+            ClipEditKind::Reverse => SongKey::VerbReverse.t(),
+            ClipEditKind::Transpose => SongKey::VerbTranspose.t(),
+            _ => SongKey::VerbMove.t(),
         };
         // Im Modus Shuffle zählen nur die bearbeiteten Clips, nicht die nachrückenden, und
         // Überblendungen, die von selbst entstehen, gehören zum Schritt.
@@ -120,12 +124,19 @@ impl Edit for GroupClipEdit {
         // Ein einzelner Clip heißt wie sein eigener Edit, mit Namen.
         let base = match main.as_slice() {
             [one] => one.label(),
-            _ => format!("{} Clips {what}", main.len()),
+            _ => SongMsg::ClipsVerb {
+                n: &main.len().to_string(),
+                what,
+            }
+            .text(),
         };
         if !shuffled {
             base
         } else {
-            format!("{base} (Ripple)")
+            SongMsg::RippleSuffix {
+                base: &base.to_string(),
+            }
+            .text()
         }
     }
 
@@ -565,6 +576,7 @@ mod tests {
 
     #[test]
     fn move_edit_is_one_step_and_reverts_exactly() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let previews = group_previews(&p, &p, &[id(1), id(2), id(3)], pv(2, 1, 4800));
         let edit = group_move_edit(&p, &previews, false, || id(99)).expect("Änderung");
@@ -602,6 +614,7 @@ mod tests {
 
     #[test]
     fn copy_edit_keeps_the_originals_and_uses_fresh_ids() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let mut next = 50;
         let previews = group_previews(&p, &p, &[id(1), id(3)], pv(1, 1, 2880));
@@ -643,6 +656,7 @@ mod tests {
 
     #[test]
     fn delete_edit_removes_all_and_restores_the_order() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let edit = group_delete_edit(&p, &[id(2), id(1), id(3), id(77)]).expect("Löschen");
         assert_eq!(edit.edits.len(), 3);
@@ -676,6 +690,7 @@ mod tests {
 
     #[test]
     fn duplicate_places_the_block_after_the_selection_end() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let mut next = 50;
         let edit = group_duplicate_edit(&p, &[id(1), id(3)], || {
@@ -800,6 +815,7 @@ mod tests {
 
     #[test]
     fn resize_edit_is_one_step_and_skips_unchanged_clips() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let previews = group_resize_previews(
             &p,
@@ -831,6 +847,7 @@ mod tests {
 
     #[test]
     fn recolor_applies_to_all_and_skips_matching_clips() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         p.tracks[0].clips[1].color = Some(Rgb(9, 9, 9));
         let edit =

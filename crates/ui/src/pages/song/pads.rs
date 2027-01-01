@@ -3,6 +3,7 @@
 //! [`crate::song::pads`]. Jeder Klick meldet der Shell eine [`PadRequest`], sie lehnt sie
 //! während einer Aufnahme ab oder reicht sie an [`SongPage::apply_pad`] zurück.
 
+use crate::i18n::SongKey;
 use gpui::{Div, SharedString, anchored, deferred};
 
 use super::*;
@@ -72,7 +73,7 @@ impl SongPage {
         }
         // Die Zeitleiste hat die Änderung an ihrer Kopie vielleicht schon vorgenommen.
         self.project_edited(cx);
-        cx.emit(SongEvent::Status(READ_ONLY_NOTE.to_owned()));
+        cx.emit(SongEvent::Status(READ_ONLY_NOTE.t().to_owned()));
         true
     }
 
@@ -103,7 +104,7 @@ impl SongPage {
             self.pad_panel.selected = self.project.pads.last().map(|p| p.id);
         }
         if !was_playing && self.pad_playing() {
-            cx.emit(SongEvent::Status(READ_ONLY_NOTE.to_owned()));
+            cx.emit(SongEvent::Status(READ_ONLY_NOTE.t().to_owned()));
         }
         self.project_edited(cx);
         Some(edit)
@@ -213,7 +214,7 @@ impl SongPage {
         let play = self.pad_button(("pad-play", ix), mark, PadRequest::Activate(Some(id)), cx);
         let delete = self.pad_button(
             ("pad-del", ix),
-            "Löschen",
+            SongKey::Delete.t(),
             PadRequest::Delete { pad: id },
             cx,
         );
@@ -314,11 +315,11 @@ impl SongPage {
             ));
         }
         if self.project.sections.is_empty() {
-            add = add.child("Erst Abschnitte in der Arranger Spur anlegen");
+            add = add.child(SongKey::CreateSectionsFirst.t());
         }
         panel.child(add).child(self.pad_row().child(self.pad_button(
             ("pad-apply", 0),
-            "Übernehmen",
+            SongKey::Apply.t(),
             PadRequest::Apply { pad: id },
             cx,
         )))
@@ -342,9 +343,9 @@ impl SongPage {
         let arrangement = self.pad_button(
             ("pad-arrangement", 0),
             if self.pad_playing() {
-                "\u{25B6} Arrangement"
+                SongKey::PlayArrangement.t()
             } else {
-                "\u{25CF} Arrangement"
+                SongKey::RecArrangement.t()
             },
             PadRequest::Activate(None),
             cx,
@@ -362,7 +363,7 @@ impl SongPage {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 self.pad_row()
-                    .child(div().flex_1().child("Scratch Pads"))
+                    .child(div().flex_1().child(SongKey::ScratchPads.t()))
                     .child(close),
             )
             .child(self.pad_row().child(arrangement));
@@ -381,7 +382,7 @@ impl SongPage {
         }
         panel = panel.child(self.pad_row().child(self.pad_button(
             ("pad-new", 0),
-            "+ Neues Pad",
+            SongKey::NewPad.t(),
             PadRequest::Create,
             cx,
         )));

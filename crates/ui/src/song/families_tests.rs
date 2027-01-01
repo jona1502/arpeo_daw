@@ -191,6 +191,7 @@ fn a_step_moves_past_a_whole_family() {
 
 #[test]
 fn a_copy_of_a_main_track_brings_its_layers_behind_the_family() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&FAMILY);
     let voc = id(&p, "Voc");
     let edit = duplicate_edit(&mut p, voc, Rgb(10, 20, 30)).unwrap();
@@ -215,6 +216,7 @@ fn a_copy_of_a_main_track_brings_its_layers_behind_the_family() {
 
 #[test]
 fn a_copy_of_a_layer_is_another_layer() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&FAMILY);
     let two = id(&p, "Voc 2");
     let edit = duplicate_edit(&mut p, two, Rgb(10, 20, 30)).unwrap();
@@ -343,7 +345,7 @@ fn a_layer_takes_no_effect_and_no_send() {
         for target in [FxTarget::Track(two), FxTarget::Slot(two, 3)] {
             for copy in [false, true] {
                 let why = plan_drop(&p, &drag, target, copy).unwrap_err();
-                assert_eq!(why, LAYER_NO_EFFECT);
+                assert_eq!(why, LAYER_NO_EFFECT.t());
             }
         }
     }
@@ -358,11 +360,12 @@ fn a_layer_takes_no_effect_and_no_send() {
         &chain,
     )
     .unwrap_err();
-    assert_eq!(why, LAYER_NO_EFFECT);
+    assert_eq!(why, LAYER_NO_EFFECT.t());
 }
 
 #[test]
 fn detaching_makes_a_normal_track_behind_the_family() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&FAMILY);
     let edit = detach_edit(&p, id(&p, "Voc 2")).unwrap();
     assert_eq!(

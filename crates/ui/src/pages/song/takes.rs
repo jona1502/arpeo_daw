@@ -1,6 +1,7 @@
 //! Takes und Comp auf der Song Seite (ADR 0038): die Loop Aufnahme legt Gruppen an, die Take
 //! Zeilen und die Menüs ändern sie. Die Regeln stehen ohne gpui in [`crate::song::comp_actions`].
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::Context;
 use rustdaw_model::{ClipId, TakeGroup, TakeGroupId, TakeId, Tick, TrackId};
 
@@ -53,13 +54,15 @@ impl SongPage {
                     .first()
                     .and_then(|c| c.after.group.as_ref())
                     .map_or(0, |(_, g)| g.takes.len());
-                let text = format!("{takes} Takes, im Comp liegt der letzte");
+                let text = SongMsg::TakesLastInComp {
+                    takes: &takes.to_string(),
+                }
+                .text();
                 (TakeEdit::Takes(edit), text)
             }
-            LoopRecording::Clip(edit) => (
-                TakeEdit::Clips(edit),
-                "Nur ein ganzer Durchgang, ein Clip ohne Takes".to_owned(),
-            ),
+            LoopRecording::Clip(edit) => {
+                (TakeEdit::Clips(edit), SongKey::OnlyOnePass.t().to_owned())
+            }
         })
     }
 }
@@ -142,7 +145,7 @@ impl SongPage {
     /// Ein Edit an einem Clip eines Comps gilt nicht: die Zeitleiste hat ihn in ihrer Kopie
     /// schon gemacht und bekommt den Stand der Seite zurück, dazu der Hinweis.
     pub(super) fn refuse_comp_edit(&mut self, cx: &mut Context<Self>) {
-        cx.emit(SongEvent::Status(BLOCKED.to_owned()));
+        cx.emit(SongEvent::Status(BLOCKED.t().to_owned()));
         self.refresh_lane_rows(cx);
         cx.notify();
     }
@@ -157,7 +160,7 @@ impl SongPage {
             .flat_map(|t| &t.clips)
             .any(|c| c.comp_of.is_some() && clips.contains(&c.id));
         if derived {
-            cx.emit(SongEvent::Status(BLOCKED.to_owned()));
+            cx.emit(SongEvent::Status(BLOCKED.t().to_owned()));
         }
         derived
     }

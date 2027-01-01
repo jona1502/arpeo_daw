@@ -118,3 +118,19 @@ fn sends_keep_their_letters() {
         assert_eq!(lane, format!("Send {letter} \u{2192} Hall"));
     }
 }
+
+#[test]
+fn effect_names_in_undo_labels_follow_the_language() {
+    use crate::history::Edit;
+    use crate::i18n::{Lang, scoped};
+    let _lang = scoped(Lang::En);
+    let edit = crate::mixer::full::insert_move::ReorderSlotEdit {
+        owner: crate::popup::effect_logic::InsertOwner::Master,
+        name: "Master".into(),
+        plugin: "Kanal E".into(),
+        other: Some("X Brumm".into()),
+        from: 0,
+        to: 1,
+    };
+    assert_eq!(edit.label(), "Swap Channel E with X Hum in Master");
+}

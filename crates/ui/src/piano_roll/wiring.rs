@@ -3,6 +3,7 @@
 //! Die Shell fragt hier, welchen Clip die Piano Roll zeigen soll (den gewählten Clip der
 //! Zeitleiste mit seiner Spurfarbe) und mit welcher Taktart sie rastet.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Clip, ClipId, Note, Project, Rgb, Slot, Tick, TimeSig, TrackId};
 
 /// Der gewählte Clip mit Spur und Spurfarbe, `None` ohne Auswahl oder wenn es ihn nicht mehr
@@ -24,7 +25,7 @@ pub fn clip_meter(project: &Project, clip: &Clip) -> TimeSig {
 }
 
 /// Name des eingebauten Instruments, es spielt jede Spur ohne Plugin Instrument.
-pub const BUILTIN_INSTRUMENT: &str = "Synth";
+pub const BUILTIN_INSTRUMENT: SongKey = SongKey::Synth;
 
 /// Name der Spur und des Instruments, das ihre Noten spielt, `None` ohne die Spur.
 pub fn track_title(project: &Project, track: TrackId) -> Option<(String, String)> {
@@ -37,7 +38,7 @@ pub fn track_title(project: &Project, track: TrackId) -> Option<(String, String)
         } if plugin.instrument => Some(name.as_str()),
         _ => None,
     });
-    let instrument = plugin.unwrap_or(BUILTIN_INSTRUMENT);
+    let instrument = plugin.unwrap_or(BUILTIN_INSTRUMENT.t());
     Some((track.name.clone(), instrument.to_owned()))
 }
 
@@ -252,7 +253,7 @@ mod tests {
         use rustdaw_model::PluginRef;
         let mut p = project();
         let title = |p: &Project| track_title(p, TrackId(0)).expect("Spur");
-        assert_eq!(title(&p), ("Keys".into(), BUILTIN_INSTRUMENT.into()));
+        assert_eq!(title(&p), ("Keys".into(), BUILTIN_INSTRUMENT.t().into()));
         let slot = |name: &str, instrument| Slot::Plugin {
             name: name.into(),
             bypass: false,
@@ -267,7 +268,7 @@ mod tests {
         };
         // Ein Effekt spielt keine Noten, das Instrument dahinter schon.
         p.tracks[0].inserts[0] = slot("Hall", false);
-        assert_eq!(title(&p).1, BUILTIN_INSTRUMENT);
+        assert_eq!(title(&p).1, BUILTIN_INSTRUMENT.t());
         p.tracks[0].inserts[1] = slot("Surge XT", true);
         assert_eq!(title(&p).1, "Surge XT");
         assert_eq!(track_title(&p, TrackId(9)), None);

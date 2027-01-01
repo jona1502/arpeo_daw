@@ -6,6 +6,7 @@
 //! ([`plan_stems`]). [`place_stems`] rechnet den Versatz, dabei geht nie hörbares Material
 //! verloren. [`plan_files`] fasst das mit den übrigen Dateien der Ablage zusammen.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::path::{Path, PathBuf};
 
 use rustdaw_model::{ClipContent, ClipId, Project, TempoMap, Tick};
@@ -706,25 +707,27 @@ pub fn stem_message(
 ) -> String {
     let what = match (action, shift) {
         (StemAction::Moved, _) | (_, Some(StemShift::Edited)) => {
-            "nicht verschoben: du hast sie schon bearbeitet".to_owned()
+            SongKey::StemEditedAlready.t().to_owned()
         }
-        (StemAction::OwnTempo, _) => format!(
-            "nicht verändert: dein Tempo {} BPM gilt",
-            bpm_label(bpm as f32)
-        ),
-        (StemAction::OtherTempo(own), _) => format!(
-            "nicht verschoben: sie haben {} BPM, das Projekt {} BPM",
-            bpm_label(*own as f32),
-            bpm_label(bpm as f32)
-        ),
-        (_, None) => "nicht verschoben: Takt nicht sicher erkannt".to_owned(),
-        (_, Some(StemShift::Moved(_))) => "gemeinsam ausgerichtet".to_owned(),
-        (_, Some(StemShift::Fits)) => "schon auf dem Takt".to_owned(),
-        (_, Some(StemShift::Blocked)) => {
-            "nicht verschoben: vor dem ersten Takt ist schon etwas zu hören".to_owned()
+        (StemAction::OwnTempo, _) => SongMsg::OwnTempoKept {
+            bpm: &bpm_label(bpm as f32),
         }
+        .text(),
+        (StemAction::OtherTempo(own), _) => SongMsg::OtherTempo {
+            own: &bpm_label(*own as f32),
+            bpm: &bpm_label(bpm as f32),
+        }
+        .text(),
+        (_, None) => SongKey::NotMovedNoBar.t().to_owned(),
+        (_, Some(StemShift::Moved(_))) => SongKey::AlignedTogether.t().to_owned(),
+        (_, Some(StemShift::Fits)) => SongKey::StemOnBar.t().to_owned(),
+        (_, Some(StemShift::Blocked)) => SongKey::NotMovedBeforeBar.t().to_owned(),
     };
-    format!("{count} Stems {what}")
+    SongMsg::StemsResult {
+        count: &count.to_string(),
+        what: &what.to_string(),
+    }
+    .text()
 }
 
 #[cfg(test)]

@@ -130,6 +130,7 @@ fn midi_clips_become_one_with_all_audible_notes_and_the_gap() {
 
 #[test]
 fn the_edit_has_one_label_for_all_clips() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project(
         TrackKind::Midi,
         vec![midi(1, 0, 100, &[]), midi(2, 500, 100, &[])],
@@ -282,6 +283,7 @@ fn the_dry_project_keeps_only_the_chosen_clips_and_no_effects() {
 
 #[test]
 fn the_new_track_takes_over_the_mixer_and_mutes_the_source() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     use rustdaw_model::{AutoLane, AutoMode, AutoTarget, LaneId, ParamId};
     let mut p = project(TrackKind::Audio, vec![audio(1, 960, 960, 0)]);
     let source = TrackId(1);

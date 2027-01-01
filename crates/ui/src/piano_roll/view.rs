@@ -109,6 +109,7 @@ mod typing;
 #[cfg(test)]
 mod typing_tests;
 
+use crate::i18n::SongKey;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -148,7 +149,7 @@ use crate::timeline::follow::Follow;
 use crate::timeline::viewport::{Snap, Viewport};
 
 /// Hinweis, solange kein MIDI Clip gezeigt wird.
-const HINT: &str = "MIDI Clip wählen";
+const HINT: SongKey = SongKey::PickMidiClip;
 /// Name des Tastaturkontexts der Piano Roll.
 pub const KEY_CONTEXT: &str = "PianoRoll";
 /// Anfangsmaßstab, bis die Breite bekannt ist (Pixel pro Tick).
@@ -184,7 +185,7 @@ pub enum PianoRollEvent {
         /// Alte und neue Länge des Clips, wenn er für die Noten gewachsen ist.
         lengths: Option<(Tick, Tick)>,
         /// Deutsches Label, eine der Konstanten von [`NotesEdit`].
-        label: &'static str,
+        label: SongKey,
     },
     /// Der Clip soll eine andere Länge haben (Zug am Griff am Clipende). Die Ansicht zeigt die
     /// neue Länge schon. Der Besitzer macht daraus denselben Edit wie die Zeitleiste beim Ziehen
@@ -723,7 +724,7 @@ impl PianoRollView {
         before: Vec<Note>,
         after: Vec<Note>,
         selected: Vec<usize>,
-        label: &'static str,
+        label: SongKey,
         cx: &mut Context<Self>,
     ) {
         let Some(open) = self.open.as_ref().filter(|_| before != after) else {
@@ -758,7 +759,7 @@ impl PianoRollView {
         before: Vec<Note>,
         after: Vec<Note>,
         selected: Vec<usize>,
-        label: &'static str,
+        label: SongKey,
         cx: &mut Context<Self>,
     ) {
         self.commit_with(before, after, selected, None, label, cx);
@@ -771,7 +772,7 @@ impl PianoRollView {
         after: Vec<Note>,
         selected: Vec<usize>,
         lengths: Option<(Tick, Tick)>,
-        label: &'static str,
+        label: SongKey,
         cx: &mut Context<Self>,
     ) {
         if let Some((old, new)) = lengths {
@@ -827,7 +828,7 @@ impl Render for PianoRollView {
                 .justify_center()
                 .text_size(px(FONT_LABEL))
                 .text_color(Hsla::from(t.text_muted))
-                .child(HINT);
+                .child(HINT.t());
         };
         let input = paint::PaintInput {
             notes: open.notes.clone(),

@@ -5,6 +5,7 @@
 //! selbst aus, sondern liefert die Befehle, und der Aufrufer schickt sie an die Engine und
 //! gleicht seine lokalen Spiegelzustände damit ab.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
@@ -36,7 +37,7 @@ pub const DEFAULT_BYTE_BUDGET: usize = 256 * 1024 * 1024;
 pub const DEFAULT_MERGE_WINDOW: Duration = Duration::from_millis(500);
 
 /// Beschriftung des Ausgangszustands in der Verlaufsliste.
-pub const INITIAL_LABEL: &str = "Projekt geöffnet";
+pub const INITIAL_LABEL: SongKey = SongKey::ProjectOpened;
 
 /// Die Schritte der Historie für die Verlaufsanzeige: der Ausgangszustand, dann jeder Edit in
 /// der Reihenfolge, in der er angewendet wurde. Redo fähige Schritte stehen hinter `current`.
@@ -228,11 +229,11 @@ impl Edit for ToggleStepEdit {
 
     fn label(&self) -> String {
         // Die Anzeige zählt Steps ab 1, der Index ab 0.
-        format!(
-            "Step {} auf Spur {} umschalten",
-            u32::from(self.step) + 1,
-            self.track.0
-        )
+        SongMsg::UndoToggleStep {
+            a0: &(u32::from(self.step) + 1).to_string(),
+            a1: &self.track.0.to_string(),
+        }
+        .text()
     }
 }
 
@@ -255,7 +256,10 @@ impl Edit for SetTempoEdit {
     }
 
     fn label(&self) -> String {
-        format!("Tempo auf {} BPM", bpm_label(self.to))
+        SongMsg::UndoTempo {
+            a0: &(bpm_label(self.to)).to_string(),
+        }
+        .text()
     }
 
     /// Nimmt einen Tempo Edit auf, der dort weitermacht, wo dieser aufhört: der gemeinsame
@@ -322,12 +326,24 @@ impl Edit for TrackFlagEdit {
     fn label(&self) -> String {
         let name = &self.name;
         match (self.flag, self.value) {
-            (TrackFlag::Mute, true) => format!("{name} stummschalten"),
-            (TrackFlag::Mute, false) => format!("{name} nicht mehr stumm"),
-            (TrackFlag::Solo, true) => format!("{name} solo schalten"),
-            (TrackFlag::Solo, false) => format!("{name} nicht mehr solo"),
-            (TrackFlag::RecArm, true) => format!("{name} aufnahmebereit"),
-            (TrackFlag::RecArm, false) => format!("{name} nicht mehr aufnahmebereit"),
+            (TrackFlag::Mute, true) => SongMsg::UndoMute { name }.text(),
+            (TrackFlag::Mute, false) => SongMsg::UndoUnmute {
+                name: &name.to_string(),
+            }
+            .text(),
+            (TrackFlag::Solo, true) => SongMsg::UndoSolo {
+                name: &name.to_string(),
+            }
+            .text(),
+            (TrackFlag::Solo, false) => SongMsg::UndoUnsolo {
+                name: &name.to_string(),
+            }
+            .text(),
+            (TrackFlag::RecArm, true) => SongMsg::UndoArm { name }.text(),
+            (TrackFlag::RecArm, false) => SongMsg::UndoDisarm {
+                name: &name.to_string(),
+            }
+            .text(),
         }
     }
 }
@@ -399,7 +415,10 @@ impl Edit for AddTrackEdit {
     }
 
     fn label(&self) -> String {
-        format!("Spur {} anlegen", self.track.name)
+        SongMsg::UndoAddTrack {
+            a0: &self.track.name.to_string(),
+        }
+        .text()
     }
 }
 
@@ -447,7 +466,10 @@ impl Edit for SetTrackColorEdit {
     }
 
     fn label(&self) -> String {
-        format!("Farbe von {} ändern", self.name)
+        SongMsg::UndoTrackColor {
+            a0: &self.name.to_string(),
+        }
+        .text()
     }
 }
 
@@ -921,7 +943,7 @@ impl History {
 
     /// Die Verlaufsliste: Ausgangszustand, Undo Schritte, dann Redo Schritte.
     pub fn list(&self) -> HistoryList {
-        let labels = std::iter::once(INITIAL_LABEL.to_string())
+        let labels = std::iter::once(INITIAL_LABEL.t().to_string())
             .chain(self.undo.iter().map(|step| step.edit.label()))
             // Der Redo Stapel hat den nächsten Schritt oben, die Liste braucht ihn zuerst.
             .chain(self.redo.iter().rev().map(|step| step.edit.label()))
@@ -1032,10 +1054,11 @@ mod tests {
 
     #[test]
     fn labels_are_german_and_name_the_change() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(toggle(3, 0).label(), "Step 1 auf Spur 3 umschalten");
         assert_eq!(toggle(0, 15).label(), "Step 16 auf Spur 0 umschalten");
         assert_eq!(tempo(120.0, 125.0).label(), "Tempo auf 125 BPM");
-        assert_eq!(tempo(120.0, 125.5).label(), "Tempo auf 125.5 BPM");
+        assert_eq!(tempo(120.0, 125.5).label(), "Tempo auf 125,5 BPM");
     }
 
     #[test]
@@ -1058,6 +1081,7 @@ mod tests {
 
     #[test]
     fn push_enables_undo_and_names_the_edit() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut h, t0) = history();
         h.push_at(toggle(1, 4), t0);
         assert!(h.can_undo());
@@ -1071,6 +1095,7 @@ mod tests {
 
     #[test]
     fn undo_runs_newest_first_and_redo_oldest_first() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut h, t0) = history();
         h.push_at(toggle(0, 1), ms(t0, 0));
         h.push_at(toggle(0, 2), ms(t0, 1000));
@@ -1145,6 +1170,7 @@ mod tests {
 
     #[test]
     fn tempo_edits_inside_the_window_become_one_step() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut h, t0) = history();
         h.push_at(tempo(120.0, 121.0), ms(t0, 0));
         h.push_at(tempo(121.0, 122.0), ms(t0, 200));
@@ -1369,6 +1395,7 @@ mod tests {
 
     #[test]
     fn flag_edit_labels_are_german_and_name_the_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(flag(TrackFlag::Mute, true).label(), "Drums stummschalten");
         assert_eq!(
             flag(TrackFlag::Mute, false).label(),
@@ -1406,6 +1433,7 @@ mod tests {
 
     #[test]
     fn project_and_engine_edits_share_one_history_in_order() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut h, now) = history();
         let mut project = project_with_track();
         h.push_at(toggle(0, 3), now);
@@ -1522,6 +1550,7 @@ mod tests {
 
     #[test]
     fn add_track_edit_label_names_the_track_and_makes_no_engine_commands() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let edit = bus_edit(5, "Send B");
         assert_eq!(edit.label(), "Spur Send B anlegen");
         assert!(applied(&edit).is_empty());
@@ -1625,6 +1654,7 @@ mod tests {
 
     #[test]
     fn colour_edit_label_names_the_track_and_makes_no_engine_commands() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let edit = recolor(0, Rgb(1, 1, 1), Rgb(2, 2, 2), None);
         assert_eq!(edit.label(), "Farbe von Drums ändern");
         assert!(applied(&edit).is_empty());
@@ -1731,7 +1761,7 @@ mod tests {
     #[test]
     fn empty_history_lists_only_the_initial_state() {
         let list = History::new().list();
-        assert_eq!(list.labels, [INITIAL_LABEL]);
+        assert_eq!(list.labels, [INITIAL_LABEL.t()]);
         assert_eq!(list.current, 0);
         assert!(!list.truncated);
     }
@@ -1742,7 +1772,7 @@ mod tests {
         assert_eq!(
             labels_of(&h),
             [
-                INITIAL_LABEL.to_string(),
+                INITIAL_LABEL.t().to_string(),
                 toggle(1, 0).label(),
                 toggle(2, 0).label()
             ]
@@ -1772,7 +1802,7 @@ mod tests {
         assert_eq!(
             list.labels,
             [
-                INITIAL_LABEL.to_string(),
+                INITIAL_LABEL.t().to_string(),
                 toggle(1, 0).label(),
                 toggle(9, 0).label()
             ]
@@ -2049,7 +2079,7 @@ mod tests {
         let labels: Vec<_> = h.list().labels;
         assert_eq!(
             labels,
-            [INITIAL_LABEL, "Schritt 2", "Schritt 3", "Schritt 4"]
+            [INITIAL_LABEL.t(), "Schritt 2", "Schritt 3", "Schritt 4"]
         );
         assert!(h.list().truncated);
     }

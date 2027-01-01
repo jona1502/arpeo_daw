@@ -7,6 +7,7 @@
 //! Spur" derselbe Edit. Die Kennungen vergibt der Bauer aus dem Projekt, bevor der Edit
 //! angewendet wird.
 
+use crate::i18n::SongKey;
 use std::collections::BTreeSet;
 
 use rustdaw_model::{AssetId, Clip, Project, TakeGroup, TakeGroupId, Track, TrackId};
@@ -270,13 +271,13 @@ impl Edit for CompEdit {
 
     fn label(&self) -> String {
         match self.kind {
-            CompKind::Record => "Takes aufnehmen",
-            CompKind::Select => "Comp ändern",
-            CompKind::Boundary => "Comp Grenze verschieben",
-            CompKind::Crossfade => "Comp Überblendung ändern",
-            CompKind::Dissolve => "Comp auflösen",
-            CompKind::DeleteTake => "Take löschen",
-            CompKind::TakeToTrack => "Take als eigene Spur",
+            CompKind::Record => SongKey::RecordTakes.t(),
+            CompKind::Select => SongKey::ChangeComp.t(),
+            CompKind::Boundary => SongKey::MoveCompBoundary.t(),
+            CompKind::Crossfade => SongKey::ChangeCompFade.t(),
+            CompKind::Dissolve => SongKey::DissolveComp.t(),
+            CompKind::DeleteTake => SongKey::DeleteTake.t(),
+            CompKind::TakeToTrack => SongKey::TakeAsTrack.t(),
         }
         .to_owned()
     }
@@ -474,6 +475,7 @@ mod tests {
 
     #[test]
     fn the_edit_names_its_files_and_counts_its_size() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut p, t) = project();
         let mut g = group(&mut p, 2);
         g.takes[0].asset = AssetId(4);

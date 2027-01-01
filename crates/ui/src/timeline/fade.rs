@@ -11,6 +11,7 @@
 //!   `0..=Clip Länge - andere Blende`.
 //! * Ein Doppelklick auf den Griff entfernt die Blende. Das Loslassen schreibt genau einen Edit.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Clip, ClipContent, ClipId, FadeCurve, Fades, Project, Tick};
 
 use super::edit::{ClipEditKind, ReplaceClipEdit, placement_of, snap_at};
@@ -49,10 +50,10 @@ pub const CURVES: [FadeCurve; 4] = [
 /// Name einer Form in der Oberfläche.
 pub fn curve_label(curve: FadeCurve) -> &'static str {
     match curve {
-        FadeCurve::Linear => "Linear",
-        FadeCurve::EqualPower => "Gleiche Leistung",
-        FadeCurve::Exponential => "Exponentiell",
-        FadeCurve::SCurve => "S Kurve",
+        FadeCurve::Linear => SongKey::Linear.t(),
+        FadeCurve::EqualPower => SongKey::EqualPower.t(),
+        FadeCurve::Exponential => SongKey::Exponential.t(),
+        FadeCurve::SCurve => SongKey::SCurve.t(),
     }
 }
 

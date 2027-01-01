@@ -1,6 +1,7 @@
 //! Lesbarkeit der Noten in der Piano Roll: Namen auf den Noten, Velocity Schattierung und der
 //! Hover Text. Reine Logik ohne gpui, gezeichnet wird in `view/paint.rs`.
 
+use crate::i18n::SongMsg;
 use rustdaw_model::Note;
 
 use super::notes::pitch_name;
@@ -29,7 +30,11 @@ pub fn velocity_strength(velocity: u8) -> u8 {
 
 /// Text für die Kopfleiste beim Überfahren einer Note, zum Beispiel "C4 · Velocity 100".
 pub fn hover_text(note: &Note) -> String {
-    format!("{} · Velocity {}", pitch_name(note.pitch), note.velocity)
+    SongMsg::NoteVelocity {
+        a0: &(pitch_name(note.pitch)).to_string(),
+        a1: &note.velocity.to_string(),
+    }
+    .text()
 }
 
 /// Schriftfarbe mit dem besseren Kontrast auf `fill`: `dark` oder `light`.

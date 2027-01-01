@@ -20,6 +20,8 @@
 //!   Ende der Clip Liste und liegt damit oben, andere Clips werden nicht gekürzt.
 //! * Eine Bewegung unter [`DRAG_THRESHOLD_PX`] zählt als Klick und ändert nichts.
 
+use crate::i18n::SongKey;
+use crate::i18n::SongMsg;
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TimeSig, TrackId, TrackKind};
 
 use super::cliploop::{dragged, loop_zone_height, shifted_offset};
@@ -650,7 +652,7 @@ impl Edit for ReplaceClipEdit {
 
     fn label(&self) -> String {
         if self.kind == ClipEditKind::Split {
-            return "Clip teilen".to_owned();
+            return SongKey::SplitClip.t().to_owned();
         }
         // Beim Umbenennen nennt das Label den alten Namen.
         let named = if self.kind == ClipEditKind::Rename {
@@ -660,39 +662,39 @@ impl Edit for ReplaceClipEdit {
         };
         let name = named.map_or("", |p| p.clip.name.as_str());
         let what = match self.kind {
-            ClipEditKind::Move => "verschieben",
-            ClipEditKind::Resize => "in der Länge ändern",
-            ClipEditKind::Mute(true) => "stumm schalten",
-            ClipEditKind::Mute(false) => "Stumm aufheben",
-            ClipEditKind::Unloop => "Schleife aufheben",
-            ClipEditKind::Delete => "löschen",
-            ClipEditKind::Duplicate => "duplizieren",
-            ClipEditKind::Copy => "kopieren",
-            ClipEditKind::Create => "anlegen",
-            ClipEditKind::Split => "teilen",
-            ClipEditKind::Join => "verbinden",
-            ClipEditKind::Rename => "umbenennen",
-            ClipEditKind::Recolor => "umfärben",
-            ClipEditKind::Gain => "Gain ändern",
-            ClipEditKind::Shift => "nachrücken",
-            ClipEditKind::Slip => "Inhalt verschieben",
-            ClipEditKind::Warp => "Warp Marker ändern",
-            ClipEditKind::Fade => "Blende ändern",
-            ClipEditKind::Automation => "Automation ändern",
-            ClipEditKind::Crossfade => "überblenden",
-            ClipEditKind::Quantize => "quantisieren",
-            ClipEditKind::Stretch => "an Projekt Tempo anpassen",
-            ClipEditKind::Align => "auf Takt ausrichten",
-            ClipEditKind::Paste => "einfügen",
-            ClipEditKind::Reverse => "rückwärts",
-            ClipEditKind::Transpose => "Tonhöhe ändern",
-            ClipEditKind::AutoFade => "Blende ändern",
+            ClipEditKind::Move => SongKey::VerbMove.t(),
+            ClipEditKind::Resize => SongKey::VerbResize.t(),
+            ClipEditKind::Mute(true) => SongKey::VerbMute.t(),
+            ClipEditKind::Mute(false) => SongKey::VerbUnmute.t(),
+            ClipEditKind::Unloop => SongKey::VerbUnloop.t(),
+            ClipEditKind::Delete => SongKey::VerbDelete.t(),
+            ClipEditKind::Duplicate => SongKey::VerbDuplicate.t(),
+            ClipEditKind::Copy => SongKey::VerbCopy.t(),
+            ClipEditKind::Create => SongKey::VerbCreate.t(),
+            ClipEditKind::Split => SongKey::VerbSplit.t(),
+            ClipEditKind::Join => SongKey::VerbJoin.t(),
+            ClipEditKind::Rename => SongKey::VerbRename.t(),
+            ClipEditKind::Recolor => SongKey::VerbRecolor.t(),
+            ClipEditKind::Gain => SongKey::VerbGain.t(),
+            ClipEditKind::Shift => SongKey::VerbShift.t(),
+            ClipEditKind::Slip => SongKey::VerbSlip.t(),
+            ClipEditKind::Warp => SongKey::VerbWarp.t(),
+            ClipEditKind::Fade => SongKey::VerbFade.t(),
+            ClipEditKind::Automation => SongKey::VerbAutomation.t(),
+            ClipEditKind::Crossfade => SongKey::VerbCrossfade.t(),
+            ClipEditKind::Quantize => SongKey::VerbQuantize.t(),
+            ClipEditKind::Stretch => SongKey::VerbStretch.t(),
+            ClipEditKind::Align => SongKey::VerbAlign.t(),
+            ClipEditKind::Paste => SongKey::VerbPaste.t(),
+            ClipEditKind::Reverse => SongKey::VerbReverse.t(),
+            ClipEditKind::Transpose => SongKey::VerbTranspose.t(),
+            ClipEditKind::AutoFade => SongKey::VerbFade.t(),
             ClipEditKind::Range(op) => return op.label().to_owned(),
         };
         if name.is_empty() {
-            format!("Clip {what}")
+            SongMsg::ClipVerb { what }.text()
         } else {
-            format!("Clip {name} {what}")
+            SongMsg::NamedClipVerb { name, what }.text()
         }
     }
 }
@@ -1364,6 +1366,7 @@ mod tests {
 
     #[test]
     fn labels_are_german_and_name_the_clip() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         assert_eq!(
             delete_edit(&p, ClipId(10)).map(|e| e.label()),
@@ -1404,6 +1407,7 @@ mod tests {
 
     #[test]
     fn resize_edit_changes_only_the_length_and_keeps_the_notes() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let note = rustdaw_model::Note {
             start: Tick(3000),
@@ -1574,6 +1578,7 @@ mod tests {
 
     #[test]
     fn rename_trims_and_undo_restores_the_name() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let before = p.clone();
         let edit = rename_edit(&p, ClipId(10), "  Intro ").expect("Edit");

@@ -248,6 +248,7 @@ fn without_a_note_no_clip_is_made() {
 
 #[test]
 fn a_new_clip_spans_whole_bars_around_the_notes() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project();
     let mut t = take();
     play(&mut t, 60, BAR + 960, BAR + 1440);
@@ -410,6 +411,7 @@ fn the_preview_grows_with_the_playhead_and_shows_held_notes() {
 
 #[test]
 fn the_status_names_the_note_count() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     assert_eq!(status_text(1), "1 Note aufgenommen");
     assert_eq!(status_text(3), "3 Noten aufgenommen");
 }

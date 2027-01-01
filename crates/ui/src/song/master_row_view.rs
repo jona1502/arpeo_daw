@@ -5,6 +5,7 @@
 //! [`crate::song::slot_widgets`] an, melden ihre Klicks aber als Master Ereignisse an die Shell,
 //! denn der Master ist keine Spur.
 
+use crate::i18n::SongKey;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -43,7 +44,7 @@ use crate::theme::Theme;
 use crate::widgets::slider::{Scale, SliderState};
 
 /// Ausgang, solange kein Gerät gewählt ist.
-pub(crate) const DEFAULT_OUTPUT: &str = "Systemstandard";
+pub(crate) const DEFAULT_OUTPUT: SongKey = SongKey::SystemDefault;
 
 /// Sitzungszustand der Master Zeile.
 pub struct MasterState {
@@ -68,7 +69,7 @@ impl Default for MasterState {
         Self {
             db: 0.0,
             drag: None,
-            output: DEFAULT_OUTPUT.to_owned(),
+            output: DEFAULT_OUTPUT.t().to_owned(),
             collapsed: false,
             bounds: Rc::new(Cell::new((0.0, 0.0))),
             menu: None,
@@ -102,7 +103,7 @@ pub fn row(
                 .whitespace_nowrap()
                 .text_size(px(FONT_TRACK))
                 .text_color(Hsla::from(t.text))
-                .child(MASTER_LABEL),
+                .child(MASTER_LABEL.t()),
         )
         .child(
             div()
@@ -185,7 +186,12 @@ pub fn row(
             .iter()
             .filter(|s| matches!(s, Slot::Plugin { .. }))
             .count();
-        insert_cell = insert_cell.child(count_label(used, "Insert", "Inserts", &t));
+        insert_cell = insert_cell.child(count_label(
+            used,
+            SongKey::Insert.t(),
+            SongKey::Inserts.t(),
+            &t,
+        ));
     } else if cols.inserts > 0.0 {
         let cells = cells(project, window.five());
         let names: Vec<_> = cells.iter().map(|c| c.name).collect();
@@ -507,9 +513,9 @@ pub fn automation_menu(
     let t = *theme;
     let at = state.auto_menu?;
     let label = if shown {
-        "Automation verbergen"
+        SongKey::HideAutomation.t()
     } else {
-        "Automation zeigen"
+        SongKey::ShowAutomation.t()
     };
     let panel = div()
         .id("master-auto-menu")

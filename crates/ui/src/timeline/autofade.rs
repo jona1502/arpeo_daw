@@ -407,6 +407,7 @@ mod tests {
 
     #[test]
     fn moving_into_a_neighbour_crossfades_both_in_one_undo_step() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project(vec![clip(1, 0, 1000, 0, 1), clip(2, 2000, 1000, 0, 2)]);
         let start = p.clone();
         let edit = moved(&mut p, 2, 800);

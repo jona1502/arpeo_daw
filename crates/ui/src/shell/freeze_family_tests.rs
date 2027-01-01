@@ -99,6 +99,7 @@ fn undo(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn editing_a_layer_thaws_with_the_usual_hint_and_undo_freezes_again(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx) = open(cx);
     assert!(frozen(&shell, cx));
     for change in ["Pegel", "Stumm"] {
@@ -115,6 +116,7 @@ fn editing_a_layer_thaws_with_the_usual_hint_and_undo_freezes_again(cx: &mut Tes
 
 #[gpui::test]
 fn solo_on_a_layer_plays_live_only_while_it_lasts(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx) = open(cx);
     page(&shell, cx, |page, cx| {
         page.toggle_flag(TWO, TrackFlag::Solo, cx)

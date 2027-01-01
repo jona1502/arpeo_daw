@@ -4,6 +4,7 @@
 //! Clips steckt schon in [`ChordRequest::src_start_sec`], hier liegt Sekunde 0 am Anfang des
 //! Clips und die Tempo Karte rechnet auf Ticks um ([`blocks`]).
 
+use crate::i18n::SongKey;
 use rustdaw_model::{ChordEvent, ChordId, ChordSym, KeyChange, KeyMode, PPQ, Project, Tick};
 
 use super::chord_edit::{ChordEdit, KeyEdit, place};
@@ -32,8 +33,8 @@ impl ImportGrid {
     /// Name für die Oberfläche.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Beat => "Schlag",
-            Self::Bar => "Takt",
+            Self::Beat => SongKey::BeatUnit.t(),
+            Self::Bar => SongKey::BarUnit.t(),
         }
     }
 
@@ -192,7 +193,7 @@ pub fn import_edit(
     project: &Project,
     opts: ImportOpts,
 ) -> Option<ChordEdit> {
-    const LABEL: &str = "Akkorde als Akkord Spur übernehmen";
+    const LABEL: SongKey = SongKey::ImportChords;
     let found = import_chords(report, request, project, opts);
     if found.is_empty() {
         return None;
@@ -219,10 +220,10 @@ pub fn import_edit(
     chords.sort_by_key(|e| e.start);
     let keys = report.key_sym.and_then(|key| {
         let after = keys_with(&project.keys, key, request.clip_start, request.clip_end);
-        KeyEdit::new(LABEL, project, after)
+        KeyEdit::new(LABEL.t(), project, after)
     });
     Some(ChordEdit {
-        label: LABEL,
+        label: LABEL.t(),
         before: project.chords.clone(),
         after: chords,
         keys,

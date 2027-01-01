@@ -2,6 +2,7 @@
 //! stehen ohne gpui in [`crate::timeline::fade`].
 
 use super::*;
+use crate::i18n::SongKey;
 use crate::timeline::fade::{CURVES, curve_edit, curve_gain, curve_label, hit_fade};
 use gpui::{PathBuilder, canvas, point};
 use rustdaw_model::FadeCurve;
@@ -58,8 +59,8 @@ impl TimelineView {
             FadeEdge::Out => f.curve_out,
         });
         let title = match edge {
-            FadeEdge::In => "Form der Einblendung",
-            FadeEdge::Out => "Form der Ausblendung",
+            FadeEdge::In => SongKey::FadeInShape.t(),
+            FadeEdge::Out => SongKey::FadeOutShape.t(),
         };
         let mut panel = div()
             .debug_selector(|| "fade-menu".into())

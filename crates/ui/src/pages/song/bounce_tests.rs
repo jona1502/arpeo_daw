@@ -214,6 +214,7 @@ fn split_parts_merge_without_rendering(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_change_during_the_render_discards_the_file(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (page, cx, events, fake) = page_with(project(), cx);
     let before = current(&page, cx);
     timeline(&page, cx, join_event(&before));
@@ -233,6 +234,7 @@ fn a_change_during_the_render_discards_the_file(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn cancelling_changes_nothing(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (page, cx, events, _) = page_with(project(), cx);
     let before = current(&page, cx);
     timeline(&page, cx, join_event(&before));
@@ -311,6 +313,7 @@ fn a_bounce_adds_a_track_and_mutes_the_source_in_one_step(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_changed_track_or_effect_value_discards_the_bounce(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (page, cx, events, fake) = page_with(project(), cx);
     start_bounce(&page, cx, &events);
     page.update(cx, |page, cx| {

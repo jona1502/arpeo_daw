@@ -4,6 +4,7 @@
 //! Änderungen als [`ToolstripEvent`]. Werkzeuglogik (was Schere oder Rahmenauswahl tun) gibt es
 //! hier nicht, nur die Wahl.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::{
     Context, EventEmitter, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Render, SharedString, StatefulInteractiveElement, Styled, Window, deferred, div, px,
@@ -63,11 +64,11 @@ impl Tool {
     /// Name für Hinweise.
     pub fn label(self) -> &'static str {
         match self {
-            Tool::Select => "Auswahl",
-            Tool::Marquee => "Rahmenauswahl",
-            Tool::TimeRange => "Zeitbereich",
-            Tool::Scissors => "Schere",
-            Tool::Eraser => "Radierer",
+            Tool::Select => SongKey::ToolSelect.t(),
+            Tool::Marquee => SongKey::ToolMarquee.t(),
+            Tool::TimeRange => SongKey::ToolTimeRange.t(),
+            Tool::Scissors => SongKey::ToolScissors.t(),
+            Tool::Eraser => SongKey::ToolEraser.t(),
         }
     }
 }
@@ -377,7 +378,12 @@ impl Render for Toolstrip {
                 base.border_color(gpui::transparent_black())
                     .hover(|s| s.bg(Hsla::from(t.control)))
             };
-            let tip: SharedString = format!("{} (Taste {})", mode.hint(), i + 1).into();
+            let tip: SharedString = SongMsg::ToolTip {
+                a0: mode.hint(),
+                a1: &(i + 1).to_string(),
+            }
+            .text()
+            .into();
             base.hint(move || ModeTip(tip.clone(), t))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(event) = this.state.select_edit_mode(mode) {
@@ -394,12 +400,12 @@ impl Render for Toolstrip {
             }))
         };
 
-        let follow = button("Mitlaufen", Icon::LocateFixed, state.follow()).on_click(cx.listener(
-            |this, _, _, cx| {
+        let follow = button(SongKey::Follow.t(), Icon::LocateFixed, state.follow()).on_click(
+            cx.listener(|this, _, _, cx| {
                 cx.emit(this.state.toggle_follow());
                 cx.notify();
-            },
-        ));
+            }),
+        );
         let fit = |id: &'static str, glyph: Icon, kind: FitKind, cx: &mut Context<Self>| {
             button(id, glyph, false).on_click(cx.listener(move |this, _, _, cx| {
                 cx.emit(this.state.fit(kind));
@@ -527,7 +533,7 @@ impl Render for Toolstrip {
                     .flex_none()
                     .ml(px(31.0))
                     .text_size(px(FONT_TRACK))
-                    .child("Snap"),
+                    .child(SongKey::Snap.t()),
             )
             .child(snap_box)
             .child(div().flex_none().ml(px(21.0)).child(separator()))
@@ -549,8 +555,13 @@ impl Render for Toolstrip {
                     .ml(px(20.0))
                     .child(zoom("zoom-out", Icon::ZoomOut, ZoomDir::Out, cx))
                     .child(zoom("zoom-in", Icon::ZoomIn, ZoomDir::In, cx))
-                    .child(fit("Alles zeigen", Icon::Maximize, FitKind::All, cx))
-                    .child(fit("Auswahl zeigen", Icon::Focus, FitKind::Selection, cx)),
+                    .child(fit(SongKey::ShowAll.t(), Icon::Maximize, FitKind::All, cx))
+                    .child(fit(
+                        SongKey::ShowSelection.t(),
+                        Icon::Focus,
+                        FitKind::Selection,
+                        cx,
+                    )),
             )
             .child(div().flex_none().ml(px(21.0)).child(separator()))
             .child(div().flex_none().ml(px(20.0)).child(follow))
@@ -714,6 +725,7 @@ mod tests {
 
     #[test]
     fn the_eraser_is_a_tool_in_the_strip() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert!(Tool::ALL.contains(&Tool::Eraser));
         assert_eq!(Tool::Eraser.label(), "Radierer");
         let mut s = ToolstripState::default();

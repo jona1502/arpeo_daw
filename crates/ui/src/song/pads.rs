@@ -7,6 +7,7 @@
 //! erste Stelle im Pad, die sie spielt ([`engine_tick`]), Stellen außerhalb des Pads gibt es
 //! nicht. Eine Schleife gibt es dabei nicht.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::BTreeSet;
 
 use rustdaw_model::{
@@ -22,8 +23,7 @@ use crate::timeline::arrange::{SECTION_COLOR, bar_floor};
 pub const MAX_REPEAT: u16 = 99;
 
 /// Was die Spurliste nicht zulässt, solange ein Pad spielt.
-pub const READ_ONLY_NOTE: &str =
-    "Ein Scratch Pad spielt: die Spuren sind nur lesbar (Pads, dann Arrangement wählen)";
+pub const READ_ONLY_NOTE: SongKey = SongKey::PadPlaysReadOnly;
 
 /// Die Bereiche der Zeitleiste, die das gewählte Pad nacheinander spielt, `None` ohne
 /// gewähltes Pad. Dieselbe Regel wie im Plan Bauer.
@@ -162,13 +162,19 @@ impl PadRequest {
         let label = match self {
             Self::Create => {
                 let id = project.next_pad_id();
-                let name = format!("Pad {}", after.pads.len() + 1);
+                let name = SongMsg::PadNumber {
+                    a0: &(after.pads.len() + 1).to_string(),
+                }
+                .text();
                 after.pads.push(ScratchPad {
                     id,
                     name: name.clone(),
                     items: Vec::new(),
                 });
-                format!("{name} anlegen")
+                SongMsg::PadCreate {
+                    name: &name.to_string(),
+                }
+                .text()
             }
             Self::Rename { pad, name } => {
                 let name = name.trim();
@@ -178,7 +184,11 @@ impl PadRequest {
                 if name.is_empty() {
                     return Ok(None);
                 }
-                let label = format!("{} in {name} umbenennen", found.name);
+                let label = SongMsg::PadRename {
+                    from: &found.name,
+                    to: name,
+                }
+                .text();
                 found.name = name.to_owned();
                 label
             }
@@ -190,7 +200,10 @@ impl PadRequest {
                 if after.active == Some(pad) {
                     after.active = None;
                 }
-                format!("{name} löschen")
+                SongMsg::UndoDeletePad {
+                    name: &name.to_string(),
+                }
+                .text()
             }
             Self::Add { pad, section } => {
                 let Some(found) = after.pad(pad) else {
@@ -200,14 +213,20 @@ impl PadRequest {
                     return Ok(None);
                 }
                 found.items.push(PadItem { section, repeat: 1 });
-                format!("Abschnitt in {} aufnehmen", found.name)
+                SongMsg::UndoAddSectionTo {
+                    a0: &found.name.to_string(),
+                }
+                .text()
             }
             Self::Remove { pad, index } => {
                 let Some(found) = after.pad(pad).filter(|p| index < p.items.len()) else {
                     return Ok(None);
                 };
                 found.items.remove(index);
-                format!("Abschnitt aus {} entfernen", found.name)
+                SongMsg::UndoRemoveSectionFrom {
+                    a0: &found.name.to_string(),
+                }
+                .text()
             }
             Self::Move { pad, index, up } => {
                 let Some(found) = after.pad(pad) else {
@@ -224,7 +243,10 @@ impl PadRequest {
                     return Ok(None);
                 };
                 found.items.swap(index, other);
-                format!("Reihenfolge in {} ändern", found.name)
+                SongMsg::UndoReorder {
+                    a0: &found.name.to_string(),
+                }
+                .text()
             }
             Self::Repeat { pad, index, more } => {
                 let Some(found) = after.pad(pad) else {
@@ -240,7 +262,10 @@ impl PadRequest {
                     item.repeat.saturating_sub(1)
                 }
                 .clamp(1, MAX_REPEAT);
-                format!("Wiederholungen in {name} ändern")
+                SongMsg::UndoRepeats {
+                    name: &name.to_string(),
+                }
+                .text()
             }
             Self::Activate(to) => {
                 if to.is_some_and(|id| project.pad(id).is_none()) {
@@ -248,8 +273,8 @@ impl PadRequest {
                 }
                 after.active = to;
                 match to.and_then(|id| project.pad(id)) {
-                    Some(pad) => format!("{} spielen", pad.name),
-                    None => "Arrangement spielen".to_owned(),
+                    Some(pad) => SongMsg::PadPlay { name: &pad.name }.text(),
+                    None => SongKey::PlayArrangementUndo.t().to_owned(),
                 }
             }
             Self::Apply { pad } => {
@@ -259,7 +284,10 @@ impl PadRequest {
                 moves = write_into_arrangement(project, pad)?;
                 after = PadState::of(project);
                 after.active = None;
-                format!("{name} ins Arrangement übernehmen")
+                SongMsg::UndoToArrangement {
+                    name: &name.to_string(),
+                }
+                .text()
             }
         };
         if moves.is_empty() && before == after {
@@ -280,8 +308,7 @@ pub fn refusal(
     active: Option<PadId>,
     recording: bool,
 ) -> Option<&'static str> {
-    (recording && request.changes_playback(active))
-        .then_some("Während der Aufnahme bleibt unverändert, was spielt")
+    (recording && request.changes_playback(active)).then_some(SongKey::KeptWhileRecording.t())
 }
 
 /// Ende von allem, was auf der Zeitleiste liegt, auf den nächsten Takt aufgerundet.
@@ -326,7 +353,7 @@ fn write_into_arrangement(
     project: &mut Project,
     pad: PadId,
 ) -> Result<Vec<SectionMove>, &'static str> {
-    const FAILED: &str = "Das Pad lässt sich nicht übernehmen, der Song wäre zu lang";
+    const FAILED: SongKey = SongKey::PadTooLong;
     let Some(pad) = project.pad(pad) else {
         return Ok(Vec::new());
     };
@@ -334,7 +361,7 @@ fn write_into_arrangement(
         .flat_map(|(s, repeat)| (0..repeat).map(move |_| (s.id, s.length)))
         .collect();
     if order.is_empty() {
-        return Err("Das Pad spielt nichts, es gibt nichts zu übernehmen");
+        return Err(SongKey::PadPlaysNothing.t());
     }
     let base = content_end(project);
     let mut seen = BTreeSet::new();
@@ -359,7 +386,7 @@ fn write_into_arrangement(
         };
         match done {
             Some(change) => moves.push(change),
-            None => return Err(undo_all(project, &moves, FAILED)),
+            None => return Err(undo_all(project, &moves, FAILED.t())),
         }
     }
     // Alles davor wegnehmen: als ein Hilfsabschnitt, der samt Lücke gelöscht wird.
@@ -373,7 +400,7 @@ fn write_into_arrangement(
     });
     let Some(mut cut) = project.delete_section(helper, true) else {
         project.sections.retain(|s| s.id != helper);
-        return Err(undo_all(project, &moves, FAILED));
+        return Err(undo_all(project, &moves, FAILED.t()));
     };
     cut.before.sections.retain(|s| s.id != helper);
     cut.before.active_pad = project.active_pad;

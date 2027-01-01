@@ -119,6 +119,7 @@ fn a_dropped_file_lands_on_the_song_and_a_broken_one_is_reported(cx: &mut TestAp
 
 #[gpui::test]
 fn audio_and_midi_of_one_drop_share_the_message(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(cx);
     shell.update(cx, |shell, cx| {
         shell.song_page.update(cx, |page, cx| {
@@ -148,6 +149,7 @@ impl AudioProbe for TwoSeconds {
 
 #[gpui::test]
 fn audio_of_a_mixed_drop_follows_the_tempo_of_the_midi_file(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(cx);
     shell.update(cx, |shell, cx| {
         shell.song_page.update(cx, |page, cx| {
@@ -180,6 +182,7 @@ fn audio_of_a_mixed_drop_follows_the_tempo_of_the_midi_file(cx: &mut TestAppCont
 
 #[gpui::test]
 fn the_export_writes_the_song_with_the_tempo_of_the_transport(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, fake, cx) = open(cx);
     run(&shell, cx, FILE_LOAD_DEMO);
     shell.update(cx, |shell, _| shell.state.set_bpm(101.0, |_| None));

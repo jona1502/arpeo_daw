@@ -240,6 +240,7 @@ fn the_selection_range_covers_the_selected_clips() {
 
 #[test]
 fn the_lane_menu_offers_only_what_works() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let labels = |at: u64, lp: Option<(u64, u64)>, sel: &[ClipId]| {
         lane_menu(&p, Tick(at), lp.map(|(a, b)| (Tick(a), Tick(b))), sel)
@@ -287,6 +288,7 @@ fn menu_items_ask_for_the_matching_change() {
 
 #[test]
 fn a_colour_change_is_an_edit_of_the_section() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     assert_eq!(recolor_request(&p, SectionId(1), SECTION_COLOR), None);
     let request = recolor_request(&p, SectionId(1), Rgb(9, 9, 9));
@@ -306,6 +308,7 @@ fn run(p: &mut Project, history: &mut History, request: ArrangeRequest) -> Optio
 
 #[test]
 fn moving_takes_the_clips_along_in_one_undo_step() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project();
     let original = p.clone();
     let mut history = History::new();
@@ -333,6 +336,7 @@ fn moving_takes_the_clips_along_in_one_undo_step() {
 
 #[test]
 fn duplicate_and_delete_change_content_and_report_their_files() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project();
     let original = p.clone();
     let mut history = History::new();

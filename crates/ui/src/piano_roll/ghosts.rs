@@ -7,6 +7,7 @@
 //! Treffertest für Strg+Klick ([`ghost_at`]).
 
 use super::looped::PassView;
+use crate::i18n::SongKey;
 use crate::song::clip_notes::sounding_notes;
 use rustdaw_model::{ClipId, Note, Project, Tick, TrackId, TrackKind};
 
@@ -27,8 +28,8 @@ impl GhostSource {
     /// Deutscher Name für den Knopf.
     pub fn label(self) -> &'static str {
         match self {
-            GhostSource::AllTracks => "Alle Spuren",
-            GhostSource::ThisTrack => "Diese Spur",
+            GhostSource::AllTracks => SongKey::AllTracks.t(),
+            GhostSource::ThisTrack => SongKey::ThisTrack.t(),
         }
     }
 
@@ -298,6 +299,7 @@ mod tests {
 
     #[test]
     fn sources_have_distinct_german_labels() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(GhostSource::AllTracks.label(), "Alle Spuren");
         assert_eq!(GhostSource::ThisTrack.label(), "Diese Spur");
         assert_eq!(GhostSource::ThisTrack.next(), GhostSource::AllTracks);

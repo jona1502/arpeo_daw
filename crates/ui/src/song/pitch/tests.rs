@@ -137,6 +137,7 @@ fn a_clip_past_the_end_of_its_file_loses_only_the_silent_tail() {
 
 #[test]
 fn reversing_a_selection_is_one_step_and_undo_restores_it() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut second = audio(2, 2000, 500, 0);
     if let ClipContent::Audio { reversed, .. } = &mut second.content {
         *reversed = true;
@@ -167,6 +168,7 @@ fn clips_without_a_file_are_not_reversed() {
 
 #[test]
 fn transposing_clamps_skips_midi_and_is_nothing_without_a_change() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut midi = audio(3, 4000, 500, 0);
     midi.content = ClipContent::Midi { notes: Vec::new() };
     let (mut p, _) = project(vec![audio(1, 0, 1000, 0), audio(2, 2000, 500, 0), midi]);

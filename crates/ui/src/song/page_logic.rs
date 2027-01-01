@@ -1,6 +1,8 @@
 //! Kleine Entscheidungen der Song Seite ohne gpui: Tasten im Namensfeld, Hover am Lautstärke
 //! Regler, Clipname für die Dehnen Anfrage und Statustexte einer Aufnahme ohne Clip.
 
+use crate::i18n::SongKey;
+use crate::i18n::SongMsg;
 use rustdaw_model::{ClipId, Project, TrackId};
 
 /// Was eine Taste im Namensfeld einer Spur bewirkt.
@@ -65,10 +67,9 @@ pub fn clip_name(project: &Project, clip: ClipId) -> String {
 /// Was entstand, sagt [`crate::song::record_status::landed_status`].
 pub fn recording_status(punch: bool) -> String {
     if punch {
-        "Kein Clip: die Aufnahme erreicht den Punch Bereich nicht, die Datei bleibt"
+        SongKey::NoClipPunch.t()
     } else {
-        "Kein Clip: die Spur ist nicht mehr da oder scharf, oder die Datei ist unlesbar, die \
-         Datei bleibt"
+        SongKey::NoClipTrackGone.t()
     }
     .to_owned()
 }
@@ -91,10 +92,10 @@ pub fn recording_lost_status(why: &str, paths: &[std::path::PathBuf]) -> String 
 /// beim Laden): ihr Material gehört an keine Stelle im Song. `note` ist der Hinweis zur Datei
 /// (verlorene Samples, Fehler des Eingangs), er steht dahinter.
 pub fn recording_not_played_status(path: &std::path::Path, note: Option<&str>) -> String {
-    let mut text = format!(
-        "Aufnahme ohne Clip: die Wiedergabe lief noch nicht, die Datei bleibt: {}",
-        path.display()
-    );
+    let mut text = SongMsg::NotYetPlaying {
+        path: &path.display().to_string(),
+    }
+    .text();
     if let Some(note) = note {
         text.push_str(". ");
         text.push_str(note);
@@ -171,6 +172,7 @@ mod tests {
 
     #[test]
     fn recording_status_names_the_reason_when_nothing_was_created() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert!(recording_status(true).contains("Punch Bereich"));
         assert!(recording_status(false).contains("unlesbar"));
         let path = std::path::Path::new("/r/rec-1.wav");

@@ -1,6 +1,7 @@
 //! Abgelegte Ordner: aus jedem werden die Audio Dateien, die direkt darin liegen, nach Namen
 //! sortiert. Unterordner bleiben außen vor. Liest das Dateisystem, nur für einen Hintergrund Task.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
@@ -31,9 +32,19 @@ pub fn expand_folders(paths: Vec<PathBuf>) -> Expanded {
         }
         let name = file_name(&path);
         match audio_files(&path) {
-            None => notes.push(format!("Ordner „{name}“ nicht lesbar")),
+            None => notes.push(
+                SongMsg::FolderUnreadable {
+                    name: &name.to_string(),
+                }
+                .text(),
+            ),
             Some(files) if files.is_empty() => {
-                notes.push(format!("keine Audio Dateien im Ordner „{name}“"));
+                notes.push(
+                    SongMsg::FolderNoAudio {
+                        name: &name.to_string(),
+                    }
+                    .text(),
+                );
             }
             Some(files) => {
                 let taken = files.len().min(left);
@@ -45,13 +56,18 @@ pub fn expand_folders(paths: Vec<PathBuf>) -> Expanded {
     }
     if skipped > 0 {
         let noun = if skipped == 1 {
-            "weitere Datei"
+            SongKey::MoreFile.t()
         } else {
-            "weitere Dateien"
+            SongKey::MoreFiles.t()
         };
-        notes.push(format!(
-            "{skipped} {noun} im Ordner nicht importiert (höchstens {MAX_FOLDER_FILES} je Ablage)"
-        ));
+        notes.push(
+            SongMsg::FolderSkipped {
+                skipped: &skipped.to_string(),
+                noun,
+                max_folder_files: &MAX_FOLDER_FILES.to_string(),
+            }
+            .text(),
+        );
     }
     out.note = (!notes.is_empty()).then(|| notes.join(", "));
     out

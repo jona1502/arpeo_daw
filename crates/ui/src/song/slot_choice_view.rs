@@ -4,6 +4,7 @@
 //! Beides in der Spalte liegt über den Plätzen und nimmt ihnen keine Höhe. Die Wahl erscheint
 //! beim Überfahren der Spalte, die Marke nennt sonst nur ein Fenster, das vom Kopf abweicht.
 
+use crate::i18n::SongKey;
 use gpui::{
     Context, Div, Hsla, InteractiveElement, MouseButton, ParentElement, SharedString, Styled, div,
     prelude::FluentBuilder, px,
@@ -155,8 +156,8 @@ pub fn menu_row(
     cx: &mut Context<SongPage>,
 ) -> Div {
     let label = match column {
-        SlotColumn::Inserts => "Inserts zeigen",
-        SlotColumn::Sends => "Sends zeigen",
+        SlotColumn::Inserts => SongKey::ShowInserts.t(),
+        SlotColumn::Sends => SongKey::ShowSends.t(),
     };
     let id = format!("menu-slots-{}", column.key());
     div()

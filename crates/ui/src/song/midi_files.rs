@@ -4,6 +4,7 @@
 //! Reine Logik ohne gpui und ohne Dateizugriff. Das Format kennt nur die app hinter dem Trait
 //! [`MidiFiles`], wie bei Audio Dateien (siehe [`crate::song::import`]).
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -65,19 +66,24 @@ impl MidiDropped {
     /// Etwa "weggelassen: 12 Controller, 3 Pitchbend", `None` wenn nichts fehlt.
     fn message(&self) -> Option<String> {
         let parts: Vec<String> = [
-            (self.controllers, "Controller"),
-            (self.pitch_bends, "Pitchbend"),
-            (self.pressure, "Aftertouch"),
-            (self.programs, "Programmwechsel"),
-            (self.sysex, "SysEx"),
-            (self.time_sigs, "Taktwechsel mitten im Takt"),
-            (self.other, "sonstige"),
+            (self.controllers, SongKey::Controller.t()),
+            (self.pitch_bends, SongKey::Pitchbend.t()),
+            (self.pressure, SongKey::Aftertouch.t()),
+            (self.programs, SongKey::ProgramChange.t()),
+            (self.sysex, SongKey::SysEx.t()),
+            (self.time_sigs, SongKey::MidBarTimeSig.t()),
+            (self.other, SongKey::Other.t()),
         ]
         .iter()
         .filter(|(n, _)| *n > 0)
         .map(|(n, what)| format!("{n} {what}"))
         .collect();
-        (!parts.is_empty()).then(|| format!("weggelassen: {}", parts.join(", ")))
+        (!parts.is_empty()).then(|| {
+            SongMsg::OmittedList {
+                list: &parts.join(", "),
+            }
+            .text()
+        })
     }
 }
 
@@ -119,11 +125,11 @@ pub struct NoMidiFiles;
 
 impl MidiFiles for NoMidiFiles {
     fn read(&self, _: &Path) -> Result<MidiSong, String> {
-        Err("MIDI Dateien nicht verfügbar".to_owned())
+        Err(SongKey::MidiFilesUnavailable.t().to_owned())
     }
 
     fn write(&self, _: &Path, _: &Project) -> Result<MidiWritten, String> {
-        Err("MIDI Dateien nicht verfügbar".to_owned())
+        Err(SongKey::MidiFilesUnavailable.t().to_owned())
     }
 }
 
@@ -307,7 +313,13 @@ fn tempo_hint(map: &TempoMap, song: &MidiSong, at: Tick) -> Option<String> {
     if let Some((_, bpm)) = song.tempos.first() {
         let (file, project) = (bpm_input_text(*bpm), bpm_input_text(map.tempo_at(at)));
         if song.tempos.len() > 1 {
-            parts.push(format!("{file} BPM mit {} Wechseln", song.tempos.len() - 1));
+            parts.push(
+                SongMsg::MidiTempoChanges {
+                    file: &file.to_string(),
+                    a1: &(song.tempos.len() - 1).to_string(),
+                }
+                .text(),
+            );
         } else if file != project {
             parts.push(format!("{file} BPM"));
         }
@@ -318,10 +330,10 @@ fn tempo_hint(map: &TempoMap, song: &MidiSong, at: Tick) -> Option<String> {
         parts.push(format!("{}/{}", sig.num(), sig.den()));
     }
     (!parts.is_empty()).then(|| {
-        format!(
-            "Datei hat {}, das Projekt behält sein Tempo",
-            parts.join(" und ")
-        )
+        SongMsg::KeepsTempo {
+            what: &parts.join(&format!(" {} ", SongKey::And.t())),
+        }
+        .text()
     })
 }
 
@@ -380,7 +392,12 @@ pub fn plan_midi_import(
         );
         let song = match file.result {
             Ok(song) if song.parts.is_empty() => {
-                errors.push(format!("{shown}: keine Noten"));
+                errors.push(
+                    SongMsg::NoNotesIn {
+                        shown: &shown.to_string(),
+                    }
+                    .text(),
+                );
                 continue;
             }
             Ok(song) => song,
@@ -396,12 +413,14 @@ pub fn plan_midi_import(
             let after = adopted.map;
             if after != map {
                 let sig = after.time_sig_at_bar(1);
-                hints.push(format!(
-                    "Tempo {} BPM und {}/{} übernommen",
-                    bpm_input_text(after.tempo_at(Tick::ZERO)),
-                    sig.num(),
-                    sig.den()
-                ));
+                hints.push(
+                    SongMsg::TempoTaken {
+                        bpm: &bpm_input_text(after.tempo_at(Tick::ZERO)),
+                        num: &sig.num().to_string(),
+                        den: &sig.den().to_string(),
+                    }
+                    .text(),
+                );
                 tempo = Some(TempoEdit {
                     before: std::mem::replace(&mut map, after.clone()),
                     after,
@@ -450,7 +469,12 @@ pub fn plan_midi_import(
     }
     let mut parts = errors;
     if let Some(name) = on_existing {
-        parts.push(format!("MIDI Clip auf {name} angelegt"));
+        parts.push(
+            SongMsg::MidiClipOn {
+                name: &name.to_string(),
+            }
+            .text(),
+        );
     }
     if !created.is_empty() {
         parts.push(created_message(&created));
@@ -472,32 +496,34 @@ pub fn plan_midi_import(
 /// Etwa "5 Instrumentenspuren angelegt: Bass, Klavier, Flöte und 2 weitere".
 fn created_message(names: &[String]) -> String {
     let noun = if names.len() == 1 {
-        "Instrumentenspur"
+        SongKey::InstrumentTrack.t()
     } else {
-        "Instrumentenspuren"
+        SongKey::InstrumentTracks.t()
     };
     let shown = &names[..names.len().min(NAMES_SHOWN)];
     let rest = match names.len() - shown.len() {
         0 => String::new(),
-        n => format!(" und {n} weitere"),
+        n => SongMsg::AndMore { n: &n.to_string() }.text(),
     };
-    format!(
-        "{} {noun} angelegt: {}{rest}",
-        names.len(),
-        shown.join(", ")
-    )
+    SongMsg::InstrumentTracksCreated {
+        count: &names.len().to_string(),
+        noun,
+        names: &shown.join(", "),
+        rest: &rest,
+    }
+    .text()
 }
 
 /// Meldung nach dem Export.
 pub fn written_message(path: &Path, written: MidiWritten) -> String {
     let count =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    format!(
-        "MIDI exportiert: {} ({}, {})",
-        path.display(),
-        count(written.tracks, "Spur", "Spuren"),
-        count(written.notes, "Note", "Noten")
-    )
+    SongMsg::MidiExported {
+        a0: &path.display().to_string(),
+        a1: &(count(written.tracks, SongKey::TrackWord.t(), SongKey::Tracks.t())).to_string(),
+        a2: &(count(written.notes, SongKey::Note.t(), SongKey::Notes.t())).to_string(),
+    }
+    .text()
 }
 
 /// Der Pfad für die gewählte Datei und ob dabei eine Endung dazukam. Dann hat der Dialog des

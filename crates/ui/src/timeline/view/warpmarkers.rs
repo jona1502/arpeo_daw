@@ -1,6 +1,7 @@
 //! Warp Marker in der Ansicht (ADR 0090): Griffe im oberen Streifen des Clips, Ziehen mit
 //! Vorschau, Kontextmenüs. Die Regeln stehen ohne gpui in [`crate::timeline::warpmarkers`].
 
+use crate::i18n::SongKey;
 use std::collections::HashMap;
 
 use rustdaw_model::{ClipContent, WarpMarker};
@@ -311,14 +312,14 @@ impl TimelineView {
         let has = placement_of(&self.project, clip).is_some_and(|p| markers_of(&p.clip).is_some());
         let mut rows: Vec<(&'static str, WarpItem)> = Vec::new();
         match index {
-            Some(index) => rows.push(("Warp Marker löschen", WarpItem::Delete(index))),
+            Some(index) => rows.push((SongKey::DeleteWarpMarker.t(), WarpItem::Delete(index))),
             None => {
-                rows.push(("Transienten auf Raster legen", WarpItem::Quantize));
-                rows.push(("Marker ausblenden", WarpItem::Hide));
+                rows.push((SongKey::MoveTransientsToGrid.t(), WarpItem::Quantize));
+                rows.push((SongKey::HideMarkers.t(), WarpItem::Hide));
             }
         }
         if has {
-            rows.push(("Alle Warp Marker entfernen", WarpItem::Clear));
+            rows.push((SongKey::ClearWarpMarkers.t(), WarpItem::Clear));
         }
         let mut panel = div()
             .debug_selector(|| "warp-menu".into())
@@ -359,7 +360,7 @@ impl TimelineView {
                     .py(px(2.0))
                     .text_size(px(FONT_SMALL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Doppelklick oben im Clip setzt einen Marker"),
+                    .child(SongKey::DoubleClickSetsMarker.t()),
             );
         }
         menu_at(at, panel)

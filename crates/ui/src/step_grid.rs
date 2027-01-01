@@ -3,6 +3,7 @@
 //! Jede Zeile sieht aus wie ein Channel im Entwurf `docs/design/beatidee1.2.png`: Farbe, Name,
 //! M und S, Sample, Lautstärke, Pan und die Step Pads in Vierergruppen.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::time::Instant;
 
 use gpui::prelude::FluentBuilder;
@@ -182,11 +183,11 @@ impl PatternOp {
     /// Beschriftung im Menü und im Verlauf.
     pub fn label(self) -> String {
         match self {
-            PatternOp::Clear => "Leeren".to_owned(),
-            PatternOp::Every(n) => format!("Jeder {n}. Step"),
-            PatternOp::Invert => "Umkehren".to_owned(),
-            PatternOp::Rotate(n) if n < 0 => "Verschieben \u{2190}".to_owned(),
-            PatternOp::Rotate(_) => "Verschieben \u{2192}".to_owned(),
+            PatternOp::Clear => SongKey::Clear.t().to_owned(),
+            PatternOp::Every(n) => SongMsg::EveryNthStep { n: &n.to_string() }.text(),
+            PatternOp::Invert => SongKey::Invert.t().to_owned(),
+            PatternOp::Rotate(n) if n < 0 => SongKey::RotateLeft.t().to_owned(),
+            PatternOp::Rotate(_) => SongKey::RotateRight.t().to_owned(),
         }
     }
 }
@@ -307,10 +308,24 @@ impl StepGridState {
         let name = &self.rows[paint.row].name;
         let n = paint.cmds.len();
         let label = match (paint.value, n) {
-            (true, 1) => format!("{name}: Step gesetzt"),
-            (false, 1) => format!("{name}: Step gelöscht"),
-            (true, n) => format!("{name}: {n} Steps gesetzt"),
-            (false, n) => format!("{name}: {n} Steps gelöscht"),
+            (true, 1) => SongMsg::StepSet {
+                name: &name.to_string(),
+            }
+            .text(),
+            (false, 1) => SongMsg::StepCleared {
+                name: &name.to_string(),
+            }
+            .text(),
+            (true, n) => SongMsg::StepsSet {
+                name: &name.to_string(),
+                n: &n.to_string(),
+            }
+            .text(),
+            (false, n) => SongMsg::StepsCleared {
+                name: &name.to_string(),
+                n: &n.to_string(),
+            }
+            .text(),
         };
         Some(GridEdit {
             cmds: paint.cmds,
@@ -379,7 +394,11 @@ impl StepGridState {
         let name = &self.rows[row].name;
         Some(GridEdit {
             cmds: vec![cmd],
-            label: format!("{name}: Step {}", if on { "gesetzt" } else { "gelöscht" }),
+            label: if on {
+                SongMsg::StepSet { name }.text()
+            } else {
+                SongMsg::StepCleared { name }.text()
+            },
         })
     }
 }
@@ -1196,6 +1215,7 @@ mod tests {
 
     #[test]
     fn run_op_changes_the_row_and_returns_the_minimal_edit() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut s = state();
         s.toggle(1, 0);
         s.toggle(1, 4);
@@ -1229,6 +1249,7 @@ mod tests {
 
     #[test]
     fn pattern_op_labels_are_german() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(PatternOp::Clear.label(), "Leeren");
         assert_eq!(PatternOp::Every(2).label(), "Jeder 2. Step");
         assert_eq!(PatternOp::Every(4).label(), "Jeder 4. Step");

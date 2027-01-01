@@ -87,14 +87,14 @@ impl SongPage {
                 .cursor_pointer()
                 .hover(move |s| s.bg(Hsla::from(t.control)))
         };
-        let inserts = row("view-menu-inserts", ITEM_INSERTS, view.inserts).on_mouse_down(
+        let inserts = row("view-menu-inserts", ITEM_INSERTS.t(), view.inserts).on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 page.toggle_inserts_column(cx);
             }),
         );
-        let sends = row("view-menu-sends", ITEM_SENDS, view.sends).on_mouse_down(
+        let sends = row("view-menu-sends", ITEM_SENDS.t(), view.sends).on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -102,7 +102,7 @@ impl SongPage {
             }),
         );
         let columns = view.toggles_active();
-        let master = row("view-menu-master", ITEM_MASTER, view.master()).on_mouse_down(
+        let master = row("view-menu-master", ITEM_MASTER.t(), view.master()).on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();

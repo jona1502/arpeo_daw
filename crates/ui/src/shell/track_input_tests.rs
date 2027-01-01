@@ -187,6 +187,7 @@ fn every_track_gets_its_own_file_in_one_undo_step(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_input_the_device_lacks_is_said_in_the_status_line(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, probe, [voice, _], cx) = open(cx);
     probe.set_input_ports(Some(InputPorts {
         count: 2,

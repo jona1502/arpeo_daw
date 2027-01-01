@@ -9,6 +9,7 @@
 //! neu, deshalb entstehen Regler, Kurven und Anzeigen nur für sichtbare Karten und bleiben bis
 //! zum Wechsel des Kanals.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -291,7 +292,7 @@ impl FullMixerView {
         match self.chain_owner()? {
             InsertOwner::Master => Some(Channel {
                 owner: InsertOwner::Master,
-                name: "Master".into(),
+                name: SongKey::Master.t().into(),
                 color: None,
                 slots: project.master_inserts.to_vec(),
             }),
@@ -395,7 +396,7 @@ impl FullMixerView {
                 .py(px(8.0))
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_dim))
-                .child("Kanal wählen, um seine Effekte zu sehen")
+                .child(SongKey::PickChannelForFx.t())
                 .into_any_element(),
         };
         panel
@@ -505,7 +506,11 @@ impl FullMixerView {
                 InsertOwner::Track(TrackId(id)) => id.to_string(),
                 InsertOwner::Master => "master".to_owned(),
             };
-            let unit = if count == 1 { "Plugin" } else { "Plugins" };
+            let unit = if count == 1 {
+                SongKey::Plugin.t()
+            } else {
+                SongKey::Plugins.t()
+            };
             head = head
                 .child(
                     div()
@@ -574,7 +579,12 @@ impl FullMixerView {
                 .truncate()
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_muted))
-                .child(format!("für Unterspur {}", layer.name)),
+                .child(
+                    SongMsg::ForSubTrack {
+                        a0: &layer.name.to_string(),
+                    }
+                    .text(),
+                ),
         )
     }
 

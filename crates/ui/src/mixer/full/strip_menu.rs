@@ -3,6 +3,7 @@
 //! Dieselben Ereignisse wie im unteren Mixer: Name und Farbe laufen als [`MixerEvent`] in die
 //! Edits der Song Seite, Duplizieren und Löschen in deren Befehle. Der Master hat kein Menü.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::{
     AnyElement, Context, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
@@ -265,9 +266,9 @@ impl FullMixerView {
             _ => {
                 let full = SharedString::from(track.name.clone());
                 let kind = match track.kind {
-                    TrackKind::Audio => "Audio",
+                    TrackKind::Audio => SongKey::Audio.t(),
                     TrackKind::Midi => "MIDI",
-                    TrackKind::Bus => "Bus",
+                    TrackKind::Bus => SongKey::Bus.t(),
                 };
                 let tip = SharedString::from(format!("{full} \u{b7} {kind}"));
                 let theme = t;
@@ -364,10 +365,11 @@ impl FullMixerView {
             let layers = layer_count(self.project(), track.id);
             for (i, action) in items.into_iter().enumerate() {
                 let label = match (action, layers) {
-                    (StripAction::Delete, 1) => "Löschen (mit 1 Unterspur)".to_owned(),
-                    (StripAction::Delete, 2..) => {
-                        format!("Löschen (mit {layers} Unterspuren)")
+                    (StripAction::Delete, 1) => SongKey::DeleteWithOneSubTrack.t().to_owned(),
+                    (StripAction::Delete, 2..) => SongMsg::DeleteWithSubTracks {
+                        layers: &layers.to_string(),
                     }
+                    .text(),
                     _ => action_label(action, track),
                 };
                 panel = panel.child(

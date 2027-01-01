@@ -1,5 +1,6 @@
 //! Laufender Zug in der Piano Roll: Verschieben, Länge ändern, Velocity setzen.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Note, Tick};
 
 use super::super::NotesEdit;
@@ -20,7 +21,7 @@ pub(super) enum DragKind {
 }
 
 impl DragKind {
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> SongKey {
         match self {
             DragKind::Move => NotesEdit::MOVE,
             DragKind::Resize => NotesEdit::RESIZE,
@@ -57,7 +58,7 @@ pub(super) struct Drag {
     pub(super) focus: Option<usize>,
     /// Die Noten entstanden mit diesem Druck: Stand davor und Label, gemeldet wird beides
     /// zusammen beim Loslassen.
-    pub(super) created: Option<(Vec<Note>, &'static str)>,
+    pub(super) created: Option<(Vec<Note>, SongKey)>,
 }
 
 /// Die Vorschaulinie eines Alt Zugs in der Velocity Spur: Anfang und Ende als Tick und Velocity.
@@ -104,7 +105,7 @@ impl Drag {
     }
 
     /// Merkt den Stand `before`, in dem die gezogenen Noten noch fehlten.
-    pub(super) fn creating(mut self, before: Vec<Note>, label: &'static str) -> Self {
+    pub(super) fn creating(mut self, before: Vec<Note>, label: SongKey) -> Self {
         self.created = Some((before, label));
         self
     }

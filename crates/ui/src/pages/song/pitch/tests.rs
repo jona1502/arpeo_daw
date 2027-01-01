@@ -124,6 +124,7 @@ fn variants(page: &SongPage, ids: &[ClipId]) -> Vec<Option<(bool, i32)>> {
 
 #[gpui::test]
 fn reverse_and_pitch_are_one_step_each_and_the_file_is_ordered_once(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let s = setup(cx);
     let ids = s.ids.clone();
     s.page.update(s.cx, |p, cx| {

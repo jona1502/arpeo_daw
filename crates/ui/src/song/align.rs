@@ -5,6 +5,7 @@
 //! Taktlinie liegen. Rechnung siehe
 //! [0048-takt-ausrichtung.md](../../../../docs/decisions/0048-takt-ausrichtung.md).
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{ClipContent, ClipId, PPQ, Project, TempoMap, Tick, TimeSig};
 
 use crate::history::{Commands, Edit, SetTempoEdit};
@@ -108,25 +109,38 @@ pub fn differing_tempi(found: &[ClipBeats], project_bpm: f64) -> Vec<f64> {
 pub fn align_status(aligned: usize, unsure: usize, differing: &[f64], project_bpm: f64) -> String {
     let clips = |n: usize| {
         if n == 1 {
-            "1 Clip".to_owned()
+            SongKey::OneClip.t().to_owned()
         } else {
-            format!("{n} Clips")
+            SongMsg::ClipCount { n: &n.to_string() }.text()
         }
     };
     let mut text = match (aligned, unsure) {
-        (0, 0) => "Schon auf dem Takt".to_owned(),
-        (0, n) => format!("Takt nicht sicher erkannt, {} bleiben", clips(n)),
-        (n, _) => format!("{} auf Takt ausgerichtet", clips(n)),
+        (0, 0) => SongKey::AlreadyOnBar.t().to_owned(),
+        (0, n) => SongMsg::BarUnsure {
+            a0: &(clips(n)).to_string(),
+        }
+        .text(),
+        (n, _) => SongMsg::AlignedToBar {
+            a0: &(clips(n)).to_string(),
+        }
+        .text(),
     };
     if unsure > 0 && aligned > 0 {
-        text.push_str(&format!(", {} unsicher", clips(unsure)));
+        text.push_str(
+            &SongMsg::Unsure {
+                clips: &clips(unsure).to_string(),
+            }
+            .text(),
+        );
     }
     if let Some(own) = differing.first() {
-        text.push_str(&format!(
-            ". Tempo der Datei {} BPM, Projekt {} BPM: \"Clip an Projekt Tempo anpassen\" lässt sie passen",
-            bpm_label(*own as f32),
-            bpm_label(project_bpm as f32)
-        ));
+        text.push_str(
+            &SongMsg::FileTempoDiffers {
+                a0: &(bpm_label(*own as f32)).to_string(),
+                a1: &(bpm_label(project_bpm as f32)).to_string(),
+            }
+            .text(),
+        );
     }
     text
 }
@@ -504,6 +518,7 @@ mod tests {
 
     #[test]
     fn the_status_names_the_result_and_hints_at_stretching() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             align_status(1, 0, &[], 120.0),
             "1 Clip auf Takt ausgerichtet"
@@ -534,6 +549,7 @@ mod tests {
 
     #[test]
     fn tempo_and_alignment_are_one_undo_step() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project(0, 0, 19_200);
         let original = p.tracks[0].clips[0].clone();
         let one = align_edit(&p, &map(), &asset(), ClipId(1), &beats(0.4, 0.4)).expect("edit");

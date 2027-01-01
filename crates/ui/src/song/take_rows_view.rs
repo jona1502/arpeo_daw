@@ -2,6 +2,7 @@
 //! Fußzeile "Comp auflösen" und "Zuklappen". Die Zeile in der Zeitleiste zeichnet
 //! `timeline::canvas`, beide sind gleich hoch.
 
+use crate::i18n::SongKey;
 use gpui::{
     Context, Div, Hsla, InteractiveElement, MouseButton, ParentElement, Stateful, Styled, div, px,
 };
@@ -54,7 +55,7 @@ pub fn take_row(
     let t = *theme;
     let (track, group, take_id) = (owner.id, group.id, take.id);
     let key = take_id.0;
-    let to_track = button(format!("take-track-{key}"), "Als Spur", &t).on_mouse_down(
+    let to_track = button(format!("take-track-{key}"), SongKey::AsTrack.t(), &t).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |page, _, _, cx| {
             cx.stop_propagation();
@@ -117,14 +118,19 @@ pub fn footer_row(
     let t = *theme;
     let (track, group) = (owner.id, group.id);
     let key = group.0;
-    let dissolve = button(format!("comp-dissolve-{key}"), "Comp auflösen", &t).on_mouse_down(
+    let dissolve = button(
+        format!("comp-dissolve-{key}"),
+        SongKey::DissolveComp.t(),
+        &t,
+    )
+    .on_mouse_down(
         MouseButton::Left,
         cx.listener(move |page, _, _, cx| {
             cx.stop_propagation();
             page.dissolve_comp(track, group, cx);
         }),
     );
-    let fold = button(format!("takes-fold-{key}"), "Zuklappen", &t).on_mouse_down(
+    let fold = button(format!("takes-fold-{key}"), SongKey::Collapse.t(), &t).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |page, _, _, cx| {
             cx.stop_propagation();

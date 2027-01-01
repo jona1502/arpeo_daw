@@ -7,6 +7,7 @@
 //! die neue Datei, [`plan_stretch`] trägt sie als neues Asset ein und baut den Edit. Die
 //! Original Datei bleibt unberührt.
 
+use crate::i18n::SongKey;
 use std::path::{Path, PathBuf};
 
 use rustdaw_model::{ClipContent, ClipId, Project, Tick};
@@ -35,8 +36,8 @@ impl StretchAlgo {
     /// Beschriftung im Fenster.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Beats => "Beats (WSOLA)",
-            Self::Tonal => "Tonal (Phase Vocoder)",
+            Self::Beats => SongKey::BeatsAlgorithm.t(),
+            Self::Tonal => SongKey::TonalAlgorithm.t(),
         }
     }
 
@@ -146,7 +147,7 @@ pub trait ClipStretcher: Send + Sync {
     /// Die Fassung `variant` der Datei `source` für Rückwärts und Tonhöhe (ADR 0088): eine neue
     /// Datei, beim zweiten Mal dieselbe. Darf wie [`ClipStretcher::stretch`] lange blockieren.
     fn variant(&self, _source: &Path, _variant: Variant) -> Result<PathBuf, String> {
-        Err("keine Tonhöhen Rechnung angeschlossen".to_owned())
+        Err(SongKey::NoPitchShifter.t().to_owned())
     }
 
     /// Vergisst alle geschriebenen Dateien, ohne eine zu löschen: beim Wechsel des Projekts
@@ -188,7 +189,7 @@ impl ClipStretcher for NoStretcher {
         _algo: StretchAlgo,
         _file_name: &str,
     ) -> Result<PathBuf, String> {
-        Err("keine Zeit Dehnung angeschlossen".to_owned())
+        Err(SongKey::NoTimeStretch.t().to_owned())
     }
 }
 
