@@ -558,7 +558,7 @@ mod tests {
         );
         edit.revert_project(&mut q);
         assert_eq!(q, p);
-        assert_eq!(edit.label(), "Clip C2 verschieben (Shuffle)");
+        assert_eq!(edit.label(), "Clip C2 verschieben (Ripple)");
     }
 
     #[test]
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(layout(&q, 2), layout(&p, 2));
         edit.revert_project(&mut q);
         assert_eq!(q, p);
-        assert_eq!(edit.label(), "Clip C2 löschen (Shuffle)");
+        assert_eq!(edit.label(), "Clip C2 löschen (Ripple)");
     }
 
     #[test]
@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(layout(&q, 2), vec![(5, 0, 100)]);
         edit.revert_project(&mut q);
         assert_eq!(q, p);
-        assert_eq!(edit.label(), "3 Clips löschen (Shuffle)");
+        assert_eq!(edit.label(), "3 Clips löschen (Ripple)");
         assert_eq!(shuffle_delete_edit(&p, &[ClipId(99)]), None);
         // Ohne spätere Clips rückt nichts nach, das Label nennt den Clip.
         let edit = shuffle_delete_edit(&p, &[ClipId(3)]).expect("Edit");

@@ -578,7 +578,7 @@ mod tests {
         edit.apply_project(&mut p);
         assert_eq!(pair(&p, 2), (0, 0));
         assert_eq!(pair(&p, 3), (0, 0));
-        assert!(edit.label().ends_with("(Shuffle)"));
+        assert!(edit.label().ends_with("(Ripple)"));
         let edit = shuffle_duplicate_edit(&p, ClipId(2), ClipId(8)).expect("Duplikat");
         let edit = with_autofade_group(&p, edit);
         edit.apply_project(&mut p);

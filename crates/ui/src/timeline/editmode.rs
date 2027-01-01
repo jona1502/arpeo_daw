@@ -98,10 +98,17 @@ mod tests {
     #[test]
     fn modes_have_distinct_labels_and_hints() {
         let labels: Vec<&str> = EditMode::ALL.iter().map(|m| m.label()).collect();
-        assert_eq!(labels, vec!["Grid", "Slip", "Shuffle", "Spot"]);
-        for m in EditMode::ALL {
-            assert!(!m.hint().is_empty(), "{m:?}");
-        }
+        assert_eq!(labels, vec!["Grid", "Free", "Ripple", "Position"]);
+        let hints: Vec<&str> = EditMode::ALL.iter().map(|m| m.hint()).collect();
+        assert_eq!(
+            hints,
+            vec![
+                "Clips rasten am Raster ein, mit Alt frei",
+                "Clips frei verschieben, ohne Raster",
+                "Spätere Clips der Spur rücken nach, keine Lücken",
+                "Klick auf einen Clip fragt nach der genauen Stelle",
+            ]
+        );
     }
 
     #[test]

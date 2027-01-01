@@ -890,7 +890,7 @@ mod tests {
         assert!(has_row(timeline, "Strg+Alt beim Ziehen im Clip"));
         assert!(has_row(
             rows_of(&groups, "Maus"),
-            "Klick auf einen Clip im Modus Spot"
+            "Klick auf einen Clip im Modus Position"
         ));
     }
 

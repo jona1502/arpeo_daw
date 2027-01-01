@@ -1022,9 +1022,9 @@ mod tests {
         let r = default_registry();
         for (id, text, title) in [
             (EDIT_MODE_GRID, "edit.mode_grid", "Edit Modus Grid"),
-            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Slip"),
-            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Shuffle"),
-            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Spot"),
+            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Free"),
+            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Ripple"),
+            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Position"),
             (EDIT_SPOT_CLIP, "edit.spot_clip", "Clip an Position setzen"),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
@@ -1035,6 +1035,15 @@ mod tests {
             assert!(info.default_keys.is_empty());
         }
         assert!(search(&r, "shuffle").contains(&EDIT_MODE_SHUFFLE));
+        // Die alten Namen finden die Modi weiter.
+        for (old, id) in [
+            ("modus slip", EDIT_MODE_SLIP),
+            ("modus shuffle", EDIT_MODE_SHUFFLE),
+            ("modus spot", EDIT_MODE_SPOT),
+            ("modus ripple", EDIT_MODE_SHUFFLE),
+        ] {
+            assert_eq!(search(&r, old).first(), Some(&id), "{old}");
+        }
     }
 
     #[test]
