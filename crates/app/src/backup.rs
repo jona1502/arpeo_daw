@@ -6,6 +6,7 @@
 //! nur, was genau so heißt und eine gewöhnliche Datei ist, alles andere im Ordner bleibt. Keine
 //! Sicherung überschreibt eine andere.
 
+use crate::i18n::CoreMsg;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -150,7 +151,7 @@ fn publish(dir: &Path, project: &str, ext: &str, stamp: &str, part: &Path) -> io
             }
         }
     }
-    Err(io::Error::other("kein freier Name für die Sicherung"))
+    Err(io::Error::other(CoreMsg::NoFreeBackupName.text()))
 }
 
 #[cfg(test)]

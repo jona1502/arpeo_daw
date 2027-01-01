@@ -11,7 +11,7 @@ cargo build --release --locked -p rustdaw-plugins --bins
 built=${CARGO_TARGET_DIR:-target}/release
 stage="$out/$name"
 if [ -e "$stage" ]; then
-  echo "$stage gibt es schon, bitte erst wegräumen" >&2
+  echo "$stage already exists, please remove it first" >&2
   exit 1
 fi
 for program in arpeo rustdaw-plugin-scan rustdaw-plugin-host; do

@@ -5,6 +5,7 @@
 //! Ergebnis über den Trait [`AudioProbe`] hinein. Das Lesen läuft in einem Hintergrund Task der
 //! Oberfläche, nie im Audio Thread. Die Dekodierung weiterer Formate (symphonia) ist Spur A.
 
+use crate::i18n::CoreMsg;
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
@@ -72,7 +73,10 @@ fn block_peaks(
 
 /// Eine noch freie Datei "<Name> mono.wav" neben `path`, sonst mit `-2`, `-3`, neu angelegt.
 fn new_mono_file(path: &Path) -> Result<(PathBuf, File), String> {
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Spur");
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map_or_else(|| CoreMsg::TrackName.text(), str::to_owned);
     for n in 1u32..1000 {
         let tail = if n == 1 {
             String::new()
@@ -86,7 +90,7 @@ fn new_mono_file(path: &Path) -> Result<(PathBuf, File), String> {
             Err(e) => return Err(format!("{}: {e}", out.display())),
         }
     }
-    Err("kein freier Dateiname".to_owned())
+    Err(CoreMsg::NoFreeFileName.text())
 }
 
 /// Kopiert jedes `channels`te Sample ab `side`.
@@ -112,7 +116,10 @@ pub fn mono_copy(path: &Path, side: u16) -> Result<PathBuf, String> {
     let mut reader = hound::WavReader::open(path).map_err(fail)?;
     let spec = reader.spec();
     if side >= spec.channels {
-        return Err(format!("{}: diese Seite gibt es nicht", path.display()));
+        return Err(CoreMsg::NoSuchChannelPage {
+            channel: &path.display().to_string(),
+        }
+        .text());
     }
     let (out, file) = new_mono_file(path)?;
     let mono = hound::WavSpec {
@@ -146,7 +153,7 @@ impl AudioProbe for HoundProbe {
         let mut reader = hound::WavReader::open(path).map_err(map_error)?;
         let spec = reader.spec();
         if spec.sample_rate == 0 {
-            return Err(ProbeError::Unreadable("Abtastrate 0".to_string()));
+            return Err(ProbeError::Unreadable(CoreMsg::ZeroRate.text()));
         }
         let frames = reader.duration() as usize;
         let channels = usize::from(spec.channels.max(1));

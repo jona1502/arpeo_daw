@@ -35,7 +35,7 @@ pub unsafe fn scan_clap_file(path: &Path) -> Result<Vec<PluginInfo>, String> {
     // als fehlgeschlagenen Scan (siehe `scanner::run_scan`). Der Eintrag wird nie freigegeben
     // und lebt damit länger als alle Beschreibungen, die `describe` aus ihm liest.
     let entry = unsafe { PluginEntry::load(path) }
-        .map_err(|e| format!("{} ist kein ladbares CLAP: {e}", path.display()))?;
+        .map_err(|e| format!("{} is not a loadable CLAP: {e}", path.display()))?;
     let result = describe(&entry, path);
     std::mem::forget(entry);
     result
@@ -45,7 +45,7 @@ pub unsafe fn scan_clap_file(path: &Path) -> Result<Vec<PluginInfo>, String> {
 fn describe(entry: &PluginEntry, path: &Path) -> Result<Vec<PluginInfo>, String> {
     let factory = entry
         .get_plugin_factory()
-        .ok_or_else(|| format!("{} hat keine Plugin Fabrik", path.display()))?;
+        .ok_or_else(|| format!("{} has no plugin factory", path.display()))?;
     let text = |s: Option<&CStr>| s.map(|s| s.to_string_lossy().into_owned());
     let mut plugins = Vec::new();
     for descriptor in factory.plugin_descriptors().take(MAX_PLUGINS) {

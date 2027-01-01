@@ -1,6 +1,7 @@
 //! MIDI Dateien für die Oberfläche (ADR 0069): übersetzt zwischen dem Projekt und
 //! [`rustdaw_io::MidiFile`]. Das Format selbst liest und schreibt `io`.
 
+use crate::i18n::CoreMsg;
 use std::path::Path;
 
 use rustdaw_io::{MidiFile, MidiNote, MidiTempo, MidiTimeSig, MidiTrack, read_midi, write_midi};
@@ -20,7 +21,7 @@ pub struct StandardMidi;
 
 impl MidiFiles for StandardMidi {
     fn read(&self, path: &Path) -> Result<MidiSong, String> {
-        let file = read_midi(path, PPQ).map_err(|e| e.to_string())?;
+        let file = read_midi(path, PPQ).map_err(|e| crate::error_text::midi(&e))?;
         let stem = path
             .file_stem()
             .map_or_else(|| "MIDI".into(), |s| s.to_string_lossy());
@@ -31,9 +32,9 @@ impl MidiFiles for StandardMidi {
         let file = file_from(project);
         let notes = file.tracks.iter().map(|t| t.notes.len()).sum();
         if notes == 0 {
-            return Err("keine Instrumentenspur mit Noten".to_owned());
+            return Err(CoreMsg::NoInstrumentTrack.text());
         }
-        write_midi(path, &file, PPQ).map_err(|e| e.to_string())?;
+        write_midi(path, &file, PPQ).map_err(|e| crate::error_text::midi(&e))?;
         Ok(MidiWritten {
             tracks: file.tracks.len(),
             notes,
@@ -94,9 +95,11 @@ fn part_names(tracks: &[MidiTrack], stem: &str) -> Vec<String> {
     let name = |(index, track): (usize, &MidiTrack)| match (&track.name, track.channel) {
         (Some(name), _) => name.clone(),
         (None, _) if tracks.len() == 1 => stem.to_owned(),
-        (None, Some(channel)) if same_channel(Some(channel)) == 1 => {
-            format!("{stem} Kanal {}", channel + 1)
+        (None, Some(channel)) if same_channel(Some(channel)) == 1 => CoreMsg::MidiChannelTrack {
+            stem,
+            channel: &(channel + 1).to_string(),
         }
+        .text(),
         (None, _) => format!("{stem} {}", index + 1),
     };
     tracks.iter().enumerate().map(name).collect()
@@ -282,7 +285,7 @@ mod tests {
         let target = DropTarget::new_track(Tick::ZERO);
         let plan = plan_midi_import(&mut back, &Theme::dark(), read, target);
         plan.edit.expect("Edit").apply_project(&mut back);
-        assert!(!plan.message.contains("weggelassen"), "{}", plan.message);
+        assert!(!plan.message.contains("left out"), "{}", plan.message);
         // Die leere Spur und die Audio Spur kommen nicht zurück.
         assert_eq!(back.tracks.len(), 1);
         assert_eq!(back.tracks[0].name, "Bass");
@@ -351,7 +354,7 @@ mod tests {
                 track(None, Some(1)),
                 track(None, None),
             ]),
-            ["Bass", "lied Kanal 10", "lied 3", "lied 4", "lied 5"]
+            ["Bass", "lied channel 10", "lied 3", "lied 4", "lied 5"]
         );
     }
 
@@ -359,7 +362,7 @@ mod tests {
     fn errors_name_the_reason() {
         let bad = TempFile::new("kaputt");
         std::fs::write(&bad.0, b"RIFF").unwrap();
-        assert_eq!(StandardMidi.read(&bad.0), Err("keine MIDI Datei".into()));
+        assert_eq!(StandardMidi.read(&bad.0), Err("not a MIDI file".into()));
     }
 
     #[test]

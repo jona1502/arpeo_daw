@@ -2,6 +2,7 @@
 //! mit Dauer (ADR 0042). Ein Akkord gilt bis zum nächsten, der letzte einen 4/4 Takt lang.
 //! Ein unlesbarer Name wird verworfen und gemeldet.
 
+use crate::i18n::CoreMsg;
 use rustdaw_analysis::theory::ChordQuality;
 use rustdaw_model::{ChordSym, PPQ, Repair, Tick};
 use serde_json::{Value, json};
@@ -72,7 +73,9 @@ pub(super) fn migrate(value: &mut Value) -> Result<Vec<Repair>, String> {
     let Some(chords) = value.pointer_mut("/project/chords") else {
         return Ok(Vec::new());
     };
-    let marks = chords.as_array().ok_or("Akkorde sind keine Liste")?;
+    let marks = chords
+        .as_array()
+        .ok_or_else(|| CoreMsg::ChordsNotList.text())?;
     let mut marks: Vec<(u64, &str)> = marks
         .iter()
         .map(|mark| {

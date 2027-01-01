@@ -6,6 +6,7 @@
 //! * [`LiveVariants`] für die Wiedergabe: rechnet im Hintergrund, bis dahin spielt der Clip wie
 //!   bisher.
 
+use crate::i18n::CoreMsg;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -94,7 +95,7 @@ fn copy_of(source: &AssetSource, id: AssetId, variant: &Variant, path: PathBuf) 
 fn target(dir: Option<&Path>) -> Result<PathBuf, String> {
     dir.map(Path::to_path_buf)
         .or_else(stretch_file::default_dir)
-        .ok_or_else(|| "kein Ordner für gerechnete Dateien".to_owned())
+        .ok_or_else(|| CoreMsg::NoComputedFolder.text())
 }
 
 /// Rechnet alle Fassungen der Clips auf den Spuren, für die `track` wahr ist, und gibt Projekt
@@ -136,10 +137,16 @@ pub fn materialize(
             let id = ids.of(asset, &variant);
             if !out.iter().any(|a| a.id == id) {
                 if cancelled() {
-                    return Err("Abgebrochen".to_owned());
+                    return Err(CoreMsg::Cancelled.text());
                 }
-                let path = ensure(&target(dir)?, &source.path, variant.clone(), rate)
-                    .map_err(|e| format!("Clip „{}“ lässt sich nicht berechnen: {e}", clip.name))?;
+                let path =
+                    ensure(&target(dir)?, &source.path, variant.clone(), rate).map_err(|e| {
+                        CoreMsg::ClipNotComputed {
+                            name: &clip.name,
+                            why: &e,
+                        }
+                        .text()
+                    })?;
                 out.push(copy_of(source, id, &variant, path));
             }
             let sub = changed.get_or_insert_with(|| Project::clone(project));
@@ -293,7 +300,7 @@ impl LiveVariants {
                     new = true;
                 }
                 Err(Some(e)) => {
-                    eprintln!("arpeo: {} nicht berechnet: {e}", key.0.display());
+                    eprintln!("arpeo: {} not computed: {e}", key.0.display());
                     self.failed.insert(key);
                 }
                 // Überholt: wird neu bestellt, falls doch wieder gebraucht.

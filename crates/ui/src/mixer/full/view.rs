@@ -944,7 +944,9 @@ impl FullMixerView {
                 .map(|o| MenuEntry {
                     pick: MenuPick::Output(o.target),
                     label: match o.blocked {
-                        Some(reason) => format!("{} ({reason})", o.label),
+                        Some(reason) => {
+                            format!("{} ({})", o.label, crate::i18n::route_error(reason))
+                        }
                         None => o.label,
                     },
                     current: o.current,

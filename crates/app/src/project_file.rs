@@ -4,6 +4,7 @@
 //! Pfade von Dateien im Projekt Ordner stehen relativ darin, andere absolut. Läuft nie im
 //! Audio Thread.
 
+use crate::i18n::CoreMsg;
 use std::fmt;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -78,16 +79,28 @@ pub enum ProjectFileError {
 impl fmt::Display for ProjectFileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(e) => write!(f, "Projektdatei: {e}"),
-            Self::TooLarge => f.write_str("Die Projektdatei ist zu groß"),
-            Self::NotAProject => f.write_str("Das ist keine Projektdatei von Arpeo"),
-            Self::Newer { found, supported } => write!(
-                f,
-                "Das Projekt stammt aus einer neueren Version von Arpeo (Format {found}, \
-                 lesbar bis {supported}). Bitte Arpeo aktualisieren."
+            Self::Io(e) => f.write_str(
+                &CoreMsg::ProjectFileIo {
+                    why: &e.to_string(),
+                }
+                .text(),
             ),
-            Self::Damaged(why) => write!(f, "Die Projektdatei ist beschädigt: {why}"),
-            Self::Invalid(e) => write!(f, "Die Projektdatei ist ungültig: {e}"),
+            Self::TooLarge => f.write_str(&CoreMsg::ProjectFileTooLarge.text()),
+            Self::NotAProject => f.write_str(&CoreMsg::NotAProject.text()),
+            Self::Newer { found, supported } => f.write_str(
+                &CoreMsg::ProjectNewer {
+                    found: &found.to_string(),
+                    supported: &supported.to_string(),
+                }
+                .text(),
+            ),
+            Self::Damaged(why) => f.write_str(&CoreMsg::ProjectDamaged { why }.text()),
+            Self::Invalid(e) => f.write_str(
+                &CoreMsg::ProjectInvalid {
+                    why: &crate::error_text::project(e),
+                }
+                .text(),
+            ),
         }
     }
 }
@@ -246,10 +259,12 @@ pub fn decode(bytes: &[u8], root: &Path) -> Result<Loaded, ProjectFileError> {
         // genauso außerhalb. Die Datei fehlt dann, das Projekt lädt trotzdem.
         if !path.is_absolute() && !path.has_root() {
             if !is_inside(path) {
-                return Err(ProjectFileError::Damaged(format!(
-                    "Pfad verlässt den Projekt Ordner: {}",
-                    path.display()
-                )));
+                return Err(ProjectFileError::Damaged(
+                    CoreMsg::PathLeavesFolder {
+                        path: &path.display().to_string(),
+                    }
+                    .text(),
+                ));
             }
             *path = root.join(&*path);
         }

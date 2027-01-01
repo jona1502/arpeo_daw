@@ -76,7 +76,7 @@ pub(crate) fn find(entry: &PluginEntry, id: &str, host: &HostInfo) -> Vec<Preset
             reader.finish();
         };
         if places.plugin {
-            read(None, "Ohne Namen".to_owned());
+            read(None, crate::reason::UNNAMED_PRESET.to_owned());
         }
         for path in files(&places.roots, until, |path| places.wants(path)) {
             let name = places.bare(&path).unwrap_or_else(|| stem(&path));
@@ -190,7 +190,7 @@ impl MetadataReceiverImpl for Reader<'_> {
     ) -> Result<(), HostError> {
         self.finish();
         if self.found.len() >= MAX_PRESETS {
-            return Err(HostError::Message("zu viele Presets"));
+            return Err(HostError::Message("too many presets"));
         }
         let name = name.map(|n| n.to_string_lossy().trim().to_owned());
         self.current = Some(Current {

@@ -22,10 +22,10 @@ const MIDI_EVENT: &str = "http://lv2plug.in/ns/ext/midi#MidiEvent";
 pub fn open_bundle(path: &Path) -> Result<World, String> {
     let path = path
         .to_str()
-        .ok_or_else(|| format!("{} ist kein UTF-8", path.display()))?;
+        .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
     let dir = format!("{}/", path.trim_end_matches('/'));
     let uri = livi::lilv::World::new().new_file_uri(None, &dir);
-    let uri = uri.as_uri().ok_or("Pfad ohne URI")?;
+    let uri = uri.as_uri().ok_or("path without URI")?;
     Ok(World::with_load_bundle(uri))
 }
 
@@ -75,7 +75,7 @@ pub fn scan_bundle(path: &Path) -> Result<Vec<PluginInfo>, String> {
         .filter(|p| has_sound_ports(&world, p))
         .collect();
     if known.is_empty() && world.raw().plugins().iter().count() > 0 {
-        return Err("braucht Funktionen von LV2, die Arpeo nicht kennt".to_owned());
+        return Err(crate::reason::LV2_FEATURES.to_owned());
     }
     let max = MAX_PORT_CHANNELS as usize;
     let fits = |p: &&livi::Plugin| {

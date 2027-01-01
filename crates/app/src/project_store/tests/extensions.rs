@@ -148,7 +148,7 @@ fn a_crashed_session_of_an_old_version_is_still_offered() {
     let store = FileStore::new(CurrentProject::default()).with_recovery(t.path("running"));
     let recovery = store.recovery().expect("ein Angebot");
     assert_eq!(recovery.backup, kept);
-    assert!(recovery.label.starts_with("Unbenannt"));
+    assert!(recovery.label.starts_with("Untitled"));
     assert_eq!(
         store.restore(&recovery).unwrap().document.assets,
         document(&[&take]).assets
@@ -194,9 +194,9 @@ fn a_file_that_cannot_be_opened_is_named_in_the_message() {
     let gone = t.path("Weg mit Ümlaut.arpeo");
     let message = store.load(&gone).unwrap_err();
     assert!(message.contains("Weg mit Ümlaut.arpeo"), "{message}");
-    assert!(message.contains("gibt es nicht"), "{message}");
+    assert!(message.contains("does not exist"), "{message}");
     fs::write(&gone, b"kaputt").unwrap();
     let message = store.load(&gone).unwrap_err();
     assert!(message.contains("Weg mit Ümlaut.arpeo"), "{message}");
-    assert!(message.contains("keine Projektdatei"), "{message}");
+    assert!(message.contains("not an Arpeo project"), "{message}");
 }

@@ -69,20 +69,20 @@ pub enum ProjectError {
 impl fmt::Display for ProjectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DuplicateTrack(id) => write!(f, "Spur Kennung {} ist doppelt", id.0),
-            Self::DuplicateClip(id) => write!(f, "Clip Kennung {} ist doppelt", id.0),
-            Self::DuplicateSection(id) => write!(f, "Abschnitt Kennung {} ist doppelt", id.0),
-            Self::DuplicateLane(id) => write!(f, "Lane Kennung {} ist doppelt", id.0),
-            Self::DuplicateAsset(id) => write!(f, "Datei Kennung {} ist doppelt", id.0),
-            Self::DuplicateMarker(id) => write!(f, "Marker Kennung {} ist doppelt", id.0),
-            Self::DuplicateChord(id) => write!(f, "Akkord Kennung {} ist doppelt", id.0),
-            Self::DuplicatePad(id) => write!(f, "Pad Kennung {} ist doppelt", id.0),
-            Self::DuplicateTake(id) => write!(f, "Take Kennung {} ist doppelt", id.0),
-            Self::DuplicateTakeGroup(id) => write!(f, "Take Gruppe {} ist doppelt", id.0),
-            Self::RoutingCycle(id) => write!(f, "Kreis im Routing bei Spur {}", id.0),
-            Self::IdTooLarge(id) => write!(f, "Kennung {id} ist zu groß"),
-            Self::NotFinite(what) => write!(f, "keine endliche Zahl: {what}"),
-            Self::OutOfRange(what) => write!(f, "außerhalb des Bereichs: {what}"),
+            Self::DuplicateTrack(id) => write!(f, "duplicate track id {}", id.0),
+            Self::DuplicateClip(id) => write!(f, "duplicate clip id {}", id.0),
+            Self::DuplicateSection(id) => write!(f, "duplicate section id {}", id.0),
+            Self::DuplicateLane(id) => write!(f, "duplicate lane id {}", id.0),
+            Self::DuplicateAsset(id) => write!(f, "duplicate file id {}", id.0),
+            Self::DuplicateMarker(id) => write!(f, "duplicate marker id {}", id.0),
+            Self::DuplicateChord(id) => write!(f, "duplicate chord id {}", id.0),
+            Self::DuplicatePad(id) => write!(f, "duplicate pad id {}", id.0),
+            Self::DuplicateTake(id) => write!(f, "duplicate take id {}", id.0),
+            Self::DuplicateTakeGroup(id) => write!(f, "duplicate take group {}", id.0),
+            Self::RoutingCycle(id) => write!(f, "routing cycle at track {}", id.0),
+            Self::IdTooLarge(id) => write!(f, "id {id} is too large"),
+            Self::NotFinite(what) => write!(f, "not a finite number: {what}"),
+            Self::OutOfRange(what) => write!(f, "out of range: {what}"),
         }
     }
 }
@@ -154,35 +154,39 @@ pub enum Repair {
 impl fmt::Display for Repair {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Output(t) => write!(f, "Ausgang von Spur {} auf den Master gelegt", t.0),
-            Self::Parent(t) => write!(f, "Unterspur {} aufgeräumt", t.0),
+            Self::Output(t) => write!(f, "output of track {} moved to the master", t.0),
+            Self::Parent(t) => write!(f, "sub-track {} tidied up", t.0),
             Self::Send { track, slot } => {
-                write!(f, "Send {} von Spur {} ohne Ziel entfernt", slot, track.0)
+                write!(
+                    f,
+                    "send {} of track {} without a target removed",
+                    slot, track.0
+                )
             }
-            Self::Lane(id) => write!(f, "Automation Lane {} ohne Ziel entfernt", id.0),
-            Self::Note(id) => write!(f, "Noten in Clip {} begrenzt", id.0),
-            Self::Chord(id) => write!(f, "Akkord {} begrenzt", id.0),
-            Self::Chords => f.write_str("überlappende Akkorde zugeschnitten"),
-            Self::Keys => f.write_str("Tonart Wechsel aufgeräumt"),
-            Self::ChordName(at) => write!(f, "unlesbaren Akkord bei Tick {} verworfen", at.0),
-            Self::Pad(id) => write!(f, "Scratch Pad {} aufgeräumt", id.0),
-            Self::ActivePad => f.write_str("das gewählte Scratch Pad fehlt"),
-            Self::Warp(id) => write!(f, "Original Tempo von Clip {} begrenzt", id.0),
-            Self::ClipLoop(id) => write!(f, "Schleife von Clip {} berichtigt", id.0),
-            Self::Transpose(id) => write!(f, "Tonhöhe von Clip {} begrenzt", id.0),
-            Self::WarpMarkers(id) => write!(f, "Warp Marker von Clip {} aufgeräumt", id.0),
-            Self::ClipLane(id) => write!(f, "Automation in Clip {} aufgeräumt", id.0),
-            Self::Comp(id) => write!(f, "Comp der Take Gruppe {} zugeschnitten", id.0),
-            Self::CompOf(id) => write!(f, "Clip {} gehört zu keiner Take Gruppe mehr", id.0),
-            Self::Marker(id) => write!(f, "doppelten Marker {} entfernt", id.0),
-            Self::Frozen(t) => write!(f, "Spur {} ist nicht mehr eingefroren", t.0),
+            Self::Lane(id) => write!(f, "automation lane {} without a target removed", id.0),
+            Self::Note(id) => write!(f, "notes in clip {} limited", id.0),
+            Self::Chord(id) => write!(f, "chord {} limited", id.0),
+            Self::Chords => f.write_str("overlapping chords trimmed"),
+            Self::Keys => f.write_str("key changes tidied up"),
+            Self::ChordName(at) => write!(f, "unreadable chord at tick {} dropped", at.0),
+            Self::Pad(id) => write!(f, "scratch pad {} tidied up", id.0),
+            Self::ActivePad => f.write_str("the selected scratch pad is missing"),
+            Self::Warp(id) => write!(f, "original tempo of clip {} limited", id.0),
+            Self::ClipLoop(id) => write!(f, "loop of clip {} corrected", id.0),
+            Self::Transpose(id) => write!(f, "pitch of clip {} limited", id.0),
+            Self::WarpMarkers(id) => write!(f, "warp markers of clip {} tidied up", id.0),
+            Self::ClipLane(id) => write!(f, "automation in clip {} tidied up", id.0),
+            Self::Comp(id) => write!(f, "comp of take group {} trimmed", id.0),
+            Self::CompOf(id) => write!(f, "clip {} belongs to no take group anymore", id.0),
+            Self::Marker(id) => write!(f, "duplicate marker {} removed", id.0),
+            Self::Frozen(t) => write!(f, "track {} is no longer frozen", t.0),
             Self::Instrument(t) => write!(
                 f,
-                "unbekanntes Instrument von Spur {} durch die Vorgabe ersetzt",
+                "unknown instrument of track {} replaced by the default",
                 t.0
             ),
-            Self::LoopRange => f.write_str("ungültige Schleife entfernt"),
-            Self::InsertValues { .. } => f.write_str("Reglerwerte ohne Insert verworfen"),
+            Self::LoopRange => f.write_str("invalid loop removed"),
+            Self::InsertValues { .. } => f.write_str("control values without an insert dropped"),
         }
     }
 }
@@ -250,14 +254,14 @@ impl ProjectDocument {
             }
         });
         if warps(&mut copy.project).any(|w| !w.source_bpm.is_finite()) {
-            bad = bad.or(Some("Original Tempo"));
+            bad = bad.or(Some("original tempo"));
         }
         let mut clips = self.project.tracks.iter().flat_map(|t| &t.clips);
         if clips.any(|c| {
             matches!(&c.content, ClipContent::Audio { markers, .. }
                 if markers.iter().any(|m| !m.source_seconds.is_finite()))
         }) {
-            bad = bad.or(Some("Warp Marker"));
+            bad = bad.or(Some("warp marker"));
         }
         bad.map_or(Ok(()), |what| Err(ProjectError::NotFinite(what)))
     }
@@ -303,36 +307,32 @@ impl Number {
 /// Besucht jede Kommazahl des Dokuments außer den Tempi (die hält die [`crate::TempoMap`]
 /// selbst im Bereich).
 fn visit_numbers(doc: &mut ProjectDocument, mut f: impl FnMut(&mut f32, Number, &'static str)) {
-    f(&mut doc.master_volume_db, Number::Db, "Master Lautstärke");
+    f(&mut doc.master_volume_db, Number::Db, "master volume");
     for values in &mut doc.inserts {
         for v in &mut values.values {
-            f(v, Number::Plain, "Reglerwert");
+            f(v, Number::Plain, "control value");
         }
     }
     let p = &mut doc.project;
     for track in &mut p.tracks {
-        f(&mut track.volume_db, Number::Db, "Spurpegel");
-        f(&mut track.pan, Number::Plain, "Panorama");
+        f(&mut track.volume_db, Number::Db, "track level");
+        f(&mut track.pan, Number::Plain, "pan");
         for send in &mut track.sends {
-            f(&mut send.level_db, Number::Db, "Sendepegel");
-            f(&mut send.pan, Number::Plain, "Send Panorama");
+            f(&mut send.level_db, Number::Db, "send level");
+            f(&mut send.pan, Number::Plain, "send pan");
         }
         if let Some(frozen) = &mut track.frozen {
-            f(
-                &mut frozen.bpm,
-                Number::Plain,
-                "Tempo der eingefrorenen Spur",
-            );
+            f(&mut frozen.bpm, Number::Plain, "tempo of the frozen track");
         }
         for value in track.instrument.iter_mut().flat_map(|i| &mut i.values) {
-            f(value, Number::Plain, "Reglerwert");
+            f(value, Number::Plain, "control value");
         }
         for take in track.take_groups.iter_mut().flat_map(|g| &mut g.takes) {
-            f(&mut take.gain_db, Number::Db, "Take Verstärkung");
+            f(&mut take.gain_db, Number::Db, "take gain");
         }
         for clip in &mut track.clips {
             if let ClipContent::Audio { gain_db, .. } = &mut clip.content {
-                f(gain_db, Number::Db, "Clip Verstärkung");
+                f(gain_db, Number::Db, "clip gain");
             }
         }
     }
@@ -341,9 +341,9 @@ fn visit_numbers(doc: &mut ProjectDocument, mut f: impl FnMut(&mut f32, Number, 
         t.lanes.iter_mut().chain(clips)
     });
     for point in lanes.chain(&mut p.master_lanes).flat_map(|l| &mut l.points) {
-        f(&mut point.value, Number::Plain, "Automation Wert");
+        f(&mut point.value, Number::Plain, "automation value");
         if let PointCurve::Bend(bend) = &mut point.curve {
-            f(bend, Number::Plain, "Automation Krümmung");
+            f(bend, Number::Plain, "automation curve");
         }
     }
 }
@@ -728,49 +728,49 @@ fn within(ticks: &[Tick], what: &'static str) -> Result<(), ProjectError> {
 
 fn check_positions(p: &Project) -> Result<(), ProjectError> {
     for clip in p.tracks.iter().flat_map(|t| &t.clips) {
-        within(&[clip.start, clip.length, clip.offset], "Clip")?;
+        within(&[clip.start, clip.length, clip.offset], "clip")?;
         let looped = [clip.loop_len.unwrap_or_default(), clip.loop_phase];
-        within(&looped, "Clip Schleife")?;
+        within(&looped, "clip loop")?;
         for point in clip.lanes.iter().flat_map(|l| &l.points) {
-            within(&[point.tick], "Clip Automation")?;
+            within(&[point.tick], "clip automation")?;
         }
         match &clip.content {
             ClipContent::Audio { fades, markers, .. } => {
-                within(&[fades.fade_in, fades.fade_out], "Blende")?;
+                within(&[fades.fade_in, fades.fade_out], "fade")?;
                 for marker in markers {
-                    within(&[marker.tick], "Warp Marker")?;
+                    within(&[marker.tick], "warp marker")?;
                 }
             }
             ClipContent::Midi { notes } => {
                 for note in notes {
-                    within(&[note.start, note.length], "Note")?;
+                    within(&[note.start, note.length], "note")?;
                 }
             }
         }
     }
     for marker in p.markers.all() {
-        within(&[marker.tick], "Marker")?;
+        within(&[marker.tick], "marker")?;
     }
     for group in p.tracks.iter().flat_map(|t| &t.take_groups) {
-        within(&[group.start, group.length], "Take Gruppe")?;
+        within(&[group.start, group.length], "take group")?;
         for take in &group.takes {
-            within(&[take.offset, take.lead, take.length], "Take")?;
+            within(&[take.offset, take.lead, take.length], "take")?;
         }
         for s in &group.comp {
-            within(&[s.start, s.length, s.fade_in, s.fade_out], "Comp")?;
+            within(&[s.start, s.length, s.fade_in, s.fade_out], "comp")?;
         }
     }
     for s in &p.sections {
-        within(&[s.start, s.length], "Abschnitt")?;
+        within(&[s.start, s.length], "section")?;
     }
     for c in &p.chords {
-        within(&[c.start, c.length], "Akkord")?;
+        within(&[c.start, c.length], "chord")?;
     }
     for k in &p.keys {
-        within(&[k.at], "Tonart")?;
+        within(&[k.at], "key")?;
     }
     if let Some((start, end)) = p.loop_range {
-        within(&[start, end], "Schleife")?;
+        within(&[start, end], "loop")?;
     }
     let lanes = p
         .tracks
@@ -778,13 +778,13 @@ fn check_positions(p: &Project) -> Result<(), ProjectError> {
         .flat_map(|t| &t.lanes)
         .chain(&p.master_lanes);
     for point in lanes.flat_map(|l| &l.points) {
-        within(&[point.tick], "Automation Punkt")?;
+        within(&[point.tick], "automation point")?;
     }
     for point in p.tempo_map.tempo_points() {
-        within(&[point.tick], "Tempo Punkt")?;
+        within(&[point.tick], "tempo point")?;
     }
     if p.tempo_map.time_sigs().iter().any(|c| c.bar > MAX_BAR) {
-        return Err(ProjectError::OutOfRange("Taktart"));
+        return Err(ProjectError::OutOfRange("time signature"));
     }
     Ok(())
 }

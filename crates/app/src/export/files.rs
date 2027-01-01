@@ -2,6 +2,7 @@
 //! Ende alle zusammen unter ihren Namen. Eine vorhandene Datei wird nie überschrieben, der Satz
 //! bekommt dann eine laufende Nummer. Stems liegen in einem eigenen Ordner.
 
+use crate::i18n::CoreMsg;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -140,7 +141,7 @@ impl Parts {
         }
         Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "kein freier Dateiname",
+            CoreMsg::NoFreeFileName.text(),
         ))
     }
 

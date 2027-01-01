@@ -122,22 +122,22 @@ impl PcSet {
     }
 }
 
-/// Deutscher Name des Intervalls in Halbtönen (0 bis 12, darüber modulo mit Oktave).
+/// Englischer Name des Intervalls in Halbtönen (0 bis 12, darüber modulo mit Oktave).
 pub const fn interval_name(semitones: u8) -> &'static str {
     match semitones {
-        0 => "Prime",
-        1 => "kleine Sekunde",
-        2 => "große Sekunde",
-        3 => "kleine Terz",
-        4 => "große Terz",
-        5 => "Quarte",
-        6 => "Tritonus",
-        7 => "Quinte",
-        8 => "kleine Sexte",
-        9 => "große Sexte",
-        10 => "kleine Septime",
-        11 => "große Septime",
-        12 => "Oktave",
+        0 => "unison",
+        1 => "minor second",
+        2 => "major second",
+        3 => "minor third",
+        4 => "major third",
+        5 => "perfect fourth",
+        6 => "tritone",
+        7 => "perfect fifth",
+        8 => "minor sixth",
+        9 => "major sixth",
+        10 => "minor seventh",
+        11 => "major seventh",
+        12 => "octave",
         _ => interval_name(semitones % 12),
     }
 }

@@ -1,0 +1,76 @@
+# Kennungen und feste Werte der app, die nie übersetzt werden: Datei<TAB>Literal (ADR 0102).
+# Gespeicherte Namen (Ordner, Dateikopf, Effekte, neue Spuren), Namen gegenüber anderen Programmen,
+# verglichene Ausgaben fremder Programme und englische Angaben für Logs.
+app/src/audio_conf.rs	# Arpeo Audio Auswahl, leer heißt Standard\n
+app/src/bin/arpeo.rs	Arpeo {}
+app/src/bridge.rs	device no longer available
+app/src/bridge.rs	driver error
+app/src/bridge.rs	Resample
+app/src/bridge.rs	Audio Log
+app/src/error_text.rs	no audio
+app/src/export/files.rs	Export
+app/src/export/mp3.rs	No space left
+app/src/export/mp3.rs	Compile without libsndfile
+app/src/export/port.rs	Song
+app/src/freeze.rs	Reverb
+app/src/insert_params.rs	Denoise
+app/src/insert_params.rs	Delay
+app/src/insert_params.rs	Reverb
+app/src/insert_params.rs	Limiter
+app/src/insert_params.rs	Comp
+app/src/insert_params.rs	Chorus
+app/src/insert_params.rs	Flanger
+app/src/insert_params.rs	Phaser
+app/src/insert_params.rs	Sat
+app/src/insert_params.rs	Bitcrusher
+app/src/insert_params.rs	Gate
+app/src/insert_params.rs	DeEss
+app/src/json.rs	characters after the end
+app/src/json.rs	JSON: {what} at byte {}
+app/src/json.rs	unknown word
+app/src/json.rs	nested too deeply
+app/src/json.rs	unexpected character
+app/src/json.rs	end instead of a value
+app/src/json.rs	four hex digits expected
+app/src/json.rs	hex digits
+app/src/json.rs	not UTF-8
+app/src/json.rs	end inside an escape
+app/src/json.rs	unknown escape
+app/src/json.rs	control character in a string
+app/src/json.rs	string without end
+app/src/json.rs	high surrogate without a low one
+app/src/json.rs	low surrogate expected
+app/src/json.rs	lone low surrogate
+app/src/json.rs	not a Unicode character
+app/src/json.rs	digit expected
+app/src/json.rs	digit expected after the point
+app/src/json.rs	digit expected in the exponent
+app/src/json.rs	not a number
+app/src/midi_input.rs	Arpeo
+app/src/midi_input.rs	Arpeo Eingang
+app/src/plugin_catalog.rs	zeta Hall
+app/src/plugin_catalog.rs	Synth
+app/src/plugin_catalog.rs	Alpha EQ
+app/src/project_dirs.rs	Audio Files
+app/src/project_dirs.rs	Backup
+app/src/project_dirs.rs	Bounced Files
+app/src/project_store.rs	Unbenannt
+app/src/project_store.rs	Music
+app/src/rt_priority.rs	thread id has the wrong size
+app/src/rt_priority.rs	only on Linux
+app/src/rt_priority.rs	no thread id
+app/src/rt_priority.rs	unknown layout of the thread id
+app/src/stream_host.rs	application.name=Arpeo
+app/src/system_audio.rs	Audio/Sink
+app/src/system_audio.rs	Audio/Duplex
+app/src/system_audio.rs	Audio/Source
+app/src/system_audio.rs	Audio/Source/Virtual
+app/src/system_audio.rs	PipeWire:Interface:Node
+app/src/system_audio.rs	PipeWire:Interface:Metadata
+app/src/system_audio.rs	Format
+app/src/system_audio.rs	EnumFormat
+app/src/update/fetch.rs	Arpeo
+app/src/update/install.rs	not found
+app/src/update/install.rs	Exec=\"{quoted}\" %f
+app/src/update/install.rs	Exec=\"
+app/src/update/install.rs	Exec=

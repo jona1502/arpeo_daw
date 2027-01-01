@@ -127,14 +127,14 @@ fn a_full_disk_and_a_short_file_are_errors() {
     let err = encoder(&dir)
         .encode(&tone(1), 320, &dir.join("x.part"), &|_| true)
         .unwrap_err();
-    assert!(err.contains("kein Platz"), "{err}");
+    assert!(err.contains("No space left"), "{err}");
     // Es meldet Erfolg, aber die Datei ist zu kurz oder fehlt.
     for script in ["cat > /dev/null; echo kurz > \"$out\"", "cat > /dev/null"] {
         program(&dir, "lame", script);
         let err = encoder(&dir)
             .encode(&tone(2), 320, &dir.join("y.part"), &|_| true)
             .unwrap_err();
-        assert!(err.contains("unvollständig"), "{err}");
+        assert!(err.contains("incomplete"), "{err}");
     }
 }
 
@@ -150,7 +150,7 @@ fn cancelling_ends_a_program_that_reads_nothing() {
             !std::fs::read_to_string(&pid).is_ok_and(|s| s.ends_with('\n'))
         })
         .unwrap_err();
-    assert_eq!(err, "Abgebrochen");
+    assert_eq!(err, "Cancelled");
     assert!(begin.elapsed() < Duration::from_secs(10));
     let id = std::fs::read_to_string(&pid).unwrap();
     assert!(

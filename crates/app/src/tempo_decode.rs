@@ -4,6 +4,7 @@
 //! [`MAX_SECONDS`], das genügt für das Tempo und hält Zeit und Speicher klein. Der Aufruf läuft
 //! im Hintergrund Task der Oberfläche, nie im Audio Thread.
 
+use crate::i18n::CoreMsg;
 use std::path::Path;
 
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -57,7 +58,7 @@ fn decode_wav(path: &Path, max_seconds: f64) -> Result<(Vec<f32>, u32), String> 
     let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     if spec.sample_rate == 0 {
-        return Err("Abtastrate 0".to_string());
+        return Err(CoreMsg::ZeroRate.text());
     }
     let channels = usize::from(spec.channels.max(1));
     let limit = frame_limit(max_seconds, spec.sample_rate);
@@ -112,13 +113,15 @@ fn decode_other(path: &Path, max_seconds: f64) -> Result<(Vec<f32>, u32), String
             MetadataOptions::default(),
         )
         .map_err(|e| e.to_string())?;
-    let track = format.default_track(TrackType::Audio).ok_or("kein Audio")?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| CoreMsg::NoAudio.text())?;
     let track_id = track.id;
     let params = track
         .codec_params
         .as_ref()
         .and_then(|p| p.audio())
-        .ok_or("kein Audio")?;
+        .ok_or_else(|| CoreMsg::NoAudio.text())?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(|e| e.to_string())?;
@@ -154,7 +157,7 @@ fn decode_other(path: &Path, max_seconds: f64) -> Result<(Vec<f32>, u32), String
         }
     }
     if rate == 0 {
-        return Err("kein Audio".to_string());
+        return Err(CoreMsg::NoAudio.text());
     }
     Ok((out, rate))
 }
@@ -166,18 +169,18 @@ pub struct AnalysisDetector;
 impl TempoDetector for AnalysisDetector {
     fn root_note(&self, path: &Path) -> Result<f32, String> {
         let (samples, rate) = decode_mono(path, ROOT_SECONDS)?;
-        steady_pitch(&samples, rate as f32).ok_or_else(|| "kein klarer Ton".to_string())
+        steady_pitch(&samples, rate as f32).ok_or_else(|| CoreMsg::NoClearTone.text())
     }
 
     fn detect(&self, path: &Path) -> Result<f64, String> {
         let (samples, rate) = decode_mono(path, MAX_SECONDS)?;
-        rustdaw_analysis::detect_tempo(&samples, rate).ok_or_else(|| "kein Tempo".to_string())
+        rustdaw_analysis::detect_tempo(&samples, rate).ok_or_else(|| CoreMsg::NoTempo.text())
     }
 
     fn beats(&self, path: &Path, bpm: f64, beats_per_bar: u32) -> Result<BeatInfo, String> {
         let (samples, rate) = decode_mono(path, MAX_SECONDS)?;
         let grid = rustdaw_analysis::track_beats(&samples, rate, bpm, beats_per_bar)
-            .ok_or_else(|| "keine Schläge".to_string())?;
+            .ok_or_else(|| CoreMsg::NoBeats.text())?;
         Ok(BeatInfo {
             first_downbeat: grid.first_downbeat,
             first_audible: grid.first_audible,

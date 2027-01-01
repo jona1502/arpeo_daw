@@ -5,6 +5,7 @@
 //! dann wird die Projektdatei atomar geschrieben. Scheitert etwas, werden die neuen Ziele wieder
 //! entfernt, die Quellen und die alte Projektdatei sind unberührt.
 
+use crate::i18n::CoreMsg;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -98,7 +99,12 @@ impl FileStore {
         root: &Path,
         transfer: &mut Transfer,
     ) -> Result<Option<PathBuf>, String> {
-        let io = |e: std::io::Error| format!("Audiodateien nicht übernommen: {e}");
+        let io = |e: std::io::Error| {
+            CoreMsg::AudioNotAdopted {
+                why: &e.to_string(),
+            }
+            .text()
+        };
         match &request.previous {
             None => {
                 let Some(session) = self.current.unsaved_session() else {
@@ -109,9 +115,7 @@ impl FileStore {
                     return Ok(None);
                 }
                 if root.starts_with(from) || from.starts_with(root) {
-                    return Err("Der Projekt Ordner darf nicht im Sitzungs Ordner liegen \
-                                oder ihn enthalten"
-                        .to_owned());
+                    return Err(CoreMsg::FolderInSession.text());
                 }
                 for sub in [AUDIO_FILES, BACKUP, BOUNCED_FILES] {
                     for file in files_below(&from.join(sub)).map_err(io)? {
@@ -212,7 +216,11 @@ fn opened(file: PathBuf, mut loaded: Loaded) -> Opened {
     Opened {
         file,
         missing,
-        repairs: loaded.repairs.iter().map(ToString::to_string).collect(),
+        repairs: loaded
+            .repairs
+            .iter()
+            .map(crate::error_text::repair)
+            .collect(),
         document: loaded.document,
     }
 }
@@ -238,7 +246,12 @@ fn keep_previous(file: &Path, dir: &Path) -> Result<(), String> {
             )
         })
         .map(|_| ())
-        .map_err(|e| format!("Der bisherige Stand ließ sich nicht sichern: {e}"))
+        .map_err(|e| {
+            CoreMsg::BackupFailed {
+                why: &e.to_string(),
+            }
+            .text()
+        })
 }
 
 /// Der Projekt Ordner zu einer Datei in `Backup/`.
@@ -246,7 +259,7 @@ fn root_of_backup(backup: &Path) -> Result<&Path, String> {
     backup
         .parent()
         .and_then(Path::parent)
-        .ok_or_else(|| "Die Sicherung liegt in keinem Projekt Ordner".to_owned())
+        .ok_or_else(|| CoreMsg::BackupHasNoFolder.text())
 }
 
 /// Das Angebot zu einem liegen gebliebenen Merker: die neueste Sicherung, wenn sie jünger als
@@ -274,7 +287,14 @@ fn offer(marker: &running::Marker) -> Option<Recovery> {
     }
     let (stamp, _) = backup::parse(newest.file_name()?.to_str()?, &name)?;
     Some(Recovery {
-        label: format!("{name}, {} UTC", clock(&stamp)),
+        label: format!(
+            "{}, {} UTC",
+            marker
+                .file
+                .as_deref()
+                .map_or_else(|| CoreMsg::Untitled.text(), name_of),
+            clock(&stamp)
+        ),
         backup: newest,
         file: marker.file.clone(),
         marker: marker.path.clone(),
@@ -321,7 +341,7 @@ impl ProjectStore for FileStore {
             chosen.file_name()
         };
         let (Some(name), Some(parent)) = (name, chosen.parent()) else {
-            return Err("Bitte einen Namen für das Projekt wählen".to_owned());
+            return Err(CoreMsg::ChooseProjectName.text());
         };
         let root = if parent.file_name() == Some(name) {
             parent.to_path_buf()
@@ -333,30 +353,38 @@ impl ProjectStore for FileStore {
         file_name.push(EXTENSION);
         let file = root.join(file_name);
         if root.exists() && !root.is_dir() {
-            return Err(format!("{} ist eine Datei, kein Ordner", root.display()));
+            return Err(CoreMsg::IsFileNotFolder {
+                path: &root.display().to_string(),
+            }
+            .text());
         }
         if file.is_dir() {
-            return Err(format!("{} ist ein Ordner", file.display()));
+            return Err(CoreMsg::IsFolder {
+                path: &file.display().to_string(),
+            }
+            .text());
         }
         let own = current.is_some_and(|c| same_file(c, &file));
         let question = if own {
             None
         } else if file.exists() {
-            Some(format!(
-                "In {} gibt es „{}“ schon. Überschreiben?",
-                root.display(),
-                name.to_string_lossy()
-            ))
+            Some(
+                CoreMsg::OverwriteQuestion {
+                    folder: &root.display().to_string(),
+                    name: &name.to_string_lossy(),
+                }
+                .text(),
+            )
         } else {
             project_files(&root)
                 .iter()
                 .find(|p| !current.is_some_and(|c| same_file(c, p)))
                 .map(|other| {
-                    format!(
-                        "Im Ordner {} liegt schon das Projekt „{}“. Trotzdem hier speichern?",
-                        root.display(),
-                        name_of(other)
-                    )
+                    CoreMsg::FolderHasProject {
+                        folder: &root.display().to_string(),
+                        name: &name_of(other),
+                    }
+                    .text()
                 })
         };
         Ok(Target { file, question })
@@ -366,10 +394,10 @@ impl ProjectStore for FileStore {
         let file = std::path::absolute(&request.file).map_err(|e| e.to_string())?;
         let root = folder_of(&file).to_path_buf();
         if request.previous.as_deref() == Some(request.file.as_path()) && !root.is_dir() {
-            return Err(format!(
-                "Der Projekt Ordner {} ist nicht mehr da. Bitte „Speichern unter …“ wählen.",
-                root.display()
-            ));
+            return Err(CoreMsg::ProjectFolderGone {
+                folder: &root.display().to_string(),
+            }
+            .text());
         }
         // Bis der neue Stand auf der Platte ist, kennt der Stretch Cache ihn nicht (Issue #334).
         let _held = stretch_refs::hold(request.document.assets.iter().map(|a| a.path.clone()));
@@ -378,7 +406,12 @@ impl ProjectStore for FileStore {
         let dirs = ProjectDirs::new(root.clone());
         let result = dirs
             .create()
-            .map_err(|e| format!("Projekt Ordner nicht angelegt: {e}"))
+            .map_err(|e| {
+                CoreMsg::ProjectFolderNotCreated {
+                    why: &e.to_string(),
+                }
+                .text()
+            })
             .and_then(|()| self.place_files(request, &root, &mut transfer))
             .and_then(|session| {
                 let mut document = request.document.clone();
@@ -430,10 +463,10 @@ impl ProjectStore for FileStore {
                     // Der Fehler kam nach dem Umbenennen (Sichern des Ordners): die neue Datei
                     // nennt die neuen Ziele, sie bleiben, die Quellen auch.
                     transfer.keep();
-                    return Err(format!(
-                        "Die Projektdatei ist geschrieben, aber noch nicht sicher auf der \
-                         Platte: {e}. Bitte noch einmal speichern."
-                    ));
+                    return Err(CoreMsg::NotYetSafe {
+                        why: &e.to_string(),
+                    }
+                    .text());
                 }
                 backup::prune(
                     &dirs.backup(),
@@ -512,7 +545,10 @@ impl ProjectStore for FileStore {
 
     fn load(&self, chosen: &Path) -> Result<Opened, String> {
         if !chosen.exists() {
-            return Err(format!("{} gibt es nicht", chosen.display()));
+            return Err(CoreMsg::DoesNotExist {
+                path: &chosen.display().to_string(),
+            }
+            .text());
         }
         let file = if chosen.is_dir() {
             let mut found = project_files(chosen);
@@ -527,10 +563,10 @@ impl ProjectStore for FileStore {
                 Some(file) => file,
                 None if found.len() == 1 => found.remove(0),
                 None => {
-                    return Err(format!(
-                        "In {} liegt nicht genau eine Projektdatei",
-                        chosen.display()
-                    ));
+                    return Err(CoreMsg::NotExactlyOneProject {
+                        folder: &chosen.display().to_string(),
+                    }
+                    .text());
                 }
             }
         } else {
@@ -576,7 +612,10 @@ impl ProjectStore for FileStore {
             let _held = held;
             // Einen verschwundenen Projekt Ordner legt die Sicherung nicht wieder an.
             if !root.is_dir() {
-                return Err(format!("{} ist nicht mehr da", root.display()));
+                return Err(CoreMsg::NoLongerThere {
+                    path: &root.display().to_string(),
+                }
+                .text());
             }
             let dir = ProjectDirs::new(root.clone()).backup();
             let text = project_file::encode(&document, &root).map_err(|e| e.to_string())?;
@@ -605,7 +644,7 @@ impl ProjectStore for FileStore {
 
     fn restore(&self, recovery: &Recovery) -> Result<Opened, String> {
         let root = root_of_backup(&recovery.backup)?;
-        let too_large = || "Die Sicherung ist zu groß".to_owned();
+        let too_large = || CoreMsg::BackupTooLarge.text();
         let meta = std::fs::metadata(&recovery.backup).map_err(|e| e.to_string())?;
         if meta.len() > project_file::MAX_BYTES {
             return Err(too_large());

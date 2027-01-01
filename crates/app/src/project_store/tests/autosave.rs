@@ -118,11 +118,7 @@ fn after_a_crash_the_unsaved_session_is_offered_and_resumed() {
     let store = restarted(&t, next.clone());
     let recovery = store.recovery().expect("ein Angebot");
     assert_eq!(recovery.file, None);
-    assert!(
-        recovery.label.starts_with("Unbenannt"),
-        "{}",
-        recovery.label
-    );
+    assert!(recovery.label.starts_with("Untitled"), "{}", recovery.label);
     let opened = store.restore(&recovery).unwrap();
     assert_eq!(opened.document.assets, document(&[&take]).assets);
     assert!(opened.missing.is_empty());

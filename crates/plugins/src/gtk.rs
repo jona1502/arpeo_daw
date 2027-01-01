@@ -164,14 +164,14 @@ pub(crate) struct Plug {
 impl Plug {
     /// Legt den Platz im X11 Fenster `parent` an, noch leer und unsichtbar.
     pub(crate) fn new(version: Version, parent: u32) -> Result<Self, String> {
-        let gtk = Functions::get(version).ok_or("GTK fehlt")?;
+        let gtk = Functions::get(version).ok_or("GTK is missing")?;
         if !start(gtk) {
-            return Err("GTK startet nicht".into());
+            return Err("GTK does not start".into());
         }
         // SAFETY: GTK ist gestartet. Das Fenster gibt es, der Server kennt seine Kennung.
         let plug = unsafe { (gtk.plug_new)(c_ulong::from(parent)) };
         if plug.is_null() {
-            return Err("GTK Fenster nicht anlegbar".into());
+            return Err("cannot create the GTK window".into());
         }
         // SAFETY: Ein gültiges Objekt. Der eigene Verweis hält es, auch wenn GTK es von sich aus
         // zerstört, bis `self` fällt.

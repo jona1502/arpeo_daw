@@ -30,7 +30,7 @@ pub fn set(dir: &Path, pid: u32, root: &Path, file: Option<&Path>) {
     if let Err(e) =
         rustdaw_plugins::private_fs::write_atomic(&dir.join(pid.to_string()), text.as_bytes())
     {
-        eprintln!("arpeo: Merker für die Wiederherstellung nicht geschrieben: {e}");
+        eprintln!("arpeo: recovery marker not written: {e}");
     }
 }
 

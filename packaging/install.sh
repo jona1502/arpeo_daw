@@ -59,7 +59,7 @@ remove_entry() {
     rm -f "$prefix/$1"
   else
     if [ -e "$prefix/$1" ] || [ -L "$prefix/$1" ]; then
-      echo "Bleibt liegen, gehört nicht zu dieser Installation: $prefix/$1"
+      echo "Left in place, not part of this installation: $prefix/$1"
     fi
     return 0
   fi
@@ -83,13 +83,13 @@ flat_file() {
 }
 if [ "${1:-}" = --remove ]; then
   if [ -d "$lib" ]; then
-    command -v flock >/dev/null 2>&1 || { echo "Das Programm flock fehlt (util-linux)." >&2; exit 1; }
+    command -v flock >/dev/null 2>&1 || { echo "The program flock is missing (util-linux)." >&2; exit 1; }
     # Dieselbe Sperre wie beim Installieren und beim Update.
     exec 9>>"$lib/update.lock"
-    flock -w 30 9 || { echo "Gerade läuft eine andere Installation von Arpeo." >&2; exit 1; }
+    flock -w 30 9 || { echo "Another installation of Arpeo is running right now." >&2; exit 1; }
   fi
   if running; then
-    echo "Arpeo läuft noch. Bitte erst beenden, dann noch einmal entfernen." >&2
+    echo "Arpeo is still running. Please quit it first, then remove it again." >&2
     exit 1
   fi
   flat=
@@ -122,19 +122,19 @@ if [ "${1:-}" = --remove ]; then
   done
   rm -f "$lib/flat-helpers" "$lib"/ready-* "$lib"/.arpeo-neu-* "$lib/update.lock"
   if [ -d "$lib" ] && ! rmdir "$lib" 2>/dev/null; then
-    echo "In $lib liegt noch etwas, das nicht zu Arpeo gehört."
+    echo "$lib still holds something that does not belong to Arpeo."
   fi
   refresh
-  echo "Arpeo ist aus $prefix entfernt."
+  echo "Arpeo has been removed from $prefix."
   exit 0
 fi
 if missing=$(ldd "$here/bin/arpeo" "$here/bin/rustdaw-plugin-host" | grep 'not found' | sort -u) && [ -n "$missing" ]; then
-  echo "Es fehlen Bibliotheken des Systems:" >&2
+  echo "System libraries are missing:" >&2
   echo "$missing" >&2
   exit 1
 fi
 # Das Umschalten selbst macht Arpeo, derselbe Weg wie beim Update aus dem Programm.
 "$here/bin/arpeo" "--install=$prefix"
 refresh
-echo "Arpeo liegt in $prefix/bin/arpeo."
-case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "Hinweis: $prefix/bin steht nicht im PATH." ;; esac
+echo "Arpeo is installed in $prefix/bin/arpeo."
+case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "Note: $prefix/bin is not in your PATH." ;; esac

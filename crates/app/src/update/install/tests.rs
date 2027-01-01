@@ -397,9 +397,9 @@ fn rollback_refuses_a_broken_previous_version() {
 #[test]
 fn a_version_that_does_not_start_is_never_activated() {
     let cases = [
-        ("#!/bin/sh\nexit 1\n", "startet nicht"),
-        ("#!/bin/sh\necho Arpeo 7.0.0\n", "statt 0.3.0"),
-        ("", "fehlt"),
+        ("#!/bin/sh\nexit 1\n", "does not start"),
+        ("#!/bin/sh\necho Arpeo 7.0.0\n", "instead of 0.3.0"),
+        ("", "missing"),
     ];
     for (program, why) in cases {
         let t = Tmp::new();
@@ -765,7 +765,10 @@ fn foreign_files_in_the_target_stop_the_install() {
             ErrorKind::AlreadyExists,
             "{path}: {refused}"
         );
-        assert!(refused.to_string().contains("nicht zu Arpeo"), "{refused}");
+        assert!(
+            refused.to_string().contains("does not belong to Arpeo"),
+            "{refused}"
+        );
         assert_eq!(snapshot(&layout.prefix), before, "{path}");
     }
 }

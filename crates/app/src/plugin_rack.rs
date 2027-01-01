@@ -18,6 +18,7 @@
 //!   gesicherten Zustand. Von selbst geschieht das nicht: stürzt ein Plugin mit seinem Zustand
 //!   ab, liefe es sonst im Kreis.
 
+use crate::i18n::CoreMsg;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use rustdaw_engine::{ExternalFx, InsertKind};
 use rustdaw_model::{PluginRef, PluginState, Project, Slot, StateBlob};
-use rustdaw_plugins::client::{HostCommand, HostConfig, PluginControl, spawn};
+use rustdaw_plugins::client::{HostCommand, HostConfig, HostError, PluginControl, spawn};
 use rustdaw_plugins::control::{Caps, ParamInfo};
 
 use crate::freeze::InsertSetting;
@@ -224,7 +225,12 @@ pub struct Connected {
 impl Connected {
     fn apply(self, control: &mut PluginControl) -> Result<(), String> {
         let done = control.connect(self.side, self.outputs);
-        done.map_err(|e| format!("Sidechain oder Ausgänge nicht verbunden: {e}"))
+        done.map_err(|e| {
+            CoreMsg::SidechainNotConnected {
+                why: &crate::error_text::host(&e),
+            }
+            .text()
+        })
     }
 }
 
@@ -298,7 +304,7 @@ impl<'a> OfflinePlugins<'a> {
         }
         let rack = self
             .rack
-            .ok_or_else(|| format!("Plugin „{}“ ist nicht angebunden", plugin.name))?;
+            .ok_or_else(|| CoreMsg::PluginNotBound { name: &plugin.name }.text())?;
         let (held, fx) = rack.offline(&plugin.reference, &plugin.name, self.rate, connected)?;
         self.held.push(held);
         Ok(Some(fx))
@@ -319,12 +325,9 @@ struct OfflinePlugin {
 impl OfflinePlugin {
     fn check(&self) -> Result<(), String> {
         if self.control.is_dead() {
-            Err(format!(
-                "Plugin „{}“ ist beim Rendern abgestürzt",
-                self.name
-            ))
+            Err(CoreMsg::PluginCrashedRendering { name: &self.name }.text())
         } else if self.control.misses() > 0 {
-            Err(format!("Plugin „{}“ hängt beim Rendern", self.name))
+            Err(CoreMsg::PluginHungRendering { name: &self.name }.text())
         } else {
             Ok(())
         }
@@ -684,17 +687,27 @@ impl PluginRack {
                 PIECE as u32,
             )
         };
-        let failed = |e: &dyn std::fmt::Display| format!("Plugin „{name}“ startet nicht: {e}");
+        let failed = |e: &HostError| {
+            CoreMsg::PluginNotStarted {
+                name,
+                why: &crate::error_text::host(e),
+            }
+            .text()
+        };
         let (mut control, _) = spawn(&self.command, &config).map_err(|e| failed(&e))?;
         if let Some(state) = state {
-            control
-                .load_state(state.bytes())
-                .map_err(|e| format!("Plugin „{name}“ nimmt seinen Zustand nicht an: {e}"))?;
+            control.load_state(state.bytes()).map_err(|e| {
+                CoreMsg::PluginStateRejected {
+                    name,
+                    why: &crate::error_text::host(&e),
+                }
+                .text()
+            })?;
         }
         if connected != Connected::default()
             && let Err(e) = connected.apply(&mut control)
         {
-            let why = format!("Plugin „{name}“: {e}");
+            let why = CoreMsg::PluginFailed { name, why: &e }.text();
             if control.is_dead() {
                 return Err(why);
             }
@@ -804,7 +817,8 @@ impl Runner {
     }
 
     fn start(&mut self) -> Result<PluginControl, String> {
-        let (mut control, _) = spawn(&self.command, &self.config).map_err(|e| e.to_string())?;
+        let (mut control, _) =
+            spawn(&self.command, &self.config).map_err(|e| crate::error_text::host(&e))?;
         let state = self.shared.lock().state.clone();
         let mut note = None;
         self.keep_state = false;
@@ -813,10 +827,18 @@ impl Runner {
             && let Err(e) = control.load_state(state.bytes())
         {
             if control.is_dead() {
-                return Err(format!("beim Laden des Zustands: {e}"));
+                return Err(CoreMsg::LoadingState {
+                    why: &crate::error_text::host(&e),
+                }
+                .text());
             }
             self.keep_state = true;
-            note = Some(format!("Zustand nicht übernommen: {e}"));
+            note = Some(
+                CoreMsg::StateNotApplied {
+                    why: &crate::error_text::host(&e),
+                }
+                .text(),
+            );
         }
         if self.connected != Connected::default()
             && let Err(e) = self.connected.apply(&mut control)
@@ -826,8 +848,8 @@ impl Runner {
             }
             note = Some(e);
         }
-        let status = control.status().map_err(|e| e.to_string())?;
-        let params = control.params().map_err(|e| e.to_string())?;
+        let status = control.status().map_err(|e| crate::error_text::host(&e))?;
+        let params = control.params().map_err(|e| crate::error_text::host(&e))?;
         self.promote(&control);
         self.publish(&control, status.latency);
         self.shared.update(|l| {
@@ -863,7 +885,7 @@ impl Runner {
                 self.config.max_frames,
             )
         {
-            eprintln!("arpeo: keine Echtzeit Priorität für ein Plugin ({why})");
+            eprintln!("arpeo: no realtime priority for a plugin ({why})");
         }
     }
 
@@ -933,7 +955,12 @@ impl Runner {
                                 l.preset = Some(index);
                                 None
                             }
-                            Err(e) => Some(format!("Preset nicht geladen: {e}")),
+                            Err(e) => Some(
+                                CoreMsg::PresetNotLoaded {
+                                    why: &crate::error_text::host(&e),
+                                }
+                                .text(),
+                            ),
                         };
                     });
                 }
@@ -941,7 +968,12 @@ impl Runner {
                     let opened = control.open_gui(&title);
                     self.shared.update(|l| {
                         l.gui_open = opened.is_ok();
-                        l.note = opened.err().map(|e| format!("Fenster nicht geöffnet: {e}"));
+                        l.note = opened.err().map(|e| {
+                            CoreMsg::WindowNotOpened {
+                                why: &crate::error_text::host(&e),
+                            }
+                            .text()
+                        });
                     });
                 }
                 Ok(Job::CloseGui) => {

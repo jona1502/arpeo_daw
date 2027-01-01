@@ -371,7 +371,10 @@ fn a_cache_others_can_write_is_refused() {
 
         let error = updater.check().unwrap_err();
 
-        assert!(error.detail().contains("schreiben"), "{open}: {error:?}");
+        assert!(
+            error.detail().contains("may write there"),
+            "{open}: {error:?}"
+        );
         assert!(w.asked().is_empty(), "{open}");
         assert_eq!(updater.remembered(), Ok(None));
     }

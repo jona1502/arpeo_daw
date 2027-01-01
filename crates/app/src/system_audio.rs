@@ -10,6 +10,7 @@
 //! Die Abfrage startet einen Prozess und wartet auf ihn, sie läuft im Thread des
 //! [`crate::stream_host::StreamHost`] und nie im Oberflächen- oder Audio Thread.
 
+use crate::i18n::CoreMsg;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -115,7 +116,7 @@ pub fn parse_pw_dump(text: &str) -> Result<SystemNodes, String> {
     let root = json::parse(text)?;
     let objects = root
         .as_array()
-        .ok_or_else(|| "pw-dump liefert keine Liste".to_owned())?;
+        .ok_or_else(|| CoreMsg::PipeWireNoList.text())?;
     let mut sinks = Vec::new();
     let mut sources = Vec::new();
     let mut nodes = SystemNodes::default();
@@ -233,8 +234,8 @@ pub enum ToolError {
 impl std::fmt::Display for ToolError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ToolError::Missing(program) => write!(f, "{program} nicht gefunden"),
-            ToolError::TimedOut(program) => write!(f, "{program} antwortet nicht"),
+            ToolError::Missing(program) => f.write_str(&CoreMsg::ToolNotFound { program }.text()),
+            ToolError::TimedOut(program) => f.write_str(&CoreMsg::ToolNoAnswer { program }.text()),
             ToolError::Failed(reason) => f.write_str(reason),
         }
     }
@@ -251,7 +252,13 @@ pub fn run_tool(program: &str, args: &[&str], timeout: Duration) -> Result<Strin
         .spawn()
         .map_err(|err| match err.kind() {
             std::io::ErrorKind::NotFound => ToolError::Missing(program.to_owned()),
-            _ => ToolError::Failed(format!("{program} startet nicht: {err}")),
+            _ => ToolError::Failed(
+                CoreMsg::ToolNotStarted {
+                    program,
+                    why: &err.to_string(),
+                }
+                .text(),
+            ),
         })?;
     // Ein eigener Thread leert die Pipe, sonst bliebe ein Programm mit großer Ausgabe hängen,
     // sobald ihr Puffer voll ist. Er endet, wenn das Programm endet oder beendet wird.
@@ -289,11 +296,17 @@ pub fn run_tool(program: &str, args: &[&str], timeout: Duration) -> Result<Strin
     };
     let out = reader
         .join()
-        .map_err(|_| ToolError::Failed(format!("{program}: Ausgabe nicht lesbar")))?;
+        .map_err(|_| ToolError::Failed(CoreMsg::ToolOutputUnreadable { program }.text()))?;
     if !status.success() {
-        return Err(ToolError::Failed(format!("{program} endete mit {status}")));
+        return Err(ToolError::Failed(
+            CoreMsg::ToolExited {
+                program,
+                status: &status.to_string(),
+            }
+            .text(),
+        ));
     }
-    String::from_utf8(out).map_err(|_| ToolError::Failed(format!("{program} liefert kein UTF-8")))
+    String::from_utf8(out).map_err(|_| ToolError::Failed(CoreMsg::ToolNotUtf8 { program }.text()))
 }
 
 /// Fragt PipeWire über `pw-dump` ab.
@@ -460,7 +473,7 @@ mod tests {
     fn a_missing_tool_is_reported_as_missing() {
         let err = run_tool("rustdaw-gibt-es-nicht", &[], Duration::from_secs(1)).unwrap_err();
         assert_eq!(err, ToolError::Missing("rustdaw-gibt-es-nicht".into()));
-        assert!(err.to_string().contains("nicht gefunden"));
+        assert!(err.to_string().contains("not found"));
     }
 
     #[test]

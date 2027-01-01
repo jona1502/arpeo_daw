@@ -5,6 +5,7 @@
 //! 24 Bit Samples. Nur den Namen der Zieldatei erfährt es, als ein Argument und nie über eine
 //! Shell. Wer [`Encoder::encode`] verlässt, hinterlässt keinen laufenden Prozess.
 
+use crate::i18n::CoreMsg;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -111,7 +112,13 @@ impl Encoder {
         let child = self
             .command(buffer.sample_rate, kbit, &out)
             .spawn()
-            .map_err(|e| format!("{name} startet nicht: {e}"))?;
+            .map_err(|e| {
+                CoreMsg::ProgramNotStarted {
+                    program: name,
+                    why: &e.to_string(),
+                }
+                .text()
+            })?;
         let mut child = Running(child);
         let stdin = child.0.stdin.take();
         let errors = child.0.stderr.take().map(last_words);
@@ -127,7 +134,7 @@ impl Encoder {
                 // Das Ende meldet erst der Erfolg.
                 if !report(done.min(0.99)) {
                     child.stop();
-                    return Err("Abgebrochen".to_owned());
+                    return Err(CoreMsg::Cancelled.text());
                 }
                 match child.0.try_wait() {
                     Ok(Some(status)) => return Ok(status),
@@ -146,7 +153,7 @@ impl Encoder {
             let words = errors.and_then(|e| e.recv_timeout(LAST_WORDS).ok());
             Some(message(&words.unwrap_or_default()))
         } else if (size as f64) < expected * MIN_SIZE {
-            Some("Datei unvollständig".to_owned())
+            Some(CoreMsg::FileIncomplete.text())
         } else {
             // Was die Platte erst beim Wegschreiben ablehnt, soll nicht als fertig gelten.
             let synced = std::fs::File::open(&out).and_then(|f| f.sync_all());
@@ -158,7 +165,7 @@ impl Encoder {
                 Ok(())
             }
             Some(why) if why.contains("No space left") || is_full(&out) => {
-                Err("Auf der Platte ist kein Platz mehr".to_owned())
+                Err(CoreMsg::DiskFull.text())
             }
             Some(why) => Err(format!("{name}: {why}")),
         }
@@ -260,7 +267,7 @@ fn message(bytes: &[u8]) -> String {
         .join(" ");
     let chars: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
     if chars.is_empty() {
-        return "ist ohne Meldung gescheitert".to_owned();
+        return CoreMsg::FailedSilently.text();
     }
     chars[chars.len().saturating_sub(MESSAGE_CHARS)..]
         .iter()

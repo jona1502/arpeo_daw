@@ -141,7 +141,7 @@ fn a_channel_the_device_does_not_have_is_named_and_the_global_choice_records() {
     let plan = plan(&dir.0, tracks, GLOBAL, 2, 7);
     assert_eq!(
         plan.notes,
-        ["Gitarre: Mono Eingang 5 fehlt am Gerät, aufgenommen wird Stereo 1+2"]
+        ["Gitarre: Mono input 5 is missing on the device, recording Stereo 1+2"]
     );
     let (mut sink, rec) = start(plan, RATE, 2).unwrap();
     sink.push(&block(2, 0..32));
@@ -224,7 +224,7 @@ fn a_full_disk_for_one_file_keeps_the_others_and_names_the_track() {
     let [why] = out.problems.as_slice() else {
         panic!("eine Meldung: {:?}", out.problems);
     };
-    assert!(why.starts_with("Gitarre: Aufnahme gescheitert"), "{why}");
+    assert!(why.starts_with("Gitarre: recording failed"), "{why}");
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn names_from_tracks_become_safe_file_names_and_never_overwrite() {
         .iter()
         .map(|l| l.path.file_name().unwrap().to_str().unwrap())
         .collect();
-    assert_eq!(names, ["AC_DC_ 01-2.wav", "Spur 01.wav"]);
+    assert_eq!(names, ["AC_DC_ 01-2.wav", "Track 01.wav"]);
 }
 
 #[test]

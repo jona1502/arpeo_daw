@@ -84,7 +84,7 @@ impl<'de> Deserialize<'de> for StateBlob {
         let text = String::deserialize(deserializer)?;
         base64::decode(&text)
             .map(Self::from)
-            .ok_or_else(|| serde::de::Error::custom("kein gültiges Base64"))
+            .ok_or_else(|| serde::de::Error::custom("not valid Base64"))
     }
 }
 

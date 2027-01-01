@@ -32,14 +32,14 @@ pub enum ParentError {
 }
 
 impl fmt::Display for ParentError {
-    /// Kurzer Grund auf Deutsch, etwa für einen gesperrten Menü Eintrag.
+    /// Kurzer Grund für Logs, die Oberfläche übersetzt die Art.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::UnknownTrack => "Spur fehlt",
-            Self::UnknownParent => "Hauptspur fehlt",
-            Self::NotAudio => "keine Audio Spur",
-            Self::Nested => "nur eine Ebene",
-            Self::HasOwnChain => "eigene Inserts, Sends oder Ausgang",
+            Self::UnknownTrack => "track missing",
+            Self::UnknownParent => "main track missing",
+            Self::NotAudio => "not an audio track",
+            Self::Nested => "only one level",
+            Self::HasOwnChain => "own inserts, sends or output",
         })
     }
 }

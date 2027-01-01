@@ -6,6 +6,7 @@
 //! dass ihr Fenster steht. Endet sie vorher oder meldet sich nicht, schaltet er zurück und wird
 //! selbst wieder zum alten Arpeo, das die Meldung zeigt.
 
+use crate::i18n::CoreMsg;
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::process::CommandExt;
@@ -104,7 +105,7 @@ pub fn watch(layout: &Layout, own: &Version, project: Option<&Path>, timeout: Du
         return Outcome::Ready;
     }
     if let Err(e) = fall_back(layout, &new, own) {
-        eprintln!("arpeo: Zurückschalten auf {own} gescheitert: {e}");
+        eprintln!("arpeo: switching back to {own} failed: {e}");
     }
     Outcome::Failed(new)
 }
@@ -115,7 +116,7 @@ fn start_and_wait(exe: &Path, ready: &Path, project: Option<&Path>, timeout: Dur
     let mut child = match spawned {
         Ok(child) => child,
         Err(e) => {
-            eprintln!("arpeo: die neue Version startet nicht: {e}");
+            eprintln!("arpeo: the new version does not start: {e}");
             return false;
         }
     };
@@ -141,16 +142,17 @@ fn start_and_wait(exe: &Path, ready: &Path, project: Option<&Path>, timeout: Dur
 /// Meldet dem Aufpasser, dass das Fenster steht. Überschreibt nie eine vorhandene Datei.
 pub fn signal_ready(file: &Path) {
     if let Err(e) = std::fs::File::create_new(file) {
-        eprintln!("arpeo: Start nicht gemeldet: {e}");
+        eprintln!("arpeo: start not reported: {e}");
     }
 }
 
 /// Die Meldung nach einem gescheiterten Start von `failed`.
 pub fn failed_notice(failed: &str) -> String {
-    format!(
-        "Arpeo {failed} ließ sich nicht starten. Es läuft wieder Arpeo {}.",
-        Version::current()
-    )
+    CoreMsg::NewVersionDidNotStart {
+        failed,
+        current: &Version::current().to_string(),
+    }
+    .text()
 }
 
 #[cfg(test)]

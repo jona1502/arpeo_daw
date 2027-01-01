@@ -90,13 +90,13 @@ pub fn spawn(
 ) -> Result<(PluginControl, PluginAudio), HostError> {
     if !(config.sample_rate.is_finite() && config.sample_rate >= 1000.0) {
         return Err(HostError::Invalid(format!(
-            "Abtastrate {}",
+            "sample rate {}",
             config.sample_rate
         )));
     }
     if config.max_frames == 0 || config.max_frames > MAX_FRAMES {
         return Err(HostError::Invalid(format!(
-            "Blockgröße {} außerhalb 1 bis {MAX_FRAMES}",
+            "block size {} outside 1 to {MAX_FRAMES}",
             config.max_frames
         )));
     }
@@ -192,7 +192,7 @@ pub fn spawn(
             caps,
         } if channels == CHANNELS => (control.latency, control.caps) = (latency, caps),
         Reply::Ready { channels, .. } => {
-            return Err(control.fail(HostError::Protocol(format!("{channels} Kanäle"))));
+            return Err(control.fail(HostError::Protocol(format!("{channels} channels"))));
         }
         Reply::Unsupported(text) => return Err(HostError::Unsupported(text)),
         Reply::Error(text) => return Err(HostError::Failed(text)),
@@ -269,7 +269,7 @@ impl PluginControl {
     /// Lädt einen Zustand aus [`PluginControl::save_state`].
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), HostError> {
         if data.len() > MAX_STATE {
-            return Err(HostError::Invalid(format!("{} Bytes Zustand", data.len())));
+            return Err(HostError::Invalid(format!("{} bytes of state", data.len())));
         }
         if self.is_dead() {
             return Err(HostError::Exited);
@@ -394,7 +394,7 @@ impl PluginControl {
     /// Setzt einen Parameter, wirksam ab dem nächsten Block.
     pub fn set_param(&mut self, id: u32, value: f64) -> Result<(), HostError> {
         if !value.is_finite() {
-            return Err(HostError::Invalid(format!("Wert {value}")));
+            return Err(HostError::Invalid(format!("value {value}")));
         }
         let reply = self.request(&Request::Set { id, value })?;
         self.done(reply)

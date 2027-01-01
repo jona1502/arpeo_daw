@@ -111,6 +111,18 @@ pub struct MidiFile {
     pub skipped: MidiSkipped,
 }
 
+/// Die Gründe von [`MidiError::Broken`], damit die Oberfläche sie übersetzen kann.
+pub mod broken {
+    /// Die Auflösung ist 0.
+    pub const ZERO_TICKS: &str = "0 ticks per quarter";
+    /// Eine Zahl variabler Länge ist zu lang.
+    pub const LONG_NUMBER: &str = "number longer than four bytes";
+    /// Wo Daten stehen müssten, steht ein Status.
+    pub const STATUS_BYTE: &str = "status instead of a data byte";
+    /// Ein Datenbyte ohne laufenden Status.
+    pub const NO_STATUS: &str = "data byte without a status";
+}
+
 /// Warum eine Datei nicht gelesen oder geschrieben werden kann.
 #[derive(Debug)]
 pub enum MidiError {
@@ -144,23 +156,23 @@ impl fmt::Display for MidiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => write!(f, "{e}"),
-            Self::NotMidi => f.write_str("keine MIDI Datei"),
-            Self::Truncated => f.write_str("die MIDI Datei ist abgeschnitten"),
-            Self::Broken(what) => write!(f, "die MIDI Datei ist beschädigt ({what})"),
-            Self::Format(2) => f.write_str("MIDI Format 2 wird nicht unterstützt, nur 0 und 1"),
-            Self::Format(n) => write!(f, "unbekanntes MIDI Format {n}"),
-            Self::Smpte => f.write_str("MIDI Dateien mit SMPTE Zeitbasis werden nicht unterstützt"),
-            Self::TooLarge => write!(f, "größer als {} MB", MAX_MIDI_BYTES / (1024 * 1024)),
-            Self::TooManyNotes => write!(f, "mehr als {MAX_MIDI_NOTES} Noten"),
-            Self::TooManyTracks => write!(f, "mehr als {MAX_MIDI_TRACKS} Spuren mit Noten"),
+            Self::NotMidi => f.write_str("not a MIDI file"),
+            Self::Truncated => f.write_str("the MIDI file is truncated"),
+            Self::Broken(what) => write!(f, "the MIDI file is damaged ({what})"),
+            Self::Format(2) => f.write_str("MIDI Format 2 is not supported, only 0 and 1"),
+            Self::Format(n) => write!(f, "unknown MIDI Format {n}"),
+            Self::Smpte => f.write_str("MIDI files with an SMPTE time base are not supported"),
+            Self::TooLarge => write!(f, "larger than {} MB", MAX_MIDI_BYTES / (1024 * 1024)),
+            Self::TooManyNotes => write!(f, "more than {MAX_MIDI_NOTES} notes"),
+            Self::TooManyTracks => write!(f, "more than {MAX_MIDI_TRACKS} tracks with notes"),
             Self::TooManyChanges => {
                 write!(
                     f,
-                    "mehr als {MAX_MIDI_CHANGES} Wechsel von Tempo oder Taktart"
+                    "more than {MAX_MIDI_CHANGES} tempo or time signature changes"
                 )
             }
-            Self::TooLong => write!(f, "länger als {MAX_MIDI_QUARTERS} Viertel"),
-            Self::Resolution(n) => write!(f, "{n} Ticks pro Viertel gehen in keine MIDI Datei"),
+            Self::TooLong => write!(f, "longer than {MAX_MIDI_QUARTERS} quarter notes"),
+            Self::Resolution(n) => write!(f, "{n} ticks per quarter do not fit in a MIDI file"),
         }
     }
 }
@@ -220,7 +232,7 @@ pub fn parse_midi(bytes: &[u8], ppq: u64) -> Result<MidiFile, MidiError> {
         return Err(MidiError::Smpte);
     }
     if division == 0 {
-        return Err(MidiError::Broken("0 Ticks pro Viertel"));
+        return Err(MidiError::Broken(broken::ZERO_TICKS));
     }
 
     let mut reader = Reader {
@@ -321,14 +333,14 @@ impl<'a> Bytes<'a> {
                 return Ok(value);
             }
         }
-        Err(MidiError::Broken("Zahl mit mehr als vier Byte"))
+        Err(MidiError::Broken(broken::LONG_NUMBER))
     }
 
     /// Ein Datenbyte, das oberste Bit muss frei sein.
     fn data(&mut self) -> Result<u8, MidiError> {
         match self.u8()? {
             byte @ 0..=0x7F => Ok(byte),
-            _ => Err(MidiError::Broken("Status statt Datenbyte")),
+            _ => Err(MidiError::Broken(broken::STATUS_BYTE)),
         }
     }
 }
@@ -406,7 +418,7 @@ impl Reader {
                     bytes.u8()?;
                     byte
                 }
-                Some(_) => running.ok_or(MidiError::Broken("Datenbyte ohne Status"))?,
+                Some(_) => running.ok_or(MidiError::Broken(broken::NO_STATUS))?,
                 None => return Err(MidiError::Truncated),
             };
             let channel = status & 0x0F;

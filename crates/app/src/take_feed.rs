@@ -5,6 +5,7 @@
 //! bearbeitet. Dafür behält der Zulauf die zuletzt gelesenen Frames: was der Thread seit der
 //! Bitte schon abgeholt hat, kommt aus diesem Vorlauf in die Datei.
 
+use crate::i18n::CoreMsg;
 use rustdaw_engine::TAP_FRAMES;
 
 use crate::capture::History;
@@ -135,7 +136,7 @@ impl TakeFeed {
         let take = self
             .take
             .take()
-            .ok_or_else(|| "keine Aufnahme des Masters".to_owned())?;
+            .ok_or_else(|| CoreMsg::NoMasterRecording.text())?;
         drop(take.sink);
         take.recording.finish()
     }
