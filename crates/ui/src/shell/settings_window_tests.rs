@@ -128,6 +128,23 @@ fn the_settings_menu_sits_right_of_tools_and_the_bar_still_fits(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn without_an_updater_the_keyboard_skips_the_update_search(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    shell.update(cx, |s, cx| {
+        s.set_updater(Arc::new(crate::update::NoUpdater), cx);
+    });
+    click(cx, "menu-Tools");
+    assert!(cx.debug_bounds("menu-entry-Nach Updates suchen").is_none());
+    // "Hoch" wählt die letzte Zeile.
+    keys(cx, "up");
+    let selected = shell.read_with(cx, |s, _| s.title_menu.nav.selected);
+    assert_eq!(
+        Menu::Tools.items()[selected.expect("Auswahl")],
+        crate::chrome::menu::MenuItem::Command(crate::commands::TRANSPORT_TOGGLE_PUNCH)
+    );
+}
+
+#[gpui::test]
 fn ctrl_comma_toggles_the_window_and_the_last_tab_is_kept(cx: &mut TestAppContext) {
     let (shell, cx) = open(cx);
     keys(cx, "ctrl-,");
