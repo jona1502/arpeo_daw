@@ -43,6 +43,8 @@
 mod align;
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod clean;
 mod guide;
 #[cfg(test)]
 mod guided;
