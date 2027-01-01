@@ -107,7 +107,7 @@ impl World {
         let updater = AppUpdater::with(Parts {
             mode: Mode::Active,
             layout: Some(self.layout()),
-            dir: self.cache(),
+            base: self.path("cache"),
             keys: vec![self.key.public.clone()],
             current: v(version),
             fetcher: Box::new(Curl::script(&self.path("curl.sh"))),
@@ -276,6 +276,7 @@ fn from_the_search_to_the_new_version() {
         format!("Arpeo {OLD}"),
         "noch nicht umgeschaltet"
     );
+    assert!(w.layout().exe_of(&v(NEW)).is_file(), "schon abgelegt");
     assert_eq!(restart.take(), None);
 
     let project = Path::new("/m/Mein Song.arpeo");
@@ -311,16 +312,87 @@ fn a_new_version_that_fails_gives_way_to_the_old_one() {
     assert!(w.preset_link().symlink_metadata().is_err());
 }
 
+/// Kopiert wird im Hintergrund durch `install`. Ohne das schaltet `restart` nichts um.
 #[test]
-fn restart_alone_also_switches() {
+fn restart_only_switches_what_install_laid_down() {
     let w = World::new();
     w.publish(READY, &w.key, |_| {});
     let (updater, restart) = w.updater(OLD);
-    found_and_loaded(&updater);
-    // Etwa nach einem gescheiterten ersten Versuch: nichts ist mehr entpackt.
+    let (_, staged) = found_and_loaded(&updater);
+
+    assert!(updater.restart(None).is_err());
+    assert_eq!(restart.take(), None);
+    assert_eq!(w.starts(), format!("Arpeo {OLD}"));
+
+    updater.install(&staged).unwrap();
     updater.restart(None).unwrap();
     assert_eq!(restart.take(), Some(None));
     assert_eq!(w.starts(), format!("Arpeo {NEW}"));
+}
+
+/// Eine Suche, die nach dem Laden antwortet, nimmt dem geladenen Update nichts weg.
+#[test]
+fn a_late_search_keeps_the_chosen_update() {
+    for answer in ["nichts", "falsche Signatur"] {
+        let w = World::new();
+        w.publish(READY, &w.key, |_| {});
+        let (updater, restart) = w.updater(OLD);
+        let (_, staged) = found_and_loaded(&updater);
+
+        if answer == "nichts" {
+            std::fs::write(w.path("serve/releases"), "[]").unwrap();
+            assert_eq!(updater.check(), Ok(None));
+        } else {
+            let bytes = std::fs::read(w.path("serve").join(manifest_name(&v(NEW)))).unwrap();
+            let signature = w.path("serve").join(signature_name(&v(NEW)));
+            std::fs::write(signature, TestKey::new(2).sign(&bytes)).unwrap();
+            assert_eq!(updater.check(), Err(UpdateError::Signature));
+        }
+
+        assert_eq!(w.downloads(), [archive_name(&v(NEW))], "{answer}");
+        updater.install(&staged).unwrap();
+        updater.restart(None).unwrap();
+        assert_eq!(restart.take(), Some(None), "{answer}");
+        assert_eq!(w.starts(), format!("Arpeo {NEW}"), "{answer}");
+    }
+}
+
+fn mode(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Darf ein anderer in den Cache schreiben, wird nichts davon benutzt.
+#[test]
+fn a_cache_others_can_write_is_refused() {
+    for open in ["cache", "cache/arpeo", "cache/arpeo/update"] {
+        let w = World::new();
+        w.publish(READY, &w.key, |_| {});
+        std::fs::create_dir_all(w.cache()).unwrap();
+        mode(&w.path(open), 0o775);
+        let (updater, _) = w.updater(OLD);
+
+        let error = updater.check().unwrap_err();
+
+        assert!(error.detail().contains("schreiben"), "{open}: {error:?}");
+        assert!(w.asked().is_empty(), "{open}");
+        assert_eq!(updater.remembered(), Ok(None));
+    }
+}
+
+#[test]
+fn opened_rights_stop_the_install_before_unpacking() {
+    for open in ["cache/arpeo/update", "cache/arpeo/update/unpacked"] {
+        let w = World::new();
+        w.publish(READY, &w.key, |_| {});
+        let (updater, _) = w.updater(OLD);
+        let (_, staged) = found_and_loaded(&updater);
+        std::fs::create_dir_all(w.path("cache/arpeo/update/unpacked")).unwrap();
+        mode(&w.path(open), 0o777);
+
+        assert!(updater.install(&staged).is_err(), "{open}");
+        assert!(!w.layout().version_dir(&v(NEW)).exists(), "{open}");
+        assert_eq!(w.starts(), format!("Arpeo {OLD}"));
+    }
 }
 
 #[test]
@@ -400,15 +472,14 @@ fn a_cancelled_download_says_so() {
 fn an_install_folder_without_write_access_is_reported() {
     let w = World::new();
     w.publish(READY, &w.key, |_| {});
-    let (updater, restart) = w.updater(OLD);
-    found_and_loaded(&updater);
+    let (updater, _) = w.updater(OLD);
+    let (_, staged) = found_and_loaded(&updater);
     let root = w.layout().root();
     let versions = root.join("versions");
     std::fs::set_permissions(&versions, std::fs::Permissions::from_mode(0o555)).unwrap();
     // Root darf trotzdem schreiben, dann sagt der Test nichts.
     if std::fs::File::create(versions.join("probe")).is_err() {
-        assert_eq!(updater.restart(None), Err(UpdateError::ReadOnly));
-        assert_eq!(restart.take(), None);
+        assert_eq!(updater.install(&staged), Err(UpdateError::ReadOnly));
         assert_eq!(w.starts(), format!("Arpeo {OLD}"));
     }
     std::fs::set_permissions(&versions, std::fs::Permissions::from_mode(0o755)).unwrap();
