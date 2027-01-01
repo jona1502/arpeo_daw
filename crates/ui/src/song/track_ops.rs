@@ -1042,6 +1042,79 @@ mod tests {
         list_tracks(p).map(|t| t.name.as_str()).collect()
     }
 
+    /// "Spur 1" mit den Unterspuren `layers`, dazu die normalen Spuren `others`.
+    fn family(layers: &[&str], others: &[&str]) -> Project {
+        let spec: Vec<(&str, TrackKind)> = std::iter::once("Spur 1")
+            .chain(layers.iter().copied())
+            .chain(others.iter().copied())
+            .map(|name| (name, TrackKind::Audio))
+            .collect();
+        let mut p = project(&spec);
+        let main = p.tracks[0].id;
+        for track in p.tracks.iter_mut().skip(1).take(layers.len()) {
+            track.parent = Some(main);
+        }
+        p
+    }
+
+    /// Die Namen nach dem Umbenennen der Hauptspur, und dass Zurücknehmen alles herstellt.
+    fn renamed(mut p: Project, to: &str) -> Vec<String> {
+        let before = p.clone();
+        let edit = rename_edit(&p, p.tracks[0].id, to).expect("Änderung");
+        edit.apply_project(&mut p);
+        let after = names(&p).into_iter().map(str::to_owned).collect();
+        edit.revert_project(&mut p);
+        assert_eq!(p, before);
+        after
+    }
+
+    #[test]
+    fn only_automatic_layer_names_follow_the_main_track() {
+        let layers = [
+            "Spur 1 2",
+            "Spur 1 7",
+            "Doppelung",
+            "Spur 1 1",
+            "Spur 1 02",
+            "Spur 1 +3",
+            "Spur 12",
+            "Spur 1 2 Kopie",
+        ];
+        let p = family(&layers, &["Spur 1 3"]);
+        assert_eq!(
+            renamed(p, "Lead"),
+            [
+                "Lead",
+                "Lead 2",
+                "Lead 7",
+                "Doppelung",
+                "Spur 1 1",
+                "Spur 1 02",
+                "Spur 1 +3",
+                "Spur 12",
+                "Spur 1 2 Kopie",
+                // Keine Unterspur.
+                "Spur 1 3",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_taken_layer_name_gets_the_next_free_number() {
+        // "Lead 2" gibt es schon: die zweite Lage weicht aus, ohne der dritten ihre Nummer zu
+        // nehmen.
+        let p = family(&["Spur 1 2", "Spur 1 3"], &["Lead 2"]);
+        assert_eq!(renamed(p, "Lead"), ["Lead", "Lead 4", "Lead 3", "Lead 2"]);
+    }
+
+    #[test]
+    fn renaming_a_layer_changes_only_that_layer() {
+        let mut p = family(&["Spur 1 2"], &[]);
+        let edit = rename_edit(&p, p.tracks[1].id, "Tief").expect("Änderung");
+        edit.apply_project(&mut p);
+        assert_eq!(names(&p), ["Spur 1", "Tief"]);
+    }
+
     fn add_clip(p: &mut Project, track: TrackId, start: u64) -> ClipId {
         let clip_id = p.next_clip_id();
         if let Some(t) = p.track_mut(track) {
