@@ -157,3 +157,13 @@ fn narrow_columns_do_not_overflow(cx: &mut TestAppContext) {
         assert_header_fits(cx);
     }
 }
+
+#[gpui::test]
+fn the_line_between_sends_and_io_runs_through_the_header(cx: &mut TestAppContext) {
+    let (_, cx) = open(Theme::dark(), cx);
+    let line = bounds(cx, "column-separator-io");
+    let header = bounds(cx, "list-header");
+    let io = bounds(cx, "header-column-io");
+    assert_eq!(line.top(), header.top());
+    assert_eq!(line.left(), io.left() - px(1.0));
+}
