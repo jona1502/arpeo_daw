@@ -1100,6 +1100,24 @@ mod file_prefs {
         }
 
         #[test]
+        fn the_language_defaults_to_english_and_persists() {
+            use rustdaw_ui::i18n::Lang;
+            let dir = TempDir::new("prefs-language");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "theme=light\n").unwrap();
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert_eq!(prefs.language(), Lang::En);
+            prefs.set_language(Lang::De);
+            let again = FilePreferences::open(Some(path.clone()));
+            assert_eq!(again.language(), Lang::De);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("language=de\n"), "{text}");
+            assert!(text.contains("theme=light\n"), "{text}");
+            again.set_language(Lang::En);
+            assert_eq!(FilePreferences::open(Some(path)).language(), Lang::En);
+        }
+
+        #[test]
         fn the_accent_defaults_to_orange_and_persists() {
             use rustdaw_ui::theme::{Accent, ThemeMode};
             let dir = TempDir::new("prefs-accent");
@@ -1301,6 +1319,41 @@ mod tests {
             bpm_answer: answer,
             ..UiConf::default()
         }
+    }
+
+    #[test]
+    fn the_language_is_written_and_read_back() {
+        for language in [None, Some(LanguageSetting::En), Some(LanguageSetting::De)] {
+            let conf = UiConf {
+                language,
+                ..UiConf::default()
+            };
+            let loaded = parse(&render(&conf));
+            assert_eq!(loaded.conf, conf);
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        }
+        let german = UiConf {
+            language: Some(LanguageSetting::De),
+            ..UiConf::default()
+        };
+        assert!(render(&german).contains("language=de\n"));
+    }
+
+    #[test]
+    fn an_old_file_has_no_language_and_keeps_its_lines() {
+        let loaded = parse("theme=light\nfarbe=rot\n");
+        assert_eq!(loaded.conf.language, None);
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert!(!render(&loaded.conf).contains("language="));
+        assert!(render(&loaded.conf).contains("farbe=rot\n"));
+    }
+
+    #[test]
+    fn an_unknown_language_warns_and_keeps_the_default() {
+        let loaded = parse("language=fr\n");
+        assert_eq!(loaded.conf.language, None);
+        assert_eq!(loaded.warnings.len(), 1);
+        assert_eq!(parse("language=de\nlanguage=\n").conf.language, None);
     }
 
     #[test]
