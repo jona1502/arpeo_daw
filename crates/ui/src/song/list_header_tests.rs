@@ -53,17 +53,18 @@ fn assert_header_fits(cx: &mut VisualTestContext) {
         assert_inside(cx, &format!("header-title-{column}"), cell);
     }
     let tracks = bounds(cx, "header-column-tracks");
-    assert_inside(cx, "view-menu-button", tracks);
+    let mut parts = vec![
+        "header-title-tracks".to_owned(),
+        "section-lane-label".to_owned(),
+    ];
+    for id in ["view-menu-button", "view-mode-columns", "view-mode-sidebar"] {
+        if shown(cx, id) {
+            assert_inside(cx, id, tracks);
+            parts.push(id.to_owned());
+        }
+    }
     assert_inside(cx, "section-lane-label", tracks);
-    assert_apart(
-        cx,
-        &[
-            "header-title-tracks",
-            "view-menu-button",
-            "section-lane-label",
-        ]
-        .map(str::to_owned),
-    );
+    assert_apart(cx, &parts);
     for column in ["inserts", "sends"] {
         let toggle = format!("{column}-window");
         if !shown(cx, &toggle) {
@@ -117,11 +118,6 @@ fn the_view_menu_stays_open_while_toggling(cx: &mut TestAppContext) {
     click(cx, "view-menu-sends");
     assert!(!view(cx).sends && shown(cx, "view-menu"));
     assert_header_fits(cx);
-    click(cx, "view-menu-sidebar");
-    assert_eq!(view(cx).mode, TrackViewMode::Sidebar);
-    // In der Seitenleiste sind die beiden anderen gesperrt.
-    click(cx, "view-menu-inserts");
-    assert!(!view(cx).inserts && shown(cx, "view-menu"));
     click(cx, "view-menu-button");
     assert!(!shown(cx, "view-menu"), "Symbol schließt");
     click(cx, "view-menu-button");
@@ -129,6 +125,13 @@ fn the_view_menu_stays_open_while_toggling(cx: &mut TestAppContext) {
     cx.simulate_click(outside, Modifiers::default());
     cx.run_until_parked();
     assert!(!shown(cx, "view-menu"), "Klick daneben schließt");
+    // Die Symbole wechseln die Ansicht, dort gibt es kein Menü.
+    click(cx, "view-mode-sidebar");
+    assert_eq!(view(cx).mode, TrackViewMode::Sidebar);
+    assert!(!shown(cx, "view-menu-button"));
+    assert_header_fits(cx);
+    click(cx, "view-mode-columns");
+    assert_eq!(view(cx).mode, TrackViewMode::Columns);
     click(cx, "view-menu-button");
     page.update(cx, |p, cx| assert!(p.close_dropdowns(cx)));
     cx.run_until_parked();

@@ -1,4 +1,4 @@
-//! Das Ansichtsmenü der Spurliste: die Schalter Inserts, Sends und Seitenleiste. Es bleibt beim
+//! Das Ansichtsmenü der Spalten Ansicht: die Schalter Inserts und Sends. Es bleibt beim
 //! Umschalten offen und schließt mit Escape, dem Knopf oder einem Klick daneben.
 
 use std::cell::Cell;
@@ -11,7 +11,7 @@ use gpui::{
 
 use super::*;
 use crate::design::{CHECKBOX, FIELD_RADIUS, FONT_CHIP, INSERT_MENU_ITEM_H, INSERT_MENU_PAD_X};
-use crate::song::list_header::{ITEM_INSERTS, ITEM_SENDS, ITEM_SIDEBAR};
+use crate::song::list_header::{ITEM_INSERTS, ITEM_SENDS};
 
 /// Breite des Menüs.
 const MENU_W: f32 = 180.0;
@@ -46,16 +46,13 @@ impl SongPage {
 
     /// Das offene Menü unter seinem Knopf.
     pub(super) fn view_menu_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.view_menu.open || self.compact {
+        if !self.view_menu.open || self.compact || self.inspector_on() {
             return None;
         }
         let t = self.theme;
         let view = self.toggle_view();
-        let columns = view.toggles_active();
         let button = self.view_menu.button.get();
-        let row = |id: &'static str, label: &'static str, on: bool, enabled: bool| {
-            let color = Hsla::from(if enabled { t.text } else { t.text_dim });
-            let mark = Hsla::from(if enabled { t.accent } else { t.text_dim });
+        let row = |id: &'static str, label: &'static str, on: bool| {
             div()
                 .id(id)
                 .debug_selector(move || id.into())
@@ -65,7 +62,7 @@ impl SongPage {
                 .h(px(INSERT_MENU_ITEM_H))
                 .px(px(INSERT_MENU_PAD_X))
                 .text_size(px(FONT_CHIP))
-                .text_color(color)
+                .text_color(Hsla::from(t.text))
                 .child(
                     div()
                         .flex()
@@ -77,39 +74,30 @@ impl SongPage {
                         .border(px(1.5))
                         .border_color(Hsla::from(t.text_dim))
                         .when(on, |d| {
-                            d.child(div().size(px(CHECKBOX - 7.0)).rounded(px(2.0)).bg(mark))
+                            d.child(
+                                div()
+                                    .size(px(CHECKBOX - 7.0))
+                                    .rounded(px(2.0))
+                                    .bg(Hsla::from(t.accent)),
+                            )
                         }),
                 )
                 .child(label)
-                .when(enabled, |d| {
-                    d.cursor_pointer()
-                        .hover(move |s| s.bg(Hsla::from(t.control)))
-                })
+                .cursor_pointer()
+                .hover(move |s| s.bg(Hsla::from(t.control)))
         };
-        let inserts = row("view-menu-inserts", ITEM_INSERTS, view.inserts, columns).on_mouse_down(
+        let inserts = row("view-menu-inserts", ITEM_INSERTS, view.inserts).on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 page.toggle_inserts_column(cx);
             }),
         );
-        let sends = row("view-menu-sends", ITEM_SENDS, view.sends, columns).on_mouse_down(
+        let sends = row("view-menu-sends", ITEM_SENDS, view.sends).on_mouse_down(
             MouseButton::Left,
             cx.listener(|page, _: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 page.toggle_sends_column(cx);
-            }),
-        );
-        let sidebar = row("view-menu-sidebar", ITEM_SIDEBAR, !columns, true).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|page, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let mode = if page.track_view().toggles_active() {
-                    TrackViewMode::Sidebar
-                } else {
-                    TrackViewMode::Columns
-                };
-                page.set_track_view_mode(mode, cx);
             }),
         );
         let panel = div()
@@ -131,8 +119,7 @@ impl SongPage {
                 }
             }))
             .child(inserts)
-            .child(sends)
-            .child(sidebar);
+            .child(sends);
         Some(
             deferred(
                 anchored()

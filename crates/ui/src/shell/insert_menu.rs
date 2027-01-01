@@ -98,7 +98,9 @@ impl Shell {
             page.close_insert_menu(cx);
         });
         self.mixer.update(cx, |mixer, cx| mixer.close_menus(cx));
-        self.full_mixer.update(cx, |mixer, cx| mixer.close_menu(cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.close_menu(cx));
+        }
         self.track_settings.close_insert_menu();
         let free_without_copy = |slot: &Slot| *slot == Slot::Empty && self.inserts.clip.is_none();
         self.inserts.open = self

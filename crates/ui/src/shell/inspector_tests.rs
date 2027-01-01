@@ -5,7 +5,7 @@ use rustdaw_model::{TrackId, TrackKind};
 
 use super::beat_timeline_tests::{on_song, open_demo};
 use super::*;
-use crate::design::{TRACK_BIG_ROW_H, TRACK_SLIM_ROW_H};
+use crate::design::TRACK_SLIM_ROW_H;
 use crate::layout_tests::{assert_inside, bounds, window};
 use crate::song::track_view::TrackViewMode;
 use crate::timeline::rows::RowHeights;
@@ -78,7 +78,9 @@ fn a_deleted_track_and_undo_update_the_strip(cx: &mut TestAppContext) {
     on_song(&shell, cx, |p, cx| p.select_track(Some(tracks[2]), cx));
     assert!(shown(cx, &format!("inspector-strip-{}", tracks[2].0)));
     on_song(&shell, cx, |p, cx| p.delete_track(tracks[2], cx));
-    assert!(shown(cx, &format!("inspector-strip-{}", tracks[0].0)));
+    assert!(!shown(cx, &format!("inspector-strip-{}", tracks[2].0)));
+    let next = on_song(&shell, cx, |p, _| p.selected_track()).unwrap_or(tracks[0]);
+    assert!(shown(cx, &format!("inspector-strip-{}", next.0)));
     shell.update(cx, |shell, cx| shell.undo(cx));
     cx.run_until_parked();
     assert!(shown(cx, "inspector"));
@@ -107,7 +109,6 @@ fn the_rows_are_slim_and_stay_flush_and_drawn_heights_survive(cx: &mut TestAppCo
         p.set_row_heights(&format!("{first}:90"), cx)
     });
     let spec = on_song(&shell, cx, |p, _| p.row_heights_spec());
-    let revision = on_song(&shell, cx, |p, _| p.revision());
     click(cx, "view-mode-sidebar");
     let row = bounds(cx, &format!("track-row-{first}"));
     assert_eq!(row.size.height, px(TRACK_SLIM_ROW_H));
@@ -115,7 +116,7 @@ fn the_rows_are_slim_and_stay_flush_and_drawn_heights_survive(cx: &mut TestAppCo
     for button in ["mute", "solo", "rec", "monitor"] {
         assert_inside(cx, &format!("track-{button}-{first}"), row);
     }
-    assert_inside(cx, &format!("track-volume-{first}"), row);
+    assert_inside(cx, &format!("SongPage:TrackVolume(TrackId({first}))"), row);
     assert!(!shown(cx, &format!("row-grip-{first}")));
     click(cx, &format!("track-mute-{first}"));
     assert!(on_song(&shell, cx, |p, _| p.project().tracks[0].mute));
@@ -130,15 +131,13 @@ fn the_rows_are_slim_and_stay_flush_and_drawn_heights_survive(cx: &mut TestAppCo
     let before = on_song(&shell, cx, |p, _| p.revision());
     click(cx, "view-mode-sidebar");
     assert_eq!(on_song(&shell, cx, |p, _| p.revision()), before);
-    assert!(before >= revision);
-    let _ = TRACK_BIG_ROW_H;
 }
 
 #[gpui::test]
 fn the_strip_buttons_and_the_automation_mode_edit_the_track(cx: &mut TestAppContext) {
     let (shell, cx) = sidebar(cx);
     let first = ids(&shell, cx)[0];
-    click(cx, &format!("fm-mute-{}", first.0));
+    click(cx, &format!("fm-m-{}", first.0));
     assert!(on_song(&shell, cx, |p, _| p.project().tracks[0].mute));
     click(cx, &format!("inspector-mode-{}", first.0));
     let lanes = on_song(&shell, cx, |p, _| p.project().tracks[0].lanes.len());
@@ -150,10 +149,11 @@ fn fader_and_buttons_stay_inside_a_small_window(cx: &mut TestAppContext) {
     let (shell, cx) = sidebar(cx);
     let first = ids(&shell, cx)[0];
     let panel = bounds(cx, "inspector");
-    assert_inside(cx, "inspector", window(cx));
+    let all = window(cx);
+    assert_inside(cx, "inspector", all);
     for id in [
-        format!("fm-mute-{}", first.0),
-        format!("fm-solo-{}", first.0),
+        format!("fm-m-{}", first.0),
+        format!("fm-s-{}", first.0),
         format!("full-mixer-fader-{}", first.0),
         "full-mixer-fader-master".to_owned(),
         "fm-master-mono".to_owned(),

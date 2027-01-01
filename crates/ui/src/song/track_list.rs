@@ -39,6 +39,7 @@ use crate::song::layer_row;
 use crate::song::layer_view::{LAYER_INDENT, layer_count};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::{can_have_sends, nth_free_slot};
+use crate::song::slim_row;
 use crate::song::slot_choice::SlotColumn;
 use crate::song::slot_widgets;
 use crate::song::take_rows::take_rows;
@@ -388,6 +389,9 @@ pub fn rows_with_ui(
                 let Some(big) = big else {
                     return row(project, track, theme, inserts, sends, ui, send_ui, cx);
                 };
+                if ui.collapsed.is_some_and(Collapsed::is_slim) {
+                    return slim_row::row(project, track, theme, ui, height, cx);
+                }
                 let big = BigUi {
                     deviates: (inserts != heads.0, sends != heads.1),
                     row_h: height,

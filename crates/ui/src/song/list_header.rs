@@ -1,14 +1,14 @@
 //! Der Kopf der Spurliste: je Spalte ein Titel, darunter auf der Höhe der Übersichtsleiste die
-//! Knöpfe "Pads" und "Abschnitte" und die Wahl der Fenster, neben dem Titel "Spuren" der Knopf
-//! des Ansichtsmenüs (`pages::song::view_menu`).
+//! Knöpfe "Pads" und "Abschnitte" und die Wahl der Fenster, neben dem Titel "Spuren" die zwei
+//! Ansichten und der Knopf des Ansichtsmenüs (`pages::song::view_menu`).
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
     Bounds, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, StatefulInteractiveElement, Styled, canvas, div,
-    prelude::FluentBuilder, px,
+    MouseDownEvent, ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, canvas,
+    div, prelude::FluentBuilder, px,
 };
 
 use crate::assets::{Icon, icon};
@@ -21,6 +21,7 @@ use crate::pages::song::SongPage;
 use crate::song::slot_choice::SlotColumn;
 use crate::song::track_layout::ColumnWidths;
 use crate::song::track_list::SlotWindow;
+use crate::song::track_view::TrackViewMode;
 use crate::theme::Theme;
 use crate::timeline::arrange::{SECTION_HINT, SECTION_LANE_LABEL};
 use crate::widgets::floating::Floating;
@@ -39,8 +40,10 @@ const PADS_LABEL: &str = "Pads";
 pub(crate) const ITEM_INSERTS: &str = TITLE_INSERTS;
 /// Schalter des Ansichtsmenüs für die Send Spalte.
 pub(crate) const ITEM_SENDS: &str = TITLE_SENDS;
-/// Schalter des Ansichtsmenüs für die Seitenleiste.
-pub(crate) const ITEM_SIDEBAR: &str = "Seitenleiste";
+/// Hinweis am Symbol der Spalten Ansicht.
+const COLUMNS_HINT: &str = "Ansicht Spalten";
+/// Hinweis am Symbol der Ansicht mit Kanalzügen.
+const SIDEBAR_HINT: &str = "Ansicht Seitenleiste";
 /// Hinweis am Knopf des Ansichtsmenüs.
 const VIEW_HINT: &str = "Ansicht der Spurliste";
 
@@ -50,9 +53,11 @@ const ROW_H: f32 = SECTION_H - 1.0;
 const TITLE_TOP: f32 = 18.0;
 /// Höhe der Titelzeile.
 const TITLE_H: f32 = 26.0;
-/// Kantenlänge des Knopfs für das Ansichtsmenü.
-const VIEW_BUTTON: f32 = 26.0;
-/// Abstand des Knopfs vom rechten Rand der Spurspalte.
+/// Kantenlänge der Symbole neben dem Titel "Spuren".
+const VIEW_BUTTON: f32 = 24.0;
+/// Abstand zwischen den Symbolen.
+const VIEW_BUTTON_GAP: f32 = 2.0;
+/// Abstand der Symbole vom rechten Rand der Spurspalte.
 const VIEW_BUTTON_PAD_R: f32 = 10.0;
 /// Abstand zwischen den Fenstern der Wahl.
 const WINDOW_GAP: f32 = 10.0;
@@ -71,8 +76,9 @@ pub struct Header {
     pub cols: ColumnWidths,
     /// Ob gerade ein Pad spielt.
     pub playing: bool,
-    /// Knopf des Ansichtsmenüs und wo er liegt. `None` in der kompakten Ansicht.
-    pub view_button: Option<Rc<Cell<Bounds<Pixels>>>>,
+    /// Die gewählte Ansicht und wo der Knopf des Ansichtsmenüs liegt. `None` in der kompakten
+    /// Ansicht, sie hat keine Symbole.
+    pub view: Option<(TrackViewMode, Rc<Cell<Bounds<Pixels>>>)>,
 }
 
 /// Zeichnet den Kopf der Spurliste.
@@ -104,7 +110,10 @@ pub fn header(theme: &Theme, head: Header, cx: &mut Context<SongPage>) -> Div {
             )
     };
     let tracks = column("tracks", cols.track, TITLE_TRACKS, HEADER_TRACK_PAD_L)
-        .children(head.view_button.map(|bounds| view_button(&t, bounds, cx)))
+        .children(
+            head.view
+                .map(|(mode, bounds)| view_buttons(&t, mode, bounds, cx)),
+        )
         .child(section_lane_label(&t, head.playing, cx));
     div()
         .debug_selector(|| "list-header".into())
@@ -147,44 +156,85 @@ pub fn header(theme: &Theme, head: Header, cx: &mut Context<SongPage>) -> Div {
         })
 }
 
-/// Der Regler Knopf rechts neben dem Titel "Spuren".
-fn view_button(
+/// Ein Symbol neben dem Titel "Spuren".
+fn icon_button(
     t: &Theme,
-    bounds: Rc<Cell<Bounds<Pixels>>>,
-    cx: &mut Context<SongPage>,
-) -> impl IntoElement {
+    id: &'static str,
+    glyph: Icon,
+    active: bool,
+    tip: &'static str,
+) -> Stateful<Div> {
     let t = *t;
     div()
-        .id("view-menu-button")
-        .debug_selector(|| "view-menu-button".into())
+        .id(id)
+        .debug_selector(move || id.into())
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(VIEW_BUTTON))
+        .rounded(px(4.0))
+        .cursor_pointer()
+        .when(active, |d| d.bg(Hsla::from(t.control)))
+        .hover(move |s| s.bg(Hsla::from(t.control)))
+        .child(
+            icon(glyph)
+                .size(px(ICON_S))
+                .text_color(Hsla::from(if active { t.accent } else { t.text_muted })),
+        )
+        .hint(move || NameTip(tip.into(), t))
+}
+
+/// Rechts neben dem Titel: der Regler Knopf (nur bei den Spalten) und die zwei Ansichten.
+fn view_buttons(
+    t: &Theme,
+    mode: TrackViewMode,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    cx: &mut Context<SongPage>,
+) -> Div {
+    let options = (mode == TrackViewMode::Columns).then(|| {
+        icon_button(t, "view-menu-button", Icon::ViewOptions, false, VIEW_HINT)
+            .child(
+                canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|page, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    page.toggle_view_menu(cx);
+                }),
+            )
+    });
+    let switch = |id, glyph, to: TrackViewMode, tip| {
+        icon_button(t, id, glyph, mode == to, tip).on_click(cx.listener(move |page, _, _, cx| {
+            page.close_view_menu(cx);
+            page.set_track_view_mode(to, cx);
+        }))
+    };
+    let columns = switch(
+        "view-mode-columns",
+        Icon::ViewColumns,
+        TrackViewMode::Columns,
+        COLUMNS_HINT,
+    );
+    let sidebar = switch(
+        "view-mode-sidebar",
+        Icon::ViewSidebar,
+        TrackViewMode::Sidebar,
+        SIDEBAR_HINT,
+    );
+    div()
         .absolute()
         .top(px(TITLE_TOP))
         .right(px(VIEW_BUTTON_PAD_R))
-        .size(px(VIEW_BUTTON))
         .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.0))
-        .cursor_pointer()
-        .hover(move |s| s.bg(Hsla::from(t.control)))
-        .child(
-            canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                .absolute()
-                .size_full(),
-        )
-        .child(
-            icon(Icon::ViewOptions)
-                .size(px(ICON_S))
-                .text_color(Hsla::from(t.text_muted)),
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|page, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                page.toggle_view_menu(cx);
-            }),
-        )
-        .hint(move || NameTip(VIEW_HINT.into(), t))
+        .gap(px(VIEW_BUTTON_GAP))
+        .children(options)
+        .child(columns)
+        .child(sidebar)
 }
 
 /// "Pads" und "Abschnitte" auf der Höhe der Übersichtsleiste. Der Hinweis zum Doppelklick steht

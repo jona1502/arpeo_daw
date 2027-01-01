@@ -236,7 +236,7 @@ impl SongPage {
         view_h: f32,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::Stateful<gpui::Div>> {
-        if self.compact {
+        if self.compact || self.collapsed.is_slim() {
             return Vec::new();
         }
         let theme = self.theme;
@@ -275,7 +275,7 @@ impl SongPage {
         bottom: f32,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<gpui::Div>> {
-        (!self.compact).then(|| {
+        (!self.compact && !self.collapsed.is_slim()).then(|| {
             grip(
                 selector.to_owned(),
                 None,

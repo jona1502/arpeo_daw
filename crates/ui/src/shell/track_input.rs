@@ -80,8 +80,9 @@ impl Shell {
             .update(cx, |page, cx| page.set_inputs(show.clone(), cx));
         self.mixer
             .update(cx, |mixer, cx| mixer.set_inputs(show.clone(), cx));
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_inputs(show.clone(), cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_inputs(show.clone(), cx));
+        }
         cx.notify();
     }
 

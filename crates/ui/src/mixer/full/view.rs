@@ -77,6 +77,8 @@ use crate::widgets::input_meter::InputShow;
 use crate::widgets::knob::{KnobSpec, KnobState, Mapping, Unit};
 use crate::widgets::slider::{Scale, SliderState};
 
+mod inspector;
+
 /// Kennlinie des Pan Reglers: -1 links, 1 rechts, Mitte als Standard.
 const PAN_SPEC: KnobSpec = KnobSpec::new(-1.0, 1.0, PAN_RESET, Mapping::Linear, Unit::None);
 /// Beginn und Länge des Drehwegs in Grad (unten links, im Uhrzeigersinn, y nach unten).
@@ -140,6 +142,8 @@ pub enum FullMixerEvent {
     ChainHeight(f32),
     /// "Export …" in der Master Spalte.
     Export,
+    /// Den Automationsmodus der Spur oder des Masters (`None`) weiterschalten.
+    CycleAutomation(Option<TrackId>),
 }
 
 /// Welcher Fader: der einer Spur oder der Master.
@@ -354,6 +358,8 @@ pub struct FullMixerView {
     folded: std::collections::HashSet<TrackId>,
     /// Eingänge des Geräts und Eingangspegel, von der Shell gesetzt.
     inputs: InputShow,
+    /// Nur bei den Kanalzügen neben der Spurliste gesetzt.
+    inspector: Option<inspector::Inspector>,
 }
 
 impl EventEmitter<FullMixerEvent> for FullMixerView {}
@@ -404,6 +410,7 @@ impl FullMixerView {
             monitored: std::collections::HashSet::new(),
             folded: std::collections::HashSet::new(),
             inputs: InputShow::default(),
+            inspector: None,
         }
     }
 
@@ -1902,6 +1909,7 @@ impl FullMixerView {
         };
         let button = div()
             .id(SharedString::from(format!("fm-{tag}-{}", id.0)))
+            .debug_selector(move || format!("fm-{tag}-{}", id.0))
             .flex()
             .flex_none()
             .items_center()
@@ -2190,6 +2198,9 @@ impl FullMixerView {
 impl Render for FullMixerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_rename_focus(window, cx);
+        if self.inspector.is_some() {
+            return self.render_inspector(window, cx);
+        }
         let t = self.theme;
         let viewport_h = f32::from(window.viewport_size().height);
         let project = self.project.clone();
@@ -2294,5 +2305,6 @@ impl Render for FullMixerView {
                             .child(self.master_panel(panel_h, cx)),
                     ),
             )
+            .into_any_element()
     }
 }

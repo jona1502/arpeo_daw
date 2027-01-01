@@ -73,10 +73,12 @@ pub mod row_view;
 pub mod send_overlay;
 pub mod send_track;
 pub mod sends;
+pub mod slim_row;
 pub mod slot_choice;
 #[cfg(test)]
 mod slot_choice_tests;
 pub mod slot_choice_view;
+pub mod slot_host;
 #[cfg(test)]
 mod slot_label_tests;
 pub mod slot_widgets;
@@ -91,7 +93,6 @@ pub mod track_layout;
 pub mod track_list;
 pub mod track_manage_view;
 pub mod track_ops;
-pub mod track_sidebar;
 pub mod track_view;
 pub mod track_volume;
 pub mod track_volume_view;

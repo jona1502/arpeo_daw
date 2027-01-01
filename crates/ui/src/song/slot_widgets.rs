@@ -5,23 +5,20 @@
 
 use gpui::{
     ClickEvent, Context, Div, Hsla, InteractiveElement, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, Point, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    Pixels, Point, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rustdaw_model::TrackId;
 
 use crate::assets::{Icon, icon};
 use crate::design::{
-    CHIP_GAP, CHIP_H, CHIP_PAD_X, CHIP_RADIUS, FONT_CHIP, FONT_SMALL, ICON_S, PLUS_MIN_W, PLUS_W,
+    CHIP_H, CHIP_PAD_X, CHIP_RADIUS, FONT_CHIP, FONT_SMALL, ICON_S, PLUS_MIN_W, PLUS_W,
     SEND_CHIP_GAP, SEND_CHIP_H, SEND_CHIP_PAD_X,
 };
 use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget, SlotTip};
 use crate::song::insert_fit::{self, Fit};
 use crate::song::inserts::ChipAction;
 use crate::song::send_overlay::ChipBounds;
-use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::song::track_list::SendChip;
-use crate::song::track_view::InsertRow;
 use crate::theme::Theme;
 use crate::widgets::floating::Floating;
 
@@ -29,12 +26,6 @@ use crate::widgets::floating::Floating;
 const CHIP_MIN_W: f32 = 28.0;
 /// Kleinste Breite eines Send Chips in einer schmalen Spalte.
 const SEND_CHIP_MIN_W: f32 = 44.0;
-/// Breite der Spalte mit dem Namen des Platzes in einer Zeile.
-const LETTER_W: f32 = 14.0;
-/// Seitenlänge der kleinen Knöpfe Bypass und Entfernen in einer Zeile.
-const ROW_BUTTON: f32 = 20.0;
-/// Durchmesser des Bypass Rings.
-const RING: f32 = 10.0;
 
 /// Wer Insert und Send Plätze zeigt, setzt ihre Klicks um.
 pub trait SlotHost: Sized + 'static {
@@ -392,131 +383,4 @@ pub fn wire_send_plus<H: SlotHost>(
         .on_click(cx.listener(move |host, event: &ClickEvent, window, cx| {
             host.open_send_add(track, slot, event.position(), window, cx);
         }))
-}
-
-/// Gerüst einer Zeile: Name des Platzes, dann der Inhalt. Nummern stehen rechtsbündig, damit
-/// die Namen untereinander stehen.
-fn slot_row(id: String, column: SlotColumn, slot: usize, t: &Theme) -> Stateful<Div> {
-    let selector = id.clone();
-    div()
-        .id(id)
-        .debug_selector(move || selector)
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(CHIP_GAP))
-        .w_full()
-        .h(px(SEND_CHIP_H + 4.0))
-        .child(
-            div()
-                .flex_none()
-                .w(px(LETTER_W))
-                .text_size(px(FONT_SMALL))
-                .text_color(Hsla::from(t.text_muted))
-                .when(column == SlotColumn::Inserts, |d| {
-                    d.flex().justify_end().pr(px(3.0))
-                })
-                .child(slot_label(column, slot)),
-        )
-}
-
-/// Ein kleiner Knopf am Ende einer Zeile. Er hält den Klick bei sich, damit der Chip darunter
-/// nichts davon merkt.
-fn row_button(id: String, t: &Theme) -> Stateful<Div> {
-    let t = *t;
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(ROW_BUTTON))
-        .rounded(px(CHIP_RADIUS))
-        .cursor_pointer()
-        .hover(move |s| s.bg(Hsla::from(t.control)))
-}
-
-/// Eine ganze Zeile eines Insert Platzes für Listen mit allen zehn Plätzen (Seitenleiste,
-/// Inspektor): Buchstabe, Chip oder "+" in voller Breite, dazu bei belegtem Platz die Knöpfe
-/// Bypass (Ring, voll im Akzent solange das Plugin wirkt) und Entfernen.
-pub fn insert_slot_row<H: SlotHost>(
-    track: TrackId,
-    row: &InsertRow<'_>,
-    t: &Theme,
-    cx: &mut Context<H>,
-) -> Stateful<Div> {
-    let slot = row.slot;
-    let base = slot_row(
-        format!("insert-row-{}-{slot}", track.0),
-        SlotColumn::Inserts,
-        slot,
-        t,
-    );
-    let Some(name) = row.name else {
-        return base.child(insert_plus(track, slot, t, cx).flex_1().justify_start());
-    };
-    let active = !row.bypassed;
-    let ring = div()
-        .size(px(RING))
-        .rounded_full()
-        .border_2()
-        .border_color(Hsla::from(if active { t.accent } else { t.text_dim }))
-        .when(active, |d| d.bg(Hsla::from(t.accent)));
-    base.child(insert_chip(track, slot, name, row.bypassed, None, t, cx).flex_1())
-        .child(
-            row_button(format!("insert-bypass-{}-{slot}", track.0), t)
-                .child(ring)
-                .on_click(cx.listener(move |host, _, window, cx| {
-                    host.insert_slot_action(track, slot, ChipAction::ToggleBypass, window, cx);
-                })),
-        )
-        .child(
-            row_button(format!("insert-remove-{}-{slot}", track.0), t)
-                .child(
-                    icon(Icon::Close)
-                        .size(px(ICON_S))
-                        .text_color(Hsla::from(t.text_muted)),
-                )
-                .on_click(cx.listener(move |host, _, window, cx| {
-                    host.insert_slot_action(track, slot, ChipAction::Remove, window, cx);
-                })),
-        )
-}
-
-/// Eine ganze Zeile eines Send Platzes für Listen mit allen zehn Plätzen: Buchstabe, Chip oder
-/// "+" in voller Breite, bei belegtem Platz dazu der Knopf Entfernen.
-pub fn send_slot_row<H: SlotHost>(
-    track: TrackId,
-    slot: usize,
-    send: Option<&SendChip>,
-    selected: bool,
-    bounds: &ChipBounds,
-    t: &Theme,
-    cx: &mut Context<H>,
-) -> Stateful<Div> {
-    let base = slot_row(
-        format!("send-row-{}-{slot}", track.0),
-        SlotColumn::Sends,
-        slot,
-        t,
-    );
-    let Some(send) = send else {
-        return base.child(
-            send_plus(track, slot, bounds, t, cx)
-                .flex_1()
-                .justify_start(),
-        );
-    };
-    base.child(send_chip(track, send, selected, bounds, t, cx).flex_1())
-        .child(
-            row_button(format!("send-remove-{}-{slot}", track.0), t)
-                .child(
-                    icon(Icon::Close)
-                        .size(px(ICON_S))
-                        .text_color(Hsla::from(t.text_muted)),
-                )
-                .on_click(cx.listener(move |host, _, _, cx| {
-                    host.remove_send(track, slot, cx);
-                })),
-        )
 }

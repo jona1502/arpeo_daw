@@ -19,6 +19,8 @@ pub const TRACK_HEADER_H: f32 = HEADER_H - RULER_H;
 /// Höhe einer Spurzeile ohne Plätze untereinander: Zeilen "+ Spur", die Beat Seite und der
 /// Standard der Zeitleiste.
 pub const TRACK_ROW_H: f32 = 54.0;
+/// Höhe der schmalen Spurzeile neben den Kanalzügen (ADR 0103).
+pub const TRACK_SLIM_ROW_H: f32 = 60.0;
 /// Höhe der großen Spurzeile der Song Seite, die Standardansicht jeder Spur (ADR 0086).
 pub const TRACK_BIG_ROW_H: f32 = 128.0;
 /// Höhe der großen Spurzeile mit zehn Plätzen untereinander (Wahl "A-J", ADR 0092): fünf
