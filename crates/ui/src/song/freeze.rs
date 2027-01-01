@@ -10,6 +10,11 @@
 //! Ändert sich der Inhalt der Spur (Clips, Inserts, Tempo), passt der Hash nicht mehr: [`apply`]
 //! lässt die Spur dann wieder live laufen, die Datei bleibt aber erhalten. Macht ein Undo die
 //! Änderung rückgängig, gilt die Spur wieder als eingefroren.
+//!
+//! Eine Hauptspur mit Unterspuren (ADR 0096) friert als Familie ein: die Datei trägt alle Lagen
+//! durch die Inserts, samt ihrem Pegel, Pan, Stumm und ihrer Automation, der Hash also auch. Die
+//! Lagen bleiben im Song Stand ohne Clips stehen, damit sich über sie weiter mithören lässt. Solo
+//! auf einer Lage kann die Datei nicht nachbilden: solange läuft die Familie live.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -57,7 +62,10 @@ impl FrozenTracks {
     /// Trägt die gültigen Einträge für die Projektdatei in `project` ein. Veraltete bräuchten
     /// ein Undo, um wieder zu gelten, und das gibt es nach dem Öffnen nicht.
     pub fn write_to(&self, project: &mut Project, bpm: f32) {
-        let valid = self.frozen_ids(project, bpm);
+        // Ein Solo auf einer Lage ist nur ein Hörzustand und verwirft die Datei nicht.
+        let valid: HashSet<TrackId> = (self.map.keys().copied())
+            .filter(|t| self.is_current(project, *t, bpm))
+            .collect();
         for track in &mut project.tracks {
             track.frozen = self
                 .map
@@ -94,18 +102,29 @@ impl FrozenTracks {
         self.map.get(&track)
     }
 
-    /// Ob die Spur eingefroren ist und die Datei noch zu ihrem Inhalt und dem Tempo `bpm` passt. Mit
-    /// einem Kabel daran, das erst danach wirkt, passt sie nicht, in einer Familie aus Haupt- und
-    /// Unterspuren auch nicht.
+    /// Ob die Spur eingefroren ist: die Datei passt ([`Self::is_current`]) und keine ihrer
+    /// Unterspuren steht auf Solo.
     pub fn is_frozen(&self, project: &Project, track: TrackId, bpm: f32) -> bool {
+        self.is_current(project, track, bpm) && !soloed_layer(project, track)
+    }
+
+    /// Ob die Datei noch zum Inhalt der Spur samt Unterspuren und zum Tempo `bpm` passt. Mit einem
+    /// Kabel daran, das erst danach wirkt, passt sie nicht, für eine Unterspur selbst auch nicht.
+    fn is_current(&self, project: &Project, track: TrackId, bpm: f32) -> bool {
         self.map.get(&track).is_some_and(|f| {
             f.bpm.to_bits() == bpm.to_bits()
                 && self.hash_of(project, track) == Some(f.hash)
-                && family_blocker(project, track).is_none()
-                && project
-                    .track(track)
-                    .is_some_and(|t| cable_blocker(project, t).is_none())
+                && project.family_root(track) == track
+                && family_cable_blocker(project, track).is_none()
         })
+    }
+
+    /// Ob die Datei der Spur ohne Unterspuren entstand, sie aber inzwischen welche hat. Ein
+    /// [`apply`] mit einem Stand von davor nähme der Familie sonst ihre Inserts.
+    fn predates_layers(&self, project: &Project, track: TrackId) -> bool {
+        project.layers(track).next().is_some()
+            && (self.map.get(&track))
+                .is_some_and(|f| own_hash(project, track, &self.leads) == Some(f.hash))
     }
 
     /// Ob die Spur einen Eintrag hat, dessen Inhalt oder Tempo sich seither geändert hat.
@@ -164,28 +183,35 @@ impl FrozenTracks {
 /// Instruments (ADR 0077) und die Tempo Karte. Fader, Pan,
 /// Mute, Solo, Ausgang und Sends bleiben draußen, sie wirken auch eingefroren live. Folgt Tune
 /// einer Melodie (`leads`), zählen auch deren Noten (ADR 0075), sonst bleibt der Hash, wie er war.
-/// `None` für eine Spur, die es nicht gibt.
+/// Von Unterspuren (ADR 0096) gehen auch Pegel, Pan, Stumm und deren Automation in die Datei und
+/// damit in den Hash. `None` für eine Spur, die es nicht gibt.
 pub fn track_hash(project: &Project, track: TrackId, leads: &Leads) -> Option<u64> {
+    let mut text = own_text(project, track, leads)?;
+    let mut layers: Vec<&Track> = project.layers(track).collect();
+    // Die Reihenfolge der Lagen ändert den Klang nicht.
+    layers.sort_by_key(|t| t.id);
+    for layer in layers {
+        push_layer(&mut text, layer);
+    }
+    Some(fnv1a(text.as_bytes()))
+}
+
+/// Wie [`track_hash`] ohne die Unterspuren.
+fn own_hash(project: &Project, track: TrackId, leads: &Leads) -> Option<u64> {
+    own_text(project, track, leads).map(|text| fnv1a(text.as_bytes()))
+}
+
+/// Der Teil des Hashs, den die Spur selbst bestimmt.
+fn own_text(project: &Project, track: TrackId, leads: &Leads) -> Option<String> {
     let t = project.track(track)?;
     // Ohne Quelle zählt das Feld nicht mit, sonst verfielen eingefrorene Dateien ohne Sidechain.
     let inserts = format!("{:?}", t.inserts).replace(", sidechain: None }", " }");
     let mut text = format!("{FORMAT}|{:?}|{inserts}|{:?}", t.kind, project.tempo_map);
     // Regler der Effekte stecken in der Datei, die Automation des Mixers wirkt live.
-    let baked =
-        |l: &&AutoLane| l.mode != AutoMode::Off && matches!(l.target, AutoTarget::Insert { .. });
+    let insert = |l: &AutoLane| matches!(l.target, AutoTarget::Insert { .. });
+    let baked = |l: &&AutoLane| l.mode != AutoMode::Off && insert(l);
     for c in &t.clips {
-        text.push_str(&format!("|{:?}", (c.start, c.length, c.offset, &c.content)));
-        // Die Felder aus ADR 0080 nur, wenn benutzt, sonst bliebe der Hash nicht, wie er war.
-        if c.muted {
-            text.push_str("|muted");
-        }
-        if let Some(len) = c.loop_len {
-            text.push_str(&format!("|loop:{:?}", (len, c.loop_phase)));
-        }
-        for lane in c.lanes.iter().filter(baked) {
-            let target = lane.target.on_track(track);
-            text.push_str(&format!("|clip:{:?}", (target, &lane.points)));
-        }
+        push_clip(&mut text, c, track, insert);
     }
     // Nur mit eigenem Klang, sonst taute jede früher eingefrorene Spur auf.
     if let Some(instrument) = t.instrument.as_ref().filter(|_| t.kind == TrackKind::Midi) {
@@ -200,7 +226,38 @@ pub fn track_hash(project: &Project, track: TrackId, leads: &Leads) -> Option<u6
             text.push_str(&format!("|{slot}:{notes:?}"));
         }
     }
-    Some(fnv1a(text.as_bytes()))
+    Some(text)
+}
+
+/// Hängt einen Clip der Spur `track` an den Hash, `baked` sagt, welche seiner Lanes in der Datei
+/// stecken.
+fn push_clip(text: &mut String, c: &Clip, track: TrackId, baked: impl Fn(&AutoLane) -> bool) {
+    text.push_str(&format!("|{:?}", (c.start, c.length, c.offset, &c.content)));
+    // Die Felder aus ADR 0080 nur, wenn benutzt, sonst bliebe der Hash nicht, wie er war.
+    if c.muted {
+        text.push_str("|muted");
+    }
+    if let Some(len) = c.loop_len {
+        text.push_str(&format!("|loop:{:?}", (len, c.loop_phase)));
+    }
+    let lanes = c.lanes.iter().filter(|l| l.mode != AutoMode::Off);
+    for lane in lanes.filter(|l| baked(l)) {
+        let target = lane.target.on_track(track);
+        text.push_str(&format!("|clip:{:?}", (target, &lane.points)));
+    }
+}
+
+/// Eine Unterspur steckt mit allem in der Datei außer Name, Farbe, Solo und Aufnahme.
+fn push_layer(text: &mut String, layer: &Track) {
+    let mix = (layer.id, layer.volume_db, layer.pan, layer.mute);
+    text.push_str(&format!("|layer:{mix:?}"));
+    for c in &layer.clips {
+        push_clip(text, c, layer.id, |_| true);
+    }
+    let lanes = layer.lanes.iter().filter(|l| l.mode != AutoMode::Off);
+    for lane in lanes.filter(|l| !l.points.is_empty()) {
+        text.push_str(&format!("|{:?}", (lane.target, &lane.points)));
+    }
 }
 
 /// Stand der Rechnung, geht in jeden Hash ein. Eine Datei aus einem älteren Stand klingt nicht wie
@@ -237,14 +294,29 @@ fn cable_blocker(project: &Project, track: &Track) -> Option<&'static str> {
     fed.then_some("Der Ausgang eines Plugins spielt auf dieser Spur")
 }
 
-/// Warum eine Familie (ADR 0096) sich nicht einfrieren lässt: die Datei einer Spur allein klänge
-/// nicht wie sie, und ohne ihre Inserts verlören die Unterspuren ihre Effekte.
-fn family_blocker(project: &Project, track: TrackId) -> Option<&'static str> {
-    if project.family_root(track) != track {
-        return Some("Unterspuren lassen sich noch nicht einfrieren");
-    }
-    let layered = project.layers(track).next().is_some();
-    layered.then_some("Spuren mit Unterspuren lassen sich noch nicht einfrieren")
+/// Ob eine Unterspur der Spur auf Solo steht.
+fn soloed_layer(project: &Project, track: TrackId) -> bool {
+    project.layers(track).any(|t| t.solo)
+}
+
+/// Wie [`cable_blocker`] für die Spur und ihre Unterspuren.
+fn family_cable_blocker(project: &Project, track: TrackId) -> Option<&'static str> {
+    let t = project.track(track)?;
+    let mut family = std::iter::once(t).chain(project.layers(track));
+    let cable = family.find_map(|t| cable_blocker(project, t));
+    cable.or_else(|| layer_key_blocker(project, track))
+}
+
+/// Ein Sidechain auf eine Unterspur bliebe stumm: eingefroren hat sie keine Clips.
+fn layer_key_blocker(project: &Project, track: TrackId) -> Option<&'static str> {
+    let keyed = project.tracks.iter().any(|o| {
+        let cables = project.active_cables(o);
+        cables.iter().any(|(_, c)| {
+            let source = c.sidechain.and_then(|s| project.track(s));
+            source.is_some_and(|s| s.parent == Some(track))
+        })
+    });
+    keyed.then_some("Ein Sidechain hört auf eine Unterspur")
 }
 
 /// Meldung für Spuren, die eben noch eingefroren waren und jetzt wieder live laufen.
@@ -255,8 +327,8 @@ pub fn lost_text(project: &Project, lost: &[TrackId]) -> String {
         .map(|t| t.name.as_str())
         .collect();
     let names = names.join(", ");
-    if !lost.is_empty() && lost.iter().all(|&id| family_blocker(project, id).is_some()) {
-        format!("Spur {names} hat Unterspuren: läuft wieder live")
+    if !lost.is_empty() && lost.iter().all(|&id| soloed_layer(project, id)) {
+        format!("Spur {names}: Unterspur auf Solo, läuft solange live")
     } else {
         format!("Spur {names} bearbeitet: läuft wieder live (zum Einfrieren erneut einfrieren)")
     }
@@ -269,17 +341,20 @@ pub fn freeze_blocker(
     track: TrackId,
     has_file: impl Fn(AssetId) -> bool,
 ) -> Option<String> {
-    let kind = project.track(track).map(|t| t.kind);
-    if kind.is_some_and(|k| k != TrackKind::Bus)
-        && let Some(why) = family_blocker(project, track)
-    {
+    if project.family_root(track) != track {
+        return Some("Unterspuren lassen sich noch nicht einfrieren".to_owned());
+    }
+    if soloed_layer(project, track) {
+        return Some("Eine Unterspur steht auf Solo".to_owned());
+    }
+    if let Some(why) = layer_key_blocker(project, track) {
         return Some(why.to_owned());
     }
     render_blocker(project, track, has_file)
 }
 
-/// Grund, warum eine Spur sich nicht rendern lässt: wie [`freeze_blocker`], aber eine Familie
-/// geht ("In neue Spur rendern"), bei der Hauptspur zählt sie ganz (ADR 0096).
+/// Grund, warum eine Spur sich nicht rendern lässt: wie [`freeze_blocker`], aber auch eine
+/// Unterspur geht ("In neue Spur rendern"), bei der Hauptspur zählt die Familie ganz (ADR 0096).
 pub fn render_blocker(
     project: &Project,
     track: TrackId,
@@ -334,7 +409,8 @@ pub fn render_blocker(
 /// Ersetzt jede Spur aus `valid` (siehe [`FrozenTracks::frozen_ids`], vom Projekt der Seite
 /// gerechnet, nicht vom Song Stand mit dem Tempo der Transportleiste) durch einen Clip der
 /// gerenderten Datei und leere Insert Plätze und trägt die Datei in `assets` ein. Alles andere
-/// der Spur bleibt: Fader, Pan, Mute, Solo, Ausgang, Sends. Gibt die ersetzten Spuren zurück.
+/// der Spur bleibt: Fader, Pan, Mute, Solo, Ausgang, Sends. Unterspuren einer ersetzten Spur
+/// verlieren ihre Clips, die Datei enthält sie. Gibt die ersetzten Spuren zurück.
 pub fn apply(
     project: &mut Project,
     assets: &mut Vec<AssetSource>,
@@ -347,7 +423,7 @@ pub fn apply(
         .map(|t| t.id)
         .filter(|id| valid.contains(id) && frozen.get(*id).is_some())
         // `valid` kann älter sein als die erste Unterspur: eine Familie verliert nie ihre Inserts.
-        .filter(|id| family_blocker(project, *id).is_none())
+        .filter(|id| project.family_root(*id) == *id && !frozen.predates_layers(project, *id))
         .collect();
     if ids.is_empty() {
         return ids;
@@ -415,6 +491,10 @@ pub fn apply(
             t.clips.push(clip);
             t.inserts = std::array::from_fn(|_| Slot::Empty);
             debug_assert_eq!(t.inserts.len(), INSERT_SLOTS);
+        }
+        // Die Lagen stecken in der Datei, ihre Spuren bleiben fürs Mithören.
+        for t in project.tracks.iter_mut().filter(|t| t.parent == Some(*id)) {
+            t.clips.clear();
         }
     }
     assets.sort_by_key(|a| a.id);

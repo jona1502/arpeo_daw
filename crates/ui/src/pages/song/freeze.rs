@@ -232,7 +232,11 @@ impl SongPage {
         lost.sort();
         self.frozen_ids = now;
         self.revision = self.revision.wrapping_add(1);
-        let ids = Arc::new(self.frozen_ids.clone());
+        // Die Zeitleiste tönt auch die Clips der Unterspuren eingefrorener Familien.
+        let layers = (self.project.tracks.iter())
+            .filter(|t| t.parent.is_some_and(|p| self.frozen_ids.contains(&p)))
+            .map(|t| t.id);
+        let ids = Arc::new(self.frozen_ids.iter().copied().chain(layers).collect());
         self.timeline
             .update(cx, |timeline, cx| timeline.set_frozen(ids, cx));
         if !lost.is_empty() {
