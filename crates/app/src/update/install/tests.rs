@@ -793,6 +793,25 @@ fn a_replaced_entry_stops_the_update() {
     drop(held);
 }
 
+/// Wer `share` nachträglich verschiebt und verlinkt, behält seine Updates: die eigenen Links
+/// bleiben erkennbar und werden neu gesetzt.
+#[test]
+fn a_share_folder_moved_later_still_updates() {
+    let t = Tmp::new();
+    let layout = t.layout();
+    installed(&t, "0.2.0");
+    let elsewhere = t.0.join("dotfiles/tief/share");
+    std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+    std::fs::rename(layout.prefix.join("share"), &elsewhere).unwrap();
+    symlink(&elsewhere, layout.prefix.join("share")).unwrap();
+
+    upgrade(&layout, &bundle(&t, "0.3.0"), &v("0.3.0")).unwrap();
+
+    assert_eq!(starts(&layout), "0.3.0");
+    let xml = layout.prefix.join("share/mime/packages/arpeo.xml");
+    assert_eq!(std::fs::read_to_string(xml).unwrap(), "0.3.0");
+}
+
 #[test]
 fn a_foreign_version_folder_is_never_removed() {
     let t = Tmp::new();
