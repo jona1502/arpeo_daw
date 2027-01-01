@@ -1896,6 +1896,13 @@ fn paint_loop_shade(
     }
 }
 
+/// Linke Kante der Linie bei der Position `x`. An Position 1 ragte die Hälfte links aus der
+/// Zeitleiste und verschwand neben der Trennlinie, dort beginnt sie am Rand.
+fn playhead_left(x: f32) -> f32 {
+    let left = x - PLAYHEAD_W / 2.0;
+    if x >= 0.0 { left.max(0.0) } else { left }
+}
+
 /// Abspielkopf: Linie über alle Zeilen, Dreieck im Lineal. Die Position bleibt eine
 /// Kommazahl und wird nicht auf ganze Pixel gerundet, damit der Kopf bei langsamem Tempo und
 /// starkem Zoom gleichmäßig läuft statt von Pixel zu Pixel zu springen.
@@ -1908,7 +1915,7 @@ fn paint_playhead(input: &TimelineInput, viewport: &Viewport, frame: &Frame, win
     let tip = PLAYHEAD_TRI_TOP + PLAYHEAD_TRI_H;
     window.paint_quad(fill(
         frame.bounds(Rect::new(
-            x - PLAYHEAD_W / 2.0,
+            playhead_left(x),
             tip,
             PLAYHEAD_W,
             (frame.height - tip).max(0.0),
