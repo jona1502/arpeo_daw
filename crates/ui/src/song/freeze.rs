@@ -95,11 +95,13 @@ impl FrozenTracks {
     }
 
     /// Ob die Spur eingefroren ist und die Datei noch zu ihrem Inhalt und dem Tempo `bpm` passt. Mit
-    /// einem Kabel daran, das erst danach wirkt, passt sie nicht.
+    /// einem Kabel daran, das erst danach wirkt, passt sie nicht, in einer Familie aus Haupt- und
+    /// Unterspuren auch nicht.
     pub fn is_frozen(&self, project: &Project, track: TrackId, bpm: f32) -> bool {
         self.map.get(&track).is_some_and(|f| {
             f.bpm.to_bits() == bpm.to_bits()
                 && self.hash_of(project, track) == Some(f.hash)
+                && family_blocker(project, track).is_none()
                 && project
                     .track(track)
                     .is_some_and(|t| cable_blocker(project, t).is_none())
@@ -235,9 +237,50 @@ fn cable_blocker(project: &Project, track: &Track) -> Option<&'static str> {
     fed.then_some("Der Ausgang eines Plugins spielt auf dieser Spur")
 }
 
+/// Warum eine Familie (ADR 0096) sich nicht einfrieren lässt: die Datei einer Spur allein klänge
+/// nicht wie sie, und ohne ihre Inserts verlören die Unterspuren ihre Effekte.
+fn family_blocker(project: &Project, track: TrackId) -> Option<&'static str> {
+    if project.family_root(track) != track {
+        return Some("Unterspuren lassen sich noch nicht einfrieren");
+    }
+    let layered = project.layers(track).next().is_some();
+    layered.then_some("Spuren mit Unterspuren lassen sich noch nicht einfrieren")
+}
+
+/// Meldung für Spuren, die eben noch eingefroren waren und jetzt wieder live laufen.
+pub fn lost_text(project: &Project, lost: &[TrackId]) -> String {
+    let names: Vec<&str> = lost
+        .iter()
+        .filter_map(|&id| project.track(id))
+        .map(|t| t.name.as_str())
+        .collect();
+    let names = names.join(", ");
+    if !lost.is_empty() && lost.iter().all(|&id| family_blocker(project, id).is_some()) {
+        format!("Spur {names} hat Unterspuren: läuft wieder live")
+    } else {
+        format!("Spur {names} bearbeitet: läuft wieder live (zum Einfrieren erneut einfrieren)")
+    }
+}
+
 /// Grund, warum eine Spur sich nicht einfrieren lässt, `None` wenn es geht. `has_file` sagt, ob
 /// zu einer Datei Kennung ein Pfad bekannt ist.
 pub fn freeze_blocker(
+    project: &Project,
+    track: TrackId,
+    has_file: impl Fn(AssetId) -> bool,
+) -> Option<String> {
+    let kind = project.track(track).map(|t| t.kind);
+    if kind.is_some_and(|k| k != TrackKind::Bus)
+        && let Some(why) = family_blocker(project, track)
+    {
+        return Some(why.to_owned());
+    }
+    render_blocker(project, track, has_file)
+}
+
+/// Grund, warum eine Spur sich nicht rendern lässt: wie [`freeze_blocker`], aber eine Familie
+/// geht ("In neue Spur rendern"), bei der Hauptspur zählt sie ganz (ADR 0096).
+pub fn render_blocker(
     project: &Project,
     track: TrackId,
     has_file: impl Fn(AssetId) -> bool,
@@ -248,7 +291,8 @@ pub fn freeze_blocker(
     if t.kind == TrackKind::Bus {
         return Some("Bus Spuren lassen sich nicht einfrieren".to_owned());
     }
-    if t.clips.is_empty() {
+    let family: Vec<&Track> = std::iter::once(t).chain(project.layers(track)).collect();
+    if family.iter().all(|t| t.clips.is_empty()) {
         return Some("Spur ohne Clips".to_owned());
     }
     if project
@@ -258,10 +302,10 @@ pub fn freeze_blocker(
     {
         return Some("Andere Spuren geben in diese Spur aus".to_owned());
     }
-    if let Some(why) = cable_blocker(project, t) {
+    if let Some(why) = family.iter().find_map(|t| cable_blocker(project, t)) {
         return Some(why.to_owned());
     }
-    for c in &t.clips {
+    for c in family.iter().flat_map(|t| &t.clips) {
         if let ClipContent::Audio { asset, .. } = &c.content
             && !has_file(*asset)
         {
@@ -302,6 +346,8 @@ pub fn apply(
         .iter()
         .map(|t| t.id)
         .filter(|id| valid.contains(id) && frozen.get(*id).is_some())
+        // `valid` kann älter sein als die erste Unterspur: eine Familie verliert nie ihre Inserts.
+        .filter(|id| family_blocker(project, *id).is_none())
         .collect();
     if ids.is_empty() {
         return ids;
@@ -576,6 +622,48 @@ mod tests {
         let bus = Track::new(TrackId(3), "bus", Rgb(1, 2, 3), TrackKind::Bus);
         p.tracks = vec![a, b, bus];
         p
+    }
+
+    /// Das Projekt mit der Unterspur 4 direkt hinter der Spur `main` (ADR 0096).
+    fn with_layer(p: &Project, main: u32) -> Project {
+        let mut p = p.clone();
+        let mut layer = Track::new(TrackId(4), "lage", Rgb(1, 2, 3), TrackKind::Audio);
+        layer.parent = Some(TrackId(main));
+        layer.clips = vec![audio_clip(9, 0, 960, 6)];
+        let at = p.tracks.iter().position(|t| t.id == TrackId(main)).unwrap();
+        p.tracks.insert(at + 1, layer);
+        p
+    }
+
+    #[test]
+    fn a_family_cannot_be_frozen() {
+        let p = with_layer(&project(), 2);
+        for id in [2, 4] {
+            let why = freeze_blocker(&p, TrackId(id), |_| true).unwrap();
+            assert!(why.contains("Unterspur"), "{why}");
+            assert!(why.contains("nicht einfrieren"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_frozen_track_that_gets_a_layer_runs_live_with_its_inserts() {
+        let p = project();
+        let frozen = frozen_for(&p, 1);
+        let before = frozen.frozen_ids(&p, 120.0);
+        let layered = with_layer(&p, 1);
+        assert!(!frozen.is_frozen(&layered, TrackId(1), 120.0));
+        assert!(frozen.is_stale(&layered, TrackId(1), 120.0));
+        // Auch mit dem Stand von davor läuft die Familie nie ohne Inserts.
+        let mut q = layered.clone();
+        let mut assets = Vec::new();
+        assert!(apply(&mut q, &mut assets, &frozen, &before).is_empty());
+        assert_eq!((q, assets.len()), (layered.clone(), 0));
+        assert!(frozen.is_frozen(&p, TrackId(1), 120.0), "Undo");
+        assert_eq!(
+            lost_text(&layered, &[TrackId(1)]),
+            "Spur a hat Unterspuren: läuft wieder live"
+        );
+        assert!(lost_text(&p, &[TrackId(1)]).starts_with("Spur a bearbeitet"));
     }
 
     fn frozen_for(p: &Project, id: u32) -> FrozenTracks {
@@ -916,6 +1004,14 @@ mod tests {
         assert_eq!(freeze_blocker(&p, own, has), None);
         cables.sidechain = Some(other);
         plug(&mut p, 1, cables.clone());
+        assert!(freeze_blocker(&p, own, has).unwrap().contains("Sidechain"));
+        // Auch der Sidechain eines eingebauten Effekts.
+        p.tracks[1].inserts[2] = Slot::Plugin {
+            name: "Multi 6".into(),
+            bypass: false,
+            external: None,
+            sidechain: Some(other),
+        };
         assert!(freeze_blocker(&p, own, has).unwrap().contains("Sidechain"));
         cables.sidechain = None;
         cables.set_output(2, Some(other));

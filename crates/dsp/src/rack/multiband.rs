@@ -8,7 +8,7 @@
 //! der Effekt wie ohne sie (ADR 0095). Die Latenz ist 0.
 
 use super::band_dynamics::{CORE_PARAMS, FourBands, OPEN_RANGE_DB};
-use super::util::{Knobs, Steps, valid_rate};
+use super::util::{Knobs, Steps, linked_peak, valid_rate};
 use super::{BandReading, BandReadings, MAX_BANDS, Param, RackEffect, Unit};
 use crate::effect::Effect;
 
@@ -135,7 +135,8 @@ impl Effect for Multiband {
                 self.core
                     .step(&self.knobs, self.steps.rate(self.sr), turned, 0.0);
             }
-            (*l, *r) = self.core.tick(*l, *r, [0.0; 2]);
+            let sum = self.core.sum(*l, *r, |_, bl, br| linked_peak(bl, br));
+            (*l, *r) = self.core.finish(sum);
         }
     }
 }

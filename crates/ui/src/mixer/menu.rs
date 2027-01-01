@@ -38,6 +38,8 @@ pub enum StripAction {
     Duplicate,
     /// Spur löschen, nur im Vollbild Mixer.
     Delete,
+    /// Eine Unterspur von ihrer Hauptspur lösen (ADR 0096).
+    Detach,
 }
 
 /// Die Einträge des Menüs in Anzeigereihenfolge. Der Master hat keine.
@@ -70,6 +72,13 @@ pub fn full_strip_menu(kind: StripKind) -> &'static [StripAction] {
     }
 }
 
+/// Die Einträge `items` für den Zug der Spur: eine Unterspur bekommt zuerst "Zur eigenen Spur
+/// machen".
+pub fn for_strip(track: &Track, items: &[StripAction]) -> Vec<StripAction> {
+    let detach = track.parent.map(|_| StripAction::Detach);
+    detach.into_iter().chain(items.iter().copied()).collect()
+}
+
 /// Beschriftung eines Eintrags. Mute und Solo bekommen ein Häkchen, solange sie an sind.
 pub fn action_label(action: StripAction, track: &Track) -> String {
     let checked = |on: bool, text: &str| {
@@ -89,6 +98,7 @@ pub fn action_label(action: StripAction, track: &Track) -> String {
         StripAction::Settings => "Spur Einstellungen …".to_string(),
         StripAction::Duplicate => "Duplizieren".to_string(),
         StripAction::Delete => "Löschen".to_string(),
+        StripAction::Detach => "Zur eigenen Spur machen".to_string(),
     }
 }
 
@@ -118,6 +128,7 @@ pub fn action_event(track: &Track, action: StripAction) -> Option<MixerEvent> {
         StripAction::Settings => Some(MixerEvent::OpenSettings { track: id }),
         StripAction::Duplicate => Some(MixerEvent::Duplicate { track: id }),
         StripAction::Delete => Some(MixerEvent::Delete { track: id }),
+        StripAction::Detach => Some(MixerEvent::Detach { track: id }),
         StripAction::ResetPan => (track.pan != PAN_RESET).then_some(MixerEvent::Pan {
             track: id,
             from: track.pan,
@@ -193,6 +204,16 @@ mod tests {
             action_event(&t, StripAction::Delete),
             Some(MixerEvent::Delete { track: TrackId(0) })
         );
+    }
+
+    #[test]
+    fn only_a_layer_can_be_detached() {
+        let mut t = track();
+        let items = full_strip_menu(StripKind::Track);
+        assert_eq!(for_strip(&t, items), items);
+        t.parent = Some(TrackId(9));
+        assert_eq!(for_strip(&t, items)[0], StripAction::Detach);
+        assert_eq!(for_strip(&t, items).len(), items.len() + 1);
     }
 
     #[test]

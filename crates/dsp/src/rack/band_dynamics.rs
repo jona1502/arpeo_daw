@@ -13,10 +13,12 @@
 //!
 //! Die Regler stehen an festen Stellen ([`THRESHOLD`] und folgende), ein Effekt mit mehr Reglern
 //! haengt seine hinter [`CORE_PARAMS`]. Weitere Baender davor bringt er selbst mit und reicht
-//! dem Kern ihr Solo ([`FourBands::step`]) und ihren Anteil am Ausgang ([`FourBands::tick`]).
+//! dem Kern ihr Solo ([`FourBands::step`]). Je Sample sieht er in [`FourBands::sum`] die Signale
+//! der vier Baender und sagt, was deren Detektor hoert, etwa einen Sidechain, und gibt
+//! [`FourBands::finish`] die Summe zurueck, mit seinem Anteil am Solo darin.
 
 use super::BandReading;
-use super::util::{Knobs, Steps, aim, compress_db, db_gain, follow, level_db, linked_peak};
+use super::util::{Knobs, Steps, aim, compress_db, db_gain, follow, level_db};
 use crate::biquad::{Biquad, FilterKind};
 use crate::sanitize::{flush_denormal, sanitize};
 use crate::smooth::{Ramp, coef};
@@ -228,7 +230,7 @@ impl Split {
 }
 
 /// Der Baum aus drei Weichen fuer einen Kanal, mit den Allpaessen fuer den Phasenausgleich.
-struct Tree {
+pub(super) struct Tree {
     splits: [Split; 3],
     /// Allpass der oberen Weiche fuer die tiefe Haelfte, der unteren fuer die hohe.
     low_fix: Biquad,
@@ -236,7 +238,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn new(sr: f32, [f1, f2, f3]: [f32; 3]) -> Self {
+    pub(super) fn new(sr: f32, [f1, f2, f3]: [f32; 3]) -> Self {
         let fix = |hz| Biquad::new(sr, FilterKind::AllPass, hz, FRAC_1_SQRT_2, 0.0);
         Self {
             splits: [f1, f2, f3].map(|hz| Split::new(sr, hz)),
@@ -245,7 +247,7 @@ impl Tree {
         }
     }
 
-    fn set(&mut self, [f1, f2, f3]: [f32; 3], jump: bool) {
+    pub(super) fn set(&mut self, [f1, f2, f3]: [f32; 3], jump: bool) {
         let [s1, s2, s3] = &mut self.splits;
         let tune = |f: &mut Biquad, hz| {
             f.set_params(hz, FRAC_1_SQRT_2, 0.0);
@@ -260,7 +262,16 @@ impl Tree {
         tune(&mut self.high_fix, f1);
     }
 
-    fn run(&mut self, x: f32) -> [f32; BANDS] {
+    /// Vergisst, was durchlief.
+    pub(super) fn reset(&mut self) {
+        let [s1, s2, s3] = &mut self.splits;
+        let splits = s1.filters().chain(s2.filters()).chain(s3.filters());
+        splits
+            .chain([&mut self.low_fix, &mut self.high_fix])
+            .for_each(Biquad::reset);
+    }
+
+    pub(super) fn run(&mut self, x: f32) -> [f32; BANDS] {
         let [s1, s2, s3] = &mut self.splits;
         let (low, high) = s2.run(x);
         let (b1, b2) = s1.run(self.low_fix.process_sample(low));
@@ -270,7 +281,7 @@ impl Tree {
 }
 
 /// Die drei Trennfrequenzen, immer aufsteigend und mit etwas Abstand.
-fn crossovers<const N: usize>(knobs: &Knobs<N>) -> [f32; 3] {
+pub(super) fn crossovers<const N: usize>(knobs: &Knobs<N>) -> [f32; 3] {
     let f1 = knobs.get(0);
     let f2 = knobs.get(1).max(f1 * MIN_SPACING);
     [f1, f2, knobs.get(2).max(f2 * MIN_SPACING)]
@@ -313,14 +324,15 @@ impl FourBands {
     }
 
     /// Ein Rechenschritt nach dem der Regler, `moved` und `jump` aus [`Knobs::advance`].
-    /// `outside_solo` ist das staerkste Solo der Baender ausserhalb des Kerns.
+    /// `outside_solo` ist das staerkste Solo der Baender ausserhalb des Kerns. Liefert je Band die
+    /// Verstaerkung, die ihm das Solo nimmt.
     pub(super) fn step<const N: usize>(
         &mut self,
         knobs: &Knobs<N>,
         rate: f32,
         (moved, jump): (bool, bool),
         outside_solo: f32,
-    ) {
+    ) -> [f32; BANDS] {
         if moved {
             let freqs = crossovers(knobs);
             for tree in &mut self.trees {
@@ -331,7 +343,8 @@ impl FourBands {
         let speed = knobs.get(SPEED).max(0.1);
         let of = |band: usize, knob: usize| knobs.get(BAND + PER_BAND * band + knob);
         let solo = (0..BANDS).fold(outside_solo, |most, i| most.max(of(i, SOLO)));
-        for (i, band) in self.bands.iter_mut().enumerate() {
+        let mut muted = [0.0; BANDS];
+        for (i, (band, muted)) in self.bands.iter_mut().zip(&mut muted).enumerate() {
             let settings = Settings {
                 threshold_db: knobs.get(THRESHOLD + i),
                 range_db: of(i, RANGE),
@@ -348,27 +361,37 @@ impl FourBands {
             // Ohne Solo sind alle zu hoeren, sonst nur die gewaehlten.
             let heard = 1.0 - solo + of(i, SOLO);
             aim(&mut band.gain, gain * heard, jump);
+            *muted = gain * (1.0 - heard);
         }
         aim(&mut self.output, db_gain(knobs.get(OUTPUT)), jump);
+        muted
     }
 
-    /// Ein Sample auf beiden Kanaelen. `aside` kommt vor dem Output dazu, etwa das Solo eines
-    /// Bandes ausserhalb des Kerns.
-    pub(super) fn tick(&mut self, l: f32, r: f32, aside: [f32; 2]) -> (f32, f32) {
+    /// Ein Sample auf beiden Kanaelen: die Summe der hoerbaren Baender vor dem Output. `detect`
+    /// bekommt je Band seine Nummer und beide Signale und liefert den Pegel fuer den Detektor.
+    pub(super) fn sum(
+        &mut self,
+        l: f32,
+        r: f32,
+        mut detect: impl FnMut(usize, f32, f32) -> f32,
+    ) -> [f32; 2] {
         let [tree_l, tree_r] = &mut self.trees;
         let (bands_l, bands_r) = (tree_l.run(l), tree_r.run(r));
         let (mut out_l, mut out_r) = (0.0, 0.0);
-        for ((band, bl), br) in self.bands.iter_mut().zip(bands_l).zip(bands_r) {
-            band.detector.feed(linked_peak(bl, br));
+        let bands = self.bands.iter_mut().zip(bands_l).zip(bands_r);
+        for (i, ((band, bl), br)) in bands.enumerate() {
+            band.detector.feed(detect(i, bl, br));
             let gain = band.gain.tick();
             out_l += bl * gain;
             out_r += br * gain;
         }
+        [out_l, out_r]
+    }
+
+    /// Der Output auf die Summe aus [`FourBands::sum`].
+    pub(super) fn finish(&mut self, [l, r]: [f32; 2]) -> (f32, f32) {
         let output = self.output.tick();
-        (
-            sanitize((out_l + aside[0]) * output),
-            sanitize((out_r + aside[1]) * output),
-        )
+        (sanitize(l * output), sanitize(r * output))
     }
 
     /// Pegel und Aenderung der vier Baender, im Bypass ist die Aenderung 0.

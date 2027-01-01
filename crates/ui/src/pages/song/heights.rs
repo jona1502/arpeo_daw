@@ -5,12 +5,13 @@ use super::*;
 use crate::design::{TRACK_BIG_ROW_H, TRACK_ROW_H, TRACK_TALL_ROW_H};
 use crate::song::row_grip::{GRIP_ABOVE, GRIP_H, grip};
 use crate::song::row_size::{RowSizes, snap_height};
+use crate::song::track_layout::LAYER_ROW_H;
 use crate::song::track_list::{ListRow, list_rows_with};
 use crate::timeline::rows::RowHeights;
 
 /// Die Höhen, an denen der Zug sanft einrastet. Eingeklappt (28) zählt nicht dazu, sonst wäre
 /// das Minimum nicht zu erreichen.
-const MARKS: [f32; 3] = [TRACK_ROW_H, TRACK_BIG_ROW_H, TRACK_TALL_ROW_H];
+const MARKS: [f32; 4] = [TRACK_ROW_H, LAYER_ROW_H, TRACK_BIG_ROW_H, TRACK_TALL_ROW_H];
 
 /// Ein laufender Zug an der Unterkante einer Zeile.
 pub(super) struct HeightDrag {

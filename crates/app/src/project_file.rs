@@ -19,13 +19,32 @@ pub const FORMAT: &str = "arpeo-project";
 pub const VERSION: u32 = 4;
 /// Version ohne Unterspuren (ADR 0096), die ältere Programme noch lesen.
 const FLAT_VERSION: u32 = 3;
-/// Endung der Projektdatei.
-pub const EXTENSION: &str = "rustdaw";
+/// Endung neuer Projektdateien (ADR 0099).
+pub const EXTENSION: &str = "arpeo";
+/// Endung der Projektdateien älterer Versionen, sie werden weiter gelesen und geschrieben.
+pub const LEGACY_EXTENSION: &str = "rustdaw";
 /// Größte Projektdatei, die gelesen wird.
 ///
 /// Zustände von Plugins stehen als Base64 darin, einer darf allein 64 MiB haben.
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const _: () = assert!(MAX_BYTES > 4 * (rustdaw_plugins::control::MAX_STATE as u64 * 4 / 3));
+
+/// Die Endung von `path`, wenn sie die einer Projektdatei ist, in der Schreibweise der
+/// Konstanten. Groß und Kleinschreibung zählt nicht.
+///
+/// Wer Projektdateien sucht oder danach etwas löscht, fragt hier: eine Stelle, die nur eine
+/// Endung kennt, hielte die Dateien der anderen für unbenutzt.
+pub fn extension_of(path: &Path) -> Option<&'static str> {
+    let found = path.extension()?;
+    [EXTENSION, LEGACY_EXTENSION]
+        .into_iter()
+        .find(|e| found.eq_ignore_ascii_case(e))
+}
+
+/// Ob `path` nach seiner Endung eine Projektdatei ist, siehe [`extension_of`].
+pub fn is_project(path: &Path) -> bool {
+    extension_of(path).is_some()
+}
 
 /// Ein Schritt, der einen Stand der Version `i + 1` in die Version `i + 2` überführt und
 /// meldet, was dabei nicht mitkommen konnte.

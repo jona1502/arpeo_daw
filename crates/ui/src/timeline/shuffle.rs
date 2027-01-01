@@ -58,6 +58,22 @@ fn tail(project: &Project, track: TrackId, from: Tick, delta: i64, except: ClipI
     })
 }
 
+/// Wie [`tail`], dazu die Unterspuren, die mit `track` mitgehen (eingeklappt, ADR 0096, siehe
+/// [`super::family`]).
+fn family_tail(
+    project: &Project,
+    track: TrackId,
+    from: Tick,
+    delta: i64,
+    except: ClipId,
+) -> Vec<Preview> {
+    let mut out = tail(project, track, from, delta, except);
+    for layer in project.layers(track) {
+        out.extend(tail(project, layer.id, from, delta, except));
+    }
+    out
+}
+
 /// Längenunterschied `to - from` als vorzeichenbehaftete Zahl, gesättigt.
 fn diff(to: Tick, from: Tick) -> i64 {
     let d = i128::from(to.0) - i128::from(from.0);
@@ -75,7 +91,7 @@ pub fn shuffle_move_previews(project: &Project, primary: Preview) -> Vec<Preview
     let mut out = vec![primary];
     if !primary.copy && primary.track == origin.track {
         // Auf derselben Spur wandert der Rest mit.
-        out.extend(tail(
+        out.extend(family_tail(
             project,
             origin.track,
             o.end(),
@@ -88,12 +104,13 @@ pub fn shuffle_move_previews(project: &Project, primary: Preview) -> Vec<Preview
     let mut moved: HashMap<ClipId, (TrackId, u64)> = HashMap::new();
     if !primary.copy {
         let close = diff(Tick::ZERO, o.length);
-        for pv in tail(project, origin.track, o.end(), close, o.id) {
+        for pv in family_tail(project, origin.track, o.end(), close, o.id) {
             moved.insert(pv.clip, (pv.track, pv.start.0));
         }
     }
     // ... dann am Ziel eine öffnen. Bei einer Kopie rückt auch das Original, wenn es dahinter liegt.
-    if let Some(target) = project.track(primary.track) {
+    let targets = project.track(primary.track).into_iter();
+    for target in targets.chain(project.layers(primary.track)) {
         for c in &target.clips {
             if !primary.copy && c.id == o.id {
                 continue;
@@ -139,7 +156,7 @@ pub fn shuffle_resize_previews(
         GrabZone::RightEdge | GrabZone::LoopEdge => primary,
     };
     let mut out = vec![main];
-    out.extend(tail(
+    out.extend(family_tail(
         project,
         origin.track,
         o.end(),
@@ -301,7 +318,7 @@ pub fn shuffle_delete_edit(project: &Project, ids: &[ClipId]) -> Option<GroupCli
         };
         delete.apply_project(&mut scratch);
         edits.push(delete);
-        for pv in tail(&scratch, track, end, diff(Tick::ZERO, length), id) {
+        for pv in family_tail(&scratch, track, end, diff(Tick::ZERO, length), id) {
             if let Some(edit) = shift_edit(&scratch, &pv) {
                 edit.apply_project(&mut scratch);
                 edits.push(edit);
@@ -325,7 +342,7 @@ pub fn shuffle_duplicate_edit(
     let o = &origin.clip;
     let mut scratch = project.clone();
     let mut edits = Vec::new();
-    for pv in tail(
+    for pv in family_tail(
         project,
         origin.track,
         o.end(),

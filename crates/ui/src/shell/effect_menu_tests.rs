@@ -39,7 +39,7 @@ fn open<'a>(
 /// Die Auswahl "Sidechain" steht in beiden Ansichten neben "Entfernen", und Undo nimmt sie zurück.
 #[gpui::test]
 fn a_built_in_compressor_offers_a_sidechain_in_both_views(cx: &mut TestAppContext) {
-    for name in ["Comp", "Gate", "Vintage"] {
+    for name in ["Comp", "Gate", "Vintage", "Multi 6"] {
         for advanced in [false, true] {
             let (shell, cx) = open(name, advanced, cx);
             let (pick, remove) = (bounds(cx, "effect-sidechain"), bounds(cx, "effect-remove"));
@@ -64,6 +64,8 @@ fn a_built_in_compressor_offers_a_sidechain_in_both_views(cx: &mut TestAppContex
             assert_eq!(source(cx), Some(other), "Undo");
         }
     }
+    let (_, cx) = open("Multi 4", true, cx);
+    assert!(cx.debug_bounds("effect-sidechain").is_none());
     let (_, cx) = open("EQ", true, cx);
     assert!(cx.debug_bounds("effect-sidechain").is_none());
 }

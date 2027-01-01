@@ -115,3 +115,4 @@ Was dadurch einfacher oder schwerer wird.
 | 0096 | Unterspuren beim Aufnehmen | [0096-unterspuren-beim-aufnehmen.md](0096-unterspuren-beim-aufnehmen.md) |
 | 0097 | Großer Mixer: Plugin Reihe unten, Master fest rechts | [0097-mixer-plugin-reihe.md](0097-mixer-plugin-reihe.md) |
 | 0098 | Mono, Dim, Stereobild und Spektrum am Master Ausgang | [0098-abhoerstufe.md](0098-abhoerstufe.md) |
+| 0099 | Projektdateien heißen .arpeo und öffnen per Doppelklick | [0099-arpeo-dateien.md](0099-arpeo-dateien.md) |

@@ -28,6 +28,7 @@ pub mod edit;
 pub mod editmode;
 pub mod eraser;
 pub mod fade;
+pub mod family;
 pub mod fit;
 pub mod fixture;
 pub mod follow;

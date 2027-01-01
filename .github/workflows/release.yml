@@ -53,9 +53,11 @@ jobs:
           tar --zstd -xf dist/*.tar.zst -C probe
           PREFIX="$PWD/ziel" probe/*/install.sh
           test -x ziel/bin/arpeo
-          grep -qxF "Exec=\"$PWD/ziel/bin/arpeo\"" ziel/share/applications/arpeo.desktop
+          grep -qxF "Exec=\"$PWD/ziel/bin/arpeo\" %f" ziel/share/applications/arpeo.desktop
+          test -f ziel/share/mime/packages/arpeo.xml
           PREFIX="$PWD/ziel" probe/*/install.sh --remove
           test ! -e ziel/bin/arpeo
+          test ! -e ziel/share/mime/packages/arpeo.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arpeo-linux

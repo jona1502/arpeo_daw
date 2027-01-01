@@ -3,6 +3,7 @@
 //! Die Ansicht kommt später. Hier liegt nur die Logik, die sich ohne Fenster testen lässt.
 
 pub mod full;
+pub mod layer_strip;
 pub mod layout;
 pub mod master;
 pub mod menu;

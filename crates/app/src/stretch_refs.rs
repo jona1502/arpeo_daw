@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::project_dirs::{AUDIO_FILES, BACKUP};
+use crate::project_file::is_project;
 
-/// Endung der Projektdatei und ihrer Sicherungen (ADR 0056).
-const PROJECT_EXTENSION: &str = "rustdaw";
 /// Größer ist kein Stand, den das Lesen wert ist, er gilt als nicht lesbar.
 const MAX_STATE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -84,7 +83,7 @@ impl SavedStates {
             };
             for entry in entries {
                 let path = entry?.path();
-                if path.extension().is_none_or(|e| e != PROJECT_EXTENSION) {
+                if !is_project(&path) {
                     continue;
                 }
                 match read_state(&path) {

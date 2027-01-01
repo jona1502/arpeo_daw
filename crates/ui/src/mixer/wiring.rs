@@ -100,6 +100,8 @@ impl MixerEdit {
             | MixerEvent::Select { .. }
             | MixerEvent::OpenSettings { .. }
             | MixerEvent::Duplicate { .. }
+            | MixerEvent::ToggleLayers { .. }
+            | MixerEvent::Detach { .. }
             | MixerEvent::Delete { .. } => return None,
             MixerEvent::Bypass { track, slot } => {
                 MixerEdit::Insert(inserts::bypass_edit(project, track, slot)?)

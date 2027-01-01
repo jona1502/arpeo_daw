@@ -34,5 +34,8 @@ package() {
   install -Dm644 "$_root/packaging/arpeo.desktop" "$pkgdir/usr/share/applications/arpeo.desktop"
   install -Dm644 "$_root/packaging/arpeo.svg" \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/arpeo.svg"
+  install -Dm644 "$_root/packaging/arpeo.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/mimetypes/application-x-arpeo.svg"
+  install -Dm644 "$_root/packaging/arpeo-mime.xml" "$pkgdir/usr/share/mime/packages/arpeo.xml"
   install -Dm644 "$_root/LICENSE" "$pkgdir/usr/share/licenses/arpeo/LICENSE"
 }

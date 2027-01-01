@@ -702,6 +702,7 @@ fn closing_during_an_export_asks_and_lets_it_clean_up(cx: &mut TestAppContext) {
 }
 
 mod autosave;
+mod open_requests;
 
 /// Eine laufende Instanz, deren neuester Zustand erst nach dem Abholen bekannt ist.
 #[derive(Default)]
@@ -1159,4 +1160,372 @@ fn row_heights_are_remembered_per_project_file(cx: &mut TestAppContext) {
         assert_eq!(s.prefs.row_heights(copy), dragged);
         assert_eq!(s.prefs.row_heights(Path::new(file)), dragged);
     });
+}
+
+/// Speichern, während die Datei einer Aufnahme noch gelesen wird: der Clip kommt trotzdem an
+/// und steht beim nächsten Speichern in der Datei.
+#[gpui::test]
+fn saving_while_a_recording_is_read_keeps_the_take(cx: &mut TestAppContext) {
+    let store = Arc::new(FakeStore::default());
+    let probe = crate::link::RecordingLink::new();
+    let link = Box::new(probe.clone());
+    let port = store.clone();
+    let (shell, cx) = cx.add_window_view(|_, cx| {
+        let mut shell = Shell::new(link, crate::mock::demo_rows(), cx);
+        shell.set_project_store(port);
+        shell.set_audio_probe(Arc::new(FakeProbe), cx);
+        shell
+    });
+    cx.run_until_parked();
+    add_track(&shell, cx);
+    command(&shell, cx, FileCommand::Save);
+    pick(cx, "/projects/Song");
+    shell.update(cx, |s, cx| {
+        s.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| p.tracks[0].rec_arm = true);
+        });
+        s.toggle_recording(cx);
+    });
+    cx.run_until_parked();
+    shell.update(cx, |s, cx| s.stop(cx));
+    cx.run_until_parked();
+    probe.push_recorded(crate::link::Recorded {
+        path: Some("/r/mic.wav".into()),
+        start: Tick(0),
+        lead_micros: 0,
+        wait_micros: Some(0),
+        note: None,
+        landing: crate::link::Landing::Armed,
+    });
+    shell.update(cx, |s, cx| {
+        s.collect_recordings(cx);
+        s.file_command(FileCommand::Save, cx);
+    });
+    cx.run_until_parked();
+    let clips = |p: &Project| p.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let now = shell.read_with(cx, |s, cx| s.song_page.read(cx).project().clone());
+    assert_eq!(clips(&now), 1);
+    command(&shell, cx, FileCommand::Save);
+    let state = store.state();
+    assert_eq!(
+        clips(&state.saves.last().expect("gespeichert").document.project),
+        1
+    );
+}
+
+/// Eine Shell mit einer scharfen Audio Spur, deren Aufnahmen der Test liefert.
+fn recording_shell(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Shell>,
+    &mut VisualTestContext,
+    Arc<FakeStore>,
+    crate::link::RecordingLink,
+) {
+    let store = Arc::new(FakeStore::default());
+    let probe = crate::link::RecordingLink::new();
+    let link = Box::new(probe.clone());
+    let port = store.clone();
+    let (shell, cx) = cx.add_window_view(|_, cx| {
+        let mut shell = Shell::new(link, crate::mock::demo_rows(), cx);
+        shell.set_project_store(port);
+        shell.set_audio_probe(Arc::new(FakeProbe), cx);
+        shell
+    });
+    cx.run_until_parked();
+    add_track(&shell, cx);
+    shell.update(cx, |s, cx| {
+        s.song_page.update(cx, |page, cx| {
+            page.edit_project(cx, |p| p.tracks[0].rec_arm = true);
+        });
+    });
+    cx.run_until_parked();
+    (shell, cx, store, probe)
+}
+
+fn start_take(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |s, cx| s.toggle_recording(cx));
+    cx.run_until_parked();
+}
+
+fn stop_take(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |s, cx| s.stop(cx));
+    cx.run_until_parked();
+}
+
+fn delivered(path: Option<&str>) -> crate::link::Recorded {
+    crate::link::Recorded {
+        path: path.map(PathBuf::from),
+        start: Tick(0),
+        lead_micros: 0,
+        wait_micros: Some(0),
+        note: None,
+        landing: crate::link::Landing::Armed,
+    }
+}
+
+fn deliver(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    probe: &crate::link::RecordingLink,
+    recorded: crate::link::Recorded,
+) {
+    probe.push_recorded(recorded);
+    shell.update(cx, |s, cx| s.collect_recordings(cx));
+    cx.run_until_parked();
+}
+
+fn pass(cx: &mut VisualTestContext, seconds: u64) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(seconds));
+    cx.run_until_parked();
+}
+
+fn clip_count(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+    shell.read_with(cx, |s, cx| {
+        let project = s.song_page.read(cx).project();
+        project.tracks.iter().map(|t| t.clips.len()).sum()
+    })
+}
+
+#[gpui::test]
+fn closing_before_the_file_is_delivered_finishes_the_take_first(cx: &mut TestAppContext) {
+    let (shell, cx, store, probe) = recording_shell(cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    assert!(!cx.simulate_close());
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt(), "erst fertigstellen");
+    assert_eq!(store.state().closed, 0);
+    deliver(&shell, cx, &probe, delivered(Some("/r/mic.wav")));
+    pass(cx, 1);
+    assert_eq!(clip_count(&shell, cx), 1);
+    // Der Clip ist ungespeichert: erst die Frage, dann zu.
+    assert!(prompt_text(cx).contains("speichern"));
+    answer(cx, "Verwerfen");
+    assert_eq!(store.state().closed, 1);
+}
+
+#[gpui::test]
+fn an_error_from_the_app_lets_the_window_close(cx: &mut TestAppContext) {
+    let (shell, cx, store, probe) = recording_shell(cx);
+    shell.update(cx, |s, cx| s.reset_saved_state(cx));
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    assert!(!cx.simulate_close());
+    cx.run_until_parked();
+    deliver(&shell, cx, &probe, delivered(None));
+    pass(cx, 1);
+    if cx.has_pending_prompt() {
+        answer(cx, "Verwerfen");
+    }
+    assert_eq!(store.state().closed, 1);
+}
+
+#[gpui::test]
+fn without_a_delivery_the_user_may_close_after_a_few_seconds(cx: &mut TestAppContext) {
+    let (shell, cx, store, _) = recording_shell(cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    for (button, closed) in [("Abbrechen", 0), ("Trotzdem schließen", 1)] {
+        assert!(!cx.simulate_close());
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        pass(cx, 6);
+        assert!(prompt_text(cx).contains("noch nicht fertig"), "{button}");
+        answer(cx, button);
+        if cx.has_pending_prompt() {
+            answer(cx, "Verwerfen");
+        }
+        assert_eq!(store.state().closed, closed, "{button}");
+    }
+}
+
+#[gpui::test]
+fn waiting_longer_is_possible(cx: &mut TestAppContext) {
+    let (shell, cx, store, probe) = recording_shell(cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    command(&shell, cx, FileCommand::New);
+    pass(cx, 6);
+    answer(cx, "Weiter warten");
+    assert!(!cx.has_pending_prompt());
+    deliver(&shell, cx, &probe, delivered(Some("/r/mic.wav")));
+    pass(cx, 1);
+    assert_eq!(clip_count(&shell, cx), 1, "noch das alte Projekt");
+    assert!(prompt_text(cx).contains("speichern"));
+    answer(cx, "Verwerfen");
+    assert_eq!(clip_count(&shell, cx), 0);
+    assert_eq!(store.state().closed, 0);
+}
+
+#[gpui::test]
+fn giving_up_on_a_late_file_names_it_when_it_arrives(cx: &mut TestAppContext) {
+    let (shell, cx, _, probe) = recording_shell(cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    command(&shell, cx, FileCommand::New);
+    pass(cx, 6);
+    answer(cx, "Trotzdem fortfahren");
+    if cx.has_pending_prompt() {
+        answer(cx, "Verwerfen");
+    }
+    deliver(&shell, cx, &probe, delivered(Some("/r/mic.wav")));
+    assert_eq!(clip_count(&shell, cx), 0);
+    assert!(prompt_text(cx).contains("/r/mic.wav"));
+}
+
+/// Eine Datei, die sich nicht lesen lässt.
+struct Unreadable;
+
+impl AudioProbe for Unreadable {
+    fn probe(&self, _: &Path) -> Result<FileInfo, ProbeError> {
+        Err(ProbeError::Unsupported)
+    }
+}
+
+type Shown = std::rc::Rc<std::cell::RefCell<Vec<PathBuf>>>;
+
+/// Keine Datei lässt sich lesen, "Ordner öffnen" landet in der Liste.
+fn unreadable(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Shown {
+    let shown = Shown::default();
+    let seen = shown.clone();
+    shell.update(cx, |s, cx| {
+        s.set_audio_probe(Arc::new(Unreadable), cx);
+        s.set_reveal(move |path, _| seen.borrow_mut().push(path.to_owned()));
+    });
+    shown
+}
+
+#[gpui::test]
+fn a_take_that_did_not_get_in_stays_in_a_dialog(cx: &mut TestAppContext) {
+    let (shell, cx, _, probe) = recording_shell(cx);
+    let shown = unreadable(&shell, cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    deliver(&shell, cx, &probe, delivered(Some("/r/mic.wav")));
+    assert!(prompt_text(cx).contains("/r/mic.wav"));
+    answer(cx, "Ordner öffnen");
+    assert_eq!(*shown.borrow(), [PathBuf::from("/r/mic.wav")]);
+    assert!(
+        prompt_text(cx).contains("/r/mic.wav"),
+        "der Pfad bleibt stehen"
+    );
+    answer(cx, "OK");
+    assert!(!cx.has_pending_prompt());
+}
+
+#[gpui::test]
+fn several_lost_takes_share_one_dialog(cx: &mut TestAppContext) {
+    let (shell, cx, _, probe) = recording_shell(cx);
+    unreadable(&shell, cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    probe.push_recorded(delivered(Some("/r/mic.wav")));
+    probe.push_recorded(crate::link::Recorded {
+        landing: crate::link::Landing::NewTrackStarting("Resample".into()),
+        ..delivered(Some("/r/master.wav"))
+    });
+    shell.update(cx, |s, cx| s.collect_recordings(cx));
+    cx.run_until_parked();
+    let text = prompt_text(cx);
+    assert!(
+        text.contains("/r/mic.wav") && text.contains("/r/master.wav"),
+        "{text}"
+    );
+    answer(cx, "OK");
+    assert!(!cx.has_pending_prompt());
+}
+
+#[gpui::test]
+fn the_dialog_waits_until_the_running_recording_ends(cx: &mut TestAppContext) {
+    let (shell, cx, _, probe) = recording_shell(cx);
+    unreadable(&shell, cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    start_take(&shell, cx);
+    deliver(&shell, cx, &probe, delivered(Some("/r/eins.wav")));
+    assert!(!cx.has_pending_prompt(), "nicht während der Aufnahme");
+    stop_take(&shell, cx);
+    assert!(!cx.has_pending_prompt(), "die zweite Datei kommt noch");
+    deliver(&shell, cx, &probe, delivered(Some("/r/zwei.wav")));
+    pass(cx, 1);
+    let text = prompt_text(cx);
+    assert!(
+        text.contains("/r/eins.wav") && text.contains("/r/zwei.wav"),
+        "{text}"
+    );
+}
+
+#[gpui::test]
+fn cancelling_the_count_in_shows_no_dialog(cx: &mut TestAppContext) {
+    let (shell, cx, _, probe) = recording_shell(cx);
+    for counting in [true, false] {
+        start_take(&shell, cx);
+        probe.set_count_in_beat(counting.then_some(2));
+        stop_take(&shell, cx);
+        probe.set_count_in_beat(None);
+        deliver(
+            &shell,
+            cx,
+            &probe,
+            crate::link::Recorded {
+                wait_micros: None,
+                ..delivered(Some("/r/mic.wav"))
+            },
+        );
+        // Ohne Vorzähler lief beim Stopp noch das Laden: die Datei wird genannt.
+        assert_eq!(cx.has_pending_prompt(), !counting, "{counting}");
+    }
+}
+
+#[gpui::test]
+fn closing_waits_for_the_master_recording_too(cx: &mut TestAppContext) {
+    let (shell, cx, store, probe) = recording_shell(cx);
+    shell.update(cx, |s, cx| s.reset_saved_state(cx));
+    shell.update(cx, |s, _| s.record_master = true);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    assert!(!cx.simulate_close());
+    cx.run_until_parked();
+    assert_eq!(store.state().closed, 0);
+    deliver(
+        &shell,
+        cx,
+        &probe,
+        crate::link::Recorded {
+            landing: crate::link::Landing::NewTrackStarting("Resample".into()),
+            ..delivered(Some("/r/master.wav"))
+        },
+    );
+    pass(cx, 1);
+    assert!(prompt_text(cx).contains("speichern"));
+}
+
+#[gpui::test]
+fn the_dialog_does_not_wait_forever_for_a_file_that_never_comes(cx: &mut TestAppContext) {
+    let (shell, cx, _, probe) = recording_shell(cx);
+    unreadable(&shell, cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    deliver(&shell, cx, &probe, delivered(Some("/r/eins.wav")));
+    assert!(!cx.has_pending_prompt());
+    pass(cx, 6);
+    assert!(prompt_text(cx).contains("/r/eins.wav"));
+}
+
+#[gpui::test]
+fn a_new_recording_while_waiting_calls_the_switch_off(cx: &mut TestAppContext) {
+    let (shell, cx, _, _) = recording_shell(cx);
+    start_take(&shell, cx);
+    stop_take(&shell, cx);
+    command(&shell, cx, FileCommand::New);
+    start_take(&shell, cx);
+    pass(cx, 6);
+    assert!(!cx.has_pending_prompt());
+    let text = shell.read_with(cx, |s, _| s.status.as_ref().map(|(t, _)| t.to_string()));
+    assert_eq!(text.as_deref(), Some("Erst die Aufnahme stoppen"));
+    assert!(!shell.read_with(cx, |s, _| s.is_file_command_running()));
 }
