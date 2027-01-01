@@ -9,6 +9,7 @@ pub mod external;
 mod fade_shape;
 pub mod graph;
 mod guide;
+mod handover;
 pub mod insert;
 mod lane_eval;
 mod lane_window;

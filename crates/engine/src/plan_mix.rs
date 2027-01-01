@@ -107,6 +107,7 @@ use crate::engine::PLAN_FADE_FRAMES;
 use crate::external::ExternalInsert;
 use crate::external::{ExternalControl, ExternalNote, ExternalTransport};
 use crate::guide::GuideView;
+use crate::handover::reorder;
 use crate::insert::Cables;
 use crate::insert::InsertChain;
 use crate::insert::InsertKind;
@@ -320,6 +321,9 @@ pub(crate) struct PlanMixer {
     held_was: Box<[bool]>,
     /// Unterspuren und die Tore ihrer Hauptspuren.
     layers: Layers,
+    /// Signal nach dem Fader, solange ein Ausgang ueberblendet (`handover`).
+    blend_l: Box<[f32]>,
+    blend_r: Box<[f32]>,
 }
 
 /// Linearer Verlauf der Fader Faktoren ueber ein Stueck.
@@ -387,6 +391,8 @@ impl PlanMixer {
             held: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
             held_was: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
             layers: Layers::new(ramp),
+            blend_l: vec![0.0; NOTE_BLOCK].into_boxed_slice(),
+            blend_r: vec![0.0; NOTE_BLOCK].into_boxed_slice(),
             faders_was: vec![(Ramp::new(0.0, ramp), Ramp::new(0.0, ramp)); PLAN_MIX_TRACKS]
                 .into_boxed_slice(),
             send_ramps_was: vec![
@@ -800,8 +806,27 @@ impl PlanMixer {
             comp.follow(&mut self.gates, &mut self.gates_was, 1);
             comp.follow(&mut self.layers.gates, &mut self.layers.gates_was, 1);
             comp.follow(&mut self.held, &mut self.held_was, 1);
+            if self.comp.handing_over() {
+                self.fade_lost_sends(plan);
+            }
         }
         (self.comp.longest(), self.comp.saturated())
+    }
+
+    /// Sends in einen geloeschten Bus fahren ab dem Loeschen so schnell zu wie der alte Plan.
+    fn fade_lost_sends(&mut self, plan: &Plan) {
+        for i in 0..plan.tracks.len().min(PLAN_MIX_TRACKS) {
+            for k in 0..MAX_SENDS {
+                if self.comp.take_fresh_send(i, k)
+                    && let Some((left, right)) = self.send_ramps.get_mut(i * MAX_SENDS + k)
+                {
+                    for ramp in [left, right] {
+                        *ramp = Ramp::new(ramp.get(), PLAN_FADE_FRAMES);
+                        ramp.set_target(0.0);
+                    }
+                }
+            }
+        }
     }
 
     /// Uebernimmt Reihenfolge und Ausgaenge aus `plan` und markiert, welche Spuren ueber ihren
@@ -843,6 +868,10 @@ impl PlanMixer {
                     .and_then(|t| t.sends.get(k).copied().flatten())
                     .filter(|s| valid && s.target < mixed)
                     .map(|s| (s.target, s.pre_fader));
+                // Ein Send in einen geloeschten Bus behaelt seinen Weg, solange er ausblendet.
+                if route.is_none() && self.comp.handing_over() {
+                    *route = self.comp.handover_send(i, k);
+                }
             }
         }
         // Solo entlang des Weges. Vorwaerts (jede Spur vor ihrem Ziel): der Bus einer Solo Spur
@@ -1408,6 +1437,8 @@ impl PlanMixer {
             held,
             held_was: _,
             layers,
+            blend_l,
+            blend_r,
         } = self;
         let frames_per_ms = *frames_per_ms;
         let base = hold_frames(TAIL_BASE_MS, frames_per_ms);
@@ -1452,12 +1483,44 @@ impl PlanMixer {
         }
         // Solo auf einer Unterspur: der eigene Inhalt der Hauptspur schweigt.
         layers.apply(bus_l, bus_r, used, *span, n);
-        // Geloeschte Spuren spielen aus, was in ihren Leitungen steckt, vor ihren Zielen.
-        if delays {
-            for i in comp.removed_range() {
-                if !comp.is_removed(i) {
-                    continue;
+        // Blendet eine Quelle in ein geloeschtes Ziel, rechnet dieses hinter ihr.
+        let handing = delays && comp.handing_over();
+        if handing && let Some(order) = order.get_mut(..*span) {
+            reorder(order, |i, next| {
+                if comp.is_removed(i) {
+                    if let Exit::Bus(b) | Exit::Fading(b) = comp.removed_output(i) {
+                        next(b);
+                    }
+                    comp.removed_sends(i)
+                        .into_iter()
+                        .flatten()
+                        .for_each(|(b, _)| next(b));
+                    return;
                 }
+                output
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .into_iter()
+                    .for_each(&mut *next);
+                let sends = send_to.get(i * MAX_SENDS..(i + 1) * MAX_SENDS);
+                sends
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .for_each(|&(b, _)| next(b));
+                cables.targets(i).for_each(|(_, b)| next(b));
+                cables
+                    .keys()
+                    .iter()
+                    .filter(|k| k.source == i)
+                    .for_each(|k| next(k.track));
+                comp.handover_output(i).into_iter().for_each(next);
+            });
+        }
+        macro_rules! drain {
+            ($i:expr) => {{
+                let i = $i;
                 let routes = comp.removed_sends(i);
                 let ctx = SendCtx {
                     routes: Some(&routes),
@@ -1465,39 +1528,49 @@ impl PlanMixer {
                     n,
                 };
                 let target = comp.removed_output(i);
-                let (Some((fl, fr)), Some(ramps)) = (
+                if let (Some((fl, fr)), Some(ramps)) = (
                     faders.get_mut(i),
                     send_ramps.get_mut(i * MAX_SENDS..(i + 1) * MAX_SENDS),
-                ) else {
-                    continue; // kann nicht vorkommen
-                };
-                let chain = comp.removed_chain(i).filter(|&c| {
-                    !asleep.get(c).copied().unwrap_or(true)
-                        && chains.get(c).is_some_and(|c| !c.is_idle())
-                });
-                // Fuehrte eine Lane die Spur, steckt ihr Mute und Solo nur im Tor.
-                let lane = sweep.get(i).is_some_and(Option::is_some);
-                drain_removed(
-                    comp,
-                    &ctx,
-                    target,
-                    chain.and_then(|c| chains.get_mut(c)),
-                    (fl, fr),
-                    gates.get_mut(i).filter(|_| lane),
-                    ramps,
-                    bus_l,
-                    bus_r,
-                    used,
-                    content,
-                    out_l,
-                    out_r,
-                );
+                ) {
+                    let chain = comp.removed_chain(i).filter(|&c| {
+                        !asleep.get(c).copied().unwrap_or(true)
+                            && chains.get(c).is_some_and(|c| !c.is_idle())
+                    });
+                    // Fuehrte eine Lane die Spur, steckt ihr Mute und Solo nur im Tor.
+                    let lane = sweep.get(i).is_some_and(Option::is_some);
+                    drain_removed(
+                        comp,
+                        &ctx,
+                        target,
+                        chain.and_then(|c| chains.get_mut(c)),
+                        (fl, fr),
+                        gates.get_mut(i).filter(|_| lane),
+                        ramps,
+                        bus_l,
+                        bus_r,
+                        used,
+                        content,
+                        out_l,
+                        out_r,
+                    );
+                }
+            }};
+        }
+        // Geloeschte Spuren spielen aus, was in ihren Leitungen steckt, vor ihren Zielen.
+        if delays && !handing {
+            for i in comp.removed_range() {
+                if comp.is_removed(i) {
+                    drain!(i);
+                }
             }
         }
         cables.clear_keys(n);
         cables.delayed = delays;
         for &i in order.iter().take(*span) {
             if delays && comp.is_removed(i) {
+                if handing {
+                    drain!(i);
+                }
                 continue;
             }
             let (Some(&is_used), Some(&chain_no), Some(&target), Some((fl, fr)), Some(stats)) = (
@@ -1701,7 +1774,44 @@ impl PlanMixer {
             } else {
                 Feed::Direct
             };
-            match (target, feed) {
+            // Das alte Ziel ist geloescht: dorthin aus, auf dem neuen Weg ein.
+            let lost = handing.then(|| comp.handover_output(i)).flatten();
+            if let Some(old) = lost {
+                let chain = comp.removed_chain(old).and_then(|c| chains.get(c));
+                let late = chain
+                    .filter(|c| !c.is_leaving())
+                    .map_or(0, InsertChain::latency);
+                let blend = comp.handover_blend(i, n, late);
+                let (Some(sl), Some(sr)) = (blend_l.get_mut(..n), blend_r.get_mut(..n)) else {
+                    continue; // kann nicht vorkommen, `n` ist hoechstens `NOTE_BLOCK`
+                };
+                sl.fill(0.0);
+                sr.fill(0.0);
+                match feed {
+                    Feed::Direct => {
+                        if let (Some(bl), Some(br)) = (bus_l.get(at..at + n), bus_r.get(at..at + n))
+                        {
+                            sl.copy_from_slice(bl);
+                            sr.copy_from_slice(br);
+                        }
+                    }
+                    Feed::Delayed => comp.read_out(i, n, |k, l, r| add_frame(sl, sr, k, l, r)),
+                    Feed::Nothing => {}
+                }
+                claim(bus_l, bus_r, used, content, old);
+                if let (Some(dl), Some(dr)) = (bus_at(bus_l, old, n), bus_at(bus_r, old, n)) {
+                    add_blended(sl, sr, dl, dr, |k| blend.old(k));
+                }
+                match target {
+                    None => add_blended(sl, sr, out_l, out_r, |k| blend.new_way(k)),
+                    Some(b) => {
+                        if let (Some(dl), Some(dr)) = (bus_at(bus_l, b, n), bus_at(bus_r, b, n)) {
+                            add_blended(sl, sr, dl, dr, |k| blend.new_way(k));
+                        }
+                    }
+                }
+            }
+            match (target, if lost.is_some() { Feed::Nothing } else { feed }) {
                 (_, Feed::Nothing) => {}
                 (None, Feed::Direct) => {
                     if let (Some(bl), Some(br)) = (bus_l.get(at..at + n), bus_r.get(at..at + n)) {
@@ -2275,6 +2385,25 @@ fn add_into(src_l: &[f32], src_r: &[f32], dst_l: &mut [f32], dst_r: &mut [f32]) 
 
 /// Markiert den Bus `b` als benutzt und leert ihn beim ersten Zugriff im Stueck, wie
 /// [`PlanMixer::bus`].
+fn add_blended(
+    src_l: &[f32],
+    src_r: &[f32],
+    dst_l: &mut [f32],
+    dst_r: &mut [f32],
+    gain: impl Fn(usize) -> f32,
+) {
+    for (k, ((dl, dr), (&l, &r))) in dst_l
+        .iter_mut()
+        .zip(dst_r.iter_mut())
+        .zip(src_l.iter().zip(src_r))
+        .enumerate()
+    {
+        let g = gain(k);
+        *dl += l * g;
+        *dr += r * g;
+    }
+}
+
 fn claim(bus_l: &mut [f32], bus_r: &mut [f32], used: &mut [bool], content: &mut [bool], b: usize) {
     if let Some(u) = used.get_mut(b)
         && !*u
