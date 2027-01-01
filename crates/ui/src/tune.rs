@@ -4,6 +4,7 @@
 //! lässt das Fenster ihn weg, ein unbekannter landet unter "Weitere". [`Live`] hält die Messwerte
 //! der Engine: den Ton von jetzt, den Verlauf der letzten Sekunden und die erkannte Tonart.
 
+use crate::i18n::localize;
 use std::collections::VecDeque;
 
 use rustdaw_analysis::theory::ScaleKind;
@@ -35,7 +36,7 @@ pub fn delay_text(ms: f32) -> String {
     if tenths == 0.0 {
         "0 ms".to_owned()
     } else if tenths < 10.0 {
-        format!("{tenths:.1} ms").replace('.', ",")
+        localize(format!("{tenths:.1} ms"))
     } else {
         format!("{ms:.0} ms")
     }
@@ -587,6 +588,7 @@ mod tests {
 
     #[test]
     fn a_delay_reads_short() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         for (ms, text) in [
             (0.0, "0 ms"),
             (0.02, "0 ms"),

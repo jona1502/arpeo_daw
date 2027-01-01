@@ -2,6 +2,7 @@
 //! auch im Kopf der Plugin Reihe des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
 //! ausgleicht: auch im Bypass, ohne Effekte in Ausblendung.
 
+use crate::i18n::localize;
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
@@ -35,7 +36,7 @@ pub fn ms_text(ms: f32) -> String {
     if tenths <= 0.0 {
         "0 ms".to_owned()
     } else if tenths < 100.0 {
-        format!("{tenths:.1} ms").replace('.', ",")
+        localize(format!("{tenths:.1} ms"))
     } else {
         format!("{:.0} ms", ms.round())
     }

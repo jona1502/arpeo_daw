@@ -4,6 +4,7 @@
 //! intern in dB, stumm ist minus unendlich. Die Balkenhöhe nutzt die Kennlinie des Faders
 //! ([`crate::mixer::db_to_position`]), damit Meter, Skala und Fader zusammenpassen.
 
+use crate::i18n::localize;
 use std::collections::HashMap;
 
 use rustdaw_model::TrackId;
@@ -65,7 +66,7 @@ pub fn format_peak_db(db: f32) -> String {
     }
     // `+ 0.0` macht aus -0,0 eine 0, damit nie "-0,0" erscheint.
     let rounded = (db * 10.0).round() / 10.0 + 0.0;
-    let text = format!("{rounded:.1}").replace('.', ",");
+    let text = localize(format!("{rounded:.1}"));
     if rounded > 0.0 {
         format!("+{text}")
     } else {
@@ -369,6 +370,7 @@ mod tests {
 
     #[test]
     fn readout_uses_german_comma_and_infinity() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(format_peak_db(-3.2), "-3,2");
         assert_eq!(format_peak_db(-12.0), "-12,0");
         assert_eq!(format_peak_db(0.0), "0,0");
@@ -379,6 +381,7 @@ mod tests {
 
     #[test]
     fn readout_never_shows_minus_zero() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(format_peak_db(-0.04), "0,0");
         assert_eq!(format_peak_db(-0.0), "0,0");
     }
@@ -550,6 +553,7 @@ mod tests {
 
     #[test]
     fn readout_shows_the_maximum_of_both_channels_until_reset() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut s = StripMeter::new();
         assert_eq!(s.readout(), "-∞");
         s.push(level(0.5, 0.7, 0.0, 0.0));
@@ -578,6 +582,7 @@ mod tests {
 
     #[test]
     fn clip_on_one_channel_is_enough_and_values_above_zero_count() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut s = StripMeter::new();
         s.push(level(0.1, 1.0, 0.0, 0.0));
         assert!(s.clipped());
@@ -589,6 +594,7 @@ mod tests {
 
     #[test]
     fn reset_clip_clears_only_the_clip_flag() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut s = StripMeter::new();
         s.push(lvl(1.0));
         s.reset_clip();
@@ -612,6 +618,7 @@ mod tests {
 
     #[test]
     fn level_events_go_to_their_target() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = MixerMeters::new();
         assert!(m.track(TrackId(1)).is_none());
         m.apply(&event(MeterTarget::Track(TrackId(1)), lvl(0.5)));
@@ -633,6 +640,7 @@ mod tests {
 
     #[test]
     fn reset_all_clips_clears_tracks_and_master_but_keeps_readouts() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = MixerMeters::new();
         m.apply(&event(MeterTarget::Track(TrackId(0)), lvl(1.0)));
         m.apply(&event(MeterTarget::Master, lvl(1.0)));
@@ -644,6 +652,7 @@ mod tests {
 
     #[test]
     fn single_target_resets_leave_the_others_alone() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = MixerMeters::new();
         m.apply(&event(MeterTarget::Track(TrackId(0)), lvl(1.0)));
         m.apply(&event(MeterTarget::Master, lvl(1.0)));

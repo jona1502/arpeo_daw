@@ -44,6 +44,7 @@ fn tick(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn the_line_sits_below_pan_and_follows_the_engine(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, probe, id, cx) = open(cx);
     let owner = InsertOwner::Track(id);
     probe.set_latency((owner, 0), 20.0);

@@ -5,6 +5,7 @@
 //! Einheit (Hz, dB, ms, Anteil 0 bis 1), die Kennlinie bestimmt nur, wie er auf den Weg
 //! des Reglers verteilt wird. [`Knob`] ist die gpui Ansicht dazu.
 
+use crate::i18n::{CommonKey, localize};
 use gpui::{
     Context, DispatchPhase, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -165,7 +166,7 @@ impl KnobSpec {
             Unit::Percent => &[("%", 1.0)],
             Unit::None => &[(":1", 1.0)],
             Unit::Cent => &[("ct", 1.0)],
-            Unit::Semitones => &[("ht", 1.0)],
+            Unit::Semitones => &[("ht", 1.0), ("st", 1.0)],
             Unit::Lufs => &[("lufs", 1.0)],
             Unit::Dbtp => &[("dbtp", 1.0)],
             Unit::Steps | Unit::Note => &[],
@@ -182,60 +183,63 @@ impl KnobSpec {
         value.is_finite().then(|| self.clamp(value))
     }
 
-    /// Text zum Wert mit Einheit, etwa "1,5 kHz", "-3,0 dB", "250 ms", "35 %".
+    /// Text zum Wert mit Einheit, etwa "1.5 kHz", "-3.0 dB", "250 ms", "35 %", auf Deutsch mit
+    /// Komma.
     pub fn format(&self, value: f32) -> String {
         let v = self.clamp(value);
         match self.unit {
-            Unit::Hz if v > 0.0 && v < 10.0 => format!("{} Hz", decimal(v, 2, false)),
-            Unit::Hz if v >= 1000.0 => format!("{} kHz", decimal(v / 1000.0, 1, true)),
-            Unit::Hz => format!("{} Hz", decimal(v, 0, false)),
+            Unit::Hz if v > 0.0 && v < 10.0 => format!("{} Hz", number(v, 2, false)),
+            Unit::Hz if v >= 1000.0 => format!("{} kHz", number(v / 1000.0, 1, true)),
+            Unit::Hz => format!("{} Hz", number(v, 0, false)),
             Unit::Db => {
                 let r = (v * 10.0).round() / 10.0;
                 if r == 0.0 {
-                    "0,0 dB".to_string()
+                    localize("0.0 dB".to_owned())
                 } else if self.min >= 0.0 {
                     // Ein Betrag, etwa eine Absenkung, hat kein Vorzeichen.
-                    format!("{} dB", comma(&format!("{r:.1}")))
+                    format!("{} dB", localize(format!("{r:.1}")))
                 } else {
-                    format!("{} dB", comma(&format!("{r:+.1}")))
+                    format!("{} dB", localize(format!("{r:+.1}")))
                 }
             }
-            Unit::Ms if v >= 1000.0 => format!("{} s", decimal(v / 1000.0, 1, false)),
-            Unit::Ms if v >= 100.0 => format!("{} ms", decimal(v, 0, false)),
-            Unit::Ms => format!("{} ms", decimal(v, 1, true)),
-            Unit::Percent => format!("{} %", decimal(v * 100.0, 0, false)),
-            Unit::Cent => format!("{} ct", decimal(v.round() + 0.0, 0, false)),
-            Unit::Semitones => format!("{} HT", signed((v * 10.0).round() / 10.0)),
+            Unit::Ms if v >= 1000.0 => format!("{} s", number(v / 1000.0, 1, false)),
+            Unit::Ms if v >= 100.0 => format!("{} ms", number(v, 0, false)),
+            Unit::Ms => format!("{} ms", number(v, 1, true)),
+            Unit::Percent => format!("{} %", number(v * 100.0, 0, false)),
+            Unit::Cent => format!("{} ct", number(v.round() + 0.0, 0, false)),
+            Unit::Semitones => {
+                format!(
+                    "{} {}",
+                    signed((v * 10.0).round() / 10.0),
+                    CommonKey::Semitones.t()
+                )
+            }
             Unit::Steps => signed(v.round()),
-            Unit::Lufs => format!("{} LUFS", decimal(v + 0.0, 1, false)),
-            Unit::Dbtp => format!("{} dBTP", decimal(v + 0.0, 1, false)),
+            Unit::Lufs => format!("{} LUFS", number(v + 0.0, 1, false)),
+            Unit::Dbtp => format!("{} dBTP", number(v + 0.0, 1, false)),
             Unit::Note => pitch_name(v.round() as u8),
-            Unit::None if v.abs() >= 10.0 => decimal(v, 1, false),
-            Unit::None => decimal(v, 2, false),
+            Unit::None if v.abs() >= 10.0 => number(v, 1, false),
+            Unit::None => number(v, 2, false),
         }
     }
 }
 
-/// Zahl mit deutschem Komma. Mit `trim` entfällt eine Nachkommastelle 0 ("20,0" wird "20").
-fn decimal(v: f32, places: usize, trim: bool) -> String {
-    let text = comma(&format!("{v:.places$}"));
-    if trim {
-        text.strip_suffix(",0").map_or(text.clone(), str::to_string)
-    } else {
-        text
-    }
+/// Zahl in der Schreibweise der Sprache. Mit `trim` entfällt eine Nachkommastelle 0 ("20.0" wird
+/// "20").
+fn number(v: f32, places: usize, trim: bool) -> String {
+    let text = format!("{v:.places$}");
+    let text = match text.strip_suffix(".0") {
+        Some(short) if trim => short.to_owned(),
+        _ => text,
+    };
+    localize(text)
 }
 
 /// Zahl mit Vorzeichen außer bei 0, eine Nachkommastelle nur, wenn sie nicht 0 ist.
 fn signed(v: f32) -> String {
     let sign = if v > 0.0 { "+" } else { "" };
     // Die Addition macht aus -0 eine 0.
-    format!("{sign}{}", decimal(v + 0.0, 1, true))
-}
-
-/// Ersetzt den Dezimalpunkt durch ein Komma.
-fn comma(text: &str) -> String {
-    text.replace('.', ",")
+    format!("{sign}{}", number(v + 0.0, 1, true))
 }
 
 /// Wert eines Reglers und laufende Ziehbewegung.
@@ -850,6 +854,7 @@ mod tests {
 
     #[test]
     fn cents_and_semitones_show_whole_steps_without_decimals() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let ct = KnobSpec::new(-100.0, 100.0, 0.0, Mapping::Linear, Unit::Cent);
         assert_eq!(ct.format(8.0), "8 ct");
         assert_eq!(ct.format(-0.3), "0 ct");
@@ -866,6 +871,7 @@ mod tests {
 
     #[test]
     fn an_amount_in_decibel_has_no_sign() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let amount = KnobSpec::new(0.0, 40.0, 14.0, Mapping::Linear, Unit::Db);
         assert_eq!(amount.format(14.0), "14,0 dB");
         assert_eq!(DB.format(14.0), "+14,0 dB");
@@ -873,6 +879,7 @@ mod tests {
 
     #[test]
     fn a_knob_around_zero_draws_from_the_middle() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let arc = |unit, value| {
             let spec = KnobSpec::new(-12.0, 12.0, 0.0, Mapping::Linear, unit);
             spec.arc(value)
@@ -889,6 +896,7 @@ mod tests {
 
     #[test]
     fn linear_maps_ends_and_middle() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert!(close(DB.to_frac(-36.0), 0.0));
         assert!(close(DB.to_frac(36.0), 1.0));
         assert!(close(DB.to_frac(0.0), 0.5));
@@ -897,6 +905,7 @@ mod tests {
 
     #[test]
     fn log_gives_equal_frac_per_octave() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert!(close(HZ.to_frac(20.0), 0.0));
         assert!(close(HZ.to_frac(20_000.0), 1.0));
         // 20 Hz bis 20 kHz sind drei Dekaden, 200 Hz liegt bei einem Drittel.
@@ -907,6 +916,7 @@ mod tests {
 
     #[test]
     fn log_with_zero_minimum_is_shifted() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert!(close(MS.to_frac(0.0), 0.0));
         assert!(close(MS.to_frac(2000.0), 1.0));
         assert!(close(MS.from_frac(0.0), 0.0));
@@ -918,6 +928,7 @@ mod tests {
 
     #[test]
     fn round_trip_and_monotonic() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         for spec in [HZ, DB, MS, PCT] {
             let mut last = spec.from_frac(0.0);
             for i in 1..=200 {
@@ -932,6 +943,7 @@ mod tests {
 
     #[test]
     fn out_of_range_and_nan_are_safe() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert!(close(DB.clamp(99.0), 36.0));
         assert!(close(DB.clamp(-99.0), -36.0));
         assert!(close(DB.clamp(f32::NAN), 0.0));
@@ -945,6 +957,7 @@ mod tests {
 
     #[test]
     fn format_uses_units() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(HZ.format(440.0), "440 Hz");
         assert_eq!(HZ.format(1500.0), "1,5 kHz");
         assert_eq!(HZ.format(20_000.0), "20 kHz");
@@ -962,6 +975,7 @@ mod tests {
 
     #[test]
     fn format_shows_low_hertz_with_decimals() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let rate = KnobSpec::new(0.05, 10.0, 0.8, Mapping::Log, Unit::Hz);
         assert_eq!(rate.format(0.8), "0,80 Hz");
         assert_eq!(rate.format(0.05), "0,05 Hz");
@@ -973,6 +987,7 @@ mod tests {
 
     #[test]
     fn typed_text_is_read_in_the_unit_of_the_knob() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let db = KnobSpec::new(-60.0, 24.0, -60.0, Mapping::Linear, Unit::Db);
         assert_eq!(db.parse("-12,5"), Some(-12.5));
         assert_eq!(db.parse(" +3 dB "), Some(3.0));
@@ -992,6 +1007,7 @@ mod tests {
 
     #[test]
     fn drag_up_raises_without_jumping() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut k = KnobState::new(DB);
         k.begin_drag(300.0, false);
         assert!(close(k.value(), 0.0));
@@ -1008,6 +1024,7 @@ mod tests {
 
     #[test]
     fn fine_drag_is_a_tenth_and_switching_does_not_jump() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut k = KnobState::new(PCT);
         k.begin_drag(100.0, true);
         k.drag_to(100.0 - DRAG_PIXELS, true);
@@ -1022,6 +1039,7 @@ mod tests {
 
     #[test]
     fn reset_and_set_value() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut k = KnobState::new(HZ);
         assert!(close(k.value(), 1000.0));
         assert!(k.set_value(5000.0));
@@ -1039,6 +1057,7 @@ mod tests {
 
     #[test]
     fn wheel_steps_and_fine() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut k = KnobState::new(DB);
         assert!(k.wheel(1.0, false));
         assert!(close(k.value(), 0.0 + 72.0 * WHEEL_STEP));

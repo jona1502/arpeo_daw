@@ -1,5 +1,6 @@
 //! Zustand des Transports (Play, Stop, Tempo) ohne gpui.
 
+use crate::i18n::decimal;
 use gpui::{
     ClickEvent, Context, Hsla, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, actions, div, px,
@@ -102,7 +103,7 @@ pub fn bpm_label(bpm: f32) -> String {
     if (bpm - bpm.round()).abs() < 0.05 {
         format!("{bpm:.0}")
     } else {
-        format!("{bpm:.1}")
+        decimal(f64::from(bpm), 1)
     }
 }
 

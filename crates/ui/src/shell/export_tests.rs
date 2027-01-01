@@ -159,6 +159,7 @@ fn the_stems_command_opens_the_dialog_with_only_stems(cx: &mut TestAppContext) {
 /// Die Absenkung steht vorn, ein langer Pfad dahinter darf sie nicht aus dem Bild schieben.
 #[gpui::test]
 fn the_message_says_when_all_stems_became_quieter(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(cx, Err("unbenutzt".into()));
     let mut text = |db: f32| {
         shell.update_in(cx, |shell, window, cx| {
