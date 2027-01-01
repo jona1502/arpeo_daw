@@ -22,9 +22,14 @@
 //! `arpeo <Pfad>` oder eine `file://` Adresse öffnet ein Projekt (ADR 0099). Läuft Arpeo schon,
 //! geht der Pfad an diese Instanz und der Aufruf endet (nur Unix, nicht mit `--mock`).
 //!
+//! `arpeo --version` nennt die Version. Unter Linux kommen für Updates (ADR 0100) dazu:
+//! `--rollback` schaltet auf die Vorversion, `--install=<prefix>` ruft `install.sh` auf,
+//! `--watch-restart` ist der Aufpasser beim Neustart ([`rustdaw_app::update::relaunch`]).
+//!
 //! Die Mock Engine zeigt dieselben Zeilen wie die Demo der echten Engine (kick, snare, hat),
 //! siehe [`rustdaw_ui::mock::demo_rows`].
 
+use std::ffi::OsString;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -151,10 +156,12 @@ fn audio_info(bridge: &EngineBridge) -> AudioInfo {
         })
 }
 
-/// Startet die echte Engine mit der gemerkten Auswahl und baut die Steuerung dazu.
+/// Startet die echte Engine mit der gemerkten Auswahl und baut die Steuerung dazu. `shown`
+/// zeigt die Statusleiste zusätzlich zu den Meldungen des Starts.
 fn real(
     conf_path: Option<std::path::PathBuf>,
     rack: Arc<PluginRack>,
+    shown: Vec<String>,
 ) -> Result<Started, Box<dyn std::error::Error>> {
     let loaded = conf_path
         .as_deref()
@@ -165,6 +172,7 @@ fn real(
     for notice in &notices {
         eprintln!("arpeo: {notice}");
     }
+    notices.extend(shown);
     let rows = bridge
         .initial_tracks()
         .into_iter()
@@ -218,11 +226,221 @@ fn handed_over(_file: &std::path::Path) -> bool {
 #[cfg(not(unix))]
 fn accept_later(_requests: &OpenRequests) {}
 
+/// Was der Aufruf mit Updates zu tun hat, nur unter Linux (ADR 0100).
+#[cfg(target_os = "linux")]
+mod updates {
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+
+    use std::sync::Arc;
+
+    use rustdaw_app::launch;
+    use rustdaw_app::update::Version;
+    use rustdaw_app::update::install::{self, InstallKind, Layout, VersionLock};
+    use rustdaw_app::update::port::AppUpdater;
+    use rustdaw_app::update::relaunch::{self, Outcome, Restart};
+    use rustdaw_ui::update::Updater;
+
+    fn detect(exe: &Path) -> InstallKind {
+        let home = std::env::var_os("HOME").unwrap_or_default();
+        install::detect(exe, Path::new(&home))
+    }
+
+    fn report(result: Result<(), String>) -> i32 {
+        match result {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("arpeo: {e}");
+                1
+            }
+        }
+    }
+
+    /// `--install`, `--rollback` und der Aufpasser. `Some` ist der Exit Code, dann ist Schluss.
+    pub fn command(args: &[OsString], exe: Option<&Path>) -> Option<i32> {
+        if let Some(prefix) = launch::switch(args, "--install") {
+            return Some(report(install_to(exe, Path::new(&prefix))));
+        }
+        if launch::switch(args, "--rollback").is_some() {
+            return Some(report(roll_back(exe)));
+        }
+        if launch::switch(args, relaunch::WATCH).is_some() {
+            return watch(args, exe);
+        }
+        None
+    }
+
+    /// Installiert das Archiv, aus dem `exe` läuft.
+    fn install_to(exe: Option<&Path>, prefix: &Path) -> Result<(), String> {
+        let bundle = exe
+            .and_then(|exe| exe.parent()?.parent())
+            .ok_or("Der Ordner des Archivs ist unbekannt")?;
+        if !prefix.is_absolute() {
+            return Err("--install braucht einen absoluten Pfad".to_owned());
+        }
+        install::install(&Layout::new(prefix), bundle, &Version::current())
+            .map_err(|e| e.to_string())
+    }
+
+    fn roll_back(exe: Option<&Path>) -> Result<(), String> {
+        let Some(InstallKind::Managed { layout, .. }) = exe.map(detect) else {
+            return Err("--rollback geht nur nach einer Installation mit install.sh".to_owned());
+        };
+        let version = install::rollback(&layout).map_err(|e| e.to_string())?;
+        println!("Arpeo {version} ist wieder aktiv.");
+        Ok(())
+    }
+
+    fn watch(args: &[OsString], exe: Option<&Path>) -> Option<i32> {
+        let Some(exe) = exe else {
+            return Some(report(Err("Der eigene Pfad ist unbekannt".to_owned())));
+        };
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let project = launch::file_to_open(args.iter().cloned(), &cwd);
+        let mut failed = None;
+        if let InstallKind::Managed { layout, version } = detect(exe) {
+            let _held = install::hold(&layout, &version);
+            match relaunch::watch(
+                &layout,
+                &version,
+                project.as_deref(),
+                relaunch::READY_TIMEOUT,
+            ) {
+                Outcome::Ready => return Some(0),
+                Outcome::Unchanged => {}
+                Outcome::Failed(new) => failed = Some(new),
+            }
+        }
+        let e = relaunch::exec_arpeo(exe, project.as_deref(), failed.as_ref());
+        Some(report(Err(format!("Neustart gescheitert: {e}"))))
+    }
+
+    /// Was ein normaler Lauf für Updates hält.
+    pub struct Session {
+        exe: Option<PathBuf>,
+        kind: InstallKind,
+        /// Sperrt die laufende Version gegen das Aufräumen.
+        _held: Option<VersionLock>,
+        ready: Option<PathBuf>,
+        failed: Option<String>,
+        restarted: bool,
+        /// Der Updater verlangt hier den Neustart.
+        restart: Restart,
+    }
+
+    impl Session {
+        pub fn new(args: &[OsString], exe: Option<PathBuf>) -> Self {
+            let kind = exe.as_deref().map_or(InstallKind::Unknown, detect);
+            let held = match &kind {
+                InstallKind::Managed { layout, version } => install::hold(layout, version).ok(),
+                _ => None,
+            };
+            let ready = launch::switch(args, relaunch::RESTARTED);
+            let failed = launch::switch(args, relaunch::FAILED);
+            Self {
+                restarted: ready.is_some() || failed.is_some(),
+                ready: ready.filter(|r| !r.is_empty()).map(PathBuf::from),
+                failed: failed.map(|v| v.to_string_lossy().into_owned()),
+                exe,
+                kind,
+                _held: held,
+                restart: Restart::default(),
+            }
+        }
+
+        /// Ob dieser Lauf ein Neustart ist. Er geht nie an eine andere Instanz.
+        pub fn restarted(&self) -> bool {
+            self.restarted
+        }
+
+        /// Der Updater für diese Installation.
+        pub fn updater(&self) -> Arc<dyn Updater> {
+            Arc::new(AppUpdater::new(&self.kind, self.restart.clone()))
+        }
+
+        /// Meldungen für die Statusleiste.
+        pub fn notices(&self) -> Vec<String> {
+            self.failed
+                .iter()
+                .map(|v| relaunch::failed_notice(v))
+                .collect()
+        }
+
+        /// Meldet dem Aufpasser, dass das Fenster steht.
+        pub fn on_ready(&self) -> Option<Box<dyn FnOnce()>> {
+            let file = self.ready.clone()?;
+            Some(Box::new(move || relaunch::signal_ready(&file)))
+        }
+
+        /// Nach dem Ende des Fensters: auf Wunsch neu starten.
+        pub fn finish(&self) {
+            if let Some(exe) = self.exe.as_deref()
+                && let Some(project) = self.restart.take()
+            {
+                let e = relaunch::exec_watcher(exe, project.as_deref());
+                eprintln!("arpeo: Neustart gescheitert: {e}");
+            }
+        }
+    }
+}
+
+/// Windows und macOS haben noch keine Updates.
+#[cfg(not(target_os = "linux"))]
+mod updates {
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use rustdaw_ui::update::{NoUpdater, Updater};
+
+    pub fn command(_args: &[OsString], _exe: Option<&Path>) -> Option<i32> {
+        None
+    }
+
+    pub struct Session;
+
+    impl Session {
+        pub fn new(_args: &[OsString], _exe: Option<PathBuf>) -> Self {
+            Self
+        }
+
+        pub fn restarted(&self) -> bool {
+            false
+        }
+
+        pub fn updater(&self) -> Arc<dyn Updater> {
+            Arc::new(NoUpdater)
+        }
+
+        pub fn notices(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        pub fn on_ready(&self) -> Option<Box<dyn FnOnce()>> {
+            None
+        }
+
+        pub fn finish(&self) {}
+    }
+}
+
 fn main() {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // Ganz vorne: auch die Vorprüfung vor einem Update ruft das auf, ohne Anzeige und Audio.
+    if launch::switch(&args, "--version").is_some() {
+        println!("Arpeo {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    // Vor jedem Umschalten festhalten: später kann eine andere Version aktiv sein.
+    let exe = std::env::current_exe().ok();
+    if let Some(code) = updates::command(&args, exe.as_deref()) {
+        std::process::exit(code);
+    }
+    let update = updates::Session::new(&args, exe);
     let cwd = std::env::current_dir().unwrap_or_default();
-    let wanted = launch::file_to_open(std::env::args_os().skip(1), &cwd);
+    let wanted = launch::file_to_open(args, &cwd);
     // Vor allem anderen: ein weitergereichter Aufruf rührt weder Daten noch Audio an.
-    if !mock_requested() && wanted.as_deref().is_some_and(handed_over) {
+    if !mock_requested() && !update.restarted() && wanted.as_deref().is_some_and(handed_over) {
         return;
     }
     // Vor allem, was Konfiguration oder Daten liest: alte rustdaw Ordner nach arpeo übernehmen.
@@ -252,7 +470,7 @@ fn main() {
         eprintln!("arpeo: Mock Engine (kein Audio), angefordert");
         mock()
     } else {
-        match real(audio_conf::default_path(), rack.clone()) {
+        match real(audio_conf::default_path(), rack.clone(), update.notices()) {
             Ok(started) => started,
             Err(err) => {
                 eprintln!("arpeo: kein Audio ({err}), die Oberflaeche nutzt die Mock Engine");
@@ -340,6 +558,15 @@ fn main() {
         store = store.with_recovery(dir);
     }
     let store = Arc::new(store);
+    for notice in update.notices() {
+        eprintln!("arpeo: {notice}");
+    }
+    // Die Mock Engine fragt auch nicht im Netz.
+    let updater: Arc<dyn rustdaw_ui::update::Updater> = if mock_requested() {
+        Arc::new(rustdaw_ui::update::NoUpdater)
+    } else {
+        update.updater()
+    };
     rustdaw_ui::run_with_ports(
         link,
         rows,
@@ -369,6 +596,9 @@ fn main() {
             chains,
             file_search: Arc::new(FsFileSearch::default()),
             open_requests,
+            on_ready: update.on_ready(),
+            updater,
         },
     );
+    update.finish();
 }

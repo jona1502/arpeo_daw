@@ -115,6 +115,10 @@ mod take_feed;
 #[cfg(feature = "gui")]
 pub mod tempo_decode;
 pub mod tempo_ramp;
+#[cfg(test)]
+mod tune_forget_tests;
 pub mod ui_conf;
+#[cfg(target_os = "linux")]
+pub mod update;
 #[cfg(all(test, feature = "gui"))]
 mod warp_render_tests;

@@ -132,6 +132,12 @@ pub trait ProjectStore: Send + Sync {
         (MidiMap::default(), None)
     }
 
+    /// Ob es `file` noch gibt. Nur `false`, wenn sie sicher fehlt. Kann auf Netzlaufwerken
+    /// dauern, der Aufruf läuft in einem Hintergrund Task.
+    fn exists(&self, _file: &Path) -> bool {
+        true
+    }
+
     /// Entfernt die alten Dateien eines Verschiebens, wenn niemand sie mehr öffnet.
     fn release(&self, release: &Release);
 

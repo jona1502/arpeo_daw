@@ -14,6 +14,7 @@ use crate::design::{
     VALUE_FIELD_H,
 };
 use crate::layer;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::theme::Theme;
 use crate::widgets::checkbox::checkbox;
 use crate::widgets::dropdown::{Dropdown, DropdownEvent};
@@ -34,10 +35,7 @@ pub struct SendTarget {
 /// Titel des Fensters: "Lead Vocal · Send A". Der Buchstabe folgt dem Platz (0 ist A, 9 ist J),
 /// darüber hinaus steht "?".
 pub fn send_title(track_name: &str, send_index: usize) -> String {
-    let letter = u8::try_from(send_index)
-        .ok()
-        .filter(|&i| i < 10)
-        .map_or('?', |i| char::from(b'A' + i));
+    let letter = slot_label(SlotColumn::Sends, send_index);
     format!("{track_name} \u{b7} Send {letter}")
 }
 

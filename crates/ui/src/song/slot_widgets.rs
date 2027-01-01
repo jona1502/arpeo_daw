@@ -19,18 +19,17 @@ use crate::fxdrop::{self, FxDrag, FxOwner, FxSource, FxTarget, SlotTip};
 use crate::song::insert_fit::{self, Fit};
 use crate::song::inserts::ChipAction;
 use crate::song::send_overlay::ChipBounds;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::song::track_list::SendChip;
 use crate::song::track_view::InsertRow;
 use crate::theme::Theme;
 use crate::widgets::floating::Floating;
 
-/// Buchstaben der Plätze A bis J, ohne Allokation beim Zeichnen.
-const LETTERS: [&str; 10] = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 /// Kleinste Breite eines Insert Chips, schmale Spalten kürzen den Namen darauf.
 const CHIP_MIN_W: f32 = 28.0;
 /// Kleinste Breite eines Send Chips in einer schmalen Spalte.
 const SEND_CHIP_MIN_W: f32 = 44.0;
-/// Breite der Spalte mit dem Buchstaben des Platzes in einer Zeile.
+/// Breite der Spalte mit dem Namen des Platzes in einer Zeile.
 const LETTER_W: f32 = 14.0;
 /// Seitenlänge der kleinen Knöpfe Bypass und Entfernen in einer Zeile.
 const ROW_BUTTON: f32 = 20.0;
@@ -103,11 +102,6 @@ pub trait SlotHost: Sized + 'static {
     fn remove_send(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>);
     /// Ein Effekt wurde auf einen Insert Platz gezogen, `copy` heißt kopieren statt verschieben.
     fn drop_fx(&mut self, target: FxTarget, drag: &FxDrag, copy: bool, cx: &mut Context<Self>);
-}
-
-/// Der Buchstabe des Platzes, `?` außerhalb von A bis J.
-pub fn letter(slot: usize) -> &'static str {
-    LETTERS.get(slot).copied().unwrap_or("?")
 }
 
 /// Ein Insert Chip mit dem Namen des Plugins.
@@ -400,8 +394,9 @@ pub fn wire_send_plus<H: SlotHost>(
         }))
 }
 
-/// Gerüst einer Zeile: Buchstabe des Platzes, dann der Inhalt.
-fn slot_row(id: String, slot: usize, t: &Theme) -> Stateful<Div> {
+/// Gerüst einer Zeile: Name des Platzes, dann der Inhalt. Nummern stehen rechtsbündig, damit
+/// die Namen untereinander stehen.
+fn slot_row(id: String, column: SlotColumn, slot: usize, t: &Theme) -> Stateful<Div> {
     let selector = id.clone();
     div()
         .id(id)
@@ -418,7 +413,10 @@ fn slot_row(id: String, slot: usize, t: &Theme) -> Stateful<Div> {
                 .w(px(LETTER_W))
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_muted))
-                .child(letter(slot)),
+                .when(column == SlotColumn::Inserts, |d| {
+                    d.flex().justify_end().pr(px(3.0))
+                })
+                .child(slot_label(column, slot)),
         )
 }
 
@@ -448,7 +446,12 @@ pub fn insert_slot_row<H: SlotHost>(
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
     let slot = row.slot;
-    let base = slot_row(format!("insert-row-{}-{slot}", track.0), slot, t);
+    let base = slot_row(
+        format!("insert-row-{}-{slot}", track.0),
+        SlotColumn::Inserts,
+        slot,
+        t,
+    );
     let Some(name) = row.name else {
         return base.child(insert_plus(track, slot, t, cx).flex_1().justify_start());
     };
@@ -491,7 +494,12 @@ pub fn send_slot_row<H: SlotHost>(
     t: &Theme,
     cx: &mut Context<H>,
 ) -> Stateful<Div> {
-    let base = slot_row(format!("send-row-{}-{slot}", track.0), slot, t);
+    let base = slot_row(
+        format!("send-row-{}-{slot}", track.0),
+        SlotColumn::Sends,
+        slot,
+        t,
+    );
     let Some(send) = send else {
         return base.child(
             send_plus(track, slot, bounds, t, cx)

@@ -22,9 +22,11 @@ impl PianoRollView {
         let head = inside.filter(|_| !busy);
         let running = next.playing && head.is_some();
         self.sync();
+        // Scharfe Aufnahme: der Clip wächst noch, geblättert wird ohne Rücksicht auf sein Ende.
+        let end = self.open.as_ref().filter(|_| !next.armed).map(|o| o.length);
         let step = self
             .follow
-            .step(&self.viewport, head.unwrap_or(Tick::ZERO), running);
+            .step(&self.viewport, head.unwrap_or(Tick::ZERO), running, end);
         if let Some(scroll) = step {
             self.viewport.set_scroll_ticks(scroll);
             cx.notify();

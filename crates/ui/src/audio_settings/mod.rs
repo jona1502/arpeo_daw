@@ -1,4 +1,4 @@
-//! Audio Einstellungen: Geräteliste, Auswahl, Latenz und das Fenster dazu.
+//! Audio Einstellungen: Geräteliste, Auswahl, Latenz und ihre Ansicht im Einstellungsfenster.
 //!
 //! Die Logik (Auswahl, Rückfall auf Standardwerte, Latenz) steht ohne gpui in [`logic`] und ist
 //! testbar. [`devices`] beschreibt die Schnittstelle zur app, [`mock`] liefert feste Beispiele.
@@ -16,4 +16,4 @@ pub use devices::{
     AudioDevices, AudioEvent, AudioSelection, DeviceCaps, DeviceList, NoDevices, StreamTiming,
 };
 pub use host::{AudioHost, HostUpdate};
-pub use view::{AudioSettings, AudioSettingsEvent};
+pub use view::{AudioPage, AudioSettings, AudioSettingsEvent};

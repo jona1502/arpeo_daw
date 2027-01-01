@@ -123,6 +123,21 @@ fn the_transport_fits_at_1280(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_punch_mark_shows_only_while_punch_is_on(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    resize(cx, 1280.0, 720.0);
+    assert!(cx.debug_bounds("tr-punch").is_none());
+    shell.update(cx, |shell, cx| shell.toggle_punch(cx));
+    cx.run_until_parked();
+    let ids = ["tr-rec", "tr-punch", "tr-bpm", "dock-left"].map(str::to_owned);
+    assert_apart(cx, &ids);
+    assert!(bounds(cx, "full-mixer").right() <= px(1272.0));
+    click(cx, "tr-punch");
+    assert!(!shell.read_with(cx, |s, _| s.chrome.punch));
+    assert!(cx.debug_bounds("tr-punch").is_none());
+}
+
+#[gpui::test]
 fn the_setting_and_the_header_toggle_mean_the_same_value(cx: &mut TestAppContext) {
     use crate::song::track_list::SlotWindow;
     let (shell, cx) = open(cx);
@@ -132,7 +147,9 @@ fn the_setting_and_the_header_toggle_mean_the_same_value(cx: &mut TestAppContext
     };
     let stored =
         |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.prefs.track_view().inserts_all);
-    shell.update_in(cx, |shell, window, cx| shell.toggle_settings(window, cx));
+    shell.update(cx, |shell, cx| {
+        shell.run_command(crate::commands::SETTINGS_APPEARANCE, cx)
+    });
     cx.run_until_parked();
     click(cx, "settings-insert-slots-1");
     assert_eq!((window_of(cx), stored(cx)), (SlotWindow::All, true));

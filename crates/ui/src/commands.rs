@@ -69,6 +69,12 @@ impl CommandRegistry {
         self.commands.iter().find(|c| c.id == id)
     }
 
+    /// Das Register ohne den Befehl `id`.
+    pub fn without(mut self, id: CommandId) -> Self {
+        self.commands.retain(|c| c.id != id);
+        self
+    }
+
     /// Alle Befehle in stabiler Reihenfolge (Registrierung).
     pub fn all(&self) -> &[CommandInfo] {
         &self.commands
@@ -177,9 +183,21 @@ pub const MARKER_ADD: CommandId = CommandId("marker.add");
 pub const MARKER_PREV: CommandId = CommandId("marker.prev");
 /// Kennung: zum nächsten Marker springen.
 pub const MARKER_NEXT: CommandId = CommandId("marker.next");
-/// Kennung: Fenster Audio Einstellungen öffnen.
+/// Kennung: Einstellungsfenster auf dem Reiter Audio.
 pub const AUDIO_SETTINGS: CommandId = CommandId("audio.settings");
-/// Kennung: Fenster Einstellungen öffnen (Theme, Auto BPM, Raster, Browser).
+/// Kennung: Einstellungsfenster auf dem Reiter General.
+pub const SETTINGS_GENERAL: CommandId = CommandId("settings.general");
+/// Kennung: Einstellungsfenster auf dem Reiter Appearance.
+pub const SETTINGS_APPEARANCE: CommandId = CommandId("settings.appearance");
+/// Kennung: Einstellungsfenster auf dem Reiter MIDI.
+pub const SETTINGS_MIDI: CommandId = CommandId("settings.midi");
+/// Kennung: Einstellungsfenster auf dem Reiter Editing.
+pub const SETTINGS_EDITING: CommandId = CommandId("settings.editing");
+/// Kennung: Einstellungsfenster auf dem Reiter Recording.
+pub const SETTINGS_RECORDING: CommandId = CommandId("settings.recording");
+/// Kennung: Einstellungsfenster auf dem Reiter Plugins.
+pub const SETTINGS_PLUGINS: CommandId = CommandId("settings.plugins");
+/// Kennung: Einstellungsfenster auf dem zuletzt benutzten Reiter.
 pub const SETTINGS_OPEN: CommandId = CommandId("settings.open");
 /// Kennung: Send Spur (Bus) hinzufügen.
 pub const TRACK_ADD_SEND: CommandId = CommandId("track.add_send");
@@ -233,9 +251,12 @@ pub const RECORD_MASTER_TOGGLE: CommandId = CommandId("record.master_toggle");
 /// Kennung: die letzten Minuten des Audio Loggers sichern (ADR 0030).
 pub const TOOLS_SAVE_AUDIO_LOG: CommandId = CommandId("tools.save_audio_log");
 
+/// Kennung: nach Updates suchen, nur mit aktivem Updater angeboten.
+pub const UPDATE_CHECK: CommandId = CommandId("tools.check_updates");
+
 /// Das Register mit allen Befehlen, die es heute gibt. Ein neuer Befehl ist eine Zeile.
 pub fn default_registry() -> CommandRegistry {
-    const DEFAULTS: [CommandInfo; 74] = [
+    const DEFAULTS: [CommandInfo; 81] = [
         CommandInfo {
             id: TRANSPORT_TOGGLE_PLAY,
             title: "Wiedergabe starten oder stoppen",
@@ -268,7 +289,7 @@ pub fn default_registry() -> CommandRegistry {
         },
         CommandInfo {
             id: TRANSPORT_TOGGLE_PUNCH,
-            title: "Punch In und Out ein oder aus",
+            title: "Nur Loop Bereich aufnehmen (Punch)",
             category: "Transport",
             default_keys: &[],
         },
@@ -460,19 +481,19 @@ pub fn default_registry() -> CommandRegistry {
         },
         CommandInfo {
             id: EDIT_MODE_SLIP,
-            title: "Edit Modus Slip",
+            title: "Edit Modus Free",
             category: "Bearbeiten",
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SHUFFLE,
-            title: "Edit Modus Shuffle",
+            title: "Edit Modus Ripple",
             category: "Bearbeiten",
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SPOT,
-            title: "Edit Modus Spot",
+            title: "Edit Modus Position",
             category: "Bearbeiten",
             default_keys: &[],
         },
@@ -543,6 +564,42 @@ pub fn default_registry() -> CommandRegistry {
             default_keys: &["ctrl-,"],
         },
         CommandInfo {
+            id: SETTINGS_GENERAL,
+            title: "Settings: General",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_APPEARANCE,
+            title: "Settings: Appearance",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_MIDI,
+            title: "Settings: MIDI",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_EDITING,
+            title: "Settings: Editing",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_RECORDING,
+            title: "Settings: Recording",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_PLUGINS,
+            title: "Settings: Plugins",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
             id: TOOLS_DETECT_TEMPO,
             title: "Tempo erkennen",
             category: "Audio",
@@ -559,6 +616,12 @@ pub fn default_registry() -> CommandRegistry {
             title: "MIDI erfassen",
             category: "Bearbeiten",
             default_keys: &["ctrl-shift-m"],
+        },
+        CommandInfo {
+            id: UPDATE_CHECK,
+            title: "Nach Updates suchen",
+            category: "Einstellungen",
+            default_keys: &[],
         },
         CommandInfo {
             id: TOOLS_SAVE_AUDIO_LOG,
@@ -717,6 +780,16 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<u32> {
     wanted.peek().is_none().then_some(score)
 }
 
+/// Früherer Titel eines umbenannten Befehls, damit die Suche ihn noch findet.
+fn former_title(id: CommandId) -> Option<&'static str> {
+    match id {
+        EDIT_MODE_SLIP => Some("Edit Modus Slip"),
+        EDIT_MODE_SHUFFLE => Some("Edit Modus Shuffle"),
+        EDIT_MODE_SPOT => Some("Edit Modus Spot"),
+        _ => None,
+    }
+}
+
 /// Befehle, die zur Anfrage passen, bester Treffer zuerst, bei Gleichstand nach Titel.
 pub fn search(registry: &CommandRegistry, query: &str) -> Vec<CommandId> {
     let mut hits: Vec<(u32, &CommandInfo)> = registry
@@ -725,7 +798,8 @@ pub fn search(registry: &CommandRegistry, query: &str) -> Vec<CommandId> {
         .filter_map(|c| {
             let by_title = fuzzy_score(query, c.title);
             let by_id = fuzzy_score(query, c.id.as_str());
-            by_title.max(by_id).map(|score| (score, c))
+            let by_old = former_title(c.id).and_then(|old| fuzzy_score(query, old));
+            by_title.max(by_id).max(by_old).map(|score| (score, c))
         })
         .collect();
     hits.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| a.title.cmp(b.title)));
@@ -1022,9 +1096,9 @@ mod tests {
         let r = default_registry();
         for (id, text, title) in [
             (EDIT_MODE_GRID, "edit.mode_grid", "Edit Modus Grid"),
-            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Slip"),
-            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Shuffle"),
-            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Spot"),
+            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Free"),
+            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Ripple"),
+            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Position"),
             (EDIT_SPOT_CLIP, "edit.spot_clip", "Clip an Position setzen"),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
@@ -1035,6 +1109,15 @@ mod tests {
             assert!(info.default_keys.is_empty());
         }
         assert!(search(&r, "shuffle").contains(&EDIT_MODE_SHUFFLE));
+        // Die alten Namen finden die Modi weiter.
+        for (old, id) in [
+            ("modus slip", EDIT_MODE_SLIP),
+            ("modus shuffle", EDIT_MODE_SHUFFLE),
+            ("modus spot", EDIT_MODE_SPOT),
+            ("modus ripple", EDIT_MODE_SHUFFLE),
+        ] {
+            assert_eq!(search(&r, old).first(), Some(&id), "{old}");
+        }
     }
 
     #[test]
@@ -1122,6 +1205,7 @@ mod tests {
         assert_eq!(info.category, "Transport");
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "punch").contains(&TRANSPORT_TOGGLE_PUNCH));
+        assert_eq!(info.title, "Nur Loop Bereich aufnehmen (Punch)");
     }
 
     #[test]

@@ -1,42 +1,30 @@
-//! Überlage mit der Übersicht der Tastenkürzel (F1).
+//! Die Übersicht der Tastenkürzel mit Filter, Reiter "Shortcuts" des Einstellungsfensters (F1).
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    App, Context, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::commands::CommandRegistry;
+use crate::design::FIELD_RADIUS;
 use crate::shortcuts::ShortcutsState;
 use crate::theme::Theme;
 use crate::widgets::caret::typed;
 
-/// Breite der Überlage in logischen Pixeln.
-const WIDTH: f32 = 640.0;
-/// Höhe der Überlage.
-const HEIGHT: f32 = 520.0;
-/// Abstand vom oberen Fensterrand.
-const TOP_OFFSET: f32 = 60.0;
 /// Höhe einer Zeile.
 const ROW_HEIGHT: f32 = 26.0;
 /// Breite der Spalte mit den Kürzeln.
 const KEYS_WIDTH: f32 = 250.0;
 
-/// Was die Überlage ihrem Besitzer meldet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShortcutsEvent {
-    /// Der Nutzer will die Übersicht schließen (Escape, F1 oder Klick daneben).
-    Dismiss,
-}
-
 /// Gpui Ansicht der Übersicht: Filterfeld oben, darunter die Kürzel nach Bereich.
-pub struct ShortcutsOverlay {
+pub struct ShortcutsPage {
     state: ShortcutsState,
     theme: Theme,
     focus: FocusHandle,
 }
 
-impl ShortcutsOverlay {
-    /// Erzeugt die Überlage über dem Befehlsregister.
+impl ShortcutsPage {
+    /// Erzeugt die Übersicht über dem Befehlsregister.
     pub fn new(registry: &CommandRegistry, theme: Theme, cx: &mut Context<Self>) -> Self {
         Self {
             state: ShortcutsState::new(registry),
@@ -45,7 +33,12 @@ impl ShortcutsOverlay {
         }
     }
 
-    /// Setzt das Theme, damit die Überlage zum Modus der Shell passt.
+    /// Der getippte Filter.
+    pub fn query(&self) -> &str {
+        self.state.query()
+    }
+
+    /// Setzt das Theme, damit die Übersicht zum Modus der Shell passt.
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
     }
@@ -53,9 +46,10 @@ impl ShortcutsOverlay {
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let k = &event.keystroke;
         let m = &k.modifiers;
+        // Escape und F1 gehören dem Fenster, sie steigen weiter auf.
         match k.key.as_str() {
-            "escape" | "f1" => cx.emit(ShortcutsEvent::Dismiss),
             "backspace" => self.state.backspace(),
+            "escape" | "f1" | "tab" => return,
             _ => {
                 if !(m.control || m.alt || m.platform)
                     && let Some(text) = &k.key_char
@@ -68,15 +62,13 @@ impl ShortcutsOverlay {
     }
 }
 
-impl EventEmitter<ShortcutsEvent> for ShortcutsOverlay {}
-
-impl Focusable for ShortcutsOverlay {
+impl Focusable for ShortcutsPage {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
 
-impl Render for ShortcutsOverlay {
+impl Render for ShortcutsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let muted = Hsla::from(t.text_muted);
@@ -130,49 +122,38 @@ impl Render for ShortcutsOverlay {
                 );
             }
         }
+        let focus = Hsla::from(t.accent);
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .debug_selector(|| "settings-row-shortcuts-list".into())
+            .key_context("Shortcuts")
             .flex()
-            .justify_center()
-            .pt(px(TOP_OFFSET))
+            .flex_col()
+            .size_full()
+            .gap(px(8.0))
             .child(
                 div()
-                    .key_context("Shortcuts")
-                    .track_focus(&self.focus)
+                    .id("shortcuts-filter")
+                    .debug_selector(|| "shortcuts-filter".into())
+                    .track_focus(&self.focus.clone().tab_stop(true))
                     .on_key_down(cx.listener(|this, event, _window, cx| this.on_key(event, cx)))
-                    .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(ShortcutsEvent::Dismiss)))
+                    .px_3()
+                    .h(px(ROW_HEIGHT + 4.0))
+                    .flex_none()
                     .flex()
-                    .flex_col()
-                    .w(px(WIDTH))
-                    .h(px(HEIGHT))
-                    .bg(Hsla::from(t.surface))
-                    .text_color(Hsla::from(t.text))
+                    .items_center()
+                    .rounded(px(FIELD_RADIUS))
                     .border_1()
-                    .border_color(Hsla::from(t.border))
-                    .rounded_md()
-                    .shadow_lg()
-                    .child(
-                        div()
-                            .px_3()
-                            .h(px(ROW_HEIGHT + 8.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .border_b_1()
-                            .border_color(Hsla::from(t.border))
-                            .child(query),
-                    )
-                    .child(
-                        div()
-                            .id("shortcuts-list")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(list),
-                    ),
+                    .border_color(Hsla::from(t.border_strong))
+                    .focus(move |style| style.border_color(focus))
+                    .child(query),
+            )
+            .child(
+                div()
+                    .id("shortcuts-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(list),
             )
     }
 }

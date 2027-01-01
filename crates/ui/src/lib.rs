@@ -64,6 +64,7 @@ pub mod rack_fx;
 pub mod relink;
 pub mod sat_curve;
 pub mod settings;
+pub mod settings_tabs;
 pub mod settings_view;
 pub mod shell;
 pub mod shortcuts;
@@ -81,6 +82,7 @@ pub mod transport;
 pub mod transpose_dialog;
 pub mod tune;
 pub mod tune_melody;
+pub mod update;
 pub mod voice_pad;
 pub mod widgets;
 
@@ -89,7 +91,7 @@ use std::sync::Arc;
 
 use chrome::AudioInfo;
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, TaskExt, TitlebarOptions, WindowBounds, WindowDecorations,
+    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
 use gpui_platform::application;
@@ -274,6 +276,8 @@ pub fn run_with_detector(
             chains: Arc::new(fx_presets::MemoryStore::default()),
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
+            on_ready: None,
+            updater: Arc::new(update::NoUpdater),
         },
     );
 }
@@ -284,7 +288,7 @@ pub struct Ports {
     pub store: Arc<dyn persist::ProjectStore>,
     /// Liest abgelegte Audio Dateien (siehe [`song::import::AudioProbe`]).
     pub probe: Arc<dyn song::import::AudioProbe>,
-    /// Audio System für das Fenster Audio Einstellungen (siehe [`audio_settings::AudioDevices`]).
+    /// Audio System für die Audio Einstellungen (siehe [`audio_settings::AudioDevices`]).
     pub devices: Rc<dyn audio_settings::AudioDevices>,
     /// Speicher für Einstellungen der Oberfläche (siehe [`prefs::Preferences`]).
     pub prefs: Rc<dyn prefs::Preferences>,
@@ -328,6 +332,11 @@ pub struct Ports {
     pub file_search: Arc<dyn relink::FileSearch>,
     /// Projekte, die von außen geöffnet werden sollen (ADR 0099).
     pub open_requests: persist::OpenRequests,
+    /// Läuft einmal, wenn das Fenster mit seinem ersten Bild steht. Scheitert das Öffnen, endet
+    /// dann das Programm: nach einem Update kommt so die alte Version zurück.
+    pub on_ready: Option<Box<dyn FnOnce()>>,
+    /// Suche, Download und Neustart für Updates (siehe [`update::Updater`]).
+    pub updater: Arc<dyn update::Updater>,
 }
 
 impl Default for Ports {
@@ -357,6 +366,8 @@ impl Default for Ports {
             chains: Arc::new(fx_presets::MemoryStore::default()),
             file_search: Arc::new(relink::NoFileSearch),
             open_requests: persist::OpenRequests::default(),
+            on_ready: None,
+            updater: Arc::new(update::NoUpdater),
         }
     }
 }
@@ -392,6 +403,8 @@ pub fn run_with_ports(
         store,
         file_search,
         open_requests,
+        on_ready,
+        updater,
     } = ports;
     application()
         .with_assets(assets::Assets)
@@ -403,7 +416,7 @@ pub fn run_with_ports(
             timeline::actions::bind_keys(cx);
             song::track_actions::bind_keys(cx);
             let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-            cx.open_window(
+            let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(main_window_bounds(bounds)),
                     app_id: Some("arpeo".into()),
@@ -440,6 +453,7 @@ pub fn run_with_ports(
                         shell.set_chain_store(chains);
                         shell.set_project_store(store);
                         shell.set_file_search(file_search);
+                        shell.set_updater(updater, cx);
                         shell
                     });
                     shell.update(cx, |shell, cx| {
@@ -450,8 +464,21 @@ pub fn run_with_ports(
                     window.focus(&focus, cx);
                     shell
                 },
-            )
-            .detach_and_log_err(cx);
+            );
+            cx.spawn(async move |cx| match window.await {
+                Ok(_) => {
+                    if let Some(ready) = on_ready {
+                        ready();
+                    }
+                }
+                Err(e) => {
+                    eprintln!("arpeo: das Fenster lässt sich nicht öffnen: {e:#}");
+                    if on_ready.is_some() {
+                        cx.update(|cx| cx.quit());
+                    }
+                }
+            })
+            .detach();
             cx.activate(true);
         });
 }

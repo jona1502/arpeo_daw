@@ -10,7 +10,8 @@ use rustdaw_model::{Project, TrackId};
 
 use super::lane_rows::LanesShown;
 use super::row_size::RowSizes;
-use super::track_list::{ListRow, list_rows_with};
+use super::slot_choice::{SlotChoices, SlotColumn};
+use super::track_list::{ListRow, SlotWindow, list_rows_with};
 use crate::design::{
     INSERTS_W, LANE_ADD_ROW_H, LANE_ROW_H, SENDS_W, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BIG_ROW_H,
     TRACK_NAME_W, TRACK_ROW_H, TRACK_TALL_ROW_H,
@@ -33,14 +34,48 @@ pub const MIN_TIMELINE_W: f32 = 200.0;
 /// Breite der Greifzone auf einer Spaltengrenze.
 pub const BORDER_HIT_W: f32 = 6.0;
 
+/// Welche Spalten zu sehen sind und was der Kopf der Spurliste vorgibt.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlotBase {
+    /// Die gezeigten Spalten. Spalten, die nur aus Platzmangel zu sind, zählen mit.
+    pub shown: Shown,
+    /// Das Fenster der Inserts.
+    pub inserts: SlotWindow,
+    /// Das Fenster der Sends.
+    pub sends: SlotWindow,
+}
+
+impl Default for SlotBase {
+    fn default() -> Self {
+        Self {
+            shown: Shown::ALL,
+            inserts: SlotWindow::AE,
+            sends: SlotWindow::AE,
+        }
+    }
+}
+
+/// Höhe einer großen Zeile, die `inserts` und `sends` zeigt: mit zehn Plätzen höher.
+fn row_h_for(base: SlotBase, inserts: SlotWindow, sends: SlotWindow) -> f32 {
+    let tall = (base.shown.inserts && inserts == SlotWindow::All)
+        || (base.shown.sends && sends == SlotWindow::All);
+    if tall {
+        TRACK_TALL_ROW_H
+    } else {
+        TRACK_BIG_ROW_H
+    }
+}
+
 /// Die eingeklappten Spuren der Sitzung.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Collapsed {
     tracks: HashSet<TrackId>,
     /// Die ganze Spurliste zeigt die niedrigen Zeilen (Beat Seite) statt der großen.
     low: bool,
-    /// Eine Spalte zeigt "A-J": die großen Zeilen brauchen Platz für zehn Plätze.
-    tall: bool,
+    /// Welche Spalten zu sehen sind und was der Kopf vorgibt.
+    base: SlotBase,
+    /// Die Zeilen mit eigener Wahl der Plätze.
+    choices: SlotChoices,
     /// Frei gezogene Höhen (ADR 0094), eingeklappte Spuren behalten ihre.
     sizes: RowSizes,
     /// Die Unterspuren des Projekts, ihre übliche Höhe ist niedriger (siehe
@@ -64,21 +99,64 @@ impl Collapsed {
         self.low = low;
     }
 
-    /// Macht die großen Zeilen hoch genug für zehn Plätze oder wieder normal. Gibt zurück, ob
-    /// sich etwas geändert hat.
-    pub fn set_tall(&mut self, tall: bool) -> bool {
-        let changed = self.tall != tall;
-        self.tall = tall;
+    /// Übernimmt, welche Spalten zu sehen sind und was der Kopf vorgibt. Gibt zurück, ob sich
+    /// etwas geändert hat.
+    pub fn set_base(&mut self, base: SlotBase) -> bool {
+        let changed = self.base != base;
+        self.base = base;
         changed
     }
 
-    /// Höhe einer großen Zeile, auch wenn gerade die niedrigen gezeigt werden.
+    /// Die eigenen Wahlen der Zeilen.
+    pub fn choices(&self) -> &SlotChoices {
+        &self.choices
+    }
+
+    /// Ersetzt die eigenen Wahlen.
+    pub fn set_choices(&mut self, choices: SlotChoices) {
+        self.choices = choices;
+    }
+
+    /// Setzt die eigene Wahl der Zeile (`None` ist der Master), `None` folgt dem Kopf.
+    pub fn set_choice(
+        &mut self,
+        column: SlotColumn,
+        owner: Option<TrackId>,
+        window: Option<SlotWindow>,
+    ) {
+        self.choices.set(column, owner, window);
+    }
+
+    /// Vergisst alle eigenen Wahlen der Spalte. Gibt zurück, ob es welche gab.
+    pub fn clear_choices(&mut self, column: SlotColumn) -> bool {
+        self.choices.clear(column)
+    }
+
+    /// Gibt `to` die Wahlen von `from`. Gibt zurück, ob es welche gab.
+    pub fn copy_choices(&mut self, from: TrackId, to: TrackId) -> bool {
+        self.choices.copy(from, to)
+    }
+
+    /// Das Fenster, das die Zeile in der Spalte zeigt.
+    pub fn window(&self, column: SlotColumn, owner: Option<TrackId>) -> SlotWindow {
+        let base = match column {
+            SlotColumn::Inserts => self.base.inserts,
+            SlotColumn::Sends => self.base.sends,
+        };
+        self.choices.get(column, owner).unwrap_or(base)
+    }
+
+    /// Höhe einer großen Zeile, die dem Kopf folgt, auch wenn gerade die niedrigen gezeigt
+    /// werden.
     pub fn big_row_h(&self) -> f32 {
-        if self.tall {
-            TRACK_TALL_ROW_H
-        } else {
-            TRACK_BIG_ROW_H
-        }
+        row_h_for(self.base, self.base.inserts, self.base.sends)
+    }
+
+    /// Wie [`Collapsed::big_row_h`] mit der eigenen Wahl der Zeile.
+    fn own_big_row_h(&self, owner: Option<TrackId>) -> f32 {
+        let inserts = self.window(SlotColumn::Inserts, owner);
+        let sends = self.window(SlotColumn::Sends, owner);
+        row_h_for(self.base, inserts, sends)
     }
 
     /// Merkt sich, welche Spuren des Projekts Unterspuren sind.
@@ -92,7 +170,7 @@ impl Collapsed {
     pub fn default_row_h(&self, track: Option<TrackId>) -> f32 {
         match track {
             Some(id) if self.layers.contains(&id) => LAYER_ROW_H,
-            _ => self.big_row_h(),
+            _ => self.own_big_row_h(track),
         }
     }
 
@@ -130,7 +208,9 @@ impl Collapsed {
 
     /// Höhe der großen Master Zeile.
     pub fn master_row_h(&self) -> f32 {
-        self.sizes.master().unwrap_or_else(|| self.big_row_h())
+        self.sizes
+            .master()
+            .unwrap_or_else(|| self.default_row_h(None))
     }
 
     /// Ob die Master Zeile eine frei gezogene Höhe hat.

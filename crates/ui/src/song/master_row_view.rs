@@ -32,6 +32,8 @@ use crate::shell::midi_learn::midi_click;
 use crate::song::effect_menu::EffectMenu;
 use crate::song::insert_fit::{self, Fit};
 use crate::song::master_row::{MASTER_LABEL, MASTER_ROW_H, MenuItem, cells};
+use crate::song::slot_choice::SlotColumn;
+use crate::song::slot_choice_view;
 use crate::song::slot_widgets;
 use crate::song::track_layout::{ColumnWidths, MIN_INSERTS_W};
 use crate::song::track_list::{CHEVRON_GAP, CHEVRON_PAD_L, CHEVRON_W, SlotWindow, count_label};
@@ -498,6 +500,7 @@ pub fn menu(
 pub fn automation_menu(
     state: &MasterState,
     shown: bool,
+    inserts: SlotWindow,
     theme: &Theme,
     cx: &mut Context<SongPage>,
 ) -> Option<AnyElement> {
@@ -541,7 +544,14 @@ pub fn automation_menu(
                         page.pick_master_auto_menu(cx);
                     }),
                 ),
-        );
+        )
+        .child(slot_choice_view::menu_row(
+            None,
+            SlotColumn::Inserts,
+            inserts,
+            &t,
+            cx,
+        ));
     Some(
         deferred(
             anchored()

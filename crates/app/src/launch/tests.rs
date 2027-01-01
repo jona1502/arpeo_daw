@@ -78,3 +78,19 @@ fn a_path_that_is_no_text_is_kept_as_it_is() {
     );
     assert_eq!(open(&["file:///m/%FF.arpeo"]), Some(PathBuf::from(raw)));
 }
+
+#[test]
+fn a_switch_gives_its_value_only_before_the_separator() {
+    let get = |args: &[&str]| {
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        switch(&args, "--restarted")
+    };
+    assert_eq!(get(&["a.arpeo"]), None);
+    assert_eq!(get(&["--restarted-too"]), None);
+    assert_eq!(get(&["--restarted"]), Some(OsString::new()));
+    assert_eq!(
+        get(&["--mock", "--restarted=/a b/=x"]),
+        Some(OsString::from("/a b/=x"))
+    );
+    assert_eq!(get(&["--", "--restarted=/x"]), None);
+}

@@ -17,7 +17,7 @@
 use rustdaw_engine::{Command, CommandSender, INSERT_SLOTS, InsertKind, InsertTarget};
 
 use crate::insert_params::param_start;
-use crate::insert_sync::{Hold, SlotState, install, resolve, waits};
+use crate::insert_sync::{Hold, SlotState, install, learns, resolve, waits};
 use crate::plugin_rack::PluginRack;
 
 /// Soll aller Master Plätze (A bis J), je Platz Art und Bypass wie bei den Spuren.
@@ -76,6 +76,8 @@ struct Sent {
     params: Vec<Option<f32>>,
     /// Der Bypass bleibt in der Engine über einen Wechsel der Art und das Leeren hinweg stehen.
     bypass: bool,
+    /// Die Instanz stammt aus einem anderen Projekt und wird neu eingesetzt.
+    stale: bool,
 }
 
 impl MasterChange {
@@ -107,6 +109,7 @@ impl MasterChange {
             MasterChange::Kind { kind, .. } => {
                 sent.kind = kind;
                 sent.params.clear();
+                sent.stale = false;
             }
             MasterChange::Param { param, value, .. } => {
                 let i = usize::from(param);
@@ -224,7 +227,14 @@ impl MasterMirror {
         let mut out = Vec::new();
         for (slot, (want, sent)) in self.model.iter().zip(&self.engine).enumerate() {
             let kind = want.and_then(|(k, _)| resolve(rack, k));
-            if sent.kind != kind {
+            // Bei gleicher Art behielte die Engine die laufende Instanz: erst leeren.
+            let mut held = sent.kind;
+            if sent.stale {
+                out.push(MasterChange::Kind { slot, kind: None });
+                held = None;
+            }
+            let fresh = sent.stale || held != kind;
+            if held != kind {
                 out.push(MasterChange::Kind { slot, kind });
             }
             if let Some((_, bypass)) = *want
@@ -241,8 +251,8 @@ impl MasterMirror {
                 continue;
             }
             // Gegen den Ist Stand nach einem Wechsel der Art in diesem Abgleich.
-            let sent_params: &[Option<f32>] = if sent.kind == kind { &sent.params } else { &[] };
-            let hold = self.hold.filter(|_| sent.kind == kind);
+            let sent_params: &[Option<f32>] = if fresh { &[] } else { &sent.params };
+            let hold = self.hold.filter(|_| !fresh);
             for (i, value) in values.iter().enumerate() {
                 let Some(value) =
                     value.filter(|v| sent_params.get(i).copied().flatten() != Some(*v))
@@ -285,6 +295,13 @@ impl MasterMirror {
         }
     }
 
+    /// Wie `InsertMirror::forget_learned` für die Master Kette.
+    pub fn forget_learned(&mut self) {
+        for sent in &mut self.engine {
+            sent.stale |= sent.kind.is_some_and(learns);
+        }
+    }
+
     /// Eine neue Engine hängt ein, ihre Kette ist leer. Der nächste Abgleich baut sie neu auf.
     pub fn engine_reset(&mut self) {
         self.engine = Default::default();
@@ -302,6 +319,38 @@ mod tests {
             s[i] = Some((kind, bypass));
         }
         s
+    }
+
+    #[test]
+    fn another_project_gets_a_fresh_tune_on_the_master() {
+        let tune = InsertKind::Rack(rustdaw_dsp::rack::RackKind::Tuner);
+        let (_engine, mut tx) = demo_engine(48_000.0);
+        let mut m = MasterMirror::new();
+        m.set_model(slots(&[(0, tune, false), (1, InsertKind::Eq, false)]));
+        m.set_param(0, tune, 0, 1.0);
+        m.reconcile(&mut tx, None);
+        assert!(m.pending(None).is_empty());
+        m.forget_learned();
+        assert_eq!(
+            m.pending(None),
+            [
+                MasterChange::Kind {
+                    slot: 0,
+                    kind: None
+                },
+                MasterChange::Kind {
+                    slot: 0,
+                    kind: Some(tune)
+                },
+                MasterChange::Param {
+                    slot: 0,
+                    param: 0,
+                    value: 1.0
+                },
+            ]
+        );
+        m.reconcile(&mut tx, None);
+        assert!(m.pending(None).is_empty(), "nur einmal");
     }
 
     #[test]

@@ -80,7 +80,7 @@ fn shortcuts_do_not_reach_the_app_behind_a_dialog(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(undo_len(&shell, cx), before);
     shell.read_with(cx, |shell, _| {
-        assert!(shell.shortcuts.is_none());
+        assert!(shell.settings.is_none());
         assert!(shell.status.is_none(), "Speichern kam nicht an");
     });
     // Auch wenn etwas in der App den Fokus an sich zieht.

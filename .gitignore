@@ -10,6 +10,8 @@
 .env
 .env.*
 .claude/settings.local.json
+# Private minisign Schlüssel gehören nie ins Repo (ADR 0100)
+*.key
 
 # Editors and OS
 .idea/

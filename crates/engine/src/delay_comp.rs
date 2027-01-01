@@ -39,6 +39,7 @@ use crate::delay_push::{Goals, Link, Push};
 use crate::delay_removed::{Exit, Removed};
 use crate::delay_taps::TapDelays;
 use crate::engine::PLAN_FADE_FRAMES;
+use crate::handover::Blend;
 use crate::notes::NOTE_BLOCK;
 use crate::plan::{MAX_SENDS, Plan, PlanKey};
 use crate::plan_mix::PLAN_MIX_TRACKS;
@@ -449,7 +450,8 @@ impl Compensation {
                 }
             }
             let slot = &self.slot;
-            self.removed.remember(s, track, |t| {
+            let new_track = !self.used_was.get(s).copied().unwrap_or(false);
+            self.removed.remember(s, track, new_track, |t| {
                 (t < mixed).then(|| slot.get(t).copied()).flatten()
             });
         }
@@ -475,10 +477,7 @@ impl Compensation {
         self.removed.output(
             self.slot_of(i),
             |s| self.index_of(s),
-            |s| {
-                self.removed_range()
-                    .find(|&g| self.slot_of(g) == s && self.removed.draining(s))
-            },
+            |s| self.draining_index(s),
         )
     }
 
@@ -490,6 +489,46 @@ impl Compensation {
     /// Sends der geloeschten Spur auf Index `i`: Ziel und Abgriff vor dem Fader.
     pub(crate) fn removed_sends(&self, i: usize) -> [Option<(usize, bool)>; MAX_SENDS] {
         self.removed.sends(self.slot_of(i), |s| self.index_of(s))
+    }
+
+    /// Ob gerade eine Quelle in ein geloeschtes Ziel ueberblendet (`handover`).
+    pub(crate) fn handing_over(&self) -> bool {
+        self.removed.handover.open()
+    }
+
+    /// Index, auf dem der geloeschte Platz `s` ausspielt.
+    fn draining_index(&self, s: usize) -> Option<usize> {
+        self.removed_range()
+            .find(|&g| self.slot_of(g) == s && self.removed.draining(s))
+    }
+
+    /// Das geloeschte Ziel, in das der Ausgang der Spur auf Index `i` noch ausblendet.
+    pub(crate) fn handover_output(&self, i: usize) -> Option<usize> {
+        let target = self.removed.handover.output(self.slot_of(i))?;
+        self.draining_index(target)
+    }
+
+    /// So lange wartet der Ausgang der geloeschten Spur auf Index `i` noch hinter ihrem Fader.
+    pub(crate) fn removed_out_delay(&self, i: usize) -> usize {
+        self.out_taps.get(self.slot_of(i)).map_or(0, Tap::current)
+    }
+
+    /// Die Blende dieses Ausgangs fuer `n` Frames, `late` gilt beim ersten Mal.
+    pub(crate) fn handover_blend(&mut self, i: usize, n: usize, late: usize) -> Blend {
+        let slot = self.slot_of(i);
+        self.removed.handover.advance(slot, n, late)
+    }
+
+    /// Das geloeschte Ziel, in das der Send `k` noch ausblendet, und ob er vor dem Fader abgreift.
+    pub(crate) fn handover_send(&self, i: usize, k: usize) -> Option<(usize, bool)> {
+        let (target, pre) = self.removed.handover.send(self.slot_of(i), k)?;
+        Some((self.draining_index(target)?, pre))
+    }
+
+    /// Ob die Rampe dieses Sends noch auf 0 zu stellen ist, liefert das nur einmal.
+    pub(crate) fn take_fresh_send(&mut self, i: usize, k: usize) -> bool {
+        let slot = self.slot_of(i);
+        self.removed.handover.take_fresh(slot, k)
     }
 
     /// Die Insert Kette, die die geloeschte Spur auf Index `i` hatte.
@@ -535,6 +574,11 @@ impl Compensation {
                 now.copy_from_slice(old);
             }
         }
+    }
+
+    /// Ob die Spur des Plans auf Index `i` beim letzten [`Compensation::recompute`] neu kam.
+    pub(crate) fn is_new(&self, i: usize) -> bool {
+        i < self.mixed && !self.used_was.get(self.slot_of(i)).copied().unwrap_or(false)
     }
 
     /// Je Index der bisherige, einmal nach jedem [`Compensation::recompute`], das Indizes

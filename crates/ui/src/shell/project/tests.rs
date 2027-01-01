@@ -14,6 +14,8 @@ use crate::mock::MockEngine;
 use crate::persist::{AutosaveJob, Recovery, Target, document::effect_slots};
 use crate::song::import::{AudioInfo as FileInfo, ProbeError};
 
+mod recent_menu;
+
 #[derive(Default)]
 struct FakeState {
     saves: Vec<SaveRequest>,
@@ -40,6 +42,8 @@ struct FakeState {
     controllers_written: usize,
     /// Ob die zuletzt geschriebene Datei als die eigene galt.
     controllers_own: Option<bool>,
+    /// Projektdateien, die es nicht mehr gibt.
+    gone: std::collections::HashSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -101,6 +105,10 @@ impl ProjectStore for FakeStore {
         let state = self.state();
         let map = state.controllers.get(file).cloned().unwrap_or_default();
         (map, state.controllers_fail.clone())
+    }
+
+    fn exists(&self, file: &Path) -> bool {
+        !self.state().gone.contains(file)
     }
 
     fn release(&self, _release: &Release) {
@@ -529,6 +537,31 @@ fn another_project_starts_at_the_beginning(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn only_another_project_makes_the_effects_forget(cx: &mut TestAppContext) {
+    let probe = crate::link::RecordingLink::new();
+    let link = Box::new(probe.clone());
+    let store = Arc::new(FakeStore::default());
+    put(&store, "/m/a.rustdaw", stored("/m/a.rustdaw"), &[]);
+    let (shell, cx) = cx.add_window_view(|_, cx| {
+        let mut shell = Shell::new(link, crate::mock::demo_rows(), cx);
+        shell.set_project_store(store.clone());
+        shell.set_audio_probe(Arc::new(FakeProbe), cx);
+        shell
+    });
+    cx.run_until_parked();
+    add_track(&shell, cx);
+    shell.update(cx, |s, cx| s.stop(cx));
+    assert_eq!(probe.forgotten(), 0, "nicht beim Bearbeiten und Stoppen");
+    command(&shell, cx, FileCommand::New);
+    answer(cx, "Verwerfen");
+    assert_eq!(probe.forgotten(), 1);
+    command(&shell, cx, FileCommand::Demo);
+    assert_eq!(probe.forgotten(), 2);
+    command(&shell, cx, FileCommand::Open(Some("/m/a.rustdaw".into())));
+    assert_eq!(probe.forgotten(), 3);
+}
+
+#[gpui::test]
 fn saving_while_recording_only_writes_into_the_own_folder(cx: &mut TestAppContext) {
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
@@ -940,7 +973,7 @@ fn a_plugin_parameter_can_be_automated_and_recorded(cx: &mut TestAppContext) {
         s.lane_params_of = None;
         s.plugin_tick(cx);
         let info = lanes(s, cx);
-        assert_eq!(info.label, "D EQ \u{b7} Drive");
+        assert_eq!(info.label, "4 EQ \u{b7} Drive");
         // Write beginnt mit dem Wert, den der Regler zeigt, und gibt ihn dem Plugin, denn bisher
         // führte die Lane. Danach folgt es dem Regler.
         // Eine Datei öffnet jede Lane im Modus Read, Write wählt der Nutzer danach.

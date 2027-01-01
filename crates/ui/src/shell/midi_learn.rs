@@ -207,7 +207,7 @@ impl Shell {
         self.midi_say(text, cx);
     }
 
-    fn release_midi(&mut self, target: ControlTarget, cx: &mut Context<Self>) {
+    pub(super) fn release_midi(&mut self, target: ControlTarget, cx: &mut Context<Self>) {
         if self.midi_learn.map.release(target) {
             self.midi_learn.revision += 1;
             self.sync_midi_claims(cx);

@@ -5,6 +5,7 @@ use super::*;
 use crate::design::{TRACK_BIG_ROW_H, TRACK_ROW_H, TRACK_TALL_ROW_H};
 use crate::song::row_grip::{GRIP_ABOVE, GRIP_H, grip};
 use crate::song::row_size::{RowSizes, snap_height};
+use crate::song::slot_choice::SlotChoices;
 use crate::song::track_layout::LAYER_ROW_H;
 use crate::song::track_list::{ListRow, list_rows_with};
 use crate::timeline::rows::RowHeights;
@@ -143,15 +144,23 @@ impl SongPage {
         self.report_heights(&before, cx);
     }
 
-    /// Die gezogenen Höhen zum Merken, siehe [`RowSizes::encode`].
+    /// Die gezogenen Höhen und die Wahl der Plätze je Zeile zum Merken, siehe
+    /// [`RowSizes::encode`] und [`SlotChoices::encode`].
     pub fn row_heights_spec(&self) -> String {
-        self.collapsed.sizes().encode(&self.project)
+        let sizes = self.collapsed.sizes().encode(&self.project);
+        let choices = self.collapsed.choices().encode(&self.project);
+        match (sizes.is_empty(), choices.is_empty()) {
+            (false, false) => format!("{sizes},{choices}"),
+            (false, true) => sizes,
+            _ => choices,
+        }
     }
 
     /// Übernimmt gemerkte Höhen, etwa nach dem Öffnen. Meldet nichts.
     pub fn set_row_heights(&mut self, spec: &str, cx: &mut Context<Self>) {
         self.cancel_height_drag(cx);
         self.collapsed.set_sizes(RowSizes::decode(spec));
+        self.collapsed.set_choices(SlotChoices::decode(spec));
         self.refresh_lane_rows(cx);
         cx.notify();
     }

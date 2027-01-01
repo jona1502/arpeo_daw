@@ -15,3 +15,24 @@ Die Spurliste zeigte A bis E oder F bis J. Wer beide Hälften braucht, musste um
 * Mit "A-J" passen etwa halb so viele Spuren auf den Schirm.
 * Der dritte Eintrag braucht Platz im Kopf: schmale Spalten titeln "INS" und "SND", unter 110 px entfällt der Titel.
 * Der Mixer behält seinen Umschalter A-E und F-J.
+
+## Ergänzung: Wahl je Spur
+
+Die Wahl galt für alle Spuren zugleich. Jede Spur und der Master wählen jetzt für sich.
+
+* Der Kopf gibt das Fenster für alle vor. Eine Zeile kann davon abweichen, getrennt für Inserts und Sends. Ein Klick im Kopf setzt alle Zeilen und räumt die Abweichungen weg.
+* In der Zeile erscheint beim Überfahren der Spalte oben rechts eine kleine Wahl. Sie liegt über den Plätzen und nimmt ihnen keine Höhe. Sonst nennt eine kleine Marke das Fenster, wenn es vom Kopf abweicht. Zeilen unter 72 px haben beides nicht. Dieselbe Wahl steht im Menü der Spur und des Masters.
+* Zeigen nicht alle Zeilen dasselbe, markiert der Kopf nichts und zeigt einen Punkt ("gemischt").
+* "A-J" macht nur die Zeile dieser Spur höher, und nur ohne eigene gezogene Höhe (ADR 0094).
+* Das "+N" am letzten Platz zählt jetzt alle belegten Plätze, die nicht zu sehen sind, auch die außerhalb des Fensters.
+* Neue Spuren folgen dem Kopf, Kopien übernehmen die Wahl ihrer Vorlage.
+* Die Wahl ist Ansicht: kein Undo Schritt. Sie steht je Projekt in `ui.conf` in derselben Zeile wie die Höhen (`row_heights`), etwa `i3:aj,s3:fj,im:aj`. Eine ältere Version übergeht eine Zeile mit solchen Einträgen samt ihren Höhen.
+
+## Ergänzung: Insert Plätze heißen 1 bis 10
+
+Inserts und Sends trugen beide die Buchstaben A bis J und ließen sich in Titeln, Menüs und Automation leicht verwechseln.
+
+* Insert Plätze heißen überall 1 bis 10, Send Plätze weiter A bis J. Die Wahl heißt damit bei den Inserts "1-5", "6-10" und "1-10".
+* Nur die Beschriftung ändert sich. Gespeichert ist die Nummer des Platzes, Projekte, `ui.conf` und Kennungen bleiben, wie sie sind.
+* Eine Funktion (`slot_label` in `rustdaw-ui`) benennt jeden Platz.
+* Insert Nummern stehen rechtsbündig in fester Breite, damit die Namen untereinander stehen.

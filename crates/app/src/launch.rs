@@ -26,6 +26,28 @@ pub fn file_to_open(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Opt
     None
 }
 
+/// Der Wert des Schalters `name` vor `--`: `--name=wert` gibt `wert`, `--name` allein nichts.
+pub fn switch(args: &[OsString], name: &str) -> Option<OsString> {
+    args.iter().take_while(|a| *a != "--").find_map(|arg| {
+        match arg.as_encoded_bytes().strip_prefix(name.as_bytes())? {
+            [] => Some(OsString::new()),
+            [b'=', value @ ..] => Some(path_from_value(value.to_vec())),
+            _ => None,
+        }
+    })
+}
+
+#[cfg(unix)]
+fn path_from_value(bytes: Vec<u8>) -> OsString {
+    <OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes)
+}
+
+/// Unter Windows und macOS hängt kein Schalter von den genauen Bytes ab.
+#[cfg(not(unix))]
+fn path_from_value(bytes: Vec<u8>) -> OsString {
+    String::from_utf8_lossy(&bytes).into_owned().into()
+}
+
 /// Der Pfad einer `file://` Adresse dieses Rechners, sonst `None`.
 fn from_url(arg: &OsStr) -> Option<PathBuf> {
     const SCHEME: &[u8] = b"file://";

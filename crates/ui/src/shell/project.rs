@@ -57,6 +57,8 @@ pub enum FileCommand {
     Close,
     /// Beim Start: nach einem Absturz die Sicherung anbieten.
     Recover,
+    /// Neu starten, um ein geladenes Update zu installieren.
+    Restart,
 }
 
 /// Woran sich billig erkennen lässt, ob der Stand neu zu vergleichen ist.
@@ -184,6 +186,11 @@ impl Shell {
         self.files.store = store;
     }
 
+    /// Der angebundene Store, für Hintergrund Tasks.
+    pub(super) fn project_store(&self) -> Arc<dyn ProjectStore> {
+        self.files.store.clone()
+    }
+
     /// Der Stand der Oberfläche gilt als gespeichert.
     pub(super) fn reset_saved_state(&mut self, cx: &App) {
         self.files.saved = self.current_document(cx);
@@ -273,6 +280,10 @@ impl Shell {
 
     /// Warum der Befehl gerade nicht geht, `None` wenn er geht.
     fn blocked(&self, command: &FileCommand, cx: &App) -> Option<&'static str> {
+        // Der Ablauf wartet selbst auf Aufnahmen und prüft alles Weitere.
+        if *command == FileCommand::Restart {
+            return None;
+        }
         // Ein Speichern in den eigenen Ordner bewegt keine Datei, es geht immer.
         if *command == FileCommand::Save && self.files.file.is_some() {
             return None;
@@ -308,6 +319,17 @@ impl Shell {
     /// Ob ein Befehl aus dem Menü "Datei" noch läuft, auch während seiner Fragen.
     pub(super) fn is_file_command_running(&self) -> bool {
         self.files.busy
+    }
+
+    /// Ob ein Befehl noch auf das nächste Zeichnen wartet.
+    pub(super) fn file_request_waiting(&self) -> bool {
+        self.files.request.is_some()
+    }
+
+    /// Schließt das Fenster für den Neustart, ohne noch einmal zu fragen.
+    pub(super) fn close_for_restart(&mut self, window: &mut Window) {
+        self.files.store.closed();
+        window.remove_window();
     }
 
     /// Ob gerade geschrieben wird. Solange beginnt keine Aufnahme.
@@ -495,6 +517,7 @@ impl Shell {
         self.rec_tick(cx);
         self.close_project_windows(window, cx);
         self.inserts.leave_project();
+        self.state.forget_learned();
         // Vor der Historie: offene Bewegungen gehören zum alten Projekt.
         self.set_midi_map(MidiMap::default(), cx);
         self.files.midi_saved = MidiMap::default();
@@ -696,6 +719,7 @@ async fn run(this: &WeakEntity<Shell>, command: FileCommand, cx: &mut AsyncWindo
             }
         }
         FileCommand::Recover => recover(this, cx).await,
+        FileCommand::Restart => super::updates::restart(this, cx).await,
     }
 }
 
@@ -796,7 +820,7 @@ async fn confirm_discard(
 /// Fragt und entfernt die alten Dateien eines Verschiebens, bis sich seit der Antwort nichts
 /// mehr geändert hat. Bei `true` darf der Aufrufer ohne weiteres `await` ersetzen oder
 /// schließen.
-async fn confirm_leave(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> bool {
+pub(super) async fn confirm_leave(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> bool {
     loop {
         let Some(agreed) = confirm_discard(this, cx).await else {
             return false;
@@ -890,6 +914,8 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
     }) else {
         return;
     };
+    let listed = this.read_with(cx, |shell, _| shell.chrome.recent.contains(&chosen));
+    let (probing, asked) = (store.clone(), chosen.clone());
     let reading = cx.background_spawn(async move {
         let opened = store.load(&chosen)?;
         let paths: Vec<PathBuf> = opened
@@ -905,7 +931,17 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
     let (opened, probed, controllers) = match reading.await {
         Ok(read) => read,
         Err(e) => {
-            alert(cx, PromptLevel::Critical, "Öffnen fehlgeschlagen", &e).await;
+            // Ein gemerktes Projekt, das es nicht mehr gibt, darf aus der Liste.
+            let file = asked.clone();
+            let gone = matches!(listed, Ok(true))
+                && !cx
+                    .background_spawn(async move { probing.exists(&file) })
+                    .await;
+            if gone {
+                super::title_menu::offer_removal(this, &asked, cx).await;
+            } else {
+                alert(cx, PromptLevel::Critical, "Öffnen fehlgeschlagen", &e).await;
+            }
             return;
         }
     };

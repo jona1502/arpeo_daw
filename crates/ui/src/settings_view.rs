@@ -1,41 +1,50 @@
-//! Das Einstellungsfenster als gpui Ansicht.
+//! Das Einstellungsfenster als gpui Ansicht (ADR 0101): Suche oben, Reiter links, Inhalt rechts.
 //!
-//! Modal wie die Audio Einstellungen und das BPM Fenster: ein abgedunkelter Hintergrund fängt
-//! Klicks ab, ein Klick daneben und Escape schließen. Die Ansicht zeichnet nur: Werte und
-//! Änderungen stehen in [`crate::settings`], die Ansicht schreibt jede Änderung gleich in den
-//! Speicher und meldet sie als [`SettingsEvent`], damit die Shell sie sofort anwendet.
+//! Modal: ein abgedunkelter Hintergrund fängt Klicks ab, ein Klick daneben und Escape schließen.
+//! Die Ansicht zeichnet nur: Werte und Änderungen stehen in [`crate::settings`], die Ansicht
+//! schreibt jede Änderung gleich in den Speicher und meldet sie als [`SettingsEvent`], damit die
+//! Shell sie sofort anwendet. Audio und MIDI zeigt die [`AudioSettings`] Ansicht, die Kürzel die
+//! [`ShortcutsPage`].
 
-use std::path::PathBuf;
+mod controls;
+mod pages;
+
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement, PathPromptOptions, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, PathPromptOptions,
+    Render, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
-use crate::chrome::popup::grid_choices;
-use crate::chrome::popup_view::check_row;
+use crate::audio_settings::{AudioPage, AudioSettings};
+use crate::commands::default_registry;
 use crate::design::{FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_POPUP_TITLE, POPUP_RADIUS};
+use crate::midi_learn::ControlTarget;
 use crate::plugin_settings::{PluginPort, PluginSettings};
 use crate::prefs::Preferences;
-use crate::settings::{
-    AUDIO_LOG_CHOICES, Change, Settings, accent_label, audio_log_label, bpm_answer_choices,
-    slot_choice_label, theme_label,
-};
-use crate::theme::{Accent, Color, Theme, ThemeMode};
+use crate::settings::{Change, Settings};
+use crate::settings_tabs::{Entry, Tab, find, text as words};
+use crate::shortcuts_view::ShortcutsPage;
+use crate::theme::Theme;
+use crate::update::Mode;
+use crate::widgets::caret::typed;
+use controls::chip;
 
 /// Breite des Fensters in Pixeln.
-const WINDOW_W: f32 = 540.0;
-/// Höchste Höhe des Inhalts, darüber scrollt er.
-const CONTENT_MAX_H: f32 = 460.0;
+const WINDOW_W: f32 = 860.0;
+/// Höhe des Fensters, bei weniger Platz weniger.
+const WINDOW_H: f32 = 640.0;
 /// Abstand zum oberen und unteren Rand des Hauptfensters, wenn der Platz knapp ist.
 const WINDOW_MARGIN: f32 = 12.0;
-/// Kantenlänge der Farbe in einem Farbfeld.
-const SWATCH_SIZE: f32 = 16.0;
-/// Höhe der Knöpfe in Pixeln.
-const BUTTON_H: f32 = 28.0;
+/// Breite der Liste der Reiter.
+const SIDEBAR_W: f32 = 170.0;
+/// Höhe eines Reiters in der Liste.
+const TAB_H: f32 = 30.0;
+/// Breite des Suchfelds.
+const SEARCH_W: f32 = 300.0;
 /// Abstand, in dem das Fenster nach dem Ergebnis eines Plugin Scans fragt.
 const SCAN_POLL: Duration = Duration::from_millis(250);
 
@@ -46,23 +55,64 @@ pub enum SettingsEvent {
     Dismiss,
     /// Ein Wert wurde geändert und ist schon gespeichert. Die Shell wendet ihn an.
     Changed(Change),
-    /// Der Knopf "Audio Einstellungen öffnen" wurde gedrückt.
-    OpenAudio,
+    /// Ein anderer Reiter ist zu sehen.
+    ShowTab(Tab),
+    /// Der Knopf "Nach Updates suchen" wurde gedrückt.
+    CheckUpdates,
+    /// Die MIDI Zuweisung dieses Reglers lösen.
+    ReleaseMidi(ControlTarget),
 }
 
-/// Das Fenster: die Werte, der Speicher und das Theme.
+/// Eine MIDI Zuweisung, wie das Fenster sie zeigt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MidiRow {
+    /// Der Regler.
+    pub target: ControlTarget,
+    /// Sein Name, etwa "Bass · Pan".
+    pub name: String,
+    /// Der Controller, etwa "CC 21, Kanal 1".
+    pub control: String,
+}
+
+/// Was der Bereich "Updates" zeigt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateInfo {
+    /// Aktiv oder über den Paketmanager.
+    pub mode: Mode,
+    /// Die laufende Version.
+    pub version: String,
+}
+
+/// Das Fenster: die Werte, der Speicher, der gezeigte Reiter und das Theme.
 pub struct SettingsWindow {
     settings: Settings,
     prefs: Rc<dyn Preferences>,
     plugins: PluginSettings,
+    /// Ohne Updater `None`.
+    updates: Option<UpdateInfo>,
     /// Ob schon ein Timer auf das Ergebnis des Scans wartet.
     polling: bool,
     theme: Theme,
     focus: FocusHandle,
+    search: FocusHandle,
+    tab: Tab,
+    /// Was im Suchfeld steht.
+    query: String,
+    /// Der gewählte Treffer der Suche.
+    selected: usize,
+    /// Die Zeile, zu der die Suche gesprungen ist.
+    highlight: Option<&'static str>,
+    /// Beim nächsten Zeichnen bis zur Zeile rollen.
+    reveal: bool,
+    scroll: ScrollHandle,
+    audio: Option<Entity<AudioSettings>>,
+    shortcuts: Entity<ShortcutsPage>,
+    midi: Vec<MidiRow>,
 }
 
 impl SettingsWindow {
-    /// Neues Fenster mit den Werten aus `prefs` und der Plugin Suche `plugins`.
+    /// Neues Fenster mit den Werten aus `prefs` und der Plugin Suche `plugins`, auf dem Reiter
+    /// "General".
     pub fn new(
         prefs: Rc<dyn Preferences>,
         plugins: Rc<dyn PluginPort>,
@@ -73,10 +123,129 @@ impl SettingsWindow {
             settings: Settings::load(&*prefs),
             prefs,
             plugins: PluginSettings::new(plugins),
+            updates: None,
             polling: false,
             theme,
             focus: cx.focus_handle(),
+            search: cx.focus_handle().tab_stop(true),
+            tab: Tab::default(),
+            query: String::new(),
+            selected: 0,
+            highlight: None,
+            reveal: false,
+            scroll: ScrollHandle::new(),
+            audio: None,
+            shortcuts: cx.new(|cx| ShortcutsPage::new(&default_registry(), theme, cx)),
+            midi: Vec::new(),
         }
+    }
+
+    /// Zeigt den Bereich "Updates".
+    pub fn with_updates(mut self, updates: Option<UpdateInfo>) -> Self {
+        self.updates = updates;
+        self
+    }
+
+    /// Öffnet auf dem Reiter.
+    pub fn with_tab(mut self, tab: Tab) -> Self {
+        self.tab = tab;
+        self
+    }
+
+    /// Was der Bereich "Updates" zeigt.
+    pub fn update_info(&self) -> Option<&UpdateInfo> {
+        self.updates.as_ref()
+    }
+
+    /// Der gezeigte Reiter.
+    pub fn tab(&self) -> Tab {
+        self.tab
+    }
+
+    /// Was im Suchfeld steht.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// Die Zeile, zu der die Suche gesprungen ist.
+    pub fn highlighted(&self) -> Option<&'static str> {
+        self.highlight
+    }
+
+    /// Der Filter der Kürzelübersicht.
+    #[cfg(test)]
+    pub(crate) fn shortcut_query(&self, cx: &App) -> String {
+        self.shortcuts.read(cx).query().to_owned()
+    }
+
+    /// Gibt dem Suchfeld den Fokus, auf "Shortcuts" dem Filter der Übersicht.
+    pub fn focus_start(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tab == Tab::Shortcuts {
+            let filter = self.shortcuts.read(cx).focus_handle(cx);
+            window.focus(&filter, cx);
+        } else {
+            window.focus(&self.search, cx);
+        }
+    }
+
+    /// Wechselt den Reiter. Die Suche und die Hervorhebung enden.
+    pub fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.clear();
+        self.selected = 0;
+        self.set_highlight(None, cx);
+        if self.tab != tab {
+            self.tab = tab;
+            self.scroll = ScrollHandle::new();
+            self.sync_audio_page(cx);
+            if tab == Tab::Shortcuts {
+                self.focus_start(window, cx);
+            }
+            cx.emit(SettingsEvent::ShowTab(tab));
+        }
+        cx.notify();
+    }
+
+    /// Die Ansicht für Audio und MIDI.
+    pub fn set_audio(&mut self, audio: Entity<AudioSettings>, cx: &mut Context<Self>) {
+        self.audio = Some(audio);
+        self.sync_audio_page(cx);
+        let highlight = self.highlight;
+        self.set_highlight(highlight, cx);
+        cx.notify();
+    }
+
+    /// Die gezeigten MIDI Zuweisungen.
+    pub fn set_midi_rows(&mut self, rows: Vec<MidiRow>, cx: &mut Context<Self>) {
+        self.midi = rows;
+        cx.notify();
+    }
+
+    fn sync_audio_page(&mut self, cx: &mut Context<Self>) {
+        let page = match self.tab {
+            Tab::Midi => AudioPage::Midi,
+            _ => AudioPage::Audio,
+        };
+        if let Some(audio) = &self.audio {
+            audio.update(cx, |audio, cx| audio.set_page(page, cx));
+        }
+    }
+
+    fn set_highlight(&mut self, id: Option<&'static str>, cx: &mut Context<Self>) {
+        self.highlight = id;
+        if let Some(audio) = &self.audio {
+            audio.update(cx, |audio, cx| audio.set_highlight(id, cx));
+        }
+    }
+
+    /// Springt aus der Suche zur Einstellung.
+    fn jump(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_tab(entry.tab, window, cx);
+        self.set_highlight(Some(entry.id), cx);
+        self.reveal = true;
+        if self.tab != Tab::Shortcuts {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
     }
 
     /// Scannt neu und wartet auf das Ergebnis, ohne zu blockieren.
@@ -84,6 +253,15 @@ impl SettingsWindow {
         self.plugins.rescan(&self.settings.plugin_dirs);
         self.watch_scan(cx);
         cx.notify();
+    }
+
+    /// Gibt eine gesperrte Datei frei und wartet auf den folgenden Scan.
+    fn unblock(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let dirs = self.settings.plugin_dirs.clone();
+        if self.plugins.unblock(path, &dirs) {
+            self.watch_scan(cx);
+            cx.notify();
+        }
     }
 
     /// Fragt im Takt nach dem Ergebnis, bis kein Scan mehr läuft. Höchstens ein Timer.
@@ -135,15 +313,21 @@ impl SettingsWindow {
     }
 
     /// Setzt das Theme, damit das Fenster zum Modus der Shell passt.
-    pub fn set_theme(&mut self, theme: Theme) {
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
+        self.shortcuts.update(cx, |shortcuts, cx| {
+            shortcuts.set_theme(theme);
+            cx.notify();
+        });
+        cx.notify();
     }
 
     /// Wendet die Änderung an, schreibt sie und meldet sie.
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
         if self.settings.apply(&change, &*self.prefs) {
             if matches!(change, Change::Theme(_) | Change::Accent(_)) {
-                self.theme = Theme::new(self.settings.theme, self.settings.accent);
+                let theme = Theme::new(self.settings.theme, self.settings.accent);
+                self.set_theme(theme, cx);
             }
             let folders_changed =
                 matches!(change, Change::AddPluginDir(_) | Change::RemovePluginDir(_));
@@ -158,9 +342,21 @@ impl SettingsWindow {
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         if closes_window(&stroke.key, stroke.modifiers.control) {
-            cx.emit(SettingsEvent::Dismiss);
+            // Escape leert erst die Suche.
+            if stroke.key == "escape" && !self.query.is_empty() {
+                self.query.clear();
+                self.selected = 0;
+                cx.notify();
+            } else {
+                cx.emit(SettingsEvent::Dismiss);
+            }
+        } else if stroke.key == "f1" {
+            if self.tab == Tab::Shortcuts {
+                cx.emit(SettingsEvent::Dismiss);
+            } else {
+                self.show_tab(Tab::Shortcuts, window, cx);
+            }
         } else if stroke.key == "tab" {
-            // Die Tabstopps sind die Farbfelder, Enter und Leertaste wählen das fokussierte.
             if stroke.modifiers.shift {
                 window.focus_prev(cx);
             } else {
@@ -168,7 +364,228 @@ impl SettingsWindow {
             }
         }
     }
+
+    fn on_search_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let m = &stroke.modifiers;
+        let hits = find(&self.query);
+        match stroke.key.as_str() {
+            "escape" | "f1" | "tab" => return,
+            "backspace" => {
+                self.query.pop();
+                self.selected = 0;
+            }
+            "up" => self.selected = self.selected.saturating_sub(1),
+            "down" => self.selected = (self.selected + 1).min(hits.len().saturating_sub(1)),
+            "enter" => {
+                if let Some(entry) = hits.get(self.selected) {
+                    self.jump(entry, window, cx);
+                }
+            }
+            _ => {
+                if m.control || m.alt || m.platform {
+                    return;
+                }
+                if let Some(text) = &stroke.key_char {
+                    self.query.extend(text.chars().filter(|c| !c.is_control()));
+                    self.selected = 0;
+                }
+            }
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn header(&self, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let focus = Hsla::from(t.accent);
+        let query = if self.query.is_empty() {
+            div()
+                .text_color(Hsla::from(t.text_muted))
+                .child(words::SEARCH_HINT)
+        } else {
+            div().child(typed(self.query.clone()))
+        };
+        let search = div()
+            .id("settings-search")
+            .debug_selector(|| "settings-search".into())
+            .track_focus(&self.search)
+            .on_key_down(
+                cx.listener(|this, event, window, cx| this.on_search_key(event, window, cx)),
+            )
+            .flex()
+            .items_center()
+            .w(px(SEARCH_W))
+            .h(px(controls::BUTTON_H))
+            .px(px(10.0))
+            .rounded(px(FIELD_RADIUS))
+            .border_1()
+            .border_color(Hsla::from(t.border_strong))
+            .focus(move |style| style.border_color(focus))
+            .text_size(px(FONT_CHIP))
+            .cursor_text()
+            .child(query);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(16.0))
+            .px(px(20.0))
+            .py(px(12.0))
+            .border_b_1()
+            .border_color(Hsla::from(t.border))
+            .child(
+                div()
+                    .debug_selector(|| "settings-title".into())
+                    .flex_none()
+                    .text_size(px(FONT_POPUP_TITLE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(words::TITLE),
+            )
+            .child(div().flex_1())
+            .child(search)
+            .child(
+                chip("settings-close", words::CLOSE, false, t)
+                    // Zuletzt in der Reihenfolge der Tabstopps.
+                    .tab_index(1)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Dismiss))),
+            )
+    }
+
+    fn sidebar(&self, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let mut list = div()
+            .debug_selector(|| "settings-sidebar".into())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(SIDEBAR_W))
+            .gap(px(2.0))
+            .p(px(8.0))
+            .border_r_1()
+            .border_color(Hsla::from(t.border));
+        for tab in Tab::ALL {
+            let on = tab == self.tab;
+            let hover = Hsla::from(t.control);
+            let focus = Hsla::from(t.accent);
+            list = list.child(
+                div()
+                    .id(("settings-tab", tab as usize))
+                    .debug_selector(|| format!("settings-tab-{}", tab.id()))
+                    .tab_index(0)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(TAB_H))
+                    .px(px(10.0))
+                    .rounded(px(FIELD_RADIUS))
+                    .border_1()
+                    .border_color(Hsla::from(t.panel).opacity(0.0))
+                    .focus(move |style| style.border_color(focus))
+                    .text_size(px(FONT_LABEL))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .when_selected(on, t)
+                    .child(tab.label())
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.show_tab(tab, window, cx)),
+                    ),
+            );
+        }
+        list
+    }
+
+    fn results(&self, t: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let hits = find(&self.query);
+        let mut list = div()
+            .id("settings-results")
+            .flex()
+            .flex_col()
+            .size_full()
+            .gap(px(2.0))
+            .overflow_y_scroll();
+        if hits.is_empty() {
+            return list.child(
+                div()
+                    .debug_selector(|| "settings-no-result".into())
+                    .text_size(px(FONT_CHIP))
+                    .text_color(Hsla::from(t.text_muted))
+                    .child(words::NO_RESULT),
+            );
+        }
+        for (ix, entry) in hits.into_iter().enumerate() {
+            let on = ix == self.selected;
+            let hover = Hsla::from(t.control);
+            list = list.child(
+                div()
+                    .id(("settings-result", ix))
+                    .debug_selector(|| format!("settings-result-{}", entry.id))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_between()
+                    .h(px(TAB_H))
+                    .px(px(10.0))
+                    .rounded(px(FIELD_RADIUS))
+                    .text_size(px(FONT_CHIP))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .when_selected(on, t)
+                    .child(entry.label)
+                    .child(
+                        div()
+                            .text_color(Hsla::from(t.text_muted))
+                            .child(entry.tab.label()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| this.jump(entry, window, cx))),
+            );
+        }
+        list
+    }
+
+    /// Der Inhalt rechts: Treffer der Suche, die Kürzel oder die Zeilen des Reiters.
+    fn content(&mut self, t: &Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.query.is_empty() {
+            return self.results(t, cx).into_any_element();
+        }
+        if self.tab == Tab::Shortcuts {
+            self.reveal = false;
+            return div()
+                .size_full()
+                .child(self.shortcuts.clone())
+                .into_any_element();
+        }
+        let items = self.items(t, cx);
+        if std::mem::take(&mut self.reveal)
+            && let Some(ix) = items
+                .iter()
+                .position(|item| item.id.is_some() && item.id == self.highlight)
+        {
+            self.scroll.scroll_to_item(ix);
+        }
+        div()
+            .id("settings-rows")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .children(items.into_iter().map(|item| item.element))
+            .into_any_element()
+    }
 }
+
+/// Die Hervorhebung des gewählten Reiters oder Treffers.
+trait Selected: Styled + Sized {
+    fn when_selected(self, on: bool, t: &Theme) -> Self {
+        if on {
+            self.bg(Hsla::from(t.control))
+                .text_color(Hsla::from(t.accent))
+        } else {
+            self.text_color(Hsla::from(t.text))
+        }
+    }
+}
+
+impl<E: Styled> Selected for E {}
 
 /// Ob die Taste das Fenster schließt. Das Fenster liegt außerhalb des Kontexts "Shell", das
 /// Kürzel Strg+Komma erreicht die Shell hier nicht, also schließt es das Fenster selbst.
@@ -184,514 +601,12 @@ impl Focusable for SettingsWindow {
     }
 }
 
-/// Überschrift eines Abschnitts.
-fn section(title: &str, t: &Theme) -> gpui::Div {
-    div()
-        .pt(px(10.0))
-        .pb(px(4.0))
-        .border_b_1()
-        .border_color(Hsla::from(t.border))
-        .text_size(px(FONT_LABEL))
-        .font_weight(FontWeight::SEMIBOLD)
-        .debug_selector(|| format!("settings-section-{title}"))
-        .child(title.to_owned())
-}
-
-/// Zeile mit Beschriftung links und den Knöpfen `chips` rechts. Knöpfe, die nicht in eine Zeile
-/// passen, brechen in ihrer Spalte um. Die Beschriftung steht neben der ersten Zeile.
-fn labeled(label: &str, chips: Vec<gpui::Stateful<gpui::Div>>, t: &Theme) -> gpui::Div {
-    div()
-        .flex()
-        .items_start()
-        .gap(px(12.0))
-        .py(px(3.0))
-        .text_size(px(FONT_CHIP))
-        .child(
-            div()
-                .debug_selector(|| format!("settings-label-{label}"))
-                .flex()
-                .items_center()
-                .w(px(180.0))
-                .min_h(px(BUTTON_H))
-                .flex_none()
-                .text_color(Hsla::from(t.text_muted))
-                .child(
-                    div()
-                        .debug_selector(|| format!("settings-text-{label}"))
-                        .min_w_0()
-                        .child(label.to_owned()),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(6.0))
-                .flex_1()
-                .min_w_0()
-                .children(chips),
-        )
-}
-
-/// Ein Kästchen mit Text in Schrift und Rand der übrigen Zeilen.
-fn check_line(id: &'static str, label: &str, on: bool, t: &Theme) -> gpui::Stateful<gpui::Div> {
-    check_row(id, label, on, t)
-        .mx_0()
-        .px_0()
-        .text_size(px(FONT_CHIP))
-}
-
-/// Ein Knopf zur Auswahl, der gewählte ist hervorgehoben.
-fn chip(
-    id: impl Into<gpui::ElementId>,
-    label: &str,
-    selected: bool,
-    t: &Theme,
-) -> gpui::Stateful<gpui::Div> {
-    let id = id.into();
-    let base = div()
-        .debug_selector(|| id.to_string())
-        .id(id)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(BUTTON_H))
-        .px(px(12.0))
-        .rounded(px(FIELD_RADIUS))
-        .text_size(px(FONT_CHIP))
-        .cursor_pointer()
-        .child(label.to_owned());
-    if selected {
-        base.bg(Hsla::from(t.accent))
-            .text_color(Hsla::from(t.on_accent))
-    } else {
-        base.bg(Hsla::from(t.control))
-            .border_1()
-            .border_color(Hsla::from(t.border_strong))
-            .text_color(Hsla::from(t.text))
-    }
-}
-
-/// Ein Farbfeld mit Namen. Das gewählte trägt einen Haken und einen kräftigen Rahmen, der
-/// Tastaturfokus einen Rahmen in gedämpfter Textfarbe.
-fn swatch(
-    id: impl Into<gpui::ElementId>,
-    accent: Accent,
-    color: Color,
-    selected: bool,
-    t: &Theme,
-) -> gpui::Stateful<gpui::Div> {
-    let focus = Hsla::from(t.text_muted);
-    let square = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(SWATCH_SIZE))
-        .rounded(px(3.0))
-        .bg(Hsla::from(color))
-        .text_color(Hsla::from(t.on_accent))
-        .children(selected.then_some("✓"));
-    chip(id, "", false, t)
-        // Links weniger, der Abstand hinter dem leeren Text kommt dazu.
-        .pl(px(4.0))
-        .gap(px(8.0))
-        .border_2()
-        .border_color(Hsla::from(if selected { t.text } else { t.border }))
-        .tab_index(0)
-        .focus(move |style| style.border_color(focus).bg(focus.opacity(0.25)))
-        .child(square)
-        .child(accent_label(accent))
-}
-
-/// Eine Zeile mit Text links und Knöpfen rechts.
-fn list_row(t: &Theme) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .min_h(px(30.0))
-        .text_size(px(FONT_CHIP))
-        .text_color(Hsla::from(t.text))
-}
-
-/// Ein Pfad, der in der Zeile gekürzt wird.
-fn path_cell(text: String) -> gpui::Div {
-    div()
-        .debug_selector(|| format!("settings-path-{text}"))
-        .flex_1()
-        .min_w_0()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .child(text)
-}
-
-/// Kleine Zwischenüberschrift im Bereich.
-fn subhead(text: &str, t: &Theme) -> gpui::Div {
-    div()
-        .pt(px(8.0))
-        .text_size(px(FONT_CHIP))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(Hsla::from(t.text_muted))
-        .child(text.to_owned())
-}
-
-impl SettingsWindow {
-    /// Der Bereich "Plugins": Suchordner, Scan, gefundene und gesperrte Plugins.
-    fn render_plugins(&self, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let muted = Hsla::from(t.text_muted);
-        let mut body = div().flex().flex_col().child(subhead("Standardordner", t));
-        for dir in self.plugins.defaults() {
-            body = body.child(
-                list_row(t)
-                    .child(path_cell(dir.display().to_string()))
-                    .child(div().text_color(muted).child("automatisch")),
-            );
-        }
-        body = body.child(subhead("Eigene Ordner", t));
-        if self.settings.plugin_dirs.is_empty() {
-            body = body.child(
-                div()
-                    .py(px(4.0))
-                    .text_size(px(FONT_CHIP))
-                    .text_color(muted)
-                    .child("Keine eigenen Ordner."),
-            );
-        }
-        for (ix, dir) in self.settings.plugin_dirs.iter().enumerate() {
-            body = body.child(
-                list_row(t)
-                    .child(path_cell(dir.display().to_string()))
-                    .child(
-                        chip(("settings-plugin-dir-remove", ix), "Entfernen", false, t).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.change(Change::RemovePluginDir(ix), cx)
-                            }),
-                        ),
-                    ),
-            );
-        }
-        let scanning = self.plugins.scanning();
-        body = body.child(
-            list_row(t)
-                .pt(px(6.0))
-                .child(
-                    chip("settings-plugin-dir-add", "Ordner hinzufügen …", false, t)
-                        .on_click(cx.listener(|this, _, _, cx| this.pick_plugin_dir(cx))),
-                )
-                .child(
-                    chip(
-                        "settings-plugin-rescan",
-                        if scanning {
-                            "Scannt …"
-                        } else {
-                            "Neu scannen"
-                        },
-                        false,
-                        t,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.rescan(cx))),
-                )
-                .child(div().text_color(muted).child(self.plugins.status())),
-        );
-        body = body.child(subhead(
-            &format!("Gefundene Plugins ({})", self.plugins.plugins().len()),
-            t,
-        ));
-        if self.plugins.plugins().is_empty() {
-            body = body.child(
-                div()
-                    .py(px(4.0))
-                    .text_size(px(FONT_CHIP))
-                    .text_color(muted)
-                    .child("Keine Plugins gefunden."),
-            );
-        }
-        for entry in self.plugins.plugins() {
-            let vendor = if entry.vendor.is_empty() {
-                String::new()
-            } else {
-                format!("{} · ", entry.vendor)
-            };
-            body = body.child(
-                list_row(t)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(format!("{} ", entry.name))
-                            .child(div().text_color(muted).child(format!(
-                                "{vendor}{} · {}",
-                                entry.kind.label(),
-                                entry.format.label()
-                            ))),
-                    )
-                    .child(
-                        div()
-                            .w(px(160.0))
-                            .flex_none()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_color(muted)
-                            .child(entry.path.display().to_string()),
-                    ),
-            );
-        }
-        if !self.plugins.blocked().is_empty() {
-            body = body.child(subhead(
-                &format!("Gesperrt ({})", self.plugins.blocked().len()),
-                t,
-            ));
-        }
-        for (ix, blocked) in self.plugins.blocked().iter().enumerate() {
-            let path: PathBuf = blocked.path.clone();
-            body = body.child(
-                list_row(t)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(path.display().to_string())
-                            .child(div().text_color(muted).child(blocked.reason.clone())),
-                    )
-                    .child(
-                        chip(("settings-plugin-unblock", ix), "Freigeben", false, t).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                let dirs = this.settings.plugin_dirs.clone();
-                                if this.plugins.unblock(&path, &dirs) {
-                                    this.watch_scan(cx);
-                                    cx.notify();
-                                }
-                            }),
-                        ),
-                    ),
-            );
-        }
-        body
-    }
-}
-
 impl Render for SettingsWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
-        let s = self.settings.clone();
-
-        let mut themes = Vec::new();
-        for (ix, mode) in [ThemeMode::Dark, ThemeMode::Light].into_iter().enumerate() {
-            themes.push(
-                chip(
-                    ("settings-theme", ix),
-                    theme_label(mode),
-                    s.theme == mode,
-                    &t,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.change(Change::Theme(mode), cx))),
-            );
-        }
-
-        let mut accents = Vec::new();
-        for (ix, accent) in [Accent::Orange, Accent::Green].into_iter().enumerate() {
-            let color = Theme::new(s.theme, accent).accent;
-            accents.push(
-                swatch(
-                    ("settings-accent", ix),
-                    accent,
-                    color,
-                    s.accent == accent,
-                    &t,
-                )
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.change(Change::Accent(accent), cx)),
-                ),
-            );
-        }
-
-        let insert_slots = [false, true]
-            .into_iter()
-            .enumerate()
-            .map(|(ix, all)| {
-                let label = slot_choice_label(all);
-                let on = s.insert_slots_all == all;
-                chip(("settings-insert-slots", ix), label, on, &t).on_click(
-                    cx.listener(move |this, _, _, cx| this.change(Change::InsertSlotsAll(all), cx)),
-                )
-            })
-            .collect();
-        let send_slots = [false, true]
-            .into_iter()
-            .enumerate()
-            .map(|(ix, all)| {
-                let label = slot_choice_label(all);
-                let on = s.send_slots_all == all;
-                chip(("settings-send-slots", ix), label, on, &t).on_click(
-                    cx.listener(move |this, _, _, cx| this.change(Change::SendSlotsAll(all), cx)),
-                )
-            })
-            .collect();
-
-        let mut answers = Vec::new();
-        for (ix, (answer, label)) in bpm_answer_choices().into_iter().enumerate() {
-            answers.push(
-                chip(("settings-answer", ix), label, s.bpm_answer == answer, &t).on_click(
-                    cx.listener(move |this, _, _, cx| this.change(Change::BpmAnswer(answer), cx)),
-                ),
-            );
-        }
-
-        let mut logs = Vec::new();
-        for (ix, minutes) in AUDIO_LOG_CHOICES.into_iter().enumerate() {
-            logs.push(
-                chip(
-                    ("settings-audio-log", ix),
-                    &audio_log_label(minutes),
-                    s.audio_log == minutes,
-                    &t,
-                )
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.change(Change::AudioLog(minutes), cx)),
-                ),
-            );
-        }
-
-        let mut grids = Vec::new();
-        for (ix, snap) in grid_choices().into_iter().enumerate() {
-            grids.push(
-                chip(("settings-grid", ix), &snap.label(), s.grid == snap, &t).on_click(
-                    cx.listener(move |this, _, _, cx| this.change(Change::Grid(snap), cx)),
-                ),
-            );
-        }
-
-        let mut favorites = div().flex().flex_col();
-        if s.favorites.is_empty() {
-            favorites = favorites.child(
-                div()
-                    .py(px(6.0))
-                    .text_size(px(FONT_CHIP))
-                    .text_color(Hsla::from(t.text_muted))
-                    .child("Keine Favoriten. Im Browser per Rechtsklick auf einen Ordner anlegen."),
-            );
-        }
-        for (ix, path) in s.favorites.iter().enumerate() {
-            favorites = favorites.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .min_h(px(32.0))
-                    .text_size(px(FONT_CHIP))
-                    .child(path_cell(path.display().to_string()))
-                    .child(
-                        chip(("settings-fav-remove", ix), "Entfernen", false, &t).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.change(Change::RemoveFavorite(ix), cx)
-                            }),
-                        ),
-                    ),
-            );
-        }
-
-        let plugins = self.render_plugins(&t, cx);
-
-        let rows = div()
-            .flex()
-            .flex_col()
-            .child(section("Allgemein", &t))
-            .child(labeled("Theme", themes, &t))
-            .child(labeled("Akzentfarbe", accents, &t))
-            .child(labeled("Insert Plätze in der Spurliste", insert_slots, &t))
-            .child(labeled("Send Plätze in der Spurliste", send_slots, &t))
-            .child(
-                check_line(
-                    "settings-auto-bpm",
-                    "Auto BPM standardmäßig an",
-                    s.auto_bpm,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let on = !this.settings.auto_bpm;
-                    this.change(Change::AutoBpm(on), cx)
-                })),
-            )
-            .child(labeled("BPM automatisch erkennen?", answers, &t))
-            .child(
-                check_line(
-                    "settings-warp-import",
-                    "Loops beim Import ans Projekt Tempo anpassen",
-                    s.warp_import,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let on = !this.settings.warp_import;
-                    this.change(Change::WarpImport(on), cx)
-                })),
-            )
-            .child(section("Bearbeiten", &t))
-            .child(labeled("Standard-Raster", grids, &t))
-            .child(
-                check_line(
-                    "settings-snap-on",
-                    "Einrasten standardmäßig an",
-                    s.snap_on,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let on = !this.settings.snap_on;
-                    this.change(Change::SnapOn(on), cx)
-                })),
-            )
-            .child(
-                check_line(
-                    "settings-auto-crossfade",
-                    "Überlappende Clips automatisch überblenden",
-                    s.auto_crossfade,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let on = !this.settings.auto_crossfade;
-                    this.change(Change::AutoCrossfade(on), cx)
-                })),
-            )
-            .child(
-                check_line(
-                    "settings-record-layers",
-                    "Aufnahme über Material legt eine Unterspur an",
-                    s.record_layers,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let on = !this.settings.record_layers;
-                    this.change(Change::RecordLayers(on), cx)
-                })),
-            )
-            .child(section("Browser", &t))
-            .child(favorites)
-            .child(section("Plugins", &t))
-            .child(plugins)
-            .child(section("Audio", &t))
-            .child(labeled("Audio Logger (Master, im Speicher)", logs, &t))
-            .child(
-                div().py(px(8.0)).child(
-                    chip("settings-audio", "Audio Einstellungen öffnen …", false, &t)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::OpenAudio))),
-                ),
-            );
-
-        // Die Zeilen liegen in einer eigenen Spalte: direkt in der begrenzten Fläche würde Flex
-        // sie stauchen, statt dass die Fläche scrollt.
-        let content = div()
-            .id("settings-content")
-            .debug_selector(|| "settings-content".into())
-            .min_h_0()
-            .max_h(px(CONTENT_MAX_H))
-            .overflow_y_scroll()
-            .child(rows);
-
+        let header = self.header(&t, cx);
+        let sidebar = self.sidebar(&t, cx);
+        let content = self.content(&t, cx);
         let panel = div()
             .id("settings-window")
             .debug_selector(|| "settings-window".into())
@@ -701,29 +616,30 @@ impl Render for SettingsWindow {
             .occlude()
             .flex()
             .flex_col()
-            .gap(px(8.0))
             .w(px(WINDOW_W))
+            .h(px(WINDOW_H))
             .max_h_full()
-            .p(px(20.0))
             .rounded(px(POPUP_RADIUS))
             .border_1()
             .border_color(Hsla::from(t.border_strong))
             .bg(Hsla::from(t.panel))
             .shadow_lg()
             .text_color(Hsla::from(t.text))
+            .child(header)
             .child(
-                div()
-                    .flex_none()
-                    .text_size(px(FONT_POPUP_TITLE))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .debug_selector(|| "settings-title".into())
-                    .child("Einstellungen"),
-            )
-            .child(content)
-            .child(
-                div().flex().flex_none().justify_end().child(
-                    chip("settings-close", "Schließen", true, &t)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Dismiss))),
+                div().flex().flex_1().min_h_0().child(sidebar).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .px(px(20.0))
+                        .py(px(8.0))
+                        .child(
+                            div()
+                                .debug_selector(|| "settings-content".into())
+                                .size_full()
+                                .child(content),
+                        ),
                 ),
             );
 

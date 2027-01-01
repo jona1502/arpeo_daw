@@ -34,13 +34,17 @@ cd packaging/arch && makepkg -si
 
 Das Paket bringt `arpeo`, den Plugin Scanner, den Plugin Host, einen Eintrag im Startmenü und den Dateityp für Projekte mit.
 
+## Updates
+
+Mit `install.sh` installiert aktualisiert sich Arpeo selbst, sobald die Releases signiert sind (ADR 0100): Beim ersten Start fragt es, ob es suchen darf, danach höchstens einmal am Tag, von Hand über „Jetzt suchen“. Eine Marke in der Titelleiste zeigt die neue Version, installiert wird erst auf Klick und mit Neustart. Zurück geht es mit `arpeo --rollback`, startet die neue Version gar nicht mit `~/.local/lib/arpeo/previous/bin/arpeo --rollback`. Das Paket für Pacman aktualisiert der Paketmanager.
+
 ## Projektdateien
 
 Projekte heißen `*.arpeo`, ein Doppelklick im Dateimanager öffnet sie, ebenso `arpeo <Pfad>`. Läuft Arpeo schon, öffnet das laufende Fenster das Projekt. Dateien `*.rustdaw` älterer Versionen öffnen weiter und werden beim Speichern nicht umbenannt.
 
 ## Release vorbereiten
 
-`packaging/bundle.sh` baut das Archiv für andere Rechner. Der Workflow „Release“ (von Hand auf `main` starten, Version wie in `Cargo.toml`, Text aus `packaging/notes`) baut es in der CI und legt einen Entwurf an. Öffentlich wird er erst mit „Publish release“ auf GitHub.
+`packaging/bundle.sh` baut das Archiv für andere Rechner. Der Workflow „Release“ (von Hand auf `main` starten, Version wie in `Cargo.toml`, Text aus `packaging/notes`) baut es in der CI und legt mit Schritt `entwurf` einen Entwurf an. `packaging/sign-release.sh <Version>` signiert ihn auf dem eigenen Rechner (minisign ab 2.0), Schritt `veroeffentlichen` prüft die Signatur und gibt ihn frei. Die Schlüssel legt `packaging/sign-release.sh --init` an, die öffentlichen kommen nach `packaging/keys`.
 
 ## Plugins
 

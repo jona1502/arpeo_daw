@@ -7,8 +7,10 @@ use std::path::PathBuf;
 
 use crate::bpm_ask::BpmAnswer;
 use crate::prefs::Preferences;
+use crate::song::publish::{ClickSettings, CountIn};
+use crate::song::slot_choice::SlotColumn;
 use crate::song::track_list::SlotWindow;
-use crate::song::track_view::TrackView;
+use crate::song::track_view::{TrackView, TrackViewMode};
 use crate::theme::{Accent, ThemeMode};
 use crate::timeline::viewport::Snap;
 
@@ -39,10 +41,26 @@ pub struct Settings {
     pub audio_log: u32,
     /// Eigene Plugin Ordner in ihrer Reihenfolge, nach den Standardordnern durchsucht.
     pub plugin_dirs: Vec<PathBuf>,
-    /// Die Spurliste zeigt alle Insert Plätze A bis J.
+    /// Die Spurliste zeigt alle Insert Plätze 1 bis 10.
     pub insert_slots_all: bool,
     /// Die Spurliste zeigt alle Send Plätze A bis J.
     pub send_slots_all: bool,
+    /// Beim Start nach Updates suchen.
+    pub update_check: bool,
+    /// Metronom und Vorzähler, auch in den Popups der Transportleiste.
+    pub click: ClickSettings,
+    /// Effektfenster zeigen alle Regler (ADR 0070).
+    pub advanced_effects: bool,
+    /// Die Piano Roll spielt angeklickte Noten.
+    pub note_audition: bool,
+    /// Die Übersichtsleiste unter der Zeitleiste.
+    pub overview_strip: bool,
+    /// Spurliste als Spalten oder Seitenleiste.
+    pub track_mode: TrackViewMode,
+    /// Spalte INSERTS.
+    pub insert_column: bool,
+    /// Spalte SENDS.
+    pub send_column: bool,
 }
 
 /// Eine Änderung im Fenster.
@@ -74,10 +92,32 @@ pub enum Change {
     AddPluginDir(PathBuf),
     /// Den eigenen Plugin Ordner an dieser Stelle entfernen.
     RemovePluginDir(usize),
-    /// Insert Plätze der Spurliste: A-J (`true`) oder A-E.
+    /// Insert Plätze der Spurliste: 1-10 (`true`) oder 1-5.
     InsertSlotsAll(bool),
     /// Send Plätze der Spurliste: A-J (`true`) oder A-E.
     SendSlotsAll(bool),
+    /// Beim Start nach Updates suchen, ein oder aus.
+    UpdateCheck(bool),
+    /// Was vor der Aufnahme gezählt wird.
+    CountIn(CountIn),
+    /// Auch das Abspielen zählt erst.
+    CountInPlay(bool),
+    /// Lautstärke des Metronoms in dB, eine der Stufen.
+    ClickVolume(i8),
+    /// Akzent des Metronoms auf der Eins.
+    ClickAccent(bool),
+    /// Alle Regler in Effektfenstern.
+    AdvancedEffects(bool),
+    /// Noten anhören in der Piano Roll.
+    NoteAudition(bool),
+    /// Übersichtsleiste unter der Zeitleiste.
+    OverviewStrip(bool),
+    /// Spurliste als Spalten oder Seitenleiste.
+    TrackMode(TrackViewMode),
+    /// Spalte INSERTS.
+    InsertColumn(bool),
+    /// Spalte SENDS.
+    SendColumn(bool),
 }
 
 /// Name einer Akzentfarbe in der Auswahl.
@@ -119,7 +159,25 @@ impl Settings {
             plugin_dirs: prefs.plugin_dirs(),
             insert_slots_all: prefs.track_view().inserts_all,
             send_slots_all: prefs.track_view().sends_all,
+            update_check: prefs.update_check() == Some(true),
+            click: prefs.click_settings(),
+            advanced_effects: prefs.advanced_effects(),
+            note_audition: prefs.note_audition(),
+            overview_strip: prefs.overview_strip(),
+            track_mode: prefs.track_view().mode,
+            insert_column: prefs.track_view().inserts,
+            send_column: prefs.track_view().sends,
         }
+    }
+
+    /// Übernimmt eine geänderte Wahl des Metronoms und schreibt sie.
+    fn set_click(&mut self, click: ClickSettings, prefs: &dyn Preferences) -> bool {
+        if click == self.click {
+            return false;
+        }
+        self.click = click;
+        prefs.set_click_settings(click);
+        true
     }
 
     /// Übernimmt die Änderung und schreibt sie in den Speicher. Ungültiges (Raster `Off`, ein
@@ -194,6 +252,71 @@ impl Settings {
                     ..prefs.track_view()
                 });
             }
+            Change::UpdateCheck(on) if *on != self.update_check => {
+                self.update_check = *on;
+                prefs.set_update_check(*on);
+            }
+            Change::CountIn(count_in) => {
+                let click = ClickSettings {
+                    count_in: *count_in,
+                    ..self.click
+                };
+                return self.set_click(click, prefs);
+            }
+            Change::CountInPlay(on) => {
+                let click = ClickSettings {
+                    count_in_play: *on,
+                    ..self.click
+                };
+                return self.set_click(click, prefs);
+            }
+            Change::ClickVolume(db) if ClickSettings::VOLUMES.contains(db) => {
+                let click = ClickSettings {
+                    volume_db: *db,
+                    ..self.click
+                };
+                return self.set_click(click, prefs);
+            }
+            Change::ClickAccent(on) => {
+                let click = ClickSettings {
+                    accent: *on,
+                    ..self.click
+                };
+                return self.set_click(click, prefs);
+            }
+            Change::AdvancedEffects(on) if *on != self.advanced_effects => {
+                self.advanced_effects = *on;
+                prefs.set_advanced_effects(*on);
+            }
+            Change::NoteAudition(on) if *on != self.note_audition => {
+                self.note_audition = *on;
+                prefs.set_note_audition(*on);
+            }
+            Change::OverviewStrip(on) if *on != self.overview_strip => {
+                self.overview_strip = *on;
+                prefs.set_overview_strip(*on);
+            }
+            Change::TrackMode(mode) if *mode != self.track_mode => {
+                self.track_mode = *mode;
+                prefs.set_track_view(TrackView {
+                    mode: *mode,
+                    ..prefs.track_view()
+                });
+            }
+            Change::InsertColumn(on) if *on != self.insert_column => {
+                self.insert_column = *on;
+                prefs.set_track_view(TrackView {
+                    inserts: *on,
+                    ..prefs.track_view()
+                });
+            }
+            Change::SendColumn(on) if *on != self.send_column => {
+                self.send_column = *on;
+                prefs.set_track_view(TrackView {
+                    sends: *on,
+                    ..prefs.track_view()
+                });
+            }
             _ => return false,
         }
         true
@@ -217,11 +340,11 @@ pub fn bpm_answer_choices() -> [(Option<BpmAnswer>, &'static str); 3] {
 }
 
 /// Beschriftung der Wahl der Plätze in der Spurliste.
-pub fn slot_choice_label(all: bool) -> &'static str {
+pub fn slot_choice_label(column: SlotColumn, all: bool) -> &'static str {
     if all {
-        SlotWindow::All.label()
+        SlotWindow::All.text(column)
     } else {
-        SlotWindow::AE.label()
+        SlotWindow::AE.text(column)
     }
 }
 
@@ -252,6 +375,18 @@ mod tests {
         assert_eq!(s.bpm_answer, None);
         assert!(s.favorites.is_empty());
         assert_eq!(s.accent, Accent::Orange);
+    }
+
+    #[test]
+    fn the_update_search_is_off_until_it_is_switched_on() {
+        let prefs = MemoryPreferences::default();
+        let mut s = Settings::load(&prefs);
+        assert!(!s.update_check);
+        assert!(!s.apply(&Change::UpdateCheck(false), &prefs));
+        assert_eq!(prefs.update_check(), None, "noch nicht gefragt");
+        assert!(s.apply(&Change::UpdateCheck(true), &prefs));
+        assert_eq!(prefs.update_check(), Some(true));
+        assert_eq!(Settings::load(&prefs), s);
     }
 
     #[test]
@@ -370,6 +505,34 @@ mod tests {
         assert!(answers.contains(&Some(BpmAnswer::Detect)));
         assert!(answers.contains(&Some(BpmAnswer::Skip)));
         assert_eq!(choices[2].1, "Jedes Mal fragen");
+    }
+
+    #[test]
+    fn the_scattered_settings_are_stored_by_the_window() {
+        use crate::song::publish::{ClickSettings, CountIn};
+        use crate::song::track_view::TrackViewMode;
+        let prefs = MemoryPreferences::default();
+        let mut s = Settings::load(&prefs);
+        assert!(s.apply(&Change::CountIn(CountIn::TwoBars), &prefs));
+        assert!(!s.apply(&Change::CountIn(CountIn::TwoBars), &prefs));
+        assert!(s.apply(&Change::CountInPlay(true), &prefs));
+        assert!(s.apply(&Change::ClickVolume(ClickSettings::VOLUMES[0]), &prefs));
+        assert!(!s.apply(&Change::ClickVolume(7), &prefs), "keine Stufe");
+        let accent = !s.click.accent;
+        assert!(s.apply(&Change::ClickAccent(accent), &prefs));
+        assert!(s.apply(&Change::AdvancedEffects(true), &prefs));
+        assert!(s.apply(&Change::NoteAudition(false), &prefs));
+        assert!(s.apply(&Change::OverviewStrip(false), &prefs));
+        assert!(s.apply(&Change::TrackMode(TrackViewMode::Sidebar), &prefs));
+        assert!(s.apply(&Change::InsertColumn(false), &prefs));
+        assert!(s.apply(&Change::SendColumn(false), &prefs));
+        assert_eq!(s, Settings::load(&prefs));
+        assert_eq!(prefs.click_settings(), s.click);
+        assert_eq!(prefs.click_settings().count_in, CountIn::TwoBars);
+        assert!(prefs.advanced_effects() && !prefs.note_audition() && !prefs.overview_strip());
+        let view = prefs.track_view();
+        assert_eq!(view.mode, TrackViewMode::Sidebar);
+        assert!(!view.inserts && !view.sends);
     }
 
     #[test]

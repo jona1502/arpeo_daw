@@ -1,31 +1,21 @@
-//! Die Anordnung im Einstellungsfenster.
+//! Die Anordnung im Einstellungsfenster: eine Spalte Beschriftung, eine Spalte Bedienung.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::{
-    Entity, Focusable, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Point, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, size,
+    Entity, Focusable, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
+    VisualTestContext, size,
 };
 
 use super::*;
-use crate::layout_tests::{SMALLEST, assert_apart, assert_inside, bounds, window};
+use crate::layout_tests::{SMALLEST, assert_apart, assert_inside, bounds};
 use crate::plugin_settings::{
     BlockedEntry, EntryFormat, EntryKind, NoPlugins, PluginEntry, ScanReport,
 };
 use crate::prefs::MemoryPreferences;
+use crate::settings_tabs::{ENTRIES, Tab};
 use crate::theme::{Accent, ThemeMode};
-
-const SECTIONS: [&str; 5] = ["Allgemein", "Bearbeiten", "Browser", "Plugins", "Audio"];
-
-const LABELS: [&str; 7] = [
-    "Theme",
-    "Akzentfarbe",
-    "Insert Plätze in der Spurliste",
-    "Send Plätze in der Spurliste",
-    "BPM automatisch erkennen?",
-    "Audio Logger (Master, im Speicher)",
-    "Standard-Raster",
-];
+use crate::update::Mode;
 
 fn long(name: &str) -> PathBuf {
     PathBuf::from(format!("/home/{}/{name}", "sehr-langer-ordner/".repeat(12)))
@@ -70,6 +60,7 @@ impl PluginPort for LongPlugins {
 
 fn open(
     full: bool,
+    tab: Tab,
     (w, h): (f32, f32),
     cx: &mut TestAppContext,
 ) -> (Entity<SettingsWindow>, &mut VisualTestContext) {
@@ -82,156 +73,113 @@ fn open(
         Rc::new(NoPlugins)
     };
     let prefs = Rc::new(prefs);
-    let (view, cx) =
-        cx.add_window_view(|_, cx| SettingsWindow::new(prefs, plugins, Theme::dark(), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        SettingsWindow::new(prefs, plugins, Theme::dark(), cx)
+            .with_updates(Some(UpdateInfo {
+                mode: Mode::Active,
+                version: "0.1.1".into(),
+            }))
+            .with_tab(tab)
+    });
     cx.simulate_resize(size(px(w), px(h)));
     cx.run_until_parked();
     (view, cx)
 }
 
-/// Alle Beschriftungen und Bedienelemente des Inhalts.
-fn content(full: bool) -> Vec<String> {
-    let mut ids: Vec<String> = SECTIONS.map(|s| format!("settings-section-{s}")).into();
-    for label in LABELS {
-        ids.push(format!("settings-label-{label}"));
-    }
-    for (name, count) in [
-        ("theme", 2),
-        ("accent", 2),
-        ("insert-slots", 2),
-        ("send-slots", 2),
-        ("answer", bpm_answer_choices().len()),
-        ("grid", grid_choices().len()),
-        ("audio-log", AUDIO_LOG_CHOICES.len()),
-    ] {
-        ids.extend((0..count).map(|ix| format!("settings-{name}-{ix}")));
-    }
-    for id in [
-        "auto-bpm",
-        "warp-import",
-        "snap-on",
-        "audio",
-        "plugin-dir-add",
-        "plugin-rescan",
-    ] {
-        ids.push(format!("settings-{id}"));
-    }
-    if full {
-        for name in ["standard", "eigene", "eins", "zwei"] {
-            ids.push(format!("settings-path-{}", long(name).display()));
-        }
-        for id in [
-            "fav-remove-0",
-            "fav-remove-1",
-            "plugin-dir-remove-0",
-            "plugin-unblock-0",
-        ] {
-            ids.push(format!("settings-{id}"));
-        }
-    }
-    ids
-}
-
-#[gpui::test]
-fn no_rows_overlap(cx: &mut TestAppContext) {
-    for full in [false, true] {
-        for size in [(1280.0, 800.0), SMALLEST] {
-            let (_, cx) = open(full, size, cx);
-            assert_apart(cx, &content(full));
-            // Quer passt alles in den Inhalt, nach unten scrollt er.
-            let mut wide = bounds(cx, "settings-content");
-            wide.origin.y = px(0.0);
-            wide.size.height = px(1.0e5);
-            for id in content(full) {
-                assert_inside(cx, &id, wide);
-            }
-        }
-    }
-}
-
-#[gpui::test]
-fn title_and_close_stay_visible_and_the_end_can_be_reached(cx: &mut TestAppContext) {
-    // 400 ist kleiner als erlaubt: das Fenster schrumpft trotzdem mit.
-    for size in [(1280.0, 800.0), SMALLEST, (1240.0, 400.0)] {
-        let (_, cx) = open(true, size, cx);
-        let all = window(cx);
-        assert_inside(cx, "settings-window", all);
-        let panel = bounds(cx, "settings-window");
-        let fixed = ["settings-title", "settings-content", "settings-close"];
-        for id in fixed {
-            assert_inside(cx, id, panel);
-        }
-        assert_apart(cx, &fixed.map(String::from));
-        let view = bounds(cx, "settings-content");
-        cx.simulate_event(ScrollEvent {
-            position: view.center(),
-            delta: ScrollDelta::Pixels(Point::new(px(0.0), px(-1.0e5))),
-            ..Default::default()
-        });
-        cx.run_until_parked();
-        assert_inside(cx, "settings-audio", view);
-    }
-}
-
-const CHECKS: [&str; 3] = [
-    "settings-auto-bpm",
-    "settings-warp-import",
-    "settings-snap-on",
+/// Die Tabs, deren Zeilen das Fenster selbst zeichnet.
+const OWN: [Tab; 5] = [
+    Tab::General,
+    Tab::Appearance,
+    Tab::Editing,
+    Tab::Recording,
+    Tab::Plugins,
 ];
 
-#[gpui::test]
-fn check_rows_look_like_the_other_rows(cx: &mut TestAppContext) {
-    let (_, cx) = open(false, SMALLEST, cx);
-    let label = bounds(cx, "settings-label-Theme");
-    // Eine Zeile Text in der Schrift eines Knopfs, der ohne Rand so hoch ist wie sie.
-    let line = cx.update(|window, _| {
-        let style = window.text_style();
-        style.line_height_in_pixels(window.rem_size()) * (FONT_CHIP / 16.0)
-    });
-    for id in CHECKS {
-        assert_eq!(
-            bounds(cx, &format!("{id}-box")).left(),
-            label.left(),
-            "{id}"
-        );
-        let text = bounds(cx, &format!("{id}-label")).size.height;
-        assert!(
-            (text - line).abs() < px(1.0),
-            "{id}: {text:?} statt {line:?}"
-        );
-    }
+fn rows(tab: Tab) -> Vec<String> {
+    ENTRIES
+        .iter()
+        .filter(|e| e.tab == tab)
+        .map(|e| format!("settings-row-{}", e.id))
+        .collect()
 }
 
 #[gpui::test]
-fn wrapped_buttons_stay_in_their_column(cx: &mut TestAppContext) {
-    let (_, cx) = open(false, SMALLEST, cx);
-    let column = bounds(cx, "settings-theme-0").left();
-    let label = bounds(cx, "settings-label-Theme");
-    assert!(column > label.right());
-    for (name, count) in [
-        ("theme", 2),
-        ("answer", bpm_answer_choices().len()),
-        ("grid", grid_choices().len()),
-        ("audio-log", AUDIO_LOG_CHOICES.len()),
-    ] {
-        let mut line = None;
-        for ix in 0..count {
-            let b = bounds(cx, &format!("settings-{name}-{ix}"));
-            // Der erste Knopf jeder Zeile steht am Anfang der Spalte.
-            if line != Some(b.top()) {
-                assert_eq!(b.left(), column, "settings-{name}-{ix}");
-                line = Some(b.top());
+fn rows_never_overlap_and_stay_inside_the_content(cx: &mut TestAppContext) {
+    for full in [false, true] {
+        for size in [(1280.0, 720.0), SMALLEST] {
+            for tab in OWN {
+                let (_, cx) = open(full, tab, size, cx);
+                let ids = rows(tab);
+                assert_apart(cx, &ids);
+                // Quer passt alles in den Inhalt, nach unten scrollt er.
+                let mut wide = bounds(cx, "settings-content");
+                wide.origin.y = px(0.0);
+                wide.size.height = px(1.0e5);
+                for id in ids {
+                    assert_inside(cx, &id, wide);
+                }
             }
         }
     }
 }
 
 #[gpui::test]
-fn long_labels_wrap_before_the_buttons(cx: &mut TestAppContext) {
-    let (_, cx) = open(false, SMALLEST, cx);
-    for label in LABELS {
-        let cell = bounds(cx, &format!("settings-label-{label}"));
-        assert_inside(cx, &format!("settings-text-{label}"), cell);
+fn labels_share_one_column_and_controls_another(cx: &mut TestAppContext) {
+    let checks: [(Tab, &[(&str, &str)]); 3] = [
+        (
+            Tab::Appearance,
+            &[
+                ("Theme", "settings-theme-0"),
+                ("Akzentfarbe", "settings-accent-0"),
+                ("Insert Plätze in der Spurliste", "settings-insert-slots-0"),
+            ],
+        ),
+        (
+            Tab::Editing,
+            &[
+                ("Standard-Raster", "settings-grid-0"),
+                ("Einrasten standardmäßig an", "settings-snap-on"),
+                ("BPM automatisch erkennen?", "settings-answer-0"),
+            ],
+        ),
+        (
+            Tab::Recording,
+            &[
+                ("Vorzählen", "settings-count-in-0"),
+                ("Auch beim Abspielen", "settings-count-in-play"),
+            ],
+        ),
+    ];
+    let mut label_x = None;
+    let mut control_x = None;
+    for (tab, pairs) in checks {
+        let (_, cx) = open(false, tab, (1280.0, 720.0), cx);
+        for (label, control) in pairs {
+            let text = bounds(cx, &format!("settings-label-{label}"));
+            let field = bounds(cx, control);
+            assert_eq!(*label_x.get_or_insert(text.left()), text.left(), "{label}");
+            assert_eq!(
+                *control_x.get_or_insert(field.left()),
+                field.left(),
+                "{control}"
+            );
+            assert!(field.left() > text.right(), "{label}");
+            assert_inside(cx, &format!("settings-text-{label}"), text);
+        }
+    }
+}
+
+#[gpui::test]
+fn the_general_tab_without_favorites_and_updates_still_shows_something(cx: &mut TestAppContext) {
+    let prefs = Rc::new(MemoryPreferences::default());
+    let (_, cx) = cx
+        .add_window_view(|_, cx| SettingsWindow::new(prefs, Rc::new(NoPlugins), Theme::dark(), cx));
+    cx.run_until_parked();
+    for id in [
+        "settings-row-general-version",
+        "settings-row-general-favorites",
+    ] {
+        assert!(cx.debug_bounds(id).is_some(), "{id}");
     }
 }
 
@@ -241,7 +189,7 @@ fn accent_of(view: &Entity<SettingsWindow>, cx: &mut VisualTestContext) -> Accen
 
 #[gpui::test]
 fn a_click_on_a_swatch_picks_the_accent_at_once(cx: &mut TestAppContext) {
-    let (view, cx) = open(false, (1280.0, 800.0), cx);
+    let (view, cx) = open(false, Tab::Appearance, (1280.0, 720.0), cx);
     let at = cx.debug_bounds("settings-accent-1").expect("Grün").center();
     cx.simulate_click(at, Modifiers::default());
     cx.run_until_parked();
@@ -272,11 +220,13 @@ fn press(cx: &mut VisualTestContext, key: &'static str) {
 
 #[gpui::test]
 fn the_swatches_are_reachable_with_the_keyboard(cx: &mut TestAppContext) {
-    let (view, cx) = open(false, (1280.0, 800.0), cx);
+    let (view, cx) = open(false, Tab::Appearance, (1280.0, 720.0), cx);
     view.update_in(cx, |w, window, cx| window.focus(&w.focus_handle(cx), cx));
     cx.run_until_parked();
-    press(cx, "tab");
-    press(cx, "tab");
+    // Suche, acht Reiter, zwei Knöpfe fürs Thema, dann die zwei Farben.
+    for _ in 0..1 + Tab::ALL.len() + 2 + 2 {
+        press(cx, "tab");
+    }
     press(cx, "enter");
     assert_eq!(accent_of(&view, cx), Accent::Green);
     press(cx, "shift-tab");

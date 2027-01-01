@@ -76,7 +76,7 @@ use super::eraser::Eraser;
 use super::fade::FadeEdge;
 use super::family;
 use super::fit::{fit_all, fit_selection};
-use super::follow::Follow;
+use super::follow::{Follow, content_end};
 use super::geometry::{
     Rect, clamp_scroll_y, clip_rect, row_at, row_top, rows_view_h_in, section_rect,
 };
@@ -1102,7 +1102,17 @@ impl TimelineView {
     fn follow_playhead(&mut self, cx: &mut Context<Self>) {
         self.sync_width();
         let playing = self.clock.is_running();
-        if let Some(scroll) = self.follow.step(&self.viewport, self.playhead, playing) {
+        // Bei einer Aufnahme wächst der Clip mit dem Kopf, sein Ende hält nichts an.
+        let end = (!self.live.is_active() && self.live_midi.is_empty())
+            .then(|| {
+                let looped = self.loop_range.filter(|_| self.looping);
+                content_end(&self.project, looped.map(|r| r.end))
+            })
+            .flatten();
+        if let Some(scroll) = self
+            .follow
+            .step(&self.viewport, self.playhead, playing, end)
+        {
             self.viewport.set_scroll_ticks(scroll);
             cx.emit(TimelineEvent::ViewportChanged(self.viewport));
         }

@@ -10,11 +10,12 @@
 //! zuletzt hatte. Ein Send in einen Bus, den es nicht mehr gibt, entfaellt. Ist das Ziel des
 //! Ausgangs selbst geloescht (Gruppe samt Mitglied), spielt es mit aus: der Ausgang blendet ueber
 //! dessen Fader kurz aus. An der Gruppe vorbei in die Summe geht nichts, das waere lauter als
-//! vorher.
+//! vorher. Spuren des Plans, deren Ziel geloescht wurde, blenden kurz hinein, siehe `handover`.
 //!
 //! Wege stehen hier als Plaetze und nicht als Index, sie ueberleben so einen Planwechsel.
 
 use crate::engine::PLAN_FADE_FRAMES;
+use crate::handover::Handover;
 use crate::plan::{MAX_SENDS, PlanTrack};
 use crate::plan_mix::PLAN_MIX_TRACKS;
 
@@ -48,6 +49,8 @@ pub(crate) struct Removed {
     sends: Box<[Option<(usize, bool)>]>,
     /// Verbleibende Frames der Ausblendung in ein geloeschtes Ziel.
     fade: Box<[u32]>,
+    /// Quellen, die noch in ein geloeschtes Ziel ueberblenden.
+    pub(crate) handover: Handover,
 }
 
 impl Removed {
@@ -59,6 +62,7 @@ impl Removed {
             out: vec![MASTER; PLAN_MIX_TRACKS].into_boxed_slice(),
             sends: vec![None; PLAN_MIX_TRACKS * MAX_SENDS].into_boxed_slice(),
             fade: vec![0; PLAN_MIX_TRACKS].into_boxed_slice(),
+            handover: Handover::new(),
         }
     }
 
@@ -109,6 +113,7 @@ impl Removed {
             .iter_mut()
             .filter(|out| **out == target)
             .for_each(|out| *out = LOST);
+        self.handover.lose_target(target);
     }
 
     /// Nimmt in `gone` auch die Ziele der ausspielenden Plaetze auf, die `vanished` sind.
@@ -161,25 +166,44 @@ impl Removed {
     }
 
     /// Merkt den Weg der Spur auf Platz `slot`. `slot_of` liefert den Platz einer Spur, `None`
-    /// fuer ein Ziel, das es nicht gibt.
+    /// fuer ein Ziel, das es nicht gibt. Spielt ein bisheriges Ziel jetzt aus, beginnt die
+    /// Uebergabe, nicht bei einer neuen Spur (`new_track`), ihr Platz hat keinen Weg von vorher.
     pub(crate) fn remember(
         &mut self,
         slot: usize,
         track: &PlanTrack,
+        new_track: bool,
         slot_of: impl Fn(usize) -> Option<usize>,
     ) {
         if let Some(chain) = self.chain.get_mut(slot) {
             *chain = track.inserts == Some(slot);
         }
+        if new_track {
+            self.handover.clear(slot);
+        }
+        let output = track.output.and_then(&slot_of).unwrap_or(MASTER);
+        if !new_track
+            && let Some(&old) = self.out.get(slot)
+            && old != output
+            && self.draining(old)
+        {
+            self.handover.start_output(slot, old);
+        }
         if let Some(out) = self.out.get_mut(slot) {
-            *out = track.output.and_then(&slot_of).unwrap_or(MASTER);
+            *out = output;
         }
         let at = slot * MAX_SENDS;
-        let Some(sends) = self.sends.get_mut(at..at + MAX_SENDS) else {
-            return;
-        };
-        for (kept, send) in sends.iter_mut().zip(track.sends.iter()) {
-            *kept = send.and_then(|s| Some((slot_of(s.target)?, s.pre_fader)));
+        for (k, send) in track.sends.iter().enumerate() {
+            let now = send.and_then(|s| Some((slot_of(s.target)?, s.pre_fader)));
+            let old = self.sends.get(at + k).copied().flatten();
+            if now.is_some() {
+                self.handover.end_send(slot, k);
+            } else if let Some(route) = old.filter(|&(t, _)| !new_track && self.draining(t)) {
+                self.handover.start_send(slot, k, route);
+            }
+            if let Some(kept) = self.sends.get_mut(at + k) {
+                *kept = now;
+            }
         }
     }
 

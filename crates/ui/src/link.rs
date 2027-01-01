@@ -494,6 +494,12 @@ pub trait EngineLink: 'static {
         let _ = (controls, learning);
     }
 
+    /// Die Oberfläche ersetzt das Projekt (Neu, Öffnen, Demo, Wiederherstellen). Was Effekte beim
+    /// Hören gelernt haben, darf nicht mitkommen, obwohl Spuren und Plätze gleich heißen können.
+    /// Vor den Reglerwerten des neuen Projekts. Wer keine Effekte hat, ignoriert es
+    /// (Voreinstellung).
+    fn forget_learned(&mut self) {}
+
     /// Teilt der Engine einen Reglerwert eines Insert Effekts mit: Spur `track`, Platz `slot`
     /// (0 ist A), Art `kind` und Parameter `index` in der Reihenfolge der Engine
     /// ([`crate::fx_params`]), `value` schon geklemmt.
@@ -554,6 +560,7 @@ mod recording {
         learning: bool,
         epoch: u64,
         insert_params: Vec<InsertParam>,
+        forgotten: usize,
         master_params: Vec<(usize, FxKind, usize, f32)>,
         record_calls: Vec<&'static str>,
         order: Vec<String>,
@@ -607,6 +614,11 @@ mod recording {
         /// Alle bisher mitgeteilten Reglerwerte der Inserts in Reihenfolge.
         pub(crate) fn master_params(&self) -> Vec<(usize, FxKind, usize, f32)> {
             self.0.borrow().master_params.clone()
+        }
+
+        /// Wie oft die Effekte Gelerntes vergessen sollten.
+        pub(crate) fn forgotten(&self) -> usize {
+            self.0.borrow().forgotten
         }
 
         pub(crate) fn insert_params(&self) -> Vec<InsertParam> {
@@ -978,6 +990,10 @@ mod recording {
 
         fn save_audio_log(&mut self) {
             self.0.borrow_mut().audio_log_saves += 1;
+        }
+
+        fn forget_learned(&mut self) {
+            self.0.borrow_mut().forgotten += 1;
         }
 
         fn set_insert_param(
