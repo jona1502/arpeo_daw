@@ -149,6 +149,34 @@ impl NoteBank {
         }
     }
 
+    /// Legt die Instrumente samt ausklingenden Stimmen nach einem Planwechsel auf die neuen
+    /// Indizes ihrer Spuren, `from[i]` ist der bisherige Index von `i` (eine Anordnung). Tauscht
+    /// an Ort und Stelle, ohne Allokation.
+    pub(crate) fn follow(&mut self, from: &[usize]) {
+        let mut done = [false; PLAN_NOTE_TRACKS];
+        for start in 0..PLAN_NOTE_TRACKS {
+            let mut i = start;
+            // Ein Kreis der Anordnung: jeder Tausch bringt Platz `i` an sein Ziel.
+            while done.get(i) == Some(&false) {
+                if let Some(d) = done.get_mut(i) {
+                    *d = true;
+                }
+                let Some(&j) = from.get(i) else { break };
+                if done.get(j) != Some(&false) {
+                    break;
+                }
+                self.instruments.swap(i, j);
+                self.players.swap(i, j);
+                self.sounds.swap(i, j);
+                self.pending.swap(i, j);
+                self.dropped.swap(i, j);
+                i = j;
+            }
+        }
+        // Klingende Stimmen koennen jetzt ueberall liegen, `render` zaehlt neu.
+        self.span = PLAN_NOTE_TRACKS;
+    }
+
     /// Alle Stimmen klingen in `PLAN_FADE_FRAMES` Frames aus, eingeplante Ereignisse verfallen.
     /// Fremde Instrumente lassen los und klingen auf ihre Art aus.
     pub(crate) fn release_all(&mut self, mixer: &mut PlanMixer) {
