@@ -106,19 +106,19 @@ pub fn read_plugin<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Plug
     let mut features = Vec::new();
     let mut audio_ports = None;
     loop {
-        let line = lines.next().ok_or("Plugin ohne end")?;
+        let line = lines.next().ok_or("plugin without end")?;
         if line == "end" {
             break;
         }
         let (key, raw) = line
             .split_once('=')
-            .ok_or_else(|| format!("keine schlüssel=wert Zeile: {line:?}"))?;
-        let value = unescape(raw).ok_or_else(|| format!("kaputtes Escape: {line:?}"))?;
+            .ok_or_else(|| format!("not a key=value line: {line:?}"))?;
+        let value = unescape(raw).ok_or_else(|| format!("broken escape: {line:?}"))?;
         match key {
             "format" => {
                 format = Some(
                     PluginFormat::parse(&value)
-                        .ok_or_else(|| format!("unbekanntes Format {value:?}"))?,
+                        .ok_or_else(|| format!("unknown format {value:?}"))?,
                 );
             }
             "path" => path = Some(PathBuf::from(value)),
@@ -132,10 +132,10 @@ pub fn read_plugin<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Plug
             _ => {}
         }
     }
-    let id = id.filter(|id| !id.is_empty()).ok_or("Plugin ohne id")?;
+    let id = id.filter(|id| !id.is_empty()).ok_or("plugin without id")?;
     Ok(PluginInfo {
-        format: format.ok_or("Plugin ohne format")?,
-        path: path.ok_or("Plugin ohne path")?,
+        format: format.ok_or("plugin without format")?,
+        path: path.ok_or("plugin without path")?,
         name: name.unwrap_or_else(|| id.clone()),
         id,
         vendor: vendor.unwrap_or_default(),
@@ -146,7 +146,7 @@ pub fn read_plugin<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Plug
 }
 
 fn parse_ports(value: &str) -> Result<AudioPortsSummary, String> {
-    let bad = || format!("kaputte ports Zeile {value:?}");
+    let bad = || format!("broken ports line {value:?}");
     let parts: Vec<&str> = value.split(' ').collect();
     let [inputs, outputs, main_in, main_out] = parts.as_slice() else {
         return Err(bad());
@@ -179,19 +179,19 @@ pub fn encode_scan(plugins: &[PluginInfo]) -> String {
 pub fn decode_scan(text: &str) -> Result<Vec<PluginInfo>, String> {
     let mut lines = text.lines();
     if lines.next() != Some(SCAN_HEADER) {
-        return Err("Kopfzeile fehlt".to_owned());
+        return Err("header line missing".to_owned());
     }
     let mut plugins = Vec::new();
     loop {
         match lines.next() {
             Some("plugin") => plugins.push(read_plugin(&mut lines)?),
             Some("done") => break,
-            Some(other) => return Err(format!("unerwartete Zeile {other:?}")),
-            None => return Err("Ausgabe ohne done, abgebrochen".to_owned()),
+            Some(other) => return Err(format!("unexpected line {other:?}")),
+            None => return Err("output without done, aborted".to_owned()),
         }
     }
     if lines.any(|l| !l.is_empty()) {
-        return Err("Zeilen nach done".to_owned());
+        return Err("lines after done".to_owned());
     }
     Ok(plugins)
 }

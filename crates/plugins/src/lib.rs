@@ -44,6 +44,7 @@ pub mod plugin_host;
 #[cfg(target_os = "linux")]
 mod preset_files;
 pub mod private_fs;
+pub mod reason;
 pub mod record;
 mod scan_types;
 #[cfg_attr(not(target_os = "linux"), path = "scanner_off.rs")]

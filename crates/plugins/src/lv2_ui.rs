@@ -249,15 +249,17 @@ impl Ui {
         let mut plug = found.gtk.map(|v| Plug::new(v, parent)).transpose()?;
         // SAFETY: Vertrag von `open`, das Laden führt fremden Code aus.
         let library = unsafe { Library::open(Some(&found.binary), RTLD_NOW | RTLD_LOCAL) }
-            .map_err(|e| format!("Oberfläche nicht ladbar: {e}"))?;
+            .map_err(|e| format!("cannot load the user interface: {e}"))?;
         // SAFETY: LV2 schreibt Name und Form dieser Funktion vor.
         let descriptor = unsafe { find_descriptor(&library, &found.uri) };
         // Nie entladen: viele Baukästen vertragen das nicht, und der Prozess endet bald.
         std::mem::forget(library);
-        let descriptor = descriptor.ok_or("Oberfläche fehlt in ihrer Datei")?;
+        let descriptor = descriptor.ok_or("user interface missing from its file")?;
         // SAFETY: Der Zeiger kommt aus der geladenen Bibliothek und gilt, solange sie geladen ist.
         let table = unsafe { &*descriptor };
-        let instantiate = table.instantiate.ok_or("Oberfläche ohne Anfang")?;
+        let instantiate = table
+            .instantiate
+            .ok_or("user interface without entry point")?;
 
         let event_transfer = link
             .features
@@ -295,7 +297,7 @@ impl Ui {
             )
         };
         if handle.is_null() {
-            return Err("Oberfläche startet nicht".into());
+            return Err("user interface does not start".into());
         }
         // SAFETY: `extension_data` liefert für diese Kennungen Zeiger auf genau diese Strukturen
         // oder null, sie liegen fest in der Bibliothek.
@@ -323,7 +325,7 @@ impl Ui {
                     // SAFETY: Der Griff ist gültig und wird danach nicht mehr benutzt.
                     unsafe { cleanup(handle) };
                 }
-                return Err("Oberfläche ohne Inhalt".into());
+                return Err("user interface without content".into());
             }
             // SAFETY: Die Art der Oberfläche verspricht hier ein `GtkWidget` dieser Version.
             let (id, size) = unsafe { plug.fill(widget) };
@@ -586,7 +588,10 @@ unsafe extern "C" fn write(
         if let Some(body) = body.get(..word(0) as usize) {
             let fits = body.len() <= MAX_UI_EVENT;
             if !(fits && link.shared.to_plugin.send(port, word(4), body)) {
-                eprintln!("Ereignis der Oberfläche verworfen: {} Bytes", body.len());
+                eprintln!(
+                    "event from the user interface dropped: {} bytes",
+                    body.len()
+                );
             }
         }
     }

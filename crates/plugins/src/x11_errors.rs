@@ -52,7 +52,7 @@ unsafe extern "C" fn log(_display: *mut c_void, event: *mut ErrorEvent) -> c_int
             return 0;
         }
         eprintln!(
-            "Plugin: X11 Fehler {} bei Anfrage {}.{}",
+            "plugin: X11 error {} on request {}.{}",
             event.error, event.request, event.minor
         );
     }

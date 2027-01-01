@@ -30,6 +30,6 @@ fn main() -> ExitCode {
 /// Den Host gibt es bisher nur unter Linux (ADR 0078).
 #[cfg(not(target_os = "linux"))]
 fn main() -> ExitCode {
-    eprintln!("rustdaw-plugin-host läuft bisher nur unter Linux");
+    eprintln!("rustdaw-plugin-host only runs on Linux so far");
     ExitCode::FAILURE
 }

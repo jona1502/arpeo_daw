@@ -10,6 +10,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "linux"))]
 fn main() -> std::process::ExitCode {
-    eprintln!("rustdaw-plugin-scan läuft bisher nur unter Linux");
+    eprintln!("rustdaw-plugin-scan only runs on Linux so far");
     std::process::ExitCode::FAILURE
 }

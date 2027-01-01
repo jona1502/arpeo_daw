@@ -92,20 +92,20 @@ pub enum ScanFailure {
 impl fmt::Display for ScanFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Spawn(e) => write!(f, "Scanner nicht startbar: {e}"),
-            Self::Timeout(t) => write!(f, "Zeitüberschreitung nach {} s", t.as_secs_f32()),
-            Self::Wait(e) => write!(f, "Warten auf den Scanner fehlgeschlagen: {e}"),
+            Self::Spawn(e) => write!(f, "cannot start the scanner: {e}"),
+            Self::Timeout(t) => write!(f, "timed out after {} s", t.as_secs_f32()),
+            Self::Wait(e) => write!(f, "waiting for the scanner failed: {e}"),
             Self::Exited {
                 code: Some(code),
                 stderr,
                 ..
-            } => write!(f, "Scanner endete mit Code {code}: {}", stderr.trim()),
+            } => write!(f, "scanner ended with code {code}: {}", stderr.trim()),
             Self::Exited {
                 signal: Some(signal),
                 ..
-            } => write!(f, "Scanner abgestürzt mit Signal {signal}"),
-            Self::Exited { .. } => write!(f, "Scanner abgebrochen"),
-            Self::Garbage(e) => write!(f, "unlesbare Ausgabe: {e}"),
+            } => write!(f, "scanner crashed with signal {signal}"),
+            Self::Exited { .. } => write!(f, "scanner aborted"),
+            Self::Garbage(e) => write!(f, "unreadable output: {e}"),
         }
     }
 }

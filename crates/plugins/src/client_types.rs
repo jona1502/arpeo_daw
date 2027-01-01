@@ -99,13 +99,13 @@ pub enum HostError {
 impl std::fmt::Display for HostError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Invalid(e) => write!(f, "ungültig: {e}"),
-            Self::Spawn(e) => write!(f, "Plugin Prozess nicht startbar: {e}"),
-            Self::Unsupported(e) => write!(f, "Plugin nicht unterstützt: {e}"),
-            Self::Failed(e) => write!(f, "Plugin Prozess meldet: {e}"),
-            Self::Exited => write!(f, "Plugin Prozess beendet"),
-            Self::Timeout => write!(f, "Plugin Prozess antwortet nicht"),
-            Self::Protocol(e) => write!(f, "Plugin Prozess unlesbar: {e}"),
+            Self::Invalid(e) => write!(f, "invalid: {e}"),
+            Self::Spawn(e) => write!(f, "plugin process cannot start: {e}"),
+            Self::Unsupported(e) => write!(f, "plugin not supported: {e}"),
+            Self::Failed(e) => write!(f, "plugin process reports: {e}"),
+            Self::Exited => write!(f, "plugin process ended"),
+            Self::Timeout => write!(f, "plugin process does not answer"),
+            Self::Protocol(e) => write!(f, "plugin process unreadable: {e}"),
         }
     }
 }
