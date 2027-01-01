@@ -4091,6 +4091,58 @@ mod tests {
         assert_eq!(engine.position().read().plan, 1);
     }
 
+    /// Zwischen der Übergabe eines Plans und seinem ersten Block liegen die Pegel noch auf den
+    /// alten Plätzen: eine neue Spur darf die Spitze der heißen darunter nicht lesen, sonst
+    /// bliebe ihr Clip Zeichen stehen.
+    #[test]
+    fn a_new_track_above_a_hot_one_never_reads_its_peak() {
+        let (mut core, mut engine) = BridgeCore::demo(SR);
+        let (out, inbox) = crate::plan_link::plan_channel();
+        core.connect_plans(inbox);
+        let (hot, new) = (TrackId(1), TrackId(2));
+        let audio = Arc::new(rustdaw_engine::ClipAudio::mono(vec![1.5; 48_000]));
+        out.send_plan(clip_plan(1, SR as u32, &audio), vec![hot]);
+        core.send(Command::Play);
+        let _ = events(&mut core);
+        let mut buf = vec![0.0f32; 2 * 512];
+        let mut peaks = Vec::new();
+        let mut step = |core: &mut BridgeCore, engine: Option<&mut Engine>| {
+            if let Some(engine) = engine {
+                engine.render(&mut buf);
+            }
+            for (target, level) in levels_of(core) {
+                peaks.push((target, level.peak_l));
+            }
+        };
+        step(&mut core, Some(&mut engine));
+        // Noch nicht abgeholte Spitzen der heißen Spur.
+        engine.render(&mut vec![0.0f32; 2 * 512]);
+        let mut both = clip_plan(2, SR as u32, &audio);
+        both.tracks.insert(0, rustdaw_engine::PlanTrack::default());
+        both.regions[0].track = 1;
+        out.send_plan(both, vec![new, hot]);
+        // Der erste Poll übergibt den Plan, der zweite kommt, bevor die Engine ihn nimmt.
+        step(&mut core, None);
+        step(&mut core, None);
+        step(&mut core, Some(&mut engine));
+        step(&mut core, Some(&mut engine));
+        let of = |id| {
+            let track = MeterTarget::Track(id);
+            let of = peaks.iter().filter(move |p| p.0 == track);
+            of.map(|p| p.1).collect::<Vec<_>>()
+        };
+        assert!(
+            !of(new).is_empty() && of(new).iter().all(|&p| p == 0.0),
+            "neue Spur: {:?}",
+            of(new)
+        );
+        assert!(
+            of(hot).iter().rev().take(2).all(|&p| p > 1.0),
+            "{:?}",
+            of(hot)
+        );
+    }
+
     #[test]
     fn play_hands_a_waiting_plan_to_the_engine_before_it_starts() {
         // Der Plan liegt im Kanal, die Brücke hat noch nicht gepollt. Play muss ihn mitnehmen,
