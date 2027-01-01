@@ -374,7 +374,7 @@ pub(crate) fn text(key: SongKey) -> &'static str {
         K::NoTimeStretch => "no time stretching connected",
         K::AsTrack => "As track",
         K::Collapse => "Collapse",
-        K::SameAsGlobal => "Same as global",
+        K::SameAsGlobal => "Global",
         K::SendTrack => "Send track",
         K::UndoMoveTrack => "Move track",
         K::TrackSettingsDots => "Track settings\u{2026}",

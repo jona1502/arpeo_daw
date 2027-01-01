@@ -57,7 +57,7 @@ pub(crate) fn text(key: SettingsKey) -> &'static str {
         K::WordsInsertSlots => "1-5 1-10",
         K::SendSlots => "Send slots in the track list",
         K::WordsSendSlots => "a-e a-j",
-        K::Overview => "Overview strip below the timeline",
+        K::Overview => "Overview strip below the ruler",
         K::WordsOverview => "overview",
         K::AdvancedFx => "All controls in effect windows",
         K::WordsAdvancedFx => "advanced",

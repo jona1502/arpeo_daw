@@ -59,7 +59,7 @@ pub(crate) fn text(key: SettingsKey) -> &'static str {
         K::WordsInsertSlots => "1-5 1-10",
         K::SendSlots => "Send Plätze in der Spurliste",
         K::WordsSendSlots => "a-e a-j",
-        K::Overview => "Übersichtsleiste unter der Zeitleiste",
+        K::Overview => "Übersichtsleiste unter dem Lineal",
         K::WordsOverview => "overview übersicht",
         K::AdvancedFx => "Alle Regler in Effektfenstern",
         K::WordsAdvancedFx => "erweitert advanced",
