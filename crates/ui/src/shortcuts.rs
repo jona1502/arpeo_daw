@@ -198,10 +198,13 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
                 "Clip oder Sektion frei verschieben oder kürzen, ohne Raster",
             ),
             ("Strg beim Loslassen eines Clip Zugs", "Clip kopieren"),
-            ("1 / 2 / 3 / 4", "Edit Modus Grid, Slip, Shuffle oder Spot"),
+            (
+                "1 / 2 / 3 / 4",
+                "Edit Modus Grid, Free, Ripple oder Position",
+            ),
             (
                 "P",
-                "Gewählten Clip an eine eingetippte Position setzen (Spot)",
+                "Gewählten Clip an eine eingetippte Position setzen (Modus Position)",
             ),
             (
                 "Strg+Alt beim Ziehen im Clip",
@@ -409,7 +412,7 @@ pub const CONTEXT_GROUPS: &[ContextGroup] = &[
                 "Berührte Clips löschen, ein Undo Schritt (Escape beim Ziehen bricht ab)",
             ),
             (
-                "Klick auf einen Clip im Modus Spot",
+                "Klick auf einen Clip im Modus Position",
                 "Startposition in Takt und Zählzeit oder als Zeit eintippen",
             ),
             (

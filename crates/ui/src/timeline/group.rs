@@ -124,7 +124,7 @@ impl Edit for GroupClipEdit {
         if !shuffled {
             base
         } else {
-            format!("{base} (Shuffle)")
+            format!("{base} (Ripple)")
         }
     }
 
