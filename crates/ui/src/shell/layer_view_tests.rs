@@ -440,6 +440,7 @@ fn the_menu_opens_the_color_picker_of_a_layer(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_settings_of_a_layer_offer_no_output_and_no_inserts(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(cx, true, (1920.0, 1080.0));
     let info = |id| {
         shell.read_with(cx, |s, cx| {

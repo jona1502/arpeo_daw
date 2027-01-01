@@ -192,6 +192,7 @@ mod tests {
 
     #[test]
     fn the_list_shows_friendly_names_a_system_default_and_an_alsa_device() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let list = example_list();
         let default = list.default_output().expect("Standard");
         assert!(

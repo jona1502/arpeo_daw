@@ -95,6 +95,7 @@ fn a_click_on_the_tempo_takes_a_typed_number(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn escape_and_nonsense_change_nothing(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx) = open(None, cx);
     click("tr-bpm", cx);
     keys("9 0 escape", cx);
@@ -132,6 +133,7 @@ fn a_click_elsewhere_takes_the_number(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_own_tempo_wins_over_auto_bpm(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     for answer in [None, Some(BpmAnswer::Detect)] {
         let (shell, cx) = open(answer, &mut *cx);
         click("tr-bpm", cx);

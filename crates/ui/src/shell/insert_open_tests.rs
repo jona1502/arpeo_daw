@@ -352,6 +352,7 @@ fn a_plugin_without_a_window_shows_its_knobs(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_plugin_that_fails_or_is_undone_opens_nothing(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     plugin(&mut t, PluginHealth::Failed("fehlt".into()), true);
     assert_eq!(t.status(), "Fremd startet nicht: fehlt");

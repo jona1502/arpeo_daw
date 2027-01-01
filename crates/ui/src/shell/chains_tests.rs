@@ -149,6 +149,7 @@ fn some(values: &[f32]) -> Vec<Option<f32>> {
 
 #[gpui::test]
 fn a_chain_on_a_free_track_loads_at_once_and_reaches_the_engine(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &[]);
     t.open();
     t.click("preset-factory-1");
@@ -357,6 +358,7 @@ fn an_external_plugin_is_named_before_it_goes_and_comes_back(cx: &mut TestAppCon
 
 #[gpui::test]
 fn an_own_chain_is_saved_loaded_overwritten_and_deleted(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &[Slot::built_in("EQ"), external("Vital")]);
     let owner = t.owner;
     t.act(|s, cx| s.set_effect_param((owner, 0), EQ, 2, 7.0, cx));

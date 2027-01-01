@@ -952,6 +952,8 @@ mod insert_open;
 mod instrument;
 #[cfg(test)]
 mod language_tests;
+#[cfg(test)]
+mod window_language_tests;
 mod latency;
 #[cfg(test)]
 mod latency_tests;

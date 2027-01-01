@@ -944,6 +944,7 @@ mod tests {
 
     #[test]
     fn folder_message_names_places_and_files() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(folder_message(0, 2, 1), "2 Dateien abgelegt, 1 ignoriert");
         assert_eq!(folder_message(1, 0, 0), "1 Ordner als Ort hinzugefügt");
         assert_eq!(folder_message(3, 0, 0), "3 Ordner als Orte hinzugefügt");

@@ -102,6 +102,7 @@ fn the_menu_command_exports_with_the_defaults_and_reports_the_file(cx: &mut Test
 /// Ein Hinweis steht hinter der Datei, doppelte einmal.
 #[test]
 fn notes_of_a_successful_export_follow_the_file() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let progress = ExportProgress::new();
     let file = || super::exported_message(&["/b/x.wav".into()]);
     assert_eq!(
@@ -119,6 +120,7 @@ fn notes_of_a_successful_export_follow_the_file() {
 
 #[gpui::test]
 fn a_failed_export_keeps_the_dialog_with_the_reason(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, _, cx) = open(cx, Err("Platte voll".into()));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -136,6 +138,7 @@ fn a_failed_export_keeps_the_dialog_with_the_reason(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_stems_command_opens_the_dialog_with_only_stems(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let folder = "/bounced/Lied Stems";
     let files = ["01 a.wav", "02 b.wav"].map(|f| PathBuf::from(folder).join(f));
     let (shell, fake, cx) = open(cx, Ok(files.to_vec()));
@@ -179,6 +182,7 @@ fn the_message_says_when_all_stems_became_quieter(cx: &mut TestAppContext) {
 
 #[test]
 fn the_message_tells_song_and_stems_apart() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let of = |files: &[&str]| {
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
         exported_message(&files)

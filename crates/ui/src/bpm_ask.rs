@@ -78,6 +78,7 @@ mod tests {
 
     #[test]
     fn the_question_names_one_file_or_counts_several() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let one = vec!["kick.mp3".to_owned()];
         assert_eq!(
             question_text(&one),

@@ -140,6 +140,7 @@ mod tests {
 
     #[test]
     fn titles_are_mixer_piano_roll_verlauf_metering_and_akkorde() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let titles: Vec<_> = BottomTab::ALL.iter().map(|t| t.title()).collect();
         assert_eq!(
             titles,

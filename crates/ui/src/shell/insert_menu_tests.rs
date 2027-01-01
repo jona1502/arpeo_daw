@@ -342,6 +342,7 @@ fn the_track_head_still_opens_the_track_menu(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn open_bypass_and_remove_work(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     let id = t.track.0;
     let chip = format!("insert-chip-{id}-1");

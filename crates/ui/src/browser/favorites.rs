@@ -207,6 +207,7 @@ mod tests {
 
     #[test]
     fn a_missing_place_is_labelled() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(place_label("Samples", false), "Samples");
         assert_eq!(place_label("Samples", true), "Samples (fehlt)");
     }
@@ -232,6 +233,7 @@ mod tests {
 
     #[test]
     fn the_menu_labels_name_the_action() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(FavAction::Add.label(), "Zu Favoriten hinzufügen");
         assert_eq!(FavAction::Remove.label(), "Aus Favoriten entfernen");
     }
