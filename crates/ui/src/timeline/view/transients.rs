@@ -94,15 +94,14 @@ impl TimelineView {
     pub(super) fn can_split_at_transients(&self, clips: &[ClipId]) -> bool {
         self.transient_on
             && clips.iter().any(|id| {
-                placement_of(&self.project, *id)
+                placement_of(&self.ops, *id)
                     .is_some_and(|p| !split_ticks(&p.clip, self.transient_map.clip(*id)).is_empty())
             })
     }
 
     /// Ob Quantisieren `clips` verändern würde.
     pub(super) fn can_quantize(&self, clips: &[ClipId]) -> bool {
-        self.transient_on
-            && quantize_edit(&self.project, clips, self.snap, self.quantize_pct).is_some()
+        self.transient_on && quantize_edit(&self.ops, clips, self.snap, self.quantize_pct).is_some()
     }
 
     /// Teilt die gewählten Audio Clips an ihren Einsätzen, ein Undo Schritt. Danach sind die
@@ -117,7 +116,7 @@ impl TimelineView {
             return;
         }
         // Die Kennungen kommen vom Zähler der eigenen Kopie, gelesen wird der Stand davor.
-        let snapshot = self.project.clone();
+        let snapshot = self.ops.clone();
         let map = &self.transient_map;
         let project = &mut self.project;
         let Some(edit) = split_selected_edit(&snapshot, clips, map, || {
@@ -150,7 +149,7 @@ impl TimelineView {
         if self.drag.is_dragging() {
             return;
         }
-        let Some(edit) = quantize_edit(&self.project, clips, self.snap, self.quantize_pct) else {
+        let Some(edit) = quantize_edit(&self.ops, clips, self.snap, self.quantize_pct) else {
             return;
         };
         self.emit_group_edit(edit, cx);
