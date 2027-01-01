@@ -799,11 +799,11 @@ fn effect_window(
                                 .text_overflow(TextOverflow::Truncate("…".into()))
                                 .child(info.track.clone()),
                         )
-                        .children(info.slot.map(|letter| {
+                        .children(info.slot.map(|label| {
                             div()
                                 .debug_selector(|| "effect-slot".into())
                                 .flex_none()
-                                .child(format!("\u{b7} {letter}"))
+                                .child(format!("\u{b7} {label}"))
                         })),
                 ),
         )

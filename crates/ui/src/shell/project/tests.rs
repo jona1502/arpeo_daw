@@ -14,6 +14,8 @@ use crate::mock::MockEngine;
 use crate::persist::{AutosaveJob, Recovery, Target, document::effect_slots};
 use crate::song::import::{AudioInfo as FileInfo, ProbeError};
 
+mod recent_menu;
+
 #[derive(Default)]
 struct FakeState {
     saves: Vec<SaveRequest>,
@@ -40,6 +42,8 @@ struct FakeState {
     controllers_written: usize,
     /// Ob die zuletzt geschriebene Datei als die eigene galt.
     controllers_own: Option<bool>,
+    /// Projektdateien, die es nicht mehr gibt.
+    gone: std::collections::HashSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -101,6 +105,10 @@ impl ProjectStore for FakeStore {
         let state = self.state();
         let map = state.controllers.get(file).cloned().unwrap_or_default();
         (map, state.controllers_fail.clone())
+    }
+
+    fn exists(&self, file: &Path) -> bool {
+        !self.state().gone.contains(file)
     }
 
     fn release(&self, _release: &Release) {
@@ -940,7 +948,7 @@ fn a_plugin_parameter_can_be_automated_and_recorded(cx: &mut TestAppContext) {
         s.lane_params_of = None;
         s.plugin_tick(cx);
         let info = lanes(s, cx);
-        assert_eq!(info.label, "D EQ \u{b7} Drive");
+        assert_eq!(info.label, "4 EQ \u{b7} Drive");
         // Write beginnt mit dem Wert, den der Regler zeigt, und gibt ihn dem Plugin, denn bisher
         // führte die Lane. Danach folgt es dem Regler.
         // Eine Datei öffnet jede Lane im Modus Read, Write wählt der Nutzer danach.

@@ -221,7 +221,7 @@ pub const ENTRIES: &[Entry] = &[
         Tab::Appearance,
         "appearance-inserts",
         "Insert Plätze in der Spurliste",
-        "a-e a-j",
+        "1-5 1-10",
     ),
     entry(
         Tab::Appearance,

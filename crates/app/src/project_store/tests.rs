@@ -396,3 +396,15 @@ fn a_frozen_track_keeps_its_file_or_thaws() {
     assert_eq!(path(&opened.document), None);
     assert_eq!(opened.repairs.len(), 1, "{:?}", opened.repairs);
 }
+
+#[test]
+fn only_a_file_that_is_gone_counts_as_missing() {
+    let t = Tmp::new("exists");
+    let (store, _, _) = session(&t);
+    let file = t.path("da.arpeo");
+    fs::write(&file, "x").unwrap();
+    assert!(store.exists(&file));
+    assert!(!store.exists(&t.path("weg.arpeo")));
+    // Nicht zu prüfen heißt nicht: fehlt.
+    assert!(store.exists(&file.join("darunter")));
+}

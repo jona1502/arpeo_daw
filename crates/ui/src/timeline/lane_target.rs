@@ -23,7 +23,7 @@ use rustdaw_model::{AutoLane, AutoPoint, AutoTarget, ParamId, PointCurve, Projec
 
 use crate::fx_params::{FxKind, FxParam};
 use crate::mixer::format_db;
-use crate::mixer::layout::slot_letter;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::timeline::plugin_params::{LaneParam, ParamRange, PluginParams};
 use crate::widgets::slider::Scale;
 
@@ -186,8 +186,12 @@ fn inserts_of(project: &Project, owner: LaneOwner) -> &[Slot] {
     }
 }
 
-fn slot_char(slot: u8) -> char {
-    slot_letter(usize::from(slot))
+fn insert_name(slot: u8) -> &'static str {
+    slot_label(SlotColumn::Inserts, usize::from(slot))
+}
+
+fn send_name(slot: u8) -> &'static str {
+    slot_label(SlotColumn::Sends, usize::from(slot))
 }
 
 /// Beschreibt das Ziel gegen den Stand des Projekts und die bekannten Plugin Parameter.
@@ -212,8 +216,8 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
                 .map(|t| t.name.as_str());
             LaneInfo {
                 label: match name {
-                    Some(name) => format!("Send {} \u{2192} {name}", slot_char(slot)),
-                    None => format!("Send {}", slot_char(slot)),
+                    Some(name) => format!("Send {} \u{2192} {name}", send_name(slot)),
+                    None => format!("Send {}", send_name(slot)),
                 },
                 scale: LaneScale::Level,
                 missing: name.is_none(),
@@ -235,12 +239,12 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
             });
             match found {
                 Some((name, label, scale)) => LaneInfo {
-                    label: format!("{} {name} \u{b7} {label}", slot_char(slot)),
+                    label: format!("{} {name} \u{b7} {label}", insert_name(slot)),
                     scale,
                     missing: false,
                 },
                 None => LaneInfo {
-                    label: format!("Insert {} \u{b7} Parameter {}", slot_char(slot), param.0),
+                    label: format!("Insert {} \u{b7} Parameter {}", insert_name(slot), param.0),
                     scale: LaneScale::Plain,
                     missing: true,
                 },
@@ -401,7 +405,7 @@ pub fn add_menu(project: &Project, params: &PluginParams, owner: LaneOwner) -> V
                 .filter_map(|(slot, send)| {
                     let slot = u8::try_from(slot).ok()?;
                     let name = project.track(send.target?)?.name.as_str();
-                    let label = format!("Send {} \u{2192} {name}", slot_char(slot));
+                    let label = format!("Send {} \u{2192} {name}", send_name(slot));
                     Some(leaf(&label, AutoTarget::Send { track: id, slot }))
                 })
                 .collect();
@@ -431,7 +435,7 @@ pub fn add_menu(project: &Project, params: &PluginParams, owner: LaneOwner) -> V
                     .collect(),
             };
             Some(MenuEntry::Group {
-                label: format!("{} {name}", slot_char(slot)),
+                label: format!("{} {name}", insert_name(slot)),
                 children,
             })
         })
@@ -513,7 +517,7 @@ mod tests {
         let info = super::describe(&p, &params, target(900));
         assert_eq!(
             (info.label.as_str(), info.missing),
-            ("C EQ \u{b7} Drive", false)
+            ("3 EQ \u{b7} Drive", false)
         );
         assert_eq!(info.scale.value_text(0.5), "5.00");
         assert_eq!(super::fixed_value(&p, &params, target(900)), 0.25);
@@ -630,7 +634,7 @@ mod tests {
         };
         // Nur der EQ, das unbekannte Plugin hat keine Tabelle.
         assert_eq!(children.len(), 1);
-        assert_eq!(children[0].label(), "A EQ");
+        assert_eq!(children[0].label(), "1 EQ");
         let MenuEntry::Group {
             children: params, ..
         } = &children[0]
@@ -700,7 +704,7 @@ mod tests {
         let MenuEntry::Group { children, .. } = find(&menu, "Inserts") else {
             panic!();
         };
-        assert_eq!(children[0].label(), "C Limiter");
+        assert_eq!(children[0].label(), "3 Limiter");
         let MenuEntry::Group {
             children: params, ..
         } = &children[0]
@@ -755,9 +759,9 @@ mod tests {
             MenuEntry::Group { children, .. } => children.len(),
             MenuEntry::Target { .. } => panic!(),
         };
-        assert_eq!(count("C Phaser"), 6, "ohne die Stufenzahl");
-        assert_eq!(count("D Sat"), 5, "ohne 2x Oversampling");
-        assert_eq!(count("E DeEss"), 8, "ohne den Hörmodus");
+        assert_eq!(count("3 Phaser"), 6, "ohne die Stufenzahl");
+        assert_eq!(count("4 Sat"), 5, "ohne 2x Oversampling");
+        assert_eq!(count("5 DeEss"), 8, "ohne den Hörmodus");
     }
 
     #[test]
@@ -787,7 +791,7 @@ mod tests {
                 param: ParamId(0),
             },
         );
-        assert_eq!(freq.label, "A EQ \u{b7} Low Shelf Freq");
+        assert_eq!(freq.label, "1 EQ \u{b7} Low Shelf Freq");
         assert_eq!(freq.scale.value_text(0.0), "20 Hz");
         assert_eq!(freq.scale.value_text(1.0), "20 kHz");
         // Gain 2: -36 bis 36 dB, Mitte 0.

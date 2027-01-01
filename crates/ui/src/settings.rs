@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use crate::bpm_ask::BpmAnswer;
 use crate::prefs::Preferences;
 use crate::song::publish::{ClickSettings, CountIn};
+use crate::song::slot_choice::SlotColumn;
 use crate::song::track_list::SlotWindow;
 use crate::song::track_view::{TrackView, TrackViewMode};
 use crate::theme::{Accent, ThemeMode};
@@ -40,7 +41,7 @@ pub struct Settings {
     pub audio_log: u32,
     /// Eigene Plugin Ordner in ihrer Reihenfolge, nach den Standardordnern durchsucht.
     pub plugin_dirs: Vec<PathBuf>,
-    /// Die Spurliste zeigt alle Insert Plätze A bis J.
+    /// Die Spurliste zeigt alle Insert Plätze 1 bis 10.
     pub insert_slots_all: bool,
     /// Die Spurliste zeigt alle Send Plätze A bis J.
     pub send_slots_all: bool,
@@ -91,7 +92,7 @@ pub enum Change {
     AddPluginDir(PathBuf),
     /// Den eigenen Plugin Ordner an dieser Stelle entfernen.
     RemovePluginDir(usize),
-    /// Insert Plätze der Spurliste: A-J (`true`) oder A-E.
+    /// Insert Plätze der Spurliste: 1-10 (`true`) oder 1-5.
     InsertSlotsAll(bool),
     /// Send Plätze der Spurliste: A-J (`true`) oder A-E.
     SendSlotsAll(bool),
@@ -339,11 +340,11 @@ pub fn bpm_answer_choices() -> [(Option<BpmAnswer>, &'static str); 3] {
 }
 
 /// Beschriftung der Wahl der Plätze in der Spurliste.
-pub fn slot_choice_label(all: bool) -> &'static str {
+pub fn slot_choice_label(column: SlotColumn, all: bool) -> &'static str {
     if all {
-        SlotWindow::All.label()
+        SlotWindow::All.text(column)
     } else {
-        SlotWindow::AE.label()
+        SlotWindow::AE.text(column)
     }
 }
 

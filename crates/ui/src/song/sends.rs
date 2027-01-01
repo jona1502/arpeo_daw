@@ -21,6 +21,7 @@ use rustdaw_model::{Project, SEND_SLOTS, Send, Track, TrackId, TrackKind};
 use crate::history::{AddTrackEdit, Commands, Edit};
 use crate::popup::send::SendTarget;
 use crate::song::send_track::new_send_edit;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::song::track_list::SlotWindow;
 use crate::theme::Theme;
 
@@ -49,14 +50,6 @@ pub struct Rect {
     pub w: f32,
     /// Höhe.
     pub h: f32,
-}
-
-/// Der Buchstabe eines Send Platzes: 0 ist A, 9 ist J, darüber hinaus `?`.
-pub fn slot_letter(slot: usize) -> char {
-    u8::try_from(slot)
-        .ok()
-        .filter(|&i| usize::from(i) < SEND_SLOTS)
-        .map_or('?', |i| char::from(b'A' + i))
 }
 
 /// Ob die Spur Sends haben darf. Send Spuren (Bus) haben in v1 keine, damit keine Schleifen
@@ -173,7 +166,7 @@ impl Edit for SetSendEdit {
     }
 
     fn label(&self) -> String {
-        let letter = slot_letter(self.slot);
+        let letter = slot_label(SlotColumn::Sends, self.slot);
         match (self.old.target, self.new.target) {
             (None, Some(_)) => format!("Send {letter} anlegen"),
             (Some(_), None) => format!("Send {letter} entfernen"),
@@ -253,7 +246,7 @@ impl Edit for AddSendTrackEdit {
         format!(
             "{} und Send {} anlegen",
             self.add.track.name,
-            slot_letter(self.send.slot)
+            slot_label(SlotColumn::Sends, self.send.slot)
         )
     }
 }
@@ -519,14 +512,6 @@ mod tests {
     }
 
     // ---- Grundlagen ----
-
-    #[test]
-    fn slot_letters_run_a_to_j_then_question_mark() {
-        assert_eq!(slot_letter(0), 'A');
-        assert_eq!(slot_letter(9), 'J');
-        assert_eq!(slot_letter(10), '?');
-        assert_eq!(slot_letter(usize::MAX), '?');
-    }
 
     #[test]
     fn send_tracks_have_no_sends() {

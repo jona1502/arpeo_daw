@@ -56,6 +56,7 @@ impl RowsState {
         BigUi {
             row_h,
             custom: false,
+            deviates: (false, false),
             views: &self.views,
             typing: self
                 .typing

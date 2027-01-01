@@ -15,6 +15,7 @@ use crate::settings::{
 };
 use crate::settings_tabs::{Tab, text as words};
 use crate::song::publish::{ClickSettings, CountIn};
+use crate::song::slot_choice::SlotColumn;
 use crate::song::track_view::TrackViewMode;
 use crate::theme::{Accent, Theme, ThemeMode};
 use crate::update::Mode;
@@ -190,11 +191,11 @@ impl SettingsWindow {
                 )
             })
             .to_vec();
-        let slots = |current: bool, change: fn(bool) -> Change| {
+        let slots = |column: SlotColumn, current: bool, change: fn(bool) -> Change| {
             [false, true]
                 .map(|all| {
                     (
-                        slot_choice_label(all).to_owned(),
+                        slot_choice_label(column, all).to_owned(),
                         current == all,
                         change(all),
                     )
@@ -240,7 +241,11 @@ impl SettingsWindow {
                 "appearance-inserts",
                 "settings-insert-slots",
                 "Insert Plätze in der Spurliste",
-                slots(s.insert_slots_all, Change::InsertSlotsAll),
+                slots(
+                    SlotColumn::Inserts,
+                    s.insert_slots_all,
+                    Change::InsertSlotsAll,
+                ),
                 t,
                 cx,
             ),
@@ -248,7 +253,7 @@ impl SettingsWindow {
                 "appearance-sends",
                 "settings-send-slots",
                 "Send Plätze in der Spurliste",
-                slots(s.send_slots_all, Change::SendSlotsAll),
+                slots(SlotColumn::Sends, s.send_slots_all, Change::SendSlotsAll),
                 t,
                 cx,
             ),

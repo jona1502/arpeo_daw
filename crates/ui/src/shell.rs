@@ -986,6 +986,7 @@ mod stems_tests;
 mod takes_tests;
 #[cfg(test)]
 mod timerange_tests;
+mod title_menu;
 mod track_input;
 #[cfg(test)]
 mod track_input_tests;
@@ -1155,6 +1156,8 @@ pub struct Shell {
     /// Das offene Fenster "BPM automatisch erkennen?" samt Abo, `None` wenn geschlossen.
     /// Escape für die Aufklappmenüs (siehe `menu_escape`).
     menu_escape: Option<Subscription>,
+    /// Auswahl und Untermenüs der Titelleiste (siehe `title_menu`).
+    pub(crate) title_menu: title_menu::TitleMenu,
     bpm_dialog: Option<(Entity<BpmDialog>, Subscription)>,
     /// Das Tempo wird gerade in der Transportleiste eingetippt.
     bpm_entry: Option<bpm_entry::BpmEntry>,
@@ -1603,6 +1606,7 @@ impl Shell {
             prefs: Rc::new(MemoryPreferences::default()),
             bpm_dialog: None,
             menu_escape: None,
+            title_menu: Default::default(),
             bpm_entry: None,
             own_tempo: None,
             bpm_request: None,
@@ -4575,6 +4579,7 @@ impl Render for Shell {
         let t = self.theme;
         crate::dialog::use_theme(t, cx);
         self.watch_menu_escape(window, cx);
+        self.sync_title_menu(cx);
         self.finish_hidden_mixer_rename(cx);
         self.rescue_orphaned_focus(window, cx);
         if let Some(tab) = self.settings_requested.take() {
@@ -4631,6 +4636,20 @@ impl Render for Shell {
                 load: self.load.shown(),
                 history,
                 update: update_mark,
+                menu: crate::chrome::dropdown::MenuView {
+                    nav: &self.title_menu.nav,
+                    submenu: self
+                        .open_submenu()
+                        .map(|s| self.submenu_entries(s))
+                        .unwrap_or_default(),
+                    has_recent: !self.chrome.recent.is_empty(),
+                    panel: self.title_menu.panel.clone(),
+                    opener_top: self.title_menu.opener_top.clone(),
+                    sub: self.title_menu.sub.clone(),
+                    view_width: f32::from(window.viewport_size().width),
+                    punch: self.chrome.punch,
+                    update_version: self.chrome.update_version.as_deref(),
+                },
             },
             window,
             cx,

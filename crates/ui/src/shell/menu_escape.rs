@@ -13,11 +13,20 @@ impl Shell {
         let shell = cx.weak_entity();
         let own = window.window_handle();
         self.menu_escape = Some(cx.intercept_keystrokes(move |event, window, cx| {
-            // Bei offener Rückfrage gehört Escape ihr.
-            if event.keystroke.key != "escape"
-                || window.window_handle() != own
-                || window.has_active_prompt()
-            {
+            // Bei offener Rückfrage gehören die Tasten ihr.
+            if window.window_handle() != own || window.has_active_prompt() {
+                return;
+            }
+            let key = event.keystroke.key.as_str();
+            if key != "escape" {
+                // Pfeile und Eingabe gehören einem offenen Menü der Titelleiste.
+                if !event.keystroke.modifiers.modified()
+                    && shell
+                        .update(cx, |shell, cx| shell.title_menu_key(key, window, cx))
+                        .unwrap_or(false)
+                {
+                    cx.stop_propagation();
+                }
                 return;
             }
             if cx.has_active_drag() {
@@ -36,7 +45,10 @@ impl Shell {
     /// Schließt offene Menüs. `true`, wenn eines offen war.
     fn close_menus(&mut self, cx: &mut Context<Self>) -> bool {
         if self.chrome.open_menu.is_some() {
-            self.chrome.close_menu();
+            // Erst nur das Untermenü.
+            if !self.title_menu.nav.close_sub() {
+                self.chrome.close_menu();
+            }
             cx.notify();
             return true;
         }

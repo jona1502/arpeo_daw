@@ -14,11 +14,11 @@ use crate::commands::{
     SETTINGS_EDITING, SETTINGS_GENERAL, SETTINGS_MIDI, SETTINGS_PLUGINS, SETTINGS_RECORDING,
     TOOLS_DETECT_TEMPO, TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO, TRACK_ADD_MIDI, TRACK_ADD_SEND,
     TRACK_COLLAPSE_ALL, TRACK_DELETE, TRACK_DUPLICATE, TRACK_EXPAND_ALL, TRACK_RENAME,
-    TRACK_SETTINGS, UPDATE_CHECK, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY,
-    VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG,
-    VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS,
-    VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
-    VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_TRANSIENTS,
+    TRACK_SETTINGS, TRANSPORT_TOGGLE_PUNCH, UPDATE_CHECK, VIEW_CHORDS, VIEW_FIT_ALL,
+    VIEW_FIT_SELECTION, VIEW_HISTORY, VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT,
+    VIEW_PAGE_SONG, VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW,
+    VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE,
+    VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_TRANSIENTS,
 };
 use crate::settings_tabs::Tab;
 
@@ -48,6 +48,24 @@ pub enum MenuItem {
     Disabled(&'static str),
     /// Trennlinie zwischen Gruppen.
     Separator,
+    /// Klappt rechts daneben ein zweites Menü auf.
+    Submenu(Submenu),
+}
+
+/// Die Untermenüs, ihren Inhalt liefert die Shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submenu {
+    /// Die zuletzt benutzten Projekte.
+    OpenRecent,
+}
+
+impl Submenu {
+    /// Beschriftung der Zeile, die es aufklappt.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Submenu::OpenRecent => "Open Recent",
+        }
+    }
 }
 
 impl Menu {
@@ -91,6 +109,7 @@ impl Menu {
                 Command(FILE_LOAD_DEMO),
                 Separator,
                 Command(FILE_OPEN),
+                MenuItem::Submenu(Submenu::OpenRecent),
                 Command(FILE_MISSING),
                 Separator,
                 Command(FILE_SAVE),
@@ -167,6 +186,7 @@ impl Menu {
                 Command(VIEW_CHORDS),
                 Command(TOOLS_SAVE_AUDIO_LOG),
                 Command(RECORD_MASTER_TOGGLE),
+                Command(TRANSPORT_TOGGLE_PUNCH),
                 Command(UPDATE_CHECK),
             ],
             Menu::Settings => &[
@@ -371,6 +391,18 @@ mod tests {
     }
 
     #[test]
+    fn file_offers_open_recent_directly_below_open() {
+        use crate::commands::FILE_OPEN;
+        let items = Menu::File.items();
+        let open = items
+            .iter()
+            .position(|i| *i == MenuItem::Command(FILE_OPEN))
+            .expect("Öffnen");
+        assert_eq!(items[open + 1], MenuItem::Submenu(Submenu::OpenRecent));
+        assert_eq!(Submenu::OpenRecent.label(), "Open Recent");
+    }
+
+    #[test]
     fn file_offers_the_export() {
         let items = Menu::File.items();
         let at = |id| items.iter().position(|i| *i == MenuItem::Command(id));
@@ -540,6 +572,17 @@ mod tests {
         let without = default_registry().without(UPDATE_CHECK);
         assert!(without.get(UPDATE_CHECK).is_none());
         assert_eq!(without.all().len(), default_registry().all().len() - 1);
+    }
+
+    #[test]
+    fn tools_offers_punch_after_the_master_recording() {
+        use crate::commands::{RECORD_MASTER_TOGGLE, TRANSPORT_TOGGLE_PUNCH};
+        let items = Menu::Tools.items();
+        let pos = |id| items.iter().position(|i| *i == MenuItem::Command(id));
+        assert_eq!(
+            pos(TRANSPORT_TOGGLE_PUNCH),
+            pos(RECORD_MASTER_TOGGLE).map(|p| p + 1)
+        );
     }
 
     #[test]

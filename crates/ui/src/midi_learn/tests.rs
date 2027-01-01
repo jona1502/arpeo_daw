@@ -99,7 +99,7 @@ fn a_plugin_is_found_by_its_instance_in_any_slot() {
     assert!(target.exists(&p), "der Platz zählt nicht");
     assert_eq!(
         target.label(&p, |_, _| None).unwrap(),
-        "Master · Insert B · Hall · Parameter 3"
+        "Master · Insert 2 · Hall · Parameter 3"
     );
     let named = target.label(&p, |i, id| Some(format!("{i}/{id}"))).unwrap();
     assert!(named.ends_with("· 77/3"), "{named}");
@@ -118,7 +118,7 @@ fn labels_name_track_effect_and_knob() {
         "Master · Lautstärke"
     );
     let eq = label(EQ).unwrap();
-    assert!(eq.starts_with("Bass · Insert C · EQ · "), "{eq}");
+    assert!(eq.starts_with("Bass · Insert 3 · EQ · "), "{eq}");
     assert_eq!(label(ControlTarget::TrackPan(TrackId(9))), None);
 }
 

@@ -19,7 +19,7 @@ use crate::mixer::full::filter::Rows;
 use crate::mixer::full::layout::{INSERT_ROW_H, ROW_GAP, SUBBAR_H, list_height};
 use crate::mixer::full::master_spectrum::STEREO_H;
 use crate::mixer::full::rows::{db_label, lufs_text, true_peak_text};
-use crate::mixer::layout::slot_letter;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::theme::Theme;
 use crate::widgets::floating::Floating;
 
@@ -47,7 +47,7 @@ const TITLE_H: f32 = 18.0;
 const SPECTRUM_H: (f32, f32) = (72.0, 160.0);
 /// Knöpfe Mono, Dim und Export.
 const EXPORT_H: f32 = 28.0;
-/// Breite der Buchstaben vor den Plätzen.
+/// Breite der Nummern vor den Plätzen.
 const LETTER_W: f32 = 14.0;
 /// Kleinste und größte Fader Bahn, die kleinste ist so hoch wie die drei Messwerte.
 const FADER_H: (f32, f32) = (3.0 * FIELD_H + 2.0 * FIELD_GAP, 420.0);
@@ -260,11 +260,11 @@ impl FullMixerView {
             .on_click(cx.listener(|_, _, _, cx| cx.emit(FullMixerEvent::ResetLoudness)))
     }
 
-    /// Die zehn Plätze A bis J, bei wenig Platz mit Scrollen.
+    /// Die zehn Plätze 1 bis 10, bei wenig Platz mit Scrollen.
     fn master_plugins(&self, height: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         let slots = &self.project().master_inserts;
-        let letters = div()
+        let numbers = div()
             .flex()
             .flex_col()
             .flex_none()
@@ -275,10 +275,11 @@ impl FullMixerView {
                     .flex()
                     .flex_none()
                     .items_center()
+                    .justify_end()
                     .h(px(INSERT_ROW_H))
                     .text_size(px(FONT_SMALL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child(slot_letter(slot).to_string())
+                    .child(slot_label(SlotColumn::Inserts, slot))
             }));
         let width = MASTER_W - 2.0 * PAD - LETTER_W - 6.0;
         div()
@@ -296,7 +297,7 @@ impl FullMixerView {
                     .gap(px(6.0))
                     .h(px(height))
                     .overflow_y_scroll()
-                    .child(letters)
+                    .child(numbers)
                     .child(self.insert_list(SlotOwner::Master, slots, Rows::All, width, cx)),
             )
     }
