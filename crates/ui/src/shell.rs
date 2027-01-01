@@ -963,6 +963,8 @@ mod lost_takes;
 mod loudness;
 mod menu_escape;
 #[cfg(test)]
+mod inspector_tests;
+#[cfg(test)]
 mod menu_escape_tests;
 mod midi;
 pub(crate) mod midi_learn;
