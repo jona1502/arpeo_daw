@@ -175,7 +175,7 @@ pub struct CommandQueueFull;
 
 impl std::fmt::Display for CommandQueueFull {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Befehlswarteschlange der Engine ist voll")
+        f.write_str("engine command queue is full")
     }
 }
 

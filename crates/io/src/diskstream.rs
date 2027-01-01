@@ -231,7 +231,7 @@ impl DiskStream {
         prefetch_secs: f32,
     ) -> Result<(Self, StreamReader), LoadError> {
         let pool = Pool::global()
-            .ok_or_else(|| LoadError::Io(std::io::Error::other("kein Lese Thread gestartet")))?;
+            .ok_or_else(|| LoadError::Io(std::io::Error::other("no read thread started")))?;
         let ring_frames = ((prefetch_secs.max(0.0) * rate as f32) as usize).max(2 * BLOCK);
         let (producer, consumer) = RingBuffer::new(ring_frames * 2);
         let shared = Arc::new(Shared::default());

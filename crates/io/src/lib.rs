@@ -15,8 +15,8 @@ pub use diskstream::{DiskStream, StreamReader, read_span, read_span_resampled};
 pub use flac::{FlacDepth, write_flac};
 pub use midifile::{
     MAX_MIDI_BYTES, MAX_MIDI_CHANGES, MAX_MIDI_NOTES, MAX_MIDI_QUARTERS, MAX_MIDI_TRACKS,
-    MidiError, MidiFile, MidiNote, MidiSkipped, MidiTempo, MidiTimeSig, MidiTrack, default_channel,
-    encode_midi, parse_midi, read_midi, write_midi,
+    MidiError, MidiFile, MidiNote, MidiSkipped, MidiTempo, MidiTimeSig, MidiTrack, broken,
+    default_channel, encode_midi, parse_midi, read_midi, write_midi,
 };
 pub use streamresample::resampled_frames;
 pub use write::{WavFormat, WriteError, WriteOptions, write_wav, write_wav_with};
@@ -79,19 +79,19 @@ pub enum LoadError {
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(e) => write!(f, "Datei nicht lesbar: {e}"),
-            Self::Unsupported => write!(f, "Format nicht unterstützt"),
-            Self::Decode(e) => write!(f, "Dekodieren fehlgeschlagen: {e}"),
+            Self::Io(e) => write!(f, "file not readable: {e}"),
+            Self::Unsupported => write!(f, "format not supported"),
+            Self::Decode(e) => write!(f, "decoding failed: {e}"),
             Self::InvalidRate => write!(
                 f,
-                "ungültige Abtastrate (erlaubt: {MIN_SAMPLE_RATE} bis {MAX_SAMPLE_RATE} Hz)"
+                "invalid sample rate (allowed: {MIN_SAMPLE_RATE} to {MAX_SAMPLE_RATE} Hz)"
             ),
-            Self::Resample(e) => write!(f, "Resampling fehlgeschlagen: {e}"),
+            Self::Resample(e) => write!(f, "resampling failed: {e}"),
             Self::TooLong { max_frames } => write!(
                 f,
-                "Datei zu lang oder beschädigt (mehr als {max_frames} Frames, Obergrenze)"
+                "file too long or damaged (more than the limit of {max_frames} frames)"
             ),
-            Self::OutOfMemory => write!(f, "nicht genug Speicher für die Datei"),
+            Self::OutOfMemory => write!(f, "not enough memory for the file"),
         }
     }
 }
@@ -157,7 +157,7 @@ pub fn load_audio_limited(
         decode_symphonia(path, target_rate, max_frames)?
     };
     if decoded.interleaved.is_empty() || decoded.channels == 0 {
-        return Err(LoadError::Decode("kein Audio".to_string()));
+        return Err(LoadError::Decode("no audio".to_string()));
     }
     let (left, right) = to_stereo_checked(&decoded.interleaved, decoded.channels)?;
     drop(decoded.interleaved);
