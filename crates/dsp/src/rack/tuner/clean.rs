@@ -4,6 +4,7 @@
 //! Behandlung rauer Stimmen liefert.
 
 use super::Tuner;
+use super::live::onset_ms;
 use super::probe::{db, note_hz, run, voice};
 use super::track::Tracker;
 use crate::rack::RackEffect;
@@ -54,6 +55,22 @@ fn vibrato_of_a_clear_voice_keeps_its_level() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Am Einsatz eines hohen klaren Tons sitzt die Note gleich. Wird dort eine verschobene Marke auf
+/// einmal losgelassen, springt die Phase und die Note sitzt erst viel spaeter.
+#[test]
+fn a_clear_onset_reaches_the_note_at_once() {
+    for midi in [60.0, 67.0] {
+        let hard = || {
+            let mut fx = Tuner::new(SR);
+            fx.set_param(super::MODE, 1.0);
+            fx
+        };
+        let (_, heard) = onset_ms(&hard, midi, 0.0);
+        println!("{midi}: nach {heard:.1} ms auf der Note");
+        assert!(heard < 35.0, "{midi}: {heard} ms");
+    }
 }
 
 /// Gesungenes "a", dessen ungerade Teiltoene ab `start` fuer `long` Sekunden schwach sind.
