@@ -19,6 +19,8 @@ pub const TRACK_HEADER_H: f32 = HEADER_H - RULER_H;
 /// Höhe einer Spurzeile ohne Plätze untereinander: Zeilen "+ Spur", die Beat Seite und der
 /// Standard der Zeitleiste.
 pub const TRACK_ROW_H: f32 = 54.0;
+/// Höhe der schmalen Spurzeile neben den Kanalzügen (ADR 0103).
+pub const TRACK_SLIM_ROW_H: f32 = 60.0;
 /// Höhe der großen Spurzeile der Song Seite, die Standardansicht jeder Spur (ADR 0086).
 pub const TRACK_BIG_ROW_H: f32 = 128.0;
 /// Höhe der großen Spurzeile mit zehn Plätzen untereinander (Wahl "A-J", ADR 0092): fünf
@@ -324,15 +326,8 @@ pub const MENU_MAX_H: f32 = 420.0;
 pub const INSERT_MENU_ITEM_H: f32 = 26.0;
 /// Seitlicher Innenabstand einer Zeile im Insert Menü.
 pub const INSERT_MENU_PAD_X: f32 = 10.0;
-/// Höhe des Bereichs der Spaltenköpfe, in dem die Beschriftung mittig sitzt. Die Beschriftung
-/// liegt im Entwurf 23 Pixel unter der Oberkante der Kopfzeile.
-pub const HEADER_LABEL_H: f32 = 46.0;
-/// Abstand der Beschriftung TRACK vom linken Rand.
+/// Abstand der Titel und Knöpfe der Spurspalte vom linken Rand.
 pub const HEADER_TRACK_PAD_L: f32 = 23.0;
-/// Abstand des Umschalters 1-5 / 6-10 vom rechten Rand der Insert Spalte.
-pub const HEADER_INSERTS_TOGGLE_PAD_R: f32 = 21.0;
-/// Abstand des Umschalters A-E / F-J vom rechten Rand der Send Spalte.
-pub const HEADER_SENDS_TOGGLE_PAD_R: f32 = 14.0;
 
 /// Spalten im Raster der Farbauswahl einer Spur.
 pub const PICKER_COLUMNS: usize = 4;

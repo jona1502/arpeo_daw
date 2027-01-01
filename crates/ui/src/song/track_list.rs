@@ -14,11 +14,10 @@ use rustdaw_model::{AutoLane, Project, Rgb, Slot, Take, TakeGroup, Track, TrackI
 
 use crate::assets::{Icon, icon};
 use crate::design::{
-    CHIP_GAP, CHIP_RADIUS, FONT_CHIP, FONT_LABEL, FONT_SMALL, HEADER_INSERTS_TOGGLE_PAD_R,
-    HEADER_LABEL_H, HEADER_SENDS_TOGGLE_PAD_R, HEADER_TRACK_PAD_L, ICON_S, INSERTS_PAD_L,
-    LANE_ADD_ROW_H, LANE_ROW_H, PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET,
-    PICKER_PAD, PICKER_RING, REC_RING, SENDS_PAD_L, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BUTTON,
-    TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
+    CHIP_GAP, CHIP_RADIUS, FONT_CHIP, FONT_LABEL, ICON_S, INSERTS_PAD_L, LANE_ADD_ROW_H,
+    LANE_ROW_H, PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET, PICKER_PAD,
+    PICKER_RING, REC_RING, SENDS_PAD_L, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BUTTON, TRACK_BUTTON_GAP,
+    TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
 };
 use crate::dnd::DragPayload;
 use crate::history::{TrackFlag, TrackFlagEdit};
@@ -40,17 +39,17 @@ use crate::song::layer_row;
 use crate::song::layer_view::{LAYER_INDENT, layer_count};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::{can_have_sends, nth_free_slot};
+use crate::song::slim_row;
 use crate::song::slot_choice::SlotColumn;
 use crate::song::slot_widgets;
 use crate::song::take_rows::take_rows;
 use crate::song::take_rows_view;
-use crate::song::track_layout::{COLLAPSED_ROW_H, Collapsed, ColumnWidths};
+use crate::song::track_layout::{COLLAPSED_ROW_H, Collapsed};
 use crate::song::track_layout::{MIN_INSERTS_W, MIN_SENDS_W};
 use crate::song::track_manage_view::{self, RowUi};
 use crate::song::track_volume;
 use crate::song::track_volume_view;
 use crate::theme::Theme;
-use crate::timeline::arrange::{SECTION_HINT, SECTION_LANE_LABEL};
 use crate::timeline::lane_target::LaneOwner;
 use crate::widgets::floating::Floating;
 
@@ -233,7 +232,7 @@ pub fn list_rows_with<'a>(project: &'a Project, shown: &LanesShown) -> Vec<ListR
         }
     };
     let mut rows: Vec<ListRow<'a>> = Vec::new();
-    if shown.master() {
+    if shown.master_rows() {
         rows.extend(visible_master_lanes(project).map(ListRow::MasterLane));
         if has_add_row(project, LaneOwner::Master) {
             rows.push(ListRow::MasterAddLane);
@@ -322,241 +321,6 @@ pub fn toggle_edit(project: &Project, track: TrackId, flag: TrackFlag) -> Option
 
 // ---- Ansicht ----------------------------------------------------------------------------
 
-/// Kopfzeile der Spurliste: TRACK, INSERTS und SENDS mit je einem Umschalter A-E / F-J / A-J.
-///
-/// Der Titel breiter Spalten folgt dem gewählten Fenster ("INSERTS F-J"). Ein Klick auf einen
-/// Eintrag schaltet das Fenster der Spalte in der Seite um, für alle Zeilen. `None` heißt
-/// gemischt: Zeilen zeigen Verschiedenes, kein Eintrag ist markiert, ein Punkt zeigt es an.
-pub fn header(
-    theme: &Theme,
-    height: f32,
-    inserts: Option<SlotWindow>,
-    sends: Option<SlotWindow>,
-    cols: ColumnWidths,
-    playing: bool,
-    cx: &mut Context<SongPage>,
-) -> Div {
-    let t = *theme;
-    let column = |w: f32| {
-        div()
-            .relative()
-            .flex_none()
-            .w(px(w))
-            .h_full()
-            .overflow_hidden()
-            .text_size(px(FONT_LABEL))
-            .text_color(Hsla::from(t.text))
-    };
-    let label = |text: String, pad_l: f32| {
-        div()
-            .flex()
-            .items_center()
-            .h(px(HEADER_LABEL_H.min(height)))
-            .pl(px(pad_l))
-            .whitespace_nowrap()
-            .child(text)
-    };
-    // Schmale Spalten der großen Zeile: der Titel klein und dicht am Rand.
-    let row_h = HEADER_LABEL_H.min(height);
-    let title = |column: &'static str, text: String, width: f32, extra: f32, pad_l: f32| {
-        let (pad_l, size) = if width < HEADER_SHORT_TITLE_W + extra {
-            (CELL_TITLE_PAD_L, FONT_SMALL)
-        } else {
-            (pad_l, FONT_LABEL)
-        };
-        // Nur so breit wie der Text, nicht wie die Spalte.
-        div().flex().child(
-            label(text, pad_l)
-                .text_size(px(size))
-                .debug_selector(move || format!("header-title-{column}")),
-        )
-    };
-    div()
-        .flex()
-        .flex_none()
-        .w(px(cols.total()))
-        .h(px(height))
-        .bg(Hsla::from(t.surface))
-        .border_b_1()
-        .border_color(Hsla::from(t.border))
-        .child(
-            column(cols.track)
-                .child(label("SPUR".to_string(), HEADER_TRACK_PAD_L))
-                .child(section_lane_label(&t, height, playing, cx)),
-        )
-        // Ausgeblendete Spalten (0 breit) bekommen keinen Kopf.
-        .when(cols.inserts > 0.0, |d| {
-            d.child(
-                column(cols.inserts)
-                    .children(
-                        header_label("INSERTS", "INS", SlotColumn::Inserts, inserts, cols.inserts)
-                            .map(|text| {
-                                let extra = toggle_extra(SlotColumn::Inserts);
-                                title("inserts", text, cols.inserts, extra, INSERTS_PAD_L)
-                            }),
-                    )
-                    .child(window_toggle(
-                        SlotColumn::Inserts,
-                        "inserts-window",
-                        inserts,
-                        HEADER_INSERTS_TOGGLE_PAD_R,
-                        cols.inserts < HEADER_SHORT_TITLE_W + toggle_extra(SlotColumn::Inserts),
-                        row_h,
-                        &t,
-                        cx,
-                        SongPage::set_insert_window,
-                    )),
-            )
-        })
-        .when(cols.sends > 0.0, |d| {
-            d.child(
-                column(cols.sends)
-                    .children(
-                        header_label("SENDS", "SND", SlotColumn::Sends, sends, cols.sends)
-                            .map(|text| title("sends", text, cols.sends, 0.0, SENDS_PAD_L)),
-                    )
-                    .child(window_toggle(
-                        SlotColumn::Sends,
-                        "sends-window",
-                        sends,
-                        HEADER_SENDS_TOGGLE_PAD_R,
-                        cols.sends < HEADER_SHORT_TITLE_W,
-                        row_h,
-                        &t,
-                        cx,
-                        SongPage::set_send_window,
-                    )),
-            )
-        })
-        .when(cols.io > 0.0, |d| {
-            d.child(column(cols.io).child(label("I/O".to_string(), CELL_TITLE_PAD_L)))
-        })
-}
-
-/// Beschriftung der Sektionsleiste mit dem Knopf der Pad Ansicht: steht am rechten Rand der Spaltenkopfzeile, die auf der Höhe
-/// der Leiste liegt. Der Hinweis zum Doppelklick steht im Tooltip.
-fn section_lane_label(
-    theme: &Theme,
-    height: f32,
-    playing: bool,
-    cx: &mut Context<SongPage>,
-) -> impl IntoElement {
-    let t = *theme;
-    let pads = div()
-        .id("pad-toggle")
-        .mr(px(8.0))
-        .px(px(4.0))
-        .rounded(px(4.0))
-        .border_1()
-        .border_color(Hsla::from(if playing { t.accent } else { t.border }))
-        .when(playing, |d| d.text_color(Hsla::from(t.accent)))
-        .child(if playing { "Pads \u{25CF}" } else { "Pads" })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|page, event: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                page.toggle_pad_panel(event.position, cx);
-            }),
-        );
-    div()
-        .id("section-lane-label")
-        .absolute()
-        .top_0()
-        .right(px(8.0))
-        .h(px(HEADER_LABEL_H.min(height)))
-        .flex()
-        .items_center()
-        .text_size(px(FONT_SMALL))
-        .text_color(Hsla::from(t.text_muted))
-        .child(pads)
-        .child(SECTION_LANE_LABEL)
-        .hint(move || NameTip(SECTION_HINT.into(), t))
-}
-
-/// Der Umschalter "A-E | F-J | A-J": das aktive Fenster in Akzentfarbe und unterstrichen, die
-/// anderen gedämpft. Ohne aktives ("gemischt") steht darunter ein kleiner Punkt. `pick` setzt
-/// das Fenster in der Seite.
-// Alles Maße und Zustand eines Umschalters, ein Bündel hätte nur diesen Aufrufer.
-#[allow(clippy::too_many_arguments)]
-fn window_toggle(
-    column: SlotColumn,
-    id: &'static str,
-    active: Option<SlotWindow>,
-    pad_r: f32,
-    // Schmale Spalte: kleiner und dichter am Rand, damit der Titel daneben Platz hat.
-    tight: bool,
-    row_h: f32,
-    t: &Theme,
-    cx: &mut Context<SongPage>,
-    pick: fn(&mut SongPage, SlotWindow, &mut Context<SongPage>),
-) -> Div {
-    let t = *t;
-    let (pad_r, gap, size) = if tight {
-        (CELL_TITLE_PAD_L, 3.0, FONT_SMALL)
-    } else {
-        (pad_r, 6.0, FONT_LABEL)
-    };
-    let mut row = div()
-        .debug_selector(move || id.to_string())
-        .absolute()
-        .top_0()
-        .right(px(pad_r))
-        .flex()
-        .items_center()
-        .h(px(row_h))
-        .text_size(px(size))
-        .gap(px(gap));
-    for (i, window) in SlotWindow::ALL.into_iter().enumerate() {
-        if i > 0 {
-            row = row.child(
-                div()
-                    .w(px(1.0))
-                    .h(px(FONT_LABEL))
-                    .bg(Hsla::from(t.border_strong)),
-            );
-        }
-        let selected = Some(window) == active;
-        let item = div()
-            .id(format!("{id}-{}", window.label()))
-            .debug_selector(move || format!("{id}-{}", window.label()))
-            .cursor_pointer()
-            .whitespace_nowrap()
-            .pb(px(1.0))
-            .child(window.text(column));
-        let item = if selected {
-            item.text_color(Hsla::from(t.accent))
-                .border_b_2()
-                .border_color(Hsla::from(t.accent))
-        } else {
-            item.text_color(Hsla::from(t.text_dim))
-                .border_b_2()
-                .border_color(gpui::transparent_black())
-                .hover(|s| s.text_color(Hsla::from(t.text)))
-        };
-        row = row.child(item.on_click(cx.listener(move |page, _, _window, cx| {
-            pick(page, window, cx);
-        })));
-    }
-    row.when(active.is_none(), |row| {
-        row.child(
-            div()
-                .debug_selector(move || format!("{id}-mixed"))
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(((row_h - size) / 2.0 - MIXED_DOT * 2.0).max(0.0)))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .size(px(MIXED_DOT))
-                        .rounded_full()
-                        .bg(Hsla::from(t.accent)),
-                ),
-        )
-    })
-}
-
 /// Die Zeilen der Spurliste von oben nach unten, alle [`TRACK_ROW_H`] hoch: die normalen
 /// Spuren, direkt darunter "+ Spur", dann die Send Spuren (Busse) und ganz unten "+ Send Spur".
 /// Bei leerem Projekt steht "+ Spur" ganz oben.
@@ -625,6 +389,9 @@ pub fn rows_with_ui(
                 let Some(big) = big else {
                     return row(project, track, theme, inserts, sends, ui, send_ui, cx);
                 };
+                if ui.collapsed.is_some_and(Collapsed::is_slim) {
+                    return slim_row::row(project, track, theme, ui, height, cx);
+                }
                 let big = BigUi {
                     deviates: (inserts != heads.0, sends != heads.1),
                     row_h: height,
@@ -1162,59 +929,6 @@ const VOLUME_GAP: f32 = 2.0;
 pub(crate) const CHEVRON_W: f32 = 16.0;
 /// Abstand zwischen Pfeil und Farbquadrat.
 pub(crate) const CHEVRON_GAP: f32 = 4.0;
-/// Ab dieser Spaltenbreite steht der Titel mit Fenster ("INSERTS A-E"), darunter gekürzt.
-const HEADER_FULL_TITLE_W: f32 = 216.0;
-
-/// Ab dieser Breite steht der kurze Titel ("INS") neben dem Umschalter in normaler Größe.
-const HEADER_SHORT_TITLE_W: f32 = 150.0;
-/// Ab dieser Breite steht der lange Titel klein neben dem Umschalter.
-const HEADER_TIGHT_TITLE_W: f32 = 136.0;
-/// Ab dieser Breite steht noch der kurze Titel klein neben dem Umschalter.
-const HEADER_NARROW_TITLE_W: f32 = 110.0;
-/// Abstand eines kleinen Titels vom linken Rand seiner Spalte.
-const CELL_TITLE_PAD_L: f32 = 5.0;
-/// So viel breiter ist der Umschalter der Inserts mit seinen Zahlen ("6-10") als der mit
-/// Buchstaben, um so später kommt neben ihm der größere Titel.
-const NUMBER_TOGGLE_EXTRA_W: f32 = 18.0;
-
-/// Zuschlag der Spalte auf die Breiten, ab denen Titel und Umschalter größer werden.
-const fn toggle_extra(column: SlotColumn) -> f32 {
-    match column {
-        SlotColumn::Inserts => NUMBER_TOGGLE_EXTRA_W,
-        SlotColumn::Sends => 0.0,
-    }
-}
-/// Durchmesser des Punkts "gemischt" unter dem Umschalter.
-const MIXED_DOT: f32 = 4.0;
-
-/// Titel einer Spalte, `None` wenn neben dem Umschalter kein Platz mehr ist.
-/// Lang mit Fenster ("INSERTS A-E"), kurz ("INS") oder gar nicht: der Umschalter zeigt das
-/// Fenster ohnehin, der Titel darf nie unter ihn laufen.
-fn header_label(
-    long: &str,
-    short: &str,
-    column: SlotColumn,
-    window: impl Into<Option<SlotWindow>>,
-    width: f32,
-) -> Option<String> {
-    let window = window.into();
-    let extra = toggle_extra(column);
-    if width >= HEADER_FULL_TITLE_W + extra {
-        Some(window.map_or_else(
-            || long.to_string(),
-            |w| format!("{long} {}", w.text(column)),
-        ))
-    } else if width >= HEADER_SHORT_TITLE_W + extra {
-        Some(short.to_string())
-    } else if width >= HEADER_TIGHT_TITLE_W + extra {
-        Some(long.to_string())
-    } else if width >= HEADER_NARROW_TITLE_W {
-        Some(short.to_string())
-    } else {
-        None
-    }
-}
-
 /// Der Pfeil am Anfang der Spurzeile: nach unten bei aufgeklappter, nach rechts bei
 /// eingeklappter Spur. Ein Klick klappt um.
 pub(crate) fn chevron(
@@ -1563,37 +1277,6 @@ mod tests {
                 ListRow::TakeFooter { .. } => "Fuß".to_string(),
             })
             .collect()
-    }
-
-    #[test]
-    fn header_titles_shrink_and_vanish_in_narrow_columns() {
-        let w = SlotWindow::ALL[0];
-        assert_eq!(
-            header_label("INSERTS", "INS", SlotColumn::Inserts, w, 234.0),
-            Some("INSERTS 1-5".to_string())
-        );
-        assert_eq!(
-            header_label(
-                "INSERTS",
-                "INS",
-                SlotColumn::Inserts,
-                w,
-                HEADER_SHORT_TITLE_W
-            ),
-            Some("INS".to_string())
-        );
-        // Die Standardbreite der großen Zeile und ihr Minimum behalten den kurzen Titel.
-        for width in [118.0, 110.0] {
-            assert_eq!(
-                header_label("INSERTS", "INS", SlotColumn::Inserts, w, width),
-                Some("INS".to_string())
-            );
-        }
-        // Darunter passt neben dem Umschalter kein Titel mehr, er fällt weg.
-        assert_eq!(
-            header_label("INSERTS", "INS", SlotColumn::Inserts, w, 90.0),
-            None
-        );
     }
 
     #[test]

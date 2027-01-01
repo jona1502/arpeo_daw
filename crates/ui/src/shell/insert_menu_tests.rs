@@ -248,7 +248,7 @@ fn the_low_master_row_opens_the_menu(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_sidebar_opens_the_menu(cx: &mut TestAppContext) {
+fn the_strips_beside_the_list_open_the_menu(cx: &mut TestAppContext) {
     let mut t = setup(cx);
     let id = t.track;
     t.act(|s, cx| {
@@ -256,15 +256,11 @@ fn the_sidebar_opens_the_menu(cx: &mut TestAppContext) {
             page.set_track_view_mode(TrackViewMode::Sidebar, cx)
         })
     });
-    let row = t.cx.debug_bounds("track-row-0").expect("Zeile");
-    let head = point(row.left() + px(40.0), row.top() + px(8.0));
-    t.cx.simulate_click(head, Modifiers::default());
-    t.cx.run_until_parked();
     let key = id.0;
     t.check(
-        "Seitenleiste",
-        &format!("insert-row-{key}-0"),
-        &format!("insert-row-{key}-3"),
+        "Kanalzüge",
+        &format!("fm-ins-{key}-0"),
+        &format!("fm-ins-{key}-2"),
         Some(id),
     );
 }

@@ -8,7 +8,8 @@
 //! `accent` (`orange`, `green`),
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade`, `record_layers` (Unterspur beim Aufnehmen) und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
-//! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt alle zehn Plätze: Inserts 1 bis 10, Sends A bis J),
+//! (`columns`, `sidebar`), `track_master` und `track_master_sidebar` (`on`, `off`, die Master
+//! Zeile je Ansicht), `track_inserts_all` und `track_sends_all` (`on` heißt alle zehn Plätze: Inserts 1 bis 10, Sends A bis J),
 //! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen oder eigener Wahl der Plätze, das neueste
 //! zuerst, höchstens 50, ADR 0094),
 //! sowie `audio_log`
@@ -182,6 +183,10 @@ pub struct UiConf {
     pub track_sends_all: Option<bool>,
     /// Art der Spurliste (`track_view=`), `None` heißt Spalten.
     pub track_mode: Option<TrackModeSetting>,
+    /// Master Zeile in der Spalten Ansicht (`track_master=on` oder `off`), `None` heißt an.
+    pub track_master: Option<bool>,
+    /// Master Zeile neben den Kanalzügen (`track_master_sidebar=`), `None` heißt aus.
+    pub track_master_sidebar: Option<bool>,
     /// Plugin Reihe im Vollbild Mixer aufgeklappt (`mixer_chain=on` oder `off`), `None` heißt an.
     pub mixer_chain: Option<bool>,
     /// Höhe der Plugin Reihe in Pixeln (`mixer_chain_height=250`), `None` heißt 250.
@@ -311,6 +316,14 @@ pub fn parse(text: &str) -> Loaded {
             "track_inserts_all" => {
                 parse_switch(&mut loaded, line_no, key, value, |c| {
                     &mut c.track_inserts_all
+                });
+            }
+            "track_master" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| &mut c.track_master);
+            }
+            "track_master_sidebar" => {
+                parse_switch(&mut loaded, line_no, key, value, |c| {
+                    &mut c.track_master_sidebar
                 });
             }
             "track_sends_all" => {
@@ -581,6 +594,12 @@ pub fn render(conf: &UiConf) -> String {
     }
     if let Some(on) = conf.track_sends_all {
         text.push_str(&format!("track_sends_all={}\n", switch(on)));
+    }
+    if let Some(on) = conf.track_master {
+        text.push_str(&format!("track_master={}\n", switch(on)));
+    }
+    if let Some(on) = conf.track_master_sidebar {
+        text.push_str(&format!("track_master_sidebar={}\n", switch(on)));
     }
     if let Some(mode) = conf.track_mode {
         let name = match mode {
@@ -932,6 +951,8 @@ mod file_prefs {
                 },
                 inserts_all: conf.track_inserts_all.unwrap_or(default.inserts_all),
                 sends_all: conf.track_sends_all.unwrap_or(default.sends_all),
+                master_columns: conf.track_master.unwrap_or(default.master_columns),
+                master_sidebar: conf.track_master_sidebar.unwrap_or(default.master_sidebar),
             }
         }
 
@@ -941,6 +962,8 @@ mod file_prefs {
                 conf.track_sends = Some(view.sends);
                 conf.track_inserts_all = Some(view.inserts_all);
                 conf.track_sends_all = Some(view.sends_all);
+                conf.track_master = Some(view.master_columns);
+                conf.track_master_sidebar = Some(view.master_sidebar);
                 conf.track_mode = Some(match view.mode {
                     TrackViewMode::Columns => TrackModeSetting::Columns,
                     TrackViewMode::Sidebar => TrackModeSetting::Sidebar,
@@ -1225,6 +1248,7 @@ mod file_prefs {
                 mode: TrackViewMode::Sidebar,
                 inserts_all: false,
                 sends_all: true,
+                ..TrackView::default()
             };
             prefs.set_track_view(view);
             prefs.set_auto_bpm(false);
@@ -1526,6 +1550,8 @@ mod tests {
             track_inserts_all: Some(true),
             track_sends_all: Some(false),
             track_mode: Some(TrackModeSetting::Sidebar),
+            track_master: Some(false),
+            track_master_sidebar: Some(true),
             ..UiConf::default()
         }
     }
@@ -1640,6 +1666,8 @@ mod tests {
         assert!(text.contains("track_inserts=off\n"), "{text}");
         assert!(text.contains("track_sends=on\n"), "{text}");
         assert!(text.contains("track_view=sidebar\n"), "{text}");
+        assert!(text.contains("track_master=off\n"), "{text}");
+        assert!(text.contains("track_master_sidebar=on\n"), "{text}");
         let loaded = parse(&text);
         assert_eq!(loaded.conf, track_view_conf());
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);

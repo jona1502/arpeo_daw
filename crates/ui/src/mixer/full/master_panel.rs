@@ -347,7 +347,7 @@ impl FullMixerView {
     }
 
     /// Ein Knopf der unteren Reihe, `on` ist eingeschaltet und leuchtet im Akzent.
-    fn master_button(
+    pub(super) fn master_button(
         &self,
         id: &'static str,
         label: &'static str,

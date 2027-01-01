@@ -49,6 +49,12 @@ pub fn hide_hints(hidden: bool, cx: &mut App) {
     }
 }
 
+/// Ob [`hide_hints`] gerade gilt.
+#[cfg(test)]
+pub fn hints_hidden(cx: &App) -> bool {
+    cx.try_global::<HintsHidden>().is_some_and(|h| h.0)
+}
+
 /// Ein Hinweis, leer solange [`hide_hints`] gilt.
 struct Hint<V>(Entity<InFont<V>>);
 

@@ -14,7 +14,7 @@ use super::slot_choice::{SlotChoices, SlotColumn};
 use super::track_list::{ListRow, SlotWindow, list_rows_with};
 use crate::design::{
     INSERTS_W, LANE_ADD_ROW_H, LANE_ROW_H, SENDS_W, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BIG_ROW_H,
-    TRACK_NAME_W, TRACK_ROW_H, TRACK_TALL_ROW_H,
+    TRACK_NAME_W, TRACK_ROW_H, TRACK_SLIM_ROW_H, TRACK_TALL_ROW_H,
 };
 use crate::timeline::rows::RowLayout;
 
@@ -72,6 +72,8 @@ pub struct Collapsed {
     tracks: HashSet<TrackId>,
     /// Die ganze Spurliste zeigt die niedrigen Zeilen (Beat Seite) statt der großen.
     low: bool,
+    /// Die Zeilen sind schmal, die Kanalzüge daneben zeigen den Rest (ADR 0103).
+    slim: bool,
     /// Welche Spalten zu sehen sind und was der Kopf vorgibt.
     base: SlotBase,
     /// Die Zeilen mit eigener Wahl der Plätze.
@@ -97,6 +99,17 @@ impl Collapsed {
     /// Schaltet die niedrigen Zeilen ein oder aus, eingeklappte Spuren bleiben eingeklappt.
     pub fn set_low(&mut self, low: bool) {
         self.low = low;
+    }
+
+    /// Ob die schmalen Zeilen gezeigt werden. Die niedrigen der Beat Seite gehen vor.
+    pub fn is_slim(&self) -> bool {
+        self.slim && !self.low
+    }
+
+    /// Schaltet die schmalen Zeilen ein oder aus. Gezogene Höhen bleiben, sie gelten dann nur
+    /// nicht. Gibt zurück, ob sich etwas geändert hat.
+    pub fn set_slim(&mut self, slim: bool) -> bool {
+        std::mem::replace(&mut self.slim, slim) != slim
     }
 
     /// Übernimmt, welche Spalten zu sehen sind und was der Kopf vorgibt. Gibt zurück, ob sich
@@ -189,6 +202,8 @@ impl Collapsed {
             COLLAPSED_ROW_H
         } else if self.low {
             TRACK_ROW_H
+        } else if self.slim {
+            TRACK_SLIM_ROW_H
         } else {
             self.sizes
                 .track(track)
@@ -203,7 +218,7 @@ impl Collapsed {
 
     /// Ob die große Zeile der Spur eine frei gezogene Höhe hat.
     pub fn is_custom(&self, track: TrackId) -> bool {
-        !self.low && self.sizes.track(track).is_some()
+        !self.low && !self.slim && self.sizes.track(track).is_some()
     }
 
     /// Höhe der großen Master Zeile.

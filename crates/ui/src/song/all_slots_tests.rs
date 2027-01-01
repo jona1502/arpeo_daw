@@ -340,7 +340,7 @@ fn low_rows_show_a_to_e_when_a_to_j_is_chosen(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_sidebar_view_keeps_the_normal_height(cx: &mut TestAppContext) {
+fn the_sidebar_view_has_slim_rows(cx: &mut TestAppContext) {
     let (page, _, cx) = open(project(), WIDE, cx);
     let vocal = ids(&page, cx)[0];
     set_windows(&page, SlotWindow::All, SlotWindow::All, cx);
@@ -348,7 +348,7 @@ fn the_sidebar_view_keeps_the_normal_height(cx: &mut TestAppContext) {
         p.set_track_view_mode(TrackViewMode::Sidebar, cx)
     });
     cx.run_until_parked();
-    assert_eq!(row_height(cx, vocal), TRACK_BIG_ROW_H);
+    assert_eq!(row_height(cx, vocal), crate::design::TRACK_SLIM_ROW_H);
     assert_rows_match(&page, cx);
     page.update(cx, |p, cx| {
         p.set_track_view_mode(TrackViewMode::Columns, cx)

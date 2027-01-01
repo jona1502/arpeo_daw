@@ -19,6 +19,8 @@ use crate::timeline::plugin_params::PluginParams;
 pub struct LanesShown {
     tracks: HashSet<TrackId>,
     master: bool,
+    /// Die Ansicht zeigt keine Master Zeile, also auch nicht ihre Automation Zeilen.
+    master_hidden: bool,
     takes: HashSet<TrackId>,
     /// Die gewählte Ansicht je Spur: das Automationsziel, dessen Kurve in der Zeile selbst steht.
     views: HashMap<TrackId, AutoTarget>,
@@ -104,6 +106,17 @@ impl LanesShown {
     /// Ob die Zeilen des Masters gezeigt werden.
     pub fn master(&self) -> bool {
         self.master
+    }
+
+    /// Ob die Zeilen des Masters gerade in Liste und Zeitleiste stehen.
+    pub fn master_rows(&self) -> bool {
+        self.master && !self.master_hidden
+    }
+
+    /// Blendet die Master Zeile samt ihren Zeilen aus, die Wahl der Automation bleibt. Gibt
+    /// zurück, ob sich etwas geändert hat.
+    pub fn set_master_hidden(&mut self, hidden: bool) -> bool {
+        std::mem::replace(&mut self.master_hidden, hidden) != hidden
     }
 
     /// Zeigt oder verbirgt die Zeilen des Masters. Gibt zurück, ob sie danach gezeigt werden.

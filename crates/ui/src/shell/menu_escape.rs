@@ -59,6 +59,7 @@ impl Shell {
             .song_page
             .update(cx, |page, cx| page.close_dropdowns(cx));
         let mixer = self.mixer.update(cx, |mixer, cx| mixer.close_menus(cx));
-        page || mixer
+        let strips = self.inspector.update(cx, |mixer, cx| mixer.close_menu(cx));
+        page || mixer || strips
     }
 }

@@ -134,6 +134,8 @@ pub struct TimelineInput {
     pub snap: Snap,
     /// Höhe des Kopfbereichs über den Zeilen, siehe `super::arrange::header_h`.
     pub header_h: f32,
+    /// Versatz der Sektionsleiste und der Spuren darunter, siehe `overview::section_shift`.
+    pub section_shift: f32,
     /// Höhe der leeren Master Spur am Ende des Kopfbereichs, 0 wenn aus.
     pub master_lane_h: f32,
     /// Sektionen während des Ziehens, sonst die des Projekts.
@@ -1308,16 +1310,18 @@ fn paint_header(
     paint_markers(input, viewport, frame, window, cx);
 
     // Sektionsleiste. Die Lücken zwischen den Blöcken zeigen den Hintergrund.
+    let shift = input.section_shift;
     window.paint_quad(fill(
-        frame.bounds(Rect::new(0.0, SECTION_TOP, w, SECTION_H)),
+        frame.bounds(Rect::new(0.0, SECTION_TOP + shift, w, SECTION_H)),
         hsla(t.background),
     ));
-    let cy = SECTION_TOP + SECTION_H / 2.0;
+    let cy = SECTION_TOP + shift + SECTION_H / 2.0;
     let sections = input
         .arrange
         .as_ref()
         .map_or(project.sections.as_slice(), |a| a.sections.as_slice());
-    for (section, rect) in visible_sections(sections, viewport) {
+    for (section, mut rect) in visible_sections(sections, viewport) {
+        rect.y += shift;
         let bounds = frame.bounds(rect);
         window.paint_quad(quad(
             bounds,
@@ -1524,7 +1528,7 @@ fn paint_chord_lane(
     cx: &mut App,
 ) {
     let t = &input.theme;
-    let top = HEADER_H;
+    let top = HEADER_H + input.section_shift;
     let row_top = top + KEY_STRIP_H;
     let row_h = CHORD_LANE_H - KEY_STRIP_H;
     let cy = row_top + row_h / 2.0;
@@ -1892,6 +1896,13 @@ fn paint_loop_shade(
     }
 }
 
+/// Linke Kante der Linie bei der Position `x`. An Position 1 ragte die Hälfte links aus der
+/// Zeitleiste und verschwand neben der Trennlinie, dort beginnt sie am Rand.
+fn playhead_left(x: f32) -> f32 {
+    let left = x - PLAYHEAD_W / 2.0;
+    if x >= 0.0 { left.max(0.0) } else { left }
+}
+
 /// Abspielkopf: Linie über alle Zeilen, Dreieck im Lineal. Die Position bleibt eine
 /// Kommazahl und wird nicht auf ganze Pixel gerundet, damit der Kopf bei langsamem Tempo und
 /// starkem Zoom gleichmäßig läuft statt von Pixel zu Pixel zu springen.
@@ -1904,7 +1915,7 @@ fn paint_playhead(input: &TimelineInput, viewport: &Viewport, frame: &Frame, win
     let tip = PLAYHEAD_TRI_TOP + PLAYHEAD_TRI_H;
     window.paint_quad(fill(
         frame.bounds(Rect::new(
-            x - PLAYHEAD_W / 2.0,
+            playhead_left(x),
             tip,
             PLAYHEAD_W,
             (frame.height - tip).max(0.0),
@@ -1957,4 +1968,17 @@ fn paint_text(
     let top = point(origin.x, origin.y - line_h / 2.0);
     // Ein Fehler beim Zeichnen eines Textes ist nicht zu beheben, die Leiste bleibt benutzbar.
     let _ = line.paint(top, line_h, TextAlign::Left, None, window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_playhead_shows_in_full_width_at_position_one() {
+        assert_eq!(playhead_left(0.0), 0.0);
+        assert_eq!(playhead_left(10.0), 10.0 - PLAYHEAD_W / 2.0);
+        // Links aus dem Bild gescrollt läuft er wie bisher hinaus.
+        assert_eq!(playhead_left(-0.5), -0.5 - PLAYHEAD_W / 2.0);
+    }
 }

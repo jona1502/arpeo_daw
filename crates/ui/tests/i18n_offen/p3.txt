@@ -13,6 +13,7 @@ ui/src/mixer/full/master_panel.rs	7
 ui/src/mixer/full/master_spectrum.rs	1
 ui/src/mixer/full/strip_menu.rs	4
 ui/src/mixer/full/view.rs	10
+ui/src/mixer/full/view/inspector.rs	7
 ui/src/mixer/layer_strip.rs	2
 ui/src/mixer/master.rs	3
 ui/src/mixer/menu.rs	11
@@ -67,6 +68,7 @@ ui/src/song/lane_rows_view.rs	1
 ui/src/song/latency.rs	5
 ui/src/song/layer_row.rs	2
 ui/src/song/layer_view.rs	4
+ui/src/song/list_header.rs	8
 ui/src/song/master_row.rs	3
 ui/src/song/master_row_view.rs	5
 ui/src/song/midi_files.rs	20
@@ -87,9 +89,8 @@ ui/src/song/stretch.rs	4
 ui/src/song/take_rows_view.rs	3
 ui/src/song/track_actions.rs	4
 ui/src/song/track_input.rs	4
-ui/src/song/track_list.rs	9
+ui/src/song/track_list.rs	7
 ui/src/song/track_ops.rs	23
-ui/src/song/track_sidebar.rs	3
 ui/src/song/warp.rs	2
 ui/src/step_grid.rs	11
 ui/src/timeline/actions.rs	1

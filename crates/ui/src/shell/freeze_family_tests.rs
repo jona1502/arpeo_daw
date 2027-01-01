@@ -170,6 +170,16 @@ fn the_head_of_a_frozen_layer_shows_the_snowflake(cx: &mut TestAppContext) {
             "nur Unterspuren"
         );
     }
+    // Die schmale Zeile neben den Kanalzügen.
+    page(&shell, cx, |page, cx| {
+        page.set_track_view_mode(crate::song::track_view::TrackViewMode::Sidebar, cx)
+    });
+    let row = bounds(cx, "track-row-1");
+    let mark = bounds(cx, "layer-frozen-1");
+    assert!(
+        mark.left() >= row.left() && mark.right() <= row.right(),
+        "schmal: {mark:?} in {row:?}"
+    );
     page(&shell, cx, |page, cx| page.unfreeze(VOCAL, cx));
     assert!(cx.debug_bounds("layer-frozen-1").is_none());
 }
