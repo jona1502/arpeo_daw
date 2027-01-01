@@ -2724,6 +2724,13 @@ impl Render for SongPage {
         let dragging = self.col_drag.map(|d| d.border);
         let mut handles = Vec::new();
         let mut separators = Vec::new();
+        // Die Spalte I/O hat keine Greifzone, ihre Linie läuft trotzdem durch den Kopf.
+        if cols.io > 0.0 {
+            separators.push(
+                separator(cols.total() - cols.io - 1.0)
+                    .debug_selector(|| "column-separator-io".into()),
+            );
+        }
         for &border in borders(self.drawn_columns()) {
             let id = match border {
                 Border::TrackInserts => "track-col-handle-1",
