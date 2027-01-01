@@ -981,11 +981,16 @@ impl PlanMixer {
         chunk: usize,
         master: Option<&mut InsertChain>,
     ) {
-        // Die Spuren des Plans, dazu die des Stuecks davor, die nicht mehr im Plan sind: sie
-        // werden einmal aufgeraeumt (Fader und Sends auf 0, Meter), danach kosten sie nichts.
-        let span = plan.tracks.len().min(PLAN_MIX_TRACKS);
-        self.span = span.max(self.next_span);
-        self.next_span = span;
+        // Die Spuren des Plans und die geloeschten, die noch ausspielen (ihr Inhalt wartet
+        // womoeglich noch vor der Kette, ihr Tor bleibt). Dazu die des Stuecks davor, die beides
+        // nicht mehr sind: sie werden einmal aufgeraeumt (Fader und Sends auf 0, Meter), danach
+        // kosten sie nichts.
+        let mut removed = self.comp.removed_range().rev();
+        let removed = removed.find(|&i| self.comp.is_removed(i));
+        let live = plan.tracks.len().min(PLAN_MIX_TRACKS);
+        let live = live.max(removed.map_or(0, |i| i + 1));
+        self.span = live.max(self.next_span);
+        self.next_span = live;
         let span = self.span;
         let mut master = master;
         self.eval_lanes(plan, at, chunk, master.as_deref_mut());
