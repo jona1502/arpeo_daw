@@ -5,6 +5,8 @@
 //! geht als das Vibrato, muss laenger bleiben. So springt ein weites Vibrato nicht zur Nachbarnote,
 //! ein neuer Ton wird trotzdem schnell genommen.
 
+/// So weit darf eine Tonhoehe neben der Oktave der Note liegen, um als dieselbe zu gelten.
+const NEARBY: f32 = 1.0;
 /// Vorsprung in Halbtoenen, den eine andere Note braucht.
 const MARGIN: f32 = 0.12;
 /// So lange darf der Einsatz die Note noch frei suchen (Sekunden).
@@ -98,6 +100,24 @@ impl Melody {
             ..Self::default()
         };
         true
+    }
+
+    /// Liegt `pitch` fast genau Oktaven neben der Note, gilt sie von jetzt an dort, mit
+    /// demselben Alter. Liefert den Sprung in Halbtoenen, sonst 0.
+    pub fn follow_octave(&mut self, pitch: f32) -> f32 {
+        let Some(note) = self.note else {
+            return 0.0;
+        };
+        let jump = 12.0 * ((pitch - note as f32) / 12.0).round();
+        if jump == 0.0 || (pitch - note as f32 - jump).abs() > NEARBY {
+            return 0.0;
+        }
+        let semis = jump as i32;
+        self.note = Some(note + semis);
+        self.before = self.before.map(|n| n + semis);
+        self.slow += jump;
+        (self.next, self.away, self.peak, self.closer) = (None, 0.0, 0.0, 0.0);
+        jump
     }
 
     /// Naechste erlaubte Note zu `pitch`, Bit 0 von `notes` ist C.
