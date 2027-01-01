@@ -1,0 +1,1 @@
+# Noch nicht umgestellt, Paket P2: Datei<TAB>Anzahl fester Texte. Nur senken, bei 0 die Zeile löschen.

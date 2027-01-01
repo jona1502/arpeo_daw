@@ -1,6 +1,7 @@
 //! Zeichnet den Frequenzgang von `Telefon` und `Boxig`, die Rechnung steht in
 //! [`crate::tone_curve`].
 
+use crate::i18n::FxKey as K;
 use gpui::{
     AnyElement, Bounds, Hsla, IntoElement, ParentElement, PathBuilder, Styled, Window, canvas, div,
     fill, point, px, size,
@@ -92,12 +93,7 @@ pub fn tone_curve_view(
         .absolute()
         .right_0()
         .top(px(y_at(0.0) - FONT_SMALL - 4.0));
-    let hint = tames.then(|| {
-        small("senkt nur, was heraussticht", theme)
-            .absolute()
-            .top_0()
-            .left_0()
-    });
+    let hint = tames.then(|| small(K::OnlyPeaks.t(), theme).absolute().top_0().left_0());
     div()
         .relative()
         .w_full()

@@ -15,6 +15,7 @@
 //! Song Stand. Ein Plugin des Systems zeigt [`crate::popup::effect_plugin`]. Nur Fenster mit einem
 //! unbekannten Namen tragen einen Hinweis, dass nichts wirkt.
 
+use crate::i18n::{FxKey as K, current, effect_label, knob_label};
 use std::collections::HashMap;
 
 use gpui::{
@@ -115,7 +116,8 @@ impl EffectLayer {
                 continue;
             };
             match self.knobs.get_mut(key) {
-                Some(set) if set.kind == kind => set.set_theme(theme, cx),
+                // Regler und Listen halten ihre Texte: nach einem Sprachwechsel entstehen sie neu.
+                Some(set) if set.kind == kind && set.lang == current() => set.set_theme(theme, cx),
                 _ => {
                     let values = self.values.values(*key, kind);
                     let set = KnobSet::build(*key, kind, &values, theme, self.advanced, cx);
@@ -331,6 +333,12 @@ impl EffectLayer {
             set.set_knob(index, value, cx);
         }
         self.set_param(key, kind, index, value, cx)
+    }
+
+    /// Die Sprache, in der die Regler des Fensters `key` gebaut sind.
+    #[cfg(test)]
+    pub(crate) fn window_lang(&self, key: Key) -> Option<crate::i18n::Lang> {
+        self.knobs.get(&key).map(|set| set.lang)
     }
 
     /// Was der Regler zum Engine Index `index` im Fenster `key` zeigt.
@@ -739,7 +747,7 @@ fn effect_window(
             )
             // Beim Lautheitsmesser hieße das die Messwerte, dafür hat er seinen eigenen Knopf.
             .when(fx.is_some_and(|(set, _)| set.loudness.is_none()), |d| {
-                d.child(button("effect-reset", "Zurücksetzen", false).on_mouse_down(
+                d.child(button("effect-reset", K::Reset.t(), false).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
                         shell.reset_effect_params(key, cx);
@@ -783,7 +791,10 @@ fn effect_window(
                         .debug_selector(|| "effect-name".into())
                         .flex_none()
                         .font_weight(FontWeight::BOLD)
-                        .child(info.effect.clone())
+                        .child(match info.instance {
+                            None => effect_label(&info.effect).to_owned(),
+                            Some(_) => info.effect.clone(),
+                        })
                 }))
                 .child(
                     div()
@@ -845,17 +856,15 @@ fn effect_window(
                 shell.effect_remove(key, cx);
             }),
         )
-        .child("Entfernen");
+        .child(K::Remove.t());
     let (content, hint) = match fx {
         // Die Werte erreichen den Klang, bei Spuren und Master: kein Hinweis.
         Some((set, values)) => {
             let note = set.note.clone().filter(|_| set.simple().is_some());
             let source = set.loudness.as_ref().map(|l| l.read(cx).source());
-            let bands = set.bands_shown().then(|| {
-                let text = "Trennlinien, Bereich und Schwelle ziehen \u{b7} Umschalt: fein \u{b7} \
-                            Doppelklick: Vorgabe \u{b7} Tab: nächstes Band";
-                small(text, &t).into_any_element()
-            });
+            let bands = set
+                .bands_shown()
+                .then(|| small(K::BandHint.t(), &t).into_any_element());
             // Die Auswahl des Sidechains geht dem Hinweis zur Bedienung vor.
             let hint = note.map(IntoElement::into_any_element);
             let hint = hint.or_else(|| set.sidechain.as_ref()?.view(&t));
@@ -899,19 +908,13 @@ fn effect_window(
                                     div()
                                         .text_size(px(FONT_SMALL))
                                         .text_color(muted)
-                                        .child(*label),
+                                        .child(knob_label(label)),
                                 ),
                         )
                     },
                 )
                 .into_any_element(),
-            Some(
-                small(
-                    "Regler folgen, sobald die Engine den Effekt liefert (Spur A).",
-                    &t,
-                )
-                .into_any_element(),
-            ),
+            Some(small(K::ControlsPending.t(), &t).into_any_element()),
         ),
     };
     let body = div()

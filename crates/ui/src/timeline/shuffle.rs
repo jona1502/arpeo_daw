@@ -298,6 +298,13 @@ pub fn shuffle_delete_edit(project: &Project, ids: &[ClipId]) -> Option<GroupCli
         .collect();
     // Von hinten nach vorn, damit jeder nur die Clips hinter sich verschiebt.
     places.sort_by_key(|p| std::cmp::Reverse(p.clip.start));
+    // Wird auch auf der Hauptspur gelöscht, schließt sie die Lücke für die ganze Familie: eine
+    // verdeckte Lage rückte sonst zweimal (ADR 0096).
+    let from: Vec<TrackId> = places.iter().map(|p| p.track).collect();
+    let led = |id: TrackId| {
+        let main = project.track(id).and_then(|t| t.parent);
+        main.is_some_and(|main| from.contains(&main))
+    };
     let mut scratch = project.clone();
     let mut edits = Vec::new();
     for place in places {
@@ -318,6 +325,9 @@ pub fn shuffle_delete_edit(project: &Project, ids: &[ClipId]) -> Option<GroupCli
         };
         delete.apply_project(&mut scratch);
         edits.push(delete);
+        if led(track) {
+            continue;
+        }
         for pv in family_tail(&scratch, track, end, diff(Tick::ZERO, length), id) {
             if let Some(edit) = shift_edit(&scratch, &pv) {
                 edit.apply_project(&mut scratch);

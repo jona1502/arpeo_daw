@@ -10,6 +10,8 @@
 //! zusätzlich ihre Kennlinie, alle Effekte mit Dynamik ihre Absenkung
 //! ([`crate::popup::gr_meter`], ADR 0067).
 
+use crate::i18n::{FxKey as K, choice_label, choice_segments, knob_label};
+use crate::i18n::{Lang, current};
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement,
     ParentElement, Styled, Subscription, Window, canvas, div, fill, point, px, size,
@@ -84,6 +86,8 @@ pub struct KnobSet {
     /// Alle Regler statt der einfachen Ansicht.
     advanced: bool,
     theme: Theme,
+    /// Sprache, in der Regler, Listen und Breiten gebaut sind.
+    pub(crate) lang: Lang,
     /// Je Engine Index ein Regler, bei Schaltern `None`.
     knobs: Vec<Option<Entity<Knob>>>,
     /// Je Engine Index eine Liste, wenn die Wahl eine ist.
@@ -138,7 +142,8 @@ impl KnobSet {
                 continue;
             };
             let start = values.get(index).copied().unwrap_or(spec.default);
-            let knob = cx.new(|_| Knob::new(shown_spec(param.name, spec), param.name, *theme));
+            let knob =
+                cx.new(|_| Knob::new(shown_spec(param.name, spec), knob_label(param.name), *theme));
             knob.update(cx, |k, cx| k.set_value(start, cx));
             subscriptions.push(cx.subscribe(
                 &knob,
@@ -215,7 +220,7 @@ impl KnobSet {
                 }
                 let order = shown_order(kind.param(index)?.name, labels.len());
                 let items = order.iter().filter_map(|i| labels.get(*i));
-                let items = items.map(|l| (*l).to_owned()).collect();
+                let items = items.map(|l| choice_label(l).to_owned()).collect();
                 let at = listed(kind, index, values.get(index).copied());
                 let list = cx.new(|_| {
                     Dropdown::new(items, at, *theme)
@@ -316,6 +321,7 @@ impl KnobSet {
             plan,
             advanced,
             theme: *theme,
+            lang: current(),
             knobs,
             lists,
             plot,
@@ -350,7 +356,7 @@ impl KnobSet {
                     (KNOB_LARGE, item.size.1, item.label)
                 }
                 (None, Some(item)) => (KNOB_SIZE, item.size.1, item.label),
-                (None, None) => (KNOB_SIZE, KNOB_H, param.name),
+                (None, None) => (KNOB_SIZE, KNOB_H, knob_label(param.name)),
             };
             knob.update(cx, |k, cx| {
                 k.set_style(KnobStyle::default(), cx);
@@ -398,10 +404,10 @@ impl KnobSet {
         let mut noted = simple.map_or_else(Vec::new, |s| s.noted(values));
         let own = self.tune.as_ref();
         if simple.is_some() && own.is_some_and(|t| t.read(cx).map().own_notes(values)) {
-            noted.push("Eigene Noten");
+            noted.push(K::OwnNotes.t());
         }
         if simple.is_some() && own.is_some_and(|t| t.read(cx).map().exact_octave(values)) {
-            noted.push("Oktave");
+            noted.push(K::Octave.t());
         }
         noted
     }
@@ -621,15 +627,18 @@ pub fn fx_body(
                 let (name, labels, options, active) = choice(index)?;
                 let control = match set.lists.get(index)? {
                     Some(list) => list.clone().into_any_element(),
-                    None => segmented_sized(
-                        name,
-                        labels,
-                        active,
-                        size.width(),
-                        theme,
-                        pick(index, options),
-                    )
-                    .into_any_element(),
+                    None => {
+                        let (shown, count) = choice_segments(labels);
+                        segmented_sized(
+                            name,
+                            &shown[..count],
+                            active,
+                            size.width(),
+                            theme,
+                            pick(index, options),
+                        )
+                        .into_any_element()
+                    }
                 };
                 Some(field(item.label, control, item.size.1, theme))
             }
@@ -664,7 +673,8 @@ pub fn fx_body(
                 None => each * labels.len() as f32,
             };
             let set = pick(index, options);
-            let main = segmented_sized(name, labels, active, width, theme, set);
+            let (shown, count) = choice_segments(labels);
+            let main = segmented_sized(name, &shown[..count], active, width, theme, set);
             Some(midi(index, tight(), main.into_any_element()))
         };
         let main = flat(plan.choice);
@@ -784,7 +794,7 @@ fn eq_body<T: Fn(bool, &mut Window, &mut App) + 'static>(
     let columns = (0..EQ_BANDS).map(|band| {
         let on = bands.get(band).is_some_and(|b| b.enabled);
         let index = EQ_BANDS * 3 + band;
-        let switch = checkbox("fx-band-on", "an", on, theme, toggle(index));
+        let switch = checkbox("fx-band-on", K::On.t(), on, theme, toggle(index));
         let switch = midi(index, switch.into_any_element());
         let knobs = (0..3).filter_map(|field| {
             let index = band * 3 + field;

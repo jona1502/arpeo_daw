@@ -2,6 +2,7 @@
 
 use super::devices::{AudioSelection, DeviceCaps, DeviceList, StreamTiming};
 use crate::chrome::AudioInfo;
+use crate::i18n::{SettingsKey, SettingsMsg, decimal};
 
 /// Die Puffergrößen, die das Fenster anbietet. 16, 32 und 64 stehen immer da (siehe
 /// [`ALWAYS_BUFFERS`]), die größeren nur, soweit das Gerät sie kann.
@@ -27,11 +28,11 @@ pub fn latency_ms(buffer: u32, rate: u32) -> Option<f64> {
 /// Treibers", ohne Rate fehlt der Wert in Millisekunden.
 pub fn latency_text(buffer: Option<u32>, rate: Option<u32>) -> String {
     let Some(frames) = buffer.filter(|&n| n > 0) else {
-        return "Standard des Treibers".to_owned();
+        return SettingsKey::DriverDefaultLatency.t().to_owned();
     };
     let ms = latency_ms(frames, rate.unwrap_or(0)).map_or_else(
         || "\u{2013}".to_owned(),
-        |ms| format!("{ms:.1} ms").replace('.', ","),
+        |ms| format!("{} ms", decimal(ms, 1)),
     );
     format!("{frames} samples \u{b7} {ms}")
 }
@@ -40,12 +41,21 @@ pub fn latency_text(buffer: Option<u32>, rate: Option<u32>) -> String {
 /// Eingang, dann Stereo Paare. Die Schlüssel (`mono1`, `stereo1`, …) liest die app aus
 /// `audio.conf`.
 pub fn channel_choices(device_channels: u16) -> Vec<(String, String)> {
-    let monos = (1..=device_channels).map(|n| (format!("mono{n}"), format!("Mono Eingang {n}")));
+    let monos = (1..=device_channels).map(|n| {
+        (
+            format!("mono{n}"),
+            SettingsMsg::MonoInput { number: n }.text(),
+        )
+    });
     let pairs = (0..device_channels / 2).map(|p| {
         let first = 2 * p + 1;
         (
             format!("stereo{first}"),
-            format!("Stereo {first}+{}", first + 1),
+            SettingsMsg::StereoInputs {
+                first,
+                second: first + 1,
+            }
+            .text(),
         )
     });
     monos.chain(pairs).collect()
@@ -64,9 +74,9 @@ pub fn default_channel_key(device_channels: u16) -> String {
 /// Wie viele Eingänge das Gerät hat, als Text für das Fenster.
 pub fn channels_text(device_channels: u16) -> String {
     match device_channels {
-        0 => "Eingänge des Geräts unbekannt".to_owned(),
-        1 => "Das Gerät hat 1 Eingang".to_owned(),
-        n => format!("Das Gerät hat {n} Eingänge"),
+        0 => SettingsKey::ChannelsUnknown.t().to_owned(),
+        1 => SettingsKey::OneInput.t().to_owned(),
+        n => SettingsMsg::DeviceInputs { count: n }.text(),
     }
 }
 
@@ -79,10 +89,15 @@ pub fn input_count(device: &DeviceCaps) -> u16 {
 /// steht nur der andere da, fehlt beides, ein Strich.
 pub fn timing_text(timing: Option<StreamTiming>) -> String {
     let timing = timing.unwrap_or_default();
-    let block = timing.block.map(|frames| format!("Block {frames}"));
+    let block = timing
+        .block
+        .map(|frames| SettingsMsg::Block { frames }.text());
     let delay = timing.output_delay.map(|d| {
         let ms = d.as_secs_f64() * 1000.0;
-        format!("Ausgabe {ms:.1} ms").replace('.', ",")
+        SettingsMsg::OutputDelay {
+            ms: &decimal(ms, 1),
+        }
+        .text()
     });
     match (block, delay) {
         (Some(block), Some(delay)) => format!("{block} \u{b7} {delay}"),
@@ -118,7 +133,7 @@ pub fn display_name(name: &str, is_default: bool, max: usize) -> String {
         name.to_owned()
     };
     if is_default {
-        format!("{shown} (Standard)")
+        SettingsMsg::DefaultDevice { name: &shown }.text()
     } else {
         shown
     }
@@ -141,7 +156,7 @@ pub fn offered_buffers(caps: &DeviceCaps) -> Vec<u32> {
 /// Der Eintrag der Puffergröße `n` im Fenster, die kleinen mit Hinweis.
 pub fn buffer_label(n: u32) -> String {
     if n < SAFE_BUFFER {
-        format!("{n} samples (experimentell)")
+        SettingsMsg::ExperimentalBuffer { frames: n }.text()
     } else {
         format!("{n} samples")
     }
@@ -178,13 +193,101 @@ pub fn fallback_buffer(caps: &DeviceCaps, wanted: Option<u32>) -> Option<u32> {
     wanted.filter(|n| offered_buffers(caps).contains(n))
 }
 
+/// Ein Hinweis oder Fehler unter den Feldern. Gemerkt werden die Werte, der Satz entsteht beim
+/// Zeichnen in der gewählten Sprache.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// Die Geräteabfrage ist gescheitert, mit dem Grund der app.
+    DevicesUnavailable(String),
+    /// Das Gerät kann die Rate nicht.
+    RateUnsupported {
+        /// Die gewünschte Rate.
+        wanted: u32,
+        /// Anzeigename des Geräts.
+        device: String,
+        /// Die gewählte Rate, `None` wenn das Gerät keine nennt.
+        chosen: Option<u32>,
+    },
+    /// Das Gerät kann die Puffergröße nicht.
+    BufferUnsupported {
+        /// Die gewünschte Größe.
+        buffer: u32,
+        /// Anzeigename des Geräts.
+        device: String,
+    },
+    /// Das gemerkte Gerät fehlt.
+    DeviceNotFound {
+        /// Ein Eingabegerät, sonst ein Ausgabegerät.
+        input: bool,
+        /// Der gemerkte Name.
+        name: String,
+        /// Anzeigename des gewählten Standardgeräts.
+        fallback: String,
+    },
+    /// Die gemerkte Kanalwahl passt nicht zum Gerät.
+    ChannelsMismatch {
+        /// Schlüssel der Kanalwahl.
+        key: String,
+        /// Anzeigename des Geräts.
+        device: String,
+    },
+    /// Die Auswahl ist angewendet.
+    Applied,
+    /// Ein fertiger Text der app.
+    Text(String),
+}
+
+impl Note {
+    /// Der Satz in der gewählten Sprache.
+    pub fn text(&self) -> String {
+        match self {
+            Self::DevicesUnavailable(reason) => SettingsMsg::DevicesUnavailable { reason }.text(),
+            Self::RateUnsupported {
+                wanted,
+                device,
+                chosen: Some(chosen),
+            } => SettingsMsg::RateUnsupported {
+                wanted: &rate_text(*wanted),
+                device,
+                chosen: &rate_text(*chosen),
+            }
+            .text(),
+            Self::RateUnsupported {
+                device,
+                chosen: None,
+                ..
+            } => SettingsMsg::NoSampleRate { device }.text(),
+            Self::BufferUnsupported { buffer, device } => SettingsMsg::BufferUnsupported {
+                buffer: *buffer,
+                device,
+            }
+            .text(),
+            Self::DeviceNotFound {
+                input: false,
+                name,
+                fallback,
+            } => SettingsMsg::OutputNotFound { name, fallback }.text(),
+            Self::DeviceNotFound {
+                input: true,
+                name,
+                fallback,
+            } => SettingsMsg::InputNotFound { name, fallback }.text(),
+            Self::ChannelsMismatch { key, device } => {
+                SettingsMsg::ChannelsMismatch { key, device }.text()
+            }
+            Self::Applied => SettingsKey::Applied.t().to_owned(),
+            Self::Text(text) => text.clone(),
+        }
+    }
+}
+
 /// Eine Auswahl, an die Liste angepasst, mit den Gründen für jede Änderung.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved {
     /// Die angepasste Auswahl.
     pub selection: AudioSelection,
-    /// Was geändert werden musste, jeweils ein Satz.
-    pub notes: Vec<String>,
+    /// Was geändert werden musste.
+    pub notes: Vec<Note>,
 }
 
 /// Passt `wanted` an die Liste an: ein fehlendes Gerät wird zum Standardgerät, eine Rate oder
@@ -194,42 +297,27 @@ pub fn resolve_selection(list: &DeviceList, wanted: &AudioSelection) -> Resolved
     let mut selection = wanted.clone();
     let mut notes = Vec::new();
 
-    if let Some(out) = pick(
-        &list.outputs,
-        wanted.output.as_deref(),
-        "Ausgabegerät",
-        &mut notes,
-    ) {
+    if let Some(out) = pick(&list.outputs, wanted.output.as_deref(), false, &mut notes) {
         selection.output = Some(out.name.clone());
         let rate = fallback_rate(out, wanted.sample_rate);
         if wanted.sample_rate.is_some() && rate != wanted.sample_rate {
-            notes.push(match rate {
-                Some(r) => format!(
-                    "{} wird von \"{}\" nicht unterstützt, {} gewählt",
-                    rate_text(wanted.sample_rate.unwrap_or(0)),
-                    out.shown_name(),
-                    rate_text(r)
-                ),
-                None => format!("\"{}\" nennt keine Sample Rate", out.shown_name()),
+            notes.push(Note::RateUnsupported {
+                wanted: wanted.sample_rate.unwrap_or(0),
+                device: out.shown_name().to_owned(),
+                chosen: rate,
             });
         }
         selection.sample_rate = rate;
         let buffer = fallback_buffer(out, wanted.buffer);
         if wanted.buffer.is_some() && buffer != wanted.buffer {
-            notes.push(format!(
-                "Puffer {} wird von \"{}\" nicht unterstützt, Treiber Standard gewählt",
-                wanted.buffer.unwrap_or(0),
-                out.shown_name()
-            ));
+            notes.push(Note::BufferUnsupported {
+                buffer: wanted.buffer.unwrap_or(0),
+                device: out.shown_name().to_owned(),
+            });
         }
         selection.buffer = buffer;
     }
-    if let Some(input) = pick(
-        &list.inputs,
-        wanted.input.as_deref(),
-        "Eingabegerät",
-        &mut notes,
-    ) {
+    if let Some(input) = pick(&list.inputs, wanted.input.as_deref(), true, &mut notes) {
         selection.input = Some(input.name.clone());
         // Eine Kanalwahl gilt nur, wenn das gewählte Gerät sie hat.
         if let Some(key) = &wanted.input_channels {
@@ -238,10 +326,10 @@ pub fn resolve_selection(list: &DeviceList, wanted: &AudioSelection) -> Resolved
                 .any(|(k, _)| k == key);
             if !fits {
                 selection.input_channels = None;
-                notes.push(format!(
-                    "Eingangskanäle \"{key}\" passen nicht zu \"{}\", Voreinstellung gewählt",
-                    input.shown_name()
-                ));
+                notes.push(Note::ChannelsMismatch {
+                    key: key.clone(),
+                    device: input.shown_name().to_owned(),
+                });
             }
         }
     }
@@ -253,8 +341,8 @@ pub fn resolve_selection(list: &DeviceList, wanted: &AudioSelection) -> Resolved
 fn pick<'a>(
     devices: &'a [DeviceCaps],
     wanted: Option<&str>,
-    what: &str,
-    notes: &mut Vec<String>,
+    input: bool,
+    notes: &mut Vec<Note>,
 ) -> Option<&'a DeviceCaps> {
     if let Some(found) = wanted.and_then(|name| devices.iter().find(|d| d.name == name)) {
         return Some(found);
@@ -264,10 +352,11 @@ fn pick<'a>(
         .find(|d| d.is_default)
         .or_else(|| devices.first())?;
     if let Some(name) = wanted {
-        notes.push(format!(
-            "{what} \"{name}\" nicht gefunden, Standard \"{}\" gewählt",
-            fallback.shown_name()
-        ));
+        notes.push(Note::DeviceNotFound {
+            input,
+            name: name.to_owned(),
+            fallback: fallback.shown_name().to_owned(),
+        });
     }
     Some(fallback)
 }
@@ -309,6 +398,7 @@ mod tests {
 
     #[test]
     fn latency_is_buffer_over_rate_in_milliseconds() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let ms = latency_ms(128, 48_000).expect("Wert");
         assert!((ms - 2.666_666).abs() < 1e-3, "{ms}");
         let ms = latency_ms(1024, 44_100).expect("Wert");
@@ -317,12 +407,14 @@ mod tests {
 
     #[test]
     fn latency_needs_a_rate_and_a_buffer() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(latency_ms(128, 0), None);
         assert_eq!(latency_ms(0, 48_000), None);
     }
 
     #[test]
     fn latency_text_uses_a_decimal_comma_and_one_decimal() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             latency_text(Some(128), Some(48_000)),
             "128 samples \u{b7} 2,7 ms"
@@ -339,6 +431,7 @@ mod tests {
 
     #[test]
     fn latency_text_without_buffer_or_rate_is_honest() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(latency_text(None, Some(48_000)), "Standard des Treibers");
         assert_eq!(latency_text(Some(128), None), "128 samples \u{b7} \u{2013}");
         assert_eq!(
@@ -349,6 +442,7 @@ mod tests {
 
     #[test]
     fn timing_names_block_and_output_delay_with_a_decimal_comma() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let t = StreamTiming {
             block: Some(64),
             output_delay: Some(std::time::Duration::from_micros(3_333)),
@@ -365,12 +459,14 @@ mod tests {
 
     #[test]
     fn no_timing_is_a_dash() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(timing_text(None), "\u{2013}");
         assert_eq!(timing_text(Some(StreamTiming::default())), "\u{2013}");
     }
 
     #[test]
     fn dropouts_are_a_number_or_a_dash() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(dropout_text(Some(0)), "0");
         assert_eq!(dropout_text(Some(12)), "12");
         assert_eq!(dropout_text(None), "\u{2013}");
@@ -380,6 +476,7 @@ mod tests {
 
     #[test]
     fn long_names_are_cut_with_an_ellipsis_and_short_ones_stay() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(display_name("Intern", false, 20), "Intern");
         let long = "sysdefault:CARD=PCH_mit_einem_sehr_langen_Namen";
         let shown = display_name(long, false, 20);
@@ -390,6 +487,7 @@ mod tests {
 
     #[test]
     fn the_default_device_is_marked_and_umlauts_are_not_cut_in_half() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(display_name("Intern", true, 30), "Intern (Standard)");
         let shown = display_name("Kopfhörer Äußerst Lang", false, 8);
         assert_eq!(shown.chars().count(), 8);
@@ -399,6 +497,7 @@ mod tests {
 
     #[test]
     fn only_supported_buffers_are_offered() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let l = list();
         assert_eq!(
             offered_buffers(&l.outputs[0]),
@@ -411,6 +510,7 @@ mod tests {
 
     #[test]
     fn buffer_range_edges_are_included() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let c = caps("X", false, &[48_000], Some((256, 256)));
         assert_eq!(offered_buffers(&c), [16, 32, 64, 256]);
         let c = caps("X", false, &[48_000], Some((2000, 1000)));
@@ -419,6 +519,7 @@ mod tests {
 
     #[test]
     fn small_buffers_are_labelled_experimental_and_offered_on_every_device() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(buffer_label(16), "16 samples (experimentell)");
         assert_eq!(buffer_label(32), "32 samples (experimentell)");
         assert_eq!(buffer_label(64), "64 samples");
@@ -430,6 +531,7 @@ mod tests {
 
     #[test]
     fn rates_are_sorted_unique_and_never_zero() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let c = caps("X", false, &[96_000, 0, 44_100, 96_000, 48_000], None);
         assert_eq!(offered_rates(&c), [44_100, 48_000, 96_000]);
     }
@@ -438,12 +540,14 @@ mod tests {
 
     #[test]
     fn a_supported_rate_is_kept() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let l = list();
         assert_eq!(fallback_rate(&l.outputs[0], Some(96_000)), Some(96_000));
     }
 
     #[test]
     fn an_unsupported_rate_falls_back_to_the_device_default_then_48000_then_44100() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut c = caps("X", false, &[44_100, 48_000, 96_000], None);
         c.default_rate = Some(44_100);
         assert_eq!(fallback_rate(&c, Some(192_000)), Some(44_100));
@@ -460,6 +564,7 @@ mod tests {
 
     #[test]
     fn an_unsupported_buffer_falls_back_to_the_driver_default() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let l = list();
         assert_eq!(fallback_buffer(&l.outputs[1], Some(256)), Some(256));
         assert_eq!(fallback_buffer(&l.outputs[1], Some(64)), Some(64));
@@ -471,6 +576,7 @@ mod tests {
 
     #[test]
     fn a_fitting_selection_is_unchanged_without_notes() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let wanted = AudioSelection {
             output: Some("USB".into()),
             input: Some("Line".into()),
@@ -486,6 +592,7 @@ mod tests {
 
     #[test]
     fn a_missing_output_becomes_the_default_device_and_says_so() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let wanted = AudioSelection {
             output: Some("Weg".into()),
             input: None,
@@ -497,11 +604,16 @@ mod tests {
         let r = resolve_selection(&list(), &wanted);
         assert_eq!(r.selection.output.as_deref(), Some("Intern"));
         assert_eq!(r.selection.input.as_deref(), Some("Mikro"));
-        assert!(r.notes.iter().any(|n| n.contains("Weg")), "{:?}", r.notes);
+        assert!(
+            r.notes.iter().any(|n| n.text().contains("Weg")),
+            "{:?}",
+            r.notes
+        );
     }
 
     #[test]
     fn channel_choices_are_every_mono_then_the_pairs() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let keys = |n| -> Vec<String> { channel_choices(n).into_iter().map(|c| c.0).collect() };
         let labels = |n| -> Vec<String> { channel_choices(n).into_iter().map(|c| c.1).collect() };
         assert_eq!(keys(1), ["mono1"]);
@@ -522,6 +634,7 @@ mod tests {
 
     #[test]
     fn the_default_channel_is_mono_1_for_one_input_else_stereo_1_2() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(default_channel_key(1), "mono1");
         assert_eq!(default_channel_key(2), "stereo1");
         assert_eq!(default_channel_key(8), "stereo1");
@@ -529,6 +642,7 @@ mod tests {
 
     #[test]
     fn channels_text_names_the_input_count() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(channels_text(1), "Das Gerät hat 1 Eingang");
         assert_eq!(channels_text(2), "Das Gerät hat 2 Eingänge");
         assert_eq!(channels_text(0), "Eingänge des Geräts unbekannt");
@@ -536,6 +650,7 @@ mod tests {
 
     #[test]
     fn a_stored_channel_choice_the_device_lacks_is_dropped() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut l = list();
         l.inputs[0].channels = vec![1, 2, 4];
         l.inputs[1].channels = vec![1];
@@ -552,7 +667,7 @@ mod tests {
         let r = resolve_selection(&l, &with("Line", "mono3"));
         assert_eq!(r.selection.input_channels, None);
         assert!(
-            r.notes.iter().any(|n| n.contains("Eingang")),
+            r.notes.iter().any(|n| n.text().contains("Eingang")),
             "{:?}",
             r.notes
         );
@@ -562,6 +677,7 @@ mod tests {
 
     #[test]
     fn a_missing_input_becomes_the_default_input() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let wanted = AudioSelection {
             output: Some("Intern".into()),
             input: Some("Verschwunden".into()),
@@ -572,11 +688,12 @@ mod tests {
         };
         let r = resolve_selection(&list(), &wanted);
         assert_eq!(r.selection.input.as_deref(), Some("Mikro"));
-        assert!(r.notes.iter().any(|n| n.contains("Verschwunden")));
+        assert!(r.notes.iter().any(|n| n.text().contains("Verschwunden")));
     }
 
     #[test]
     fn rate_and_buffer_the_device_cannot_do_fall_back_and_say_so() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let wanted = AudioSelection {
             output: Some("USB".into()),
             input: None,
@@ -593,6 +710,7 @@ mod tests {
 
     #[test]
     fn an_empty_list_keeps_the_wish_as_it_is() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let empty = DeviceList {
             host: "ALSA".into(),
             outputs: Vec::new(),
@@ -614,6 +732,7 @@ mod tests {
 
     #[test]
     fn notes_name_the_device_by_its_label() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut l = list();
         l.outputs[1].label = "Volt 1 Analoges Stereo".into();
         let wanted = AudioSelection {
@@ -628,7 +747,7 @@ mod tests {
         assert!(
             r.notes
                 .iter()
-                .any(|n| n.contains("\"Volt 1 Analoges Stereo\"")),
+                .any(|n| n.text().contains("\"Volt 1 Analoges Stereo\"")),
             "{:?}",
             r.notes
         );
@@ -641,7 +760,7 @@ mod tests {
         assert!(
             r.notes
                 .iter()
-                .any(|n| n.contains("\"Systemstandard (Intern)\"")),
+                .any(|n| n.text().contains("\"Systemstandard (Intern)\"")),
             "{:?}",
             r.notes
         );

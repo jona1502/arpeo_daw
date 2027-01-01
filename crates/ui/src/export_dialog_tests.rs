@@ -77,6 +77,7 @@ fn enter_starts_with_the_typed_name_and_escape_aborts(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn without_a_folder_nothing_starts_until_one_is_chosen(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (view, events, cx) = dialog(cx, "");
     cx.simulate_keystrokes("enter");
     assert!(events.borrow().is_empty());
@@ -163,6 +164,7 @@ fn tracks() -> Vec<StemChoice> {
 
 #[gpui::test]
 fn stems_offer_the_tracks_with_the_audible_ones_ticked(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let settings = ExportSettings::new("/x".into(), "Lied".into(), 48_000);
     let (view, cx) = cx.add_window_view(|_, cx| {
         ExportDialog::new(settings, project(), Theme::dark(), cx).with_tracks(tracks())

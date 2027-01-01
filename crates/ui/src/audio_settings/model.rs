@@ -3,10 +3,11 @@
 
 use super::devices::{AudioSelection, DeviceCaps, DeviceList, StreamTiming};
 use super::logic::{
-    buffer_label, channel_choices, channels_text, default_channel_key, display_name, dropout_text,
-    input_count, latency_text, offered_buffers, offered_rates, rate_text, resolve_selection,
-    timing_text,
+    Note, buffer_label, channel_choices, channels_text, default_channel_key, display_name,
+    dropout_text, input_count, latency_text, offered_buffers, offered_rates, rate_text,
+    resolve_selection, timing_text,
 };
+use crate::i18n::{SettingsKey, SettingsMsg};
 
 /// Art einer Meldung im Fenster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,8 +23,19 @@ pub enum MessageKind {
 pub struct Message {
     /// Art.
     pub kind: MessageKind,
-    /// Text.
-    pub text: String,
+    /// Die Sätze, siehe [`Message::text`].
+    pub notes: Vec<Note>,
+}
+
+impl Message {
+    /// Alle Sätze in der gewählten Sprache.
+    pub fn text(&self) -> String {
+        self.notes
+            .iter()
+            .map(Note::text)
+            .collect::<Vec<_>>()
+            .join(". ")
+    }
 }
 
 /// Längste Anzeige eines Gerätenamens in den Auswahlfeldern, in Zeichen.
@@ -59,10 +71,10 @@ impl SettingsModel {
         }
     }
 
-    fn info(&mut self, text: String) {
+    fn info(&mut self, notes: Vec<Note>) {
         self.message = Some(Message {
             kind: MessageKind::Info,
-            text,
+            notes,
         });
     }
 
@@ -79,18 +91,18 @@ impl SettingsModel {
                 let resolved = resolve_selection(&list, &self.draft);
                 self.draft = resolved.selection;
                 let mut notes = resolved.notes;
-                notes.extend(list.notice.clone());
+                notes.extend(list.notice.clone().map(Note::Text));
                 self.list = Some(list);
-                self.message = (!notes.is_empty()).then(|| Message {
+                self.message = (!notes.is_empty()).then_some(Message {
                     kind: MessageKind::Info,
-                    text: notes.join(". "),
+                    notes,
                 });
             }
             Err(reason) => {
                 self.list = None;
                 self.message = Some(Message {
                     kind: MessageKind::Error,
-                    text: format!("Geräte nicht abrufbar: {reason}"),
+                    notes: vec![Note::DevicesUnavailable(reason)],
                 });
             }
         }
@@ -155,7 +167,7 @@ impl SettingsModel {
 
     /// Einträge des Feldes Puffergröße: "Treiber Standard", dann die unterstützten Größen.
     pub fn buffer_items(&self) -> Vec<String> {
-        let mut items = vec!["Treiber Standard".to_owned()];
+        let mut items = vec![SettingsKey::DriverDefaultBuffer.t().to_owned()];
         if let Some(caps) = self.output_caps() {
             items.extend(offered_buffers(caps).into_iter().map(buffer_label));
         }
@@ -198,7 +210,7 @@ impl SettingsModel {
         self.draft.buffer = resolved.selection.buffer;
         self.message = None;
         if !resolved.notes.is_empty() {
-            self.info(resolved.notes.join(". "));
+            self.info(resolved.notes);
         }
         true
     }
@@ -319,7 +331,7 @@ impl SettingsModel {
         self.busy = false;
         self.draft = selection.clone();
         self.applied = selection;
-        self.info("Angewendet".to_owned());
+        self.info(vec![Note::Applied]);
     }
 
     /// Die app meldet einen Fehler. Der Stand bleibt wie er war, der Entwurf auch.
@@ -327,7 +339,7 @@ impl SettingsModel {
         self.busy = false;
         self.message = Some(Message {
             kind: MessageKind::Error,
-            text,
+            notes: vec![Note::Text(text)],
         });
     }
 
@@ -362,7 +374,7 @@ impl SettingsModel {
                 .map_or_else(|| name.to_owned(), |d| d.hardware_name().to_owned()),
             None => list.default_output()?.hardware_name().to_owned(),
         };
-        Some(format!("Spielt auf: {device}"))
+        Some(SettingsMsg::PlayingOn { device: &device }.text())
     }
 
     /// Die Zeile unter dem Eingabegerät: welches Gerät die Auswahl meint.
@@ -372,7 +384,12 @@ impl SettingsModel {
             Some(name) => list.input(name)?,
             None => list.default_input()?,
         };
-        Some(format!("Gerät: {}", device.hardware_name()))
+        Some(
+            SettingsMsg::DeviceIs {
+                device: device.hardware_name(),
+            }
+            .text(),
+        )
     }
 
     /// Wie viele Eingänge das gewählte Eingabegerät hat (die größte Kanalzahl), 0 unbekannt.
@@ -433,12 +450,12 @@ impl SettingsModel {
     /// Einträge des Feldes MIDI Eingang: "Kein MIDI Eingang", die Ports der Liste und ein
     /// gewählter, aber nicht angeschlossener Port.
     pub fn midi_items(&self) -> Vec<String> {
-        let mut items = vec![NO_MIDI.to_owned()];
+        let mut items = vec![SettingsKey::NoMidiInput.t().to_owned()];
         if let Some(list) = &self.list {
             items.extend(list.midi_inputs.iter().cloned());
         }
         if let Some(gone) = self.missing_midi() {
-            items.push(format!("{gone} (nicht angeschlossen)"));
+            items.push(SettingsMsg::NotConnected { name: gone }.text());
         }
         items
     }
@@ -471,14 +488,16 @@ impl SettingsModel {
         let choice = match index {
             0 => None,
             i => {
-                let Some(name) = self.midi_items().get(i).cloned() else {
+                let ports = self.list.as_ref().map_or(&[][..], |l| &l.midi_inputs[..]);
+                // Hinter den Ports steht nur der fehlende, der schon gewählt ist.
+                let name = ports
+                    .get(i - 1)
+                    .map(String::as_str)
+                    .or_else(|| self.missing_midi().filter(|_| i == ports.len() + 1));
+                let Some(name) = name else {
                     return false;
                 };
-                // Der Eintrag eines fehlenden Ports ist schon die Wahl.
-                let name = name
-                    .strip_suffix(" (nicht angeschlossen)")
-                    .map_or(name.clone(), str::to_owned);
-                Some(name)
+                Some(name.to_owned())
             }
         };
         if self.draft.midi_input == choice {
@@ -493,14 +512,11 @@ impl SettingsModel {
     pub fn midi_text(&self) -> Option<String> {
         let list = self.list.as_ref()?;
         if self.missing_midi().is_some() {
-            return Some(
-                "Nicht angeschlossen, der Eingang verbindet sich wieder, sobald das Gerät da ist"
-                    .to_owned(),
-            );
+            return Some(SettingsKey::NotConnected.t().to_owned());
         }
         list.midi_inputs
             .is_empty()
-            .then(|| "Kein MIDI Gerät gefunden".to_owned())
+            .then(|| SettingsKey::NoMidiDevice.t().to_owned())
     }
 
     /// Beginnt eine neue Geräteabfrage. Liefert `false`, wenn schon eine läuft.
@@ -508,9 +524,6 @@ impl SettingsModel {
         !std::mem::replace(&mut self.loading, true)
     }
 }
-
-/// Eintrag für "kein MIDI Eingang".
-const NO_MIDI: &str = "Kein MIDI Eingang";
 
 /// Die Geräte, die ein Feld zeigt: alle für Menschen, die technischen (ALSA) nur mit
 /// "Erweitert", oder wenn eines gewählt ist, oder wenn es keine anderen gibt.
@@ -668,6 +681,7 @@ mod tests {
 
     #[test]
     fn the_channel_field_lists_the_choices_of_the_input_device() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = with_interface();
         assert_eq!(m.input_channel_count(), 4);
         let items = m.channel_items();
@@ -683,6 +697,7 @@ mod tests {
 
     #[test]
     fn a_one_input_device_defaults_to_mono_1() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = SettingsModel::new(AudioSelection {
             input: Some("Mikro".into()),
             ..running()
@@ -694,6 +709,7 @@ mod tests {
 
     #[test]
     fn choosing_channels_changes_the_draft_and_allows_apply() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = with_interface();
         assert!(!m.can_apply());
         assert!(m.choose_channels(1));
@@ -710,6 +726,7 @@ mod tests {
 
     #[test]
     fn a_new_input_device_resets_the_channel_choice() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = with_interface();
         m.choose_channels(3);
         assert_eq!(m.draft().input_channels.as_deref(), Some("mono4"));
@@ -721,6 +738,7 @@ mod tests {
 
     #[test]
     fn applied_channels_come_back_into_the_model() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = with_interface();
         m.choose_channels(0);
         let sent = m.begin_apply().unwrap();
@@ -744,6 +762,7 @@ mod tests {
 
     #[test]
     fn the_midi_field_offers_none_and_every_port() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = with_midi(&["Keys", "Pad"], None);
         assert_eq!(m.midi_items(), ["Kein MIDI Eingang", "Keys", "Pad"]);
         assert_eq!(m.midi_selected(), Some(0));
@@ -752,6 +771,7 @@ mod tests {
 
     #[test]
     fn choosing_a_midi_port_changes_the_draft_and_allows_apply() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = with_midi(&["Keys", "Pad"], None);
         assert!(!m.can_apply());
         assert!(m.choose_midi(2));
@@ -768,6 +788,7 @@ mod tests {
 
     #[test]
     fn a_chosen_port_that_is_gone_stays_visible_and_selected() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = with_midi(&["Pad"], Some("Keys"));
         assert_eq!(
             m.midi_items(),
@@ -787,6 +808,7 @@ mod tests {
 
     #[test]
     fn without_any_port_the_field_says_so() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = with_midi(&[], None);
         assert_eq!(m.midi_items(), ["Kein MIDI Eingang"]);
         assert_eq!(m.midi_text().as_deref(), Some("Kein MIDI Gerät gefunden"));
@@ -797,6 +819,7 @@ mod tests {
 
     #[test]
     fn an_applied_midi_input_comes_back_into_the_model() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = with_midi(&["Keys"], None);
         m.choose_midi(1);
         let sent = m.begin_apply().unwrap();
@@ -814,6 +837,7 @@ mod tests {
 
     #[test]
     fn without_a_list_the_model_is_loading_and_cannot_apply() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = SettingsModel::new(running());
         assert!(m.is_loading());
         assert!(!m.can_apply());
@@ -823,13 +847,14 @@ mod tests {
 
     #[test]
     fn the_lists_show_the_running_selection() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = loaded();
         assert!(!m.is_loading());
         assert_eq!(m.output_items(), ["Intern (Standard)", "USB"]);
         assert_eq!(m.output_selected(), Some(0));
         assert_eq!(m.input_items(), ["Mikro (Standard)", "Line"]);
         assert_eq!(m.input_selected(), Some(0));
-        assert_eq!(m.rate_items(), ["44.1 kHz", "48 kHz", "96 kHz"]);
+        assert_eq!(m.rate_items(), ["44,1 kHz", "48 kHz", "96 kHz"]);
         assert_eq!(m.rate_selected(), Some(1));
         assert_eq!(
             m.buffer_items(),
@@ -851,17 +876,19 @@ mod tests {
 
     #[test]
     fn a_failed_query_shows_the_reason_and_stops_loading() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = SettingsModel::new(running());
         m.set_devices(Err("kein Host".into()));
         assert!(!m.is_loading());
         assert!(!m.can_apply());
         let msg = m.message().expect("Meldung");
         assert_eq!(msg.kind, MessageKind::Error);
-        assert!(msg.text.contains("kein Host"));
+        assert!(msg.text().contains("kein Host"));
     }
 
     #[test]
     fn nothing_changed_means_nothing_to_apply() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert!(!m.can_apply());
         assert_eq!(m.begin_apply(), None);
@@ -869,6 +896,7 @@ mod tests {
 
     #[test]
     fn choosing_rate_and_buffer_changes_the_draft_only() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert!(m.choose_rate(0));
         assert!(m.choose_buffer(0));
@@ -882,6 +910,7 @@ mod tests {
 
     #[test]
     fn choosing_the_same_value_or_a_bad_index_is_no_change() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert!(!m.choose_rate(1));
         assert!(!m.choose_rate(9));
@@ -895,6 +924,7 @@ mod tests {
 
     #[test]
     fn switching_to_a_device_without_the_rate_falls_back_and_says_so() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = SettingsModel::new(AudioSelection {
             sample_rate: Some(96_000),
             buffer: Some(1024),
@@ -924,6 +954,7 @@ mod tests {
 
     #[test]
     fn the_input_is_remembered_but_does_not_touch_rate_or_buffer() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert!(m.choose_input(1));
         assert_eq!(m.draft().input.as_deref(), Some("Line"));
@@ -934,6 +965,7 @@ mod tests {
 
     #[test]
     fn a_saved_device_that_is_gone_falls_back_to_the_default_with_a_note() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = SettingsModel::new(AudioSelection {
             output: Some("Weg".into()),
             ..running()
@@ -941,7 +973,7 @@ mod tests {
         m.set_devices(Ok(list()));
         assert_eq!(m.draft().output.as_deref(), Some("Intern"));
         assert_eq!(m.output_selected(), Some(0));
-        assert!(m.message().is_some_and(|x| x.text.contains("Weg")));
+        assert!(m.message().is_some_and(|x| x.text().contains("Weg")));
         // Was läuft, ändert die Liste nicht. Das Fenster bietet an, auf Intern zu wechseln.
         assert_eq!(m.applied().output.as_deref(), Some("Weg"));
         assert!(m.can_apply());
@@ -949,6 +981,7 @@ mod tests {
 
     #[test]
     fn latency_follows_the_draft() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert_eq!(m.latency_text(), "128 samples \u{b7} 2,7 ms");
         m.choose_buffer(3);
@@ -959,6 +992,7 @@ mod tests {
 
     #[test]
     fn applying_runs_once_and_success_makes_draft_and_state_equal() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         m.choose_buffer(5);
         let sent = m.begin_apply().expect("Auswahl");
@@ -976,6 +1010,7 @@ mod tests {
 
     #[test]
     fn a_failed_apply_leaves_the_old_state_and_the_draft() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         m.choose_output(1);
         let draft = m.draft().clone();
@@ -986,13 +1021,14 @@ mod tests {
         assert_eq!(m.draft(), &draft);
         let msg = m.message().expect("Fehler");
         assert_eq!(msg.kind, MessageKind::Error);
-        assert!(msg.text.contains("nicht verfügbar"));
+        assert!(msg.text().contains("nicht verfügbar"));
         // Man kann es noch einmal versuchen oder etwas anderes wählen.
         assert!(m.can_apply());
     }
 
     #[test]
     fn the_next_choice_clears_an_old_error() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         m.choose_output(1);
         assert!(m.begin_apply().is_some());
@@ -1003,6 +1039,7 @@ mod tests {
 
     #[test]
     fn dropouts_report_a_change_only_once() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert_eq!(m.dropout_text(), "\u{2013}");
         assert!(m.set_dropouts(Some(0)));
@@ -1013,6 +1050,7 @@ mod tests {
 
     #[test]
     fn timing_reports_a_change_only_once() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = loaded();
         assert_eq!(m.timing_text(), "\u{2013}");
         let t = StreamTiming {
@@ -1029,6 +1067,7 @@ mod tests {
 
     #[test]
     fn the_lists_show_friendly_names_and_hide_alsa_devices() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = friendly("default");
         assert_eq!(
             m.output_items(),
@@ -1052,6 +1091,7 @@ mod tests {
 
     #[test]
     fn advanced_shows_alsa_devices_marked_and_indices_follow_the_visible_list() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = friendly("default");
         assert!(m.set_show_advanced(true));
         assert!(!m.set_show_advanced(true));
@@ -1072,6 +1112,7 @@ mod tests {
 
     #[test]
     fn a_running_alsa_device_stays_visible_while_advanced_is_hidden() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = friendly("sysdefault:CARD=Generic");
         assert_eq!(m.output_items().len(), 4);
         assert_eq!(m.output_selected(), Some(3));
@@ -1080,6 +1121,7 @@ mod tests {
 
     #[test]
     fn a_list_with_only_alsa_devices_shows_them_all() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut list = friendly_list();
         list.outputs.retain(|d| d.advanced);
         list.inputs.retain(|d| d.advanced);
@@ -1094,6 +1136,7 @@ mod tests {
 
     #[test]
     fn the_playing_line_names_the_device_behind_the_running_output() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = friendly("default");
         assert_eq!(
             m.playing_text().as_deref(),
@@ -1119,6 +1162,7 @@ mod tests {
 
     #[test]
     fn without_a_list_there_is_no_playing_line() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let m = SettingsModel::new(running());
         assert_eq!(m.playing_text(), None);
         assert_eq!(m.input_device_text(), None);
@@ -1126,6 +1170,7 @@ mod tests {
 
     #[test]
     fn the_notice_of_the_list_is_shown() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut list = friendly_list();
         list.notice = Some("PipeWire nicht erreichbar".into());
         let mut m = SettingsModel::new(AudioSelection::default());
@@ -1133,14 +1178,15 @@ mod tests {
         let msg = m.message().expect("Hinweis");
         assert_eq!(msg.kind, MessageKind::Info);
         assert!(
-            msg.text.contains("PipeWire nicht erreichbar"),
+            msg.text().contains("PipeWire nicht erreichbar"),
             "{}",
-            msg.text
+            msg.text()
         );
     }
 
     #[test]
     fn refresh_loads_again_and_keeps_a_draft_that_still_exists() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut m = friendly("default");
         assert!(m.choose_output(1));
         assert!(m.begin_refresh());

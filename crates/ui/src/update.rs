@@ -4,6 +4,7 @@
 //! davon sieht. Alle Aufrufe außer [`Updater::mode`], [`Updater::current_version`] und
 //! [`Updater::project_format`] dürfen blockieren, die Shell ruft sie im Hintergrund.
 
+use crate::i18n::{UpdateKey, UpdateMsg, localize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -110,7 +111,7 @@ pub enum UpdateError {
     MissingTool(String),
     /// Diese Version muss einmal von Hand installiert werden.
     ManualInstall(String),
-    /// Alles andere, als deutscher Satz.
+    /// Alles andere, als fertiger Satz der app.
     Other(String),
 }
 
@@ -118,39 +119,24 @@ impl UpdateError {
     /// Überschrift der Meldung.
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Signature => "Update verworfen: Signatur ungültig",
-            Self::ManualInstall(_) => "Bitte einmal von Hand installieren",
-            _ => "Update nicht möglich",
+            Self::Signature => UpdateKey::TitleSignature.t(),
+            Self::ManualInstall(_) => UpdateKey::TitleManual.t(),
+            _ => UpdateKey::TitleFailed.t(),
         }
     }
 
     /// Erklärung der Meldung.
     pub fn detail(&self) -> String {
+        let fixed = |key: UpdateKey| key.t().to_owned();
         match self {
-            Self::Signature => "Die Datei stammt nicht nachweislich vom Arpeo Projekt oder wurde \
-                                verändert. Sie wird nicht installiert, deine jetzige Version \
-                                bleibt unverändert."
-                .to_owned(),
-            Self::Offline => "Keine Verbindung zu GitHub. Prüfe deine Internetverbindung und \
-                              versuche es noch einmal."
-                .to_owned(),
-            Self::RateLimited => "GitHub nimmt gerade keine Anfragen von hier an. Versuche es \
-                                  später noch einmal."
-                .to_owned(),
-            Self::Cancelled => "Abgebrochen.".to_owned(),
-            Self::DiskFull => "Nicht genug freier Speicherplatz für das Update.".to_owned(),
-            Self::ReadOnly => "Arpeo darf seinen Programmordner nicht beschreiben. Lade die neue \
-                               Version von https://github.com/jona1502/arpeo_daw/releases und \
-                               installiere sie selbst."
-                .to_owned(),
-            Self::MissingTool(name) => {
-                format!("Das Programm „{name}“ fehlt. Installiere es und versuche es noch einmal.")
-            }
-            Self::ManualInstall(version) => format!(
-                "Version {version} lässt sich nicht aus Arpeo heraus installieren. Lade sie von \
-                 https://github.com/jona1502/arpeo_daw/releases, entpacke sie und führe \
-                 install.sh aus. Projekte und Einstellungen bleiben erhalten."
-            ),
+            Self::Signature => fixed(UpdateKey::DetailSignature),
+            Self::Offline => fixed(UpdateKey::DetailOffline),
+            Self::RateLimited => fixed(UpdateKey::DetailRateLimited),
+            Self::Cancelled => fixed(UpdateKey::DetailCancelled),
+            Self::DiskFull => fixed(UpdateKey::DetailDiskFull),
+            Self::ReadOnly => fixed(UpdateKey::DetailReadOnly),
+            Self::MissingTool(name) => UpdateMsg::MissingTool { name }.text(),
+            Self::ManualInstall(version) => UpdateMsg::ManualInstall { version }.text(),
             Self::Other(text) => text.clone(),
         }
     }
@@ -196,13 +182,13 @@ impl Updater for NoUpdater {
         Ok(None)
     }
     fn download(&self, _: &Offer, _: &Progress) -> Result<Staged, UpdateError> {
-        Err(UpdateError::Other("Updates sind aus.".to_owned()))
+        Err(UpdateError::Other(UpdateKey::Disabled.t().to_owned()))
     }
     fn install(&self, _: &Staged) -> Result<(), UpdateError> {
-        Err(UpdateError::Other("Updates sind aus.".to_owned()))
+        Err(UpdateError::Other(UpdateKey::Disabled.t().to_owned()))
     }
     fn restart(&self, _: Option<&Path>) -> Result<(), UpdateError> {
-        Err(UpdateError::Other("Updates sind aus.".to_owned()))
+        Err(UpdateError::Other(UpdateKey::Disabled.t().to_owned()))
     }
 }
 
@@ -235,29 +221,20 @@ pub struct Blockers {
 /// Warum ein Neustart gerade nicht geht, `None` wenn er geht.
 pub fn block_reason(blockers: &Blockers) -> Option<&'static str> {
     let reasons = [
-        (blockers.recording, "Erst die Aufnahme stoppen"),
-        (blockers.playing, "Erst die Wiedergabe stoppen"),
-        (
-            blockers.pending_take,
-            "Erst wird noch die Aufnahme eingelesen",
-        ),
-        (
-            blockers.exporting,
-            "Erst den Export abschließen oder abbrechen",
-        ),
-        (
-            blockers.job,
-            "Erst läuft noch ein Import, Dehnen oder Einfrieren",
-        ),
-        (blockers.saving, "Erst wird noch gespeichert"),
+        (blockers.recording, UpdateKey::BlockRecording),
+        (blockers.playing, UpdateKey::BlockPlaying),
+        (blockers.pending_take, UpdateKey::BlockPendingTake),
+        (blockers.exporting, UpdateKey::BlockExport),
+        (blockers.job, UpdateKey::BlockJob),
+        (blockers.saving, UpdateKey::BlockSaving),
     ];
-    reasons.into_iter().find(|r| r.0).map(|r| r.1)
+    reasons.into_iter().find(|r| r.0).map(|r| r.1.t())
 }
 
 /// Größe in MB mit einer Stelle, aufgerundet.
 pub fn size_text(bytes: u64) -> String {
     let tenths = bytes.div_ceil(100_000);
-    format!("{},{} MB", tenths / 10, tenths % 10)
+    localize(format!("{}.{} MB", tenths / 10, tenths % 10))
 }
 
 /// Eine Zeile Markdown als einfacher Text: ohne Überschrift Zeichen, Fettdruck und Code Zeichen,

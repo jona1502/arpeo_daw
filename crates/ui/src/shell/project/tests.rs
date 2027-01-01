@@ -326,7 +326,7 @@ fn saving_asks_for_a_place_once_and_clears_the_mark(cx: &mut TestAppContext) {
     pick(cx, "/projects/Song");
     assert!(!unsaved(&shell, cx));
     shell.read_with(cx, |s, _| {
-        assert_eq!(s.chrome.project_name, "Song");
+        assert_eq!(s.chrome.title_name(), "Song");
         assert!(!s.chrome.unsaved);
         assert_eq!(
             s.project_file(),
@@ -368,6 +368,7 @@ fn a_failed_save_stays_unsaved_and_says_why(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_existing_target_is_only_overwritten_after_asking(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     store.state().question = Some("„Song“ gibt es schon. Überschreiben?".to_owned());
@@ -386,6 +387,7 @@ fn an_existing_target_is_only_overwritten_after_asking(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn new_with_changes_asks_and_cancel_keeps_everything(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::New);
@@ -398,6 +400,7 @@ fn new_with_changes_asks_and_cancel_keeps_everything(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn discarding_starts_an_empty_project_without_history(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::New);
@@ -416,6 +419,7 @@ fn discarding_starts_an_empty_project_without_history(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn saving_from_the_question_saves_first_and_then_replaces(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::Demo);
@@ -425,12 +429,13 @@ fn saving_from_the_question_saves_first_and_then_replaces(cx: &mut TestAppContex
     assert!(track_count(&shell, cx) > 1, "das Demo ist geladen");
     shell.read_with(cx, |s, _| {
         assert_eq!(s.project_file(), None);
-        assert_eq!(s.chrome.project_name, PLACEHOLDER_PROJECT_NAME);
+        assert!(s.chrome.is_untitled());
     });
 }
 
 #[gpui::test]
 fn a_failed_save_from_the_question_keeps_the_project(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     store.state().fail = Some("nur lesbar".to_owned());
@@ -456,7 +461,7 @@ fn opening_restores_everything_and_starts_without_history(cx: &mut TestAppContex
         assert_eq!(page.loop_range(cx), Some((Tick(960), Tick(3840))));
         assert_eq!(s.chrome.master_db, -6.0);
         assert_eq!(s.state.transport.bpm, 98.0);
-        assert_eq!(s.chrome.project_name, "Lied");
+        assert_eq!(s.chrome.title_name(), "Lied");
         assert_eq!(s.project_file(), Some(Path::new(file)));
         assert_eq!(s.state.history().revision(), s.files.history_base);
         let (key, kind) = effect_slots(page.project())[0];
@@ -508,6 +513,7 @@ fn a_file_that_cannot_be_read_leaves_the_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn closing_the_window_with_changes_asks(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, _) = shell(cx);
     add_track(&shell, cx);
     assert!(!cx.simulate_close());
@@ -538,6 +544,7 @@ fn another_project_starts_at_the_beginning(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn only_another_project_makes_the_effects_forget(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let probe = crate::link::RecordingLink::new();
     let link = Box::new(probe.clone());
     let store = Arc::new(FakeStore::default());
@@ -597,6 +604,7 @@ fn run_until(cx: &mut VisualTestContext, done: impl Fn() -> bool) {
 
 #[gpui::test]
 fn a_recording_begun_during_the_dialogs_stops_the_first_save(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::Save);
@@ -616,6 +624,7 @@ fn a_recording_begun_during_the_dialogs_stops_the_first_save(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_recording_begun_during_the_question_keeps_the_project(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::New);
@@ -627,6 +636,7 @@ fn a_recording_begun_during_the_question_keeps_the_project(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_recording_begun_during_the_question_keeps_the_window(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, _) = shell(cx);
     add_track(&shell, cx);
     assert!(!cx.simulate_close());
@@ -638,6 +648,7 @@ fn a_recording_begun_during_the_question_keeps_the_window(cx: &mut TestAppContex
 
 #[gpui::test]
 fn the_new_folder_and_the_new_project_start_together(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::New);
@@ -648,6 +659,7 @@ fn the_new_folder_and_the_new_project_start_together(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn edits_made_while_the_question_saves_are_asked_about_again(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     command(&shell, cx, FileCommand::Save);
     pick(cx, "/projects/Song");
@@ -665,6 +677,7 @@ fn edits_made_while_the_question_saves_are_asked_about_again(cx: &mut TestAppCon
 
 #[gpui::test]
 fn edits_made_while_old_files_are_removed_are_asked_about_again(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     store.state().moves = true;
     add_track(&shell, cx);
@@ -696,6 +709,7 @@ fn an_open_export_blocks_moving_and_replacing_the_project(cx: &mut TestAppContex
 
 #[gpui::test]
 fn the_export_waits_until_a_file_command_is_done(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, _) = shell(cx);
     add_track(&shell, cx);
     command(&shell, cx, FileCommand::New);
@@ -712,6 +726,7 @@ fn the_export_waits_until_a_file_command_is_done(cx: &mut TestAppContext) {
 /// Schließen während eines Exports fragt nach und wartet, bis er seine Dateien weggeräumt hat.
 #[gpui::test]
 fn closing_during_an_export_asks_and_lets_it_clean_up(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     let progress = crate::song::export::ExportProgress::new();
     shell.update(cx, |s, _| s.pretend_exporting(Some(progress.clone())));
@@ -1097,6 +1112,7 @@ fn midi_assignments_belong_to_the_project(cx: &mut TestAppContext) {
 /// selbst öffnet und speichert trotzdem.
 #[gpui::test]
 fn broken_midi_assignments_never_block_the_project(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     let document = stored("/a.wav");
     let track = document.project.tracks[0].id;
@@ -1323,6 +1339,7 @@ fn clip_count(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
 
 #[gpui::test]
 fn closing_before_the_file_is_delivered_finishes_the_take_first(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store, probe) = recording_shell(cx);
     start_take(&shell, cx);
     stop_take(&shell, cx);
@@ -1357,6 +1374,7 @@ fn an_error_from_the_app_lets_the_window_close(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn without_a_delivery_the_user_may_close_after_a_few_seconds(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store, _) = recording_shell(cx);
     start_take(&shell, cx);
     stop_take(&shell, cx);
@@ -1376,6 +1394,7 @@ fn without_a_delivery_the_user_may_close_after_a_few_seconds(cx: &mut TestAppCon
 
 #[gpui::test]
 fn waiting_longer_is_possible(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store, probe) = recording_shell(cx);
     start_take(&shell, cx);
     stop_take(&shell, cx);
@@ -1394,6 +1413,7 @@ fn waiting_longer_is_possible(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn giving_up_on_a_late_file_names_it_when_it_arrives(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, _, probe) = recording_shell(cx);
     start_take(&shell, cx);
     stop_take(&shell, cx);
@@ -1432,6 +1452,7 @@ fn unreadable(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Shown {
 
 #[gpui::test]
 fn a_take_that_did_not_get_in_stays_in_a_dialog(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, _, probe) = recording_shell(cx);
     let shown = unreadable(&shell, cx);
     start_take(&shell, cx);
@@ -1514,6 +1535,7 @@ fn cancelling_the_count_in_shows_no_dialog(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn closing_waits_for_the_master_recording_too(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store, probe) = recording_shell(cx);
     shell.update(cx, |s, cx| s.reset_saved_state(cx));
     shell.update(cx, |s, _| s.record_master = true);
@@ -1551,6 +1573,7 @@ fn the_dialog_does_not_wait_forever_for_a_file_that_never_comes(cx: &mut TestApp
 
 #[gpui::test]
 fn a_new_recording_while_waiting_calls_the_switch_off(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, _, _) = recording_shell(cx);
     start_take(&shell, cx);
     stop_take(&shell, cx);

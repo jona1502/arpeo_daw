@@ -544,6 +544,7 @@ mod tests {
 
     #[test]
     fn tooltip_shows_frequency_gain_and_q() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let b = band(BandKind::Peak, 1500.0, 1.0, 3.0, true);
         let t = tooltip("Peak 2", &b);
         assert_eq!(t, "Peak 2  1,5 kHz  +3,0 dB  Q 1,00");

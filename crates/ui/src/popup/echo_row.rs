@@ -3,6 +3,7 @@
 //! Ein Klick setzt den Regler "Zeit" auf den Notenwert beim Tempo am Abspielkopf, demselben, das
 //! die Transportleiste zeigt. Die Rechnung steht in [`crate::echo_sync`].
 
+use crate::i18n::FxKey as K;
 use std::time::Instant;
 
 use gpui::{
@@ -25,7 +26,6 @@ use crate::widgets::knob::Knob;
 
 /// Breite eines Knopfs in Pixeln.
 const BUTTON_W: f32 = 48.0;
-const TIP: &str = "Setzt die Zeit einmal im aktuellen Tempo. Sie folgt dem Tempo nicht von selbst.";
 
 /// Die Notenwerte eines Effektfensters.
 pub struct EchoRow {
@@ -160,8 +160,8 @@ impl Render for EchoRow {
             .gap(px(6.0))
             .w_full()
             .h(px(SIMPLE_ROW_H))
-            .hint(move || NameTip(TIP.into(), t))
-            .child(small("Im Takt", &t))
+            .hint(move || NameTip(K::EchoTip.t().into(), t))
+            .child(small(K::InTime.t(), &t))
             .children(buttons)
     }
 }

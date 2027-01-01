@@ -131,6 +131,13 @@ impl Shell {
     /// Wendet einen Wert aus dem Einstellungsfenster sofort an (gespeichert ist er schon).
     pub(super) fn on_setting_changed(&mut self, change: &Change, cx: &mut Context<Self>) {
         match change {
+            // Die Ansicht hat die Sprache schon gesetzt und alle Fenster neu zeichnen lassen.
+            Change::Language(_) => {
+                let rows = self.midi_rows(cx);
+                if let Some((view, _)) = &self.settings {
+                    view.update(cx, |view, cx| view.set_midi_rows(rows, cx));
+                }
+            }
             Change::Theme(mode) => self.set_theme_mode(*mode, cx),
             Change::Accent(accent) => {
                 self.accent = *accent;

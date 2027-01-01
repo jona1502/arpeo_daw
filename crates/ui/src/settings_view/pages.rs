@@ -10,10 +10,11 @@ use super::controls::{Item, check, chip, heading, line, list, note, path_cell, r
 use super::{SettingsEvent, SettingsWindow};
 use crate::audio_settings::AudioPage;
 use crate::chrome::popup::{click_volume_label, count_in_label, grid_choices};
+use crate::i18n::{CommonKey, Lang, SettingsKey};
 use crate::settings::{
     AUDIO_LOG_CHOICES, Change, audio_log_label, bpm_answer_choices, slot_choice_label, theme_label,
 };
-use crate::settings_tabs::{Tab, label, text as words};
+use crate::settings_tabs::{Tab, label};
 use crate::song::publish::{ClickSettings, CountIn};
 use crate::song::slot_choice::SlotColumn;
 use crate::song::track_view::TrackViewMode;
@@ -77,7 +78,20 @@ impl SettingsWindow {
     }
 
     fn general(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![heading(words::UPDATES, t)];
+        let languages = Lang::ALL
+            .map(|lang| {
+                (
+                    lang.name().to_owned(),
+                    self.settings.language == lang,
+                    Change::Language(lang),
+                )
+            })
+            .to_vec();
+        let mut items = vec![
+            heading(SettingsKey::SecLanguage.t(), t),
+            self.choice_item("general-language", "settings-language", languages, t, cx),
+            heading(SettingsKey::SecUpdates.t(), t),
+        ];
         let version = self.updates.as_ref().map_or_else(
             || env!("CARGO_PKG_VERSION").to_owned(),
             |info| info.version.clone(),
@@ -95,13 +109,14 @@ impl SettingsWindow {
         let mut controls = vec![div().child(version).into_any_element()];
         match mode {
             Mode::Active => controls.push(
-                chip("settings-update-now", "Nach Updates suchen", false, t)
+                chip("settings-update-now", SettingsKey::CheckNow.t(), false, t)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::CheckUpdates)))
                     .into_any_element(),
             ),
-            Mode::PackageManager => controls
-                .push(note("Updates kommen über den Paketmanager (pacman).", t).into_any_element()),
-            Mode::Off => controls.push(note(words::NO_UPDATER, t).into_any_element()),
+            Mode::PackageManager => {
+                controls.push(note(SettingsKey::PackageManager.t(), t).into_any_element())
+            }
+            Mode::Off => controls.push(note(SettingsKey::NoUpdater.t(), t).into_any_element()),
         }
         items.push(row(
             "general-version",
@@ -111,13 +126,9 @@ impl SettingsWindow {
             t,
         ));
 
-        items.push(heading(words::BROWSER, t));
+        items.push(heading(SettingsKey::SecBrowser.t(), t));
         let favorites = if self.settings.favorites.is_empty() {
-            note(
-                "Keine Favoriten. Im Browser per Rechtsklick auf einen Ordner anlegen.",
-                t,
-            )
-            .into_any_element()
+            note(SettingsKey::NoFavorites.t(), t).into_any_element()
         } else {
             let lines = self
                 .settings
@@ -128,12 +139,11 @@ impl SettingsWindow {
                     line()
                         .child(path_cell(path.display().to_string()))
                         .child(
-                            chip(("settings-fav-remove", ix), "Entfernen", false, t).on_click(
-                                cx.listener(move |this, _, window, cx| {
+                            chip(("settings-fav-remove", ix), CommonKey::Remove.t(), false, t)
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     window.focus(&this.focus, cx);
                                     this.change(Change::RemoveFavorite(ix), cx)
-                                }),
-                            ),
+                                })),
                         )
                         .into_any_element()
                 })
@@ -200,7 +210,7 @@ impl SettingsWindow {
                 .to_vec()
         };
         vec![
-            heading(words::LOOK, t),
+            heading(SettingsKey::SecLook.t(), t),
             self.choice_item("appearance-theme", "settings-theme", themes, t, cx),
             row(
                 "appearance-accent",
@@ -209,7 +219,7 @@ impl SettingsWindow {
                 self.marked("appearance-accent"),
                 t,
             ),
-            heading(words::TRACK_LIST, t),
+            heading(SettingsKey::SecTrackList.t(), t),
             self.choice_item("appearance-track-mode", "settings-track-mode", modes, t, cx),
             self.check_item(
                 ("appearance-insert-column", "settings-insert-column"),
@@ -243,7 +253,7 @@ impl SettingsWindow {
                 t,
                 cx,
             ),
-            heading(words::VIEW, t),
+            heading(SettingsKey::SecView.t(), t),
             self.check_item(
                 ("appearance-overview", "settings-overview"),
                 s.overview_strip,
@@ -273,9 +283,9 @@ impl SettingsWindow {
             })
             .to_vec();
         vec![
-            heading(words::DEVICE, t),
+            heading(SettingsKey::SecDevice.t(), t),
             self.audio_item(AudioPage::Audio, t),
-            heading(words::LOGGER, t),
+            heading(SettingsKey::SecLogger.t(), t),
             self.choice_item("audio-log", "settings-audio-log", logs, t, cx),
         ]
     }
@@ -288,7 +298,7 @@ impl SettingsWindow {
                 .flex_none()
                 .text_size(px(crate::design::FONT_CHIP))
                 .text_color(Hsla::from(t.text_muted))
-                .child("Kein Audio System angebunden."),
+                .child(SettingsKey::NoAudio.t()),
         };
         let ids: &[&str] = match page {
             AudioPage::Audio => &[
@@ -311,33 +321,40 @@ impl SettingsWindow {
 
     fn midi_items(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<Item> {
         let assignments = if self.midi.is_empty() {
-            note(words::NO_ASSIGNMENT, t).into_any_element()
+            note(SettingsKey::NoAssignment.t(), t).into_any_element()
         } else {
-            let lines =
-                self.midi
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, entry)| {
-                        let target = entry.target;
-                        line()
-                            .child(div().flex_1().min_w_0().child(entry.name.clone()))
-                            .child(note(entry.control.clone(), t))
-                            .child(
-                                chip(("settings-midi-release", ix), words::RELEASE, false, t)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        window.focus(&this.focus, cx);
-                                        cx.emit(SettingsEvent::ReleaseMidi(target));
-                                    })),
+            let lines = self
+                .midi
+                .iter()
+                .enumerate()
+                .map(|(ix, entry)| {
+                    let target = entry.target;
+                    line()
+                        .child(div().flex_1().min_w_0().child(entry.name.clone()))
+                        .child(note(entry.control.clone(), t))
+                        .child(
+                            chip(
+                                ("settings-midi-release", ix),
+                                SettingsKey::Release.t(),
+                                false,
+                                t,
                             )
-                            .into_any_element()
-                    })
-                    .collect();
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    window.focus(&this.focus, cx);
+                                    cx.emit(SettingsEvent::ReleaseMidi(target));
+                                },
+                            )),
+                        )
+                        .into_any_element()
+                })
+                .collect();
             list(lines)
         };
         vec![
-            heading(words::MIDI_DEVICE, t),
+            heading(SettingsKey::SecDevice.t(), t),
             self.audio_item(AudioPage::Midi, t),
-            heading(words::ASSIGNMENTS, t),
+            heading(SettingsKey::SecAssignments.t(), t),
             row(
                 "midi-assignments",
                 label("midi-assignments"),
@@ -364,7 +381,7 @@ impl SettingsWindow {
             })
             .to_vec();
         vec![
-            heading(words::GRID, t),
+            heading(SettingsKey::SecGrid.t(), t),
             self.choice_item("editing-grid", "settings-grid", grids, t, cx),
             self.check_item(
                 ("editing-snap", "settings-snap-on"),
@@ -373,7 +390,7 @@ impl SettingsWindow {
                 t,
                 cx,
             ),
-            heading(words::IMPORT, t),
+            heading(SettingsKey::SecImport.t(), t),
             self.check_item(
                 ("editing-auto-bpm", "settings-auto-bpm"),
                 s.auto_bpm,
@@ -389,7 +406,7 @@ impl SettingsWindow {
                 t,
                 cx,
             ),
-            heading(words::CLIPS, t),
+            heading(SettingsKey::SecClips.t(), t),
             self.check_item(
                 ("editing-crossfade", "settings-auto-crossfade"),
                 s.auto_crossfade,
@@ -428,7 +445,7 @@ impl SettingsWindow {
             })
             .to_vec();
         vec![
-            heading(words::TAKES, t),
+            heading(SettingsKey::SecTakes.t(), t),
             self.check_item(
                 ("recording-layers", "settings-record-layers"),
                 self.settings.record_layers,
@@ -436,7 +453,7 @@ impl SettingsWindow {
                 t,
                 cx,
             ),
-            heading(words::CLICK, t),
+            heading(SettingsKey::SecClick.t(), t),
             self.choice_item("recording-count-in", "settings-count-in", counts, t, cx),
             self.check_item(
                 ("recording-count-in-play", "settings-count-in-play"),
@@ -472,12 +489,12 @@ impl SettingsWindow {
             .map(|dir| {
                 line()
                     .child(path_cell(dir.display().to_string()))
-                    .child(note("automatisch", t))
+                    .child(note(SettingsKey::Automatic.t(), t))
                     .into_any_element()
             })
             .collect();
         let own = if self.settings.plugin_dirs.is_empty() {
-            note("Keine eigenen Ordner.", t).into_any_element()
+            note(SettingsKey::NoOwnDirs.t(), t).into_any_element()
         } else {
             let lines = self
                 .settings
@@ -488,26 +505,38 @@ impl SettingsWindow {
                     line()
                         .child(path_cell(dir.display().to_string()))
                         .child(
-                            chip(("settings-plugin-dir-remove", ix), "Entfernen", false, t)
-                                .on_click(cx.listener(move |this, _, window, cx| {
+                            chip(
+                                ("settings-plugin-dir-remove", ix),
+                                CommonKey::Remove.t(),
+                                false,
+                                t,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
                                     window.focus(&this.focus, cx);
                                     this.change(Change::RemovePluginDir(ix), cx)
-                                })),
+                                },
+                            )),
                         )
                         .into_any_element()
                 })
                 .collect();
             list(lines)
         };
-        let add = chip("settings-plugin-dir-add", "Ordner hinzufügen …", false, t)
-            .on_click(cx.listener(|this, _, _, cx| this.pick_plugin_dir(cx)))
-            .into_any_element();
+        let add = chip(
+            "settings-plugin-dir-add",
+            SettingsKey::AddFolder.t(),
+            false,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.pick_plugin_dir(cx)))
+        .into_any_element();
         let rescan = chip(
             "settings-plugin-rescan",
             if self.plugins.scanning() {
-                "Scannt …"
+                SettingsKey::Scanning.t()
             } else {
-                "Neu scannen"
+                SettingsKey::Rescan.t()
             },
             false,
             t,
@@ -516,7 +545,7 @@ impl SettingsWindow {
         .into_any_element();
 
         let found = if self.plugins.plugins().is_empty() {
-            note("Keine Plugins gefunden.", t).into_any_element()
+            note(SettingsKey::NoPluginsFound.t(), t).into_any_element()
         } else {
             let lines = self
                 .plugins
@@ -557,39 +586,46 @@ impl SettingsWindow {
             list(lines)
         };
         let blocked = if self.plugins.blocked().is_empty() {
-            note("Keine.", t).into_any_element()
+            note(SettingsKey::NoneBlocked.t(), t).into_any_element()
         } else {
-            let lines =
-                self.plugins
-                    .blocked()
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, entry)| {
-                        let path: PathBuf = entry.path.clone();
-                        line()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .child(path.display().to_string())
-                                    .child(div().text_color(muted).child(entry.reason.clone())),
+            let lines = self
+                .plugins
+                .blocked()
+                .iter()
+                .enumerate()
+                .map(|(ix, entry)| {
+                    let path: PathBuf = entry.path.clone();
+                    line()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .child(path.display().to_string())
+                                .child(div().text_color(muted).child(entry.reason.clone())),
+                        )
+                        .child(
+                            chip(
+                                ("settings-plugin-unblock", ix),
+                                SettingsKey::Unblock.t(),
+                                false,
+                                t,
                             )
-                            .child(
-                                chip(("settings-plugin-unblock", ix), "Freigeben", false, t)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        window.focus(&this.focus, cx);
-                                        this.unblock(&path, cx);
-                                    })),
-                            )
-                            .into_any_element()
-                    })
-                    .collect();
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    window.focus(&this.focus, cx);
+                                    this.unblock(&path, cx);
+                                },
+                            )),
+                        )
+                        .into_any_element()
+                })
+                .collect();
             list(lines)
         };
         vec![
-            heading(words::FOLDERS, t),
+            heading(SettingsKey::SecFolders.t(), t),
             row(
                 "plugins-default-dirs",
                 label("plugins-default-dirs"),
@@ -604,7 +640,7 @@ impl SettingsWindow {
                 self.marked("plugins-own-dirs"),
                 t,
             ),
-            heading(words::PLUGINS, t),
+            heading(SettingsKey::SecPlugins.t(), t),
             row(
                 "plugins-scan",
                 label("plugins-scan"),

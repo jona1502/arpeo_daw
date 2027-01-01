@@ -4,6 +4,7 @@
 use rustdaw_model::TimeSig;
 
 use super::time_display::sig_text;
+use crate::i18n::{ShellKey, ShellMsg};
 use crate::song::publish::CountIn;
 use crate::timeline::viewport::Snap;
 
@@ -28,10 +29,10 @@ pub fn click_volume_label(db: i8) -> String {
 /// Beschriftung einer Stufe des Vorzählers.
 pub fn count_in_label(count_in: CountIn) -> &'static str {
     match count_in {
-        CountIn::Off => "Aus",
-        CountIn::ThreeBeats => "3 2 1",
-        CountIn::OneBar => "1 Takt",
-        CountIn::TwoBars => "2 Takte",
+        CountIn::Off => ShellKey::CountInOff.t(),
+        CountIn::ThreeBeats => ShellKey::CountInBeats.t(),
+        CountIn::OneBar => ShellKey::CountInOneBar.t(),
+        CountIn::TwoBars => ShellKey::CountInTwoBars.t(),
     }
 }
 
@@ -57,17 +58,21 @@ pub fn toggle_snap(current: Snap, last: Snap) -> (Snap, Snap) {
     }
 }
 
-/// Kurzname des Rasters für die Leiste: `1/16`, `Takt`, bei ausgeschaltetem Einrasten `frei`.
+/// Kurzname des Rasters für die Leiste: `1/16`, `Bar`, bei ausgeschaltetem Einrasten `free`, in der
+/// gewählten Sprache.
 pub fn grid_label(snap: Snap) -> String {
     match snap {
-        Snap::Off => "frei".to_owned(),
+        Snap::Off => ShellKey::GridFree.t().to_owned(),
         other => other.label(),
     }
 }
 
-/// Kopfzeile des Raster Popups, zum Beispiel `Taktart 4/4`.
+/// Kopfzeile des Raster Popups, zum Beispiel `Time signature 4/4`.
 pub fn signature_header(sig: TimeSig) -> String {
-    format!("Taktart {}", sig_text(sig))
+    ShellMsg::TimeSignature {
+        signature: &sig_text(sig),
+    }
+    .text()
 }
 
 #[cfg(test)]
@@ -83,6 +88,7 @@ mod tests {
 
     #[test]
     fn count_in_labels_name_the_beats_and_bars() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             CountIn::ALL.map(count_in_label),
             ["Aus", "3 2 1", "1 Takt", "2 Takte"]
@@ -117,6 +123,7 @@ mod tests {
 
     #[test]
     fn labels_and_header_name_the_signature_and_grid() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(grid_label(Snap::Triplet(8)), "1/8T");
         assert_eq!(grid_label(Snap::Off), "frei");
         assert_eq!(grid_label(Snap::Div(4)), "1/4");

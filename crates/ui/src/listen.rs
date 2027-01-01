@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::design::{CHIP_RADIUS, FONT_STATUS};
+use crate::i18n::CommonKey;
 use crate::theme::Theme;
 
 /// Ob Mono und Dim an sind.
@@ -59,9 +60,9 @@ pub fn indicator(t: &Theme, cx: &App) -> Vec<AnyElement> {
     };
     let mono = listen
         .mono
-        .then(|| chip("listen-mono", "Mono", |l| l.mono = false));
+        .then(|| chip("listen-mono", CommonKey::Mono.t(), |l| l.mono = false));
     let dim = listen
         .dim
-        .then(|| chip("listen-dim", "Dim", |l| l.dim = false));
+        .then(|| chip("listen-dim", CommonKey::Dim.t(), |l| l.dim = false));
     mono.into_iter().chain(dim).collect()
 }

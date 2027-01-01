@@ -34,12 +34,12 @@ impl TimelineView {
     /// "Duplizieren" ins Menü von `clip`. Beide gelten der Auswahl.
     pub(super) fn add_loop_items(&self, clip: ClipId, items: &mut Vec<ClipMenuItem>) {
         let targets = self.targets_of(clip);
-        let mut extra = vec![if all_muted(&self.project, &targets) {
+        let mut extra = vec![if all_muted(&self.ops, &targets) {
             ClipMenuItem::Unmute
         } else {
             ClipMenuItem::Mute
         }];
-        if any_looped(&self.project, &targets) {
+        if any_looped(&self.ops, &targets) {
             extra.push(ClipMenuItem::Unloop);
         }
         let at = items
@@ -51,7 +51,7 @@ impl TimelineView {
 
     /// Schaltet `ids` stumm oder wieder laut, als ein Schritt.
     pub(super) fn set_muted(&mut self, ids: &[ClipId], muted: bool, cx: &mut Context<Self>) {
-        if let Some(edit) = mute_edit(&self.project, ids, muted) {
+        if let Some(edit) = mute_edit(&self.ops, ids, muted) {
             self.emit_group_edit(edit, cx);
         }
         cx.notify();
@@ -60,13 +60,13 @@ impl TimelineView {
     /// Kürzel "0": schaltet die gewählten Clips stumm, sind schon alle stumm, wieder laut.
     pub(super) fn toggle_mute_selected(&mut self, cx: &mut Context<Self>) {
         let ids = self.selection.ids().to_vec();
-        let muted = !all_muted(&self.project, &ids);
+        let muted = !all_muted(&self.ops, &ids);
         self.set_muted(&ids, muted, cx);
     }
 
     /// Hebt die Schleife von `ids` auf, als ein Schritt.
     pub(super) fn unloop(&mut self, ids: &[ClipId], cx: &mut Context<Self>) {
-        if let Some(edit) = unloop_edit(&self.project, ids) {
+        if let Some(edit) = unloop_edit(&self.ops, ids) {
             self.emit_group_edit(edit, cx);
         }
     }

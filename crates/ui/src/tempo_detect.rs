@@ -4,6 +4,8 @@
 //! auf Dateien zu, so wie bei [`crate::song::import::AudioProbe`]. Die Shell ruft es aus einem
 //! Hintergrund Task und setzt das Ergebnis als Tempo Edit.
 
+use crate::i18n::ShellMsg;
+use crate::i18n::WindowsKey;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -39,13 +41,13 @@ pub trait TempoDetector: Send + Sync {
     /// Der Grundton eines einzelnen Klangs als MIDI Note mit Nachkommastellen (ADR 0077), oder der
     /// Grund, warum es keinen gibt. Vorgabe: keine Erkennung angeschlossen.
     fn root_note(&self, _path: &Path) -> Result<f32, String> {
-        Err("keine Tonhöhen Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoPitchDetection.t().to_string())
     }
 
     /// Die Schläge der Datei bei `bpm` mit `beats_per_bar` Schlägen im Takt. Vorgabe: keine
     /// Takt Erkennung angeschlossen.
     fn beats(&self, _path: &Path, _bpm: f64, _beats_per_bar: u32) -> Result<BeatInfo, String> {
-        Err("keine Takt Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoBarDetection.t().to_string())
     }
 }
 
@@ -55,7 +57,7 @@ pub struct NoDetector;
 
 impl TempoDetector for NoDetector {
     fn detect(&self, _path: &Path) -> Result<f64, String> {
-        Err("keine Tempo Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoTempoDetection.t().to_string())
     }
 }
 
@@ -167,14 +169,21 @@ pub fn beats_for_clips(
         .collect()
 }
 
-/// Meldung der Titelleiste nach erfolgreicher Erkennung, etwa "Tempo erkannt: 128 BPM (kick.wav)".
+/// Meldung der Titelleiste nach erfolgreicher Erkennung, etwa "Tempo detected: 128 BPM (kick.wav)".
 pub fn detected_message(bpm: f64, name: &str) -> String {
-    format!("Tempo erkannt: {} BPM ({name})", bpm_label(bpm as f32))
+    ShellMsg::TempoDetected {
+        bpm: &bpm_label(bpm as f32),
+        name,
+    }
+    .text()
 }
 
 /// Meldung der Titelleiste, wenn keine Datei ein Tempo lieferte.
 pub fn missing_message(names: &[String]) -> String {
-    format!("Kein Tempo erkannt: {}", names.join(", "))
+    ShellMsg::NoTempo {
+        names: &names.join(", "),
+    }
+    .text()
 }
 
 #[cfg(test)]
@@ -340,13 +349,14 @@ mod tests {
 
     #[test]
     fn messages_name_tempo_and_files() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             detected_message(128.0, "kick.wav"),
             "Tempo erkannt: 128 BPM (kick.wav)"
         );
         assert_eq!(
             detected_message(90.5, "pad.wav"),
-            "Tempo erkannt: 90.5 BPM (pad.wav)"
+            "Tempo erkannt: 90,5 BPM (pad.wav)"
         );
         assert_eq!(
             missing_message(&["kick.wav".to_string()]),

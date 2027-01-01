@@ -109,6 +109,7 @@ impl Setup<'_> {
 
 #[gpui::test]
 fn a_dropped_file_becomes_the_sampler_of_the_track(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     t.load("/a/808.wav");
     let sound = t.stored().expect("Sampler");
@@ -148,6 +149,7 @@ fn a_dropped_file_becomes_the_sampler_of_the_track(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn what_cannot_play_is_reported_and_changes_nothing(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     for (file, why) in [("/a/kaputt.wav", "Müll"), ("/a/bild.png", "nur Audio")] {
         t.load(file);

@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use crate::i18n::{CommandKey, Lang};
+
 /// Stabile Kennung eines Befehls, etwa `transport.toggle_play`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CommandId(pub &'static str);
@@ -22,12 +24,24 @@ impl CommandId {
 pub struct CommandInfo {
     /// Eindeutige Kennung.
     pub id: CommandId,
-    /// Anzeigetitel, Deutsch.
-    pub title: &'static str,
-    /// Kategorie zur Gruppierung, etwa `Transport`.
-    pub category: &'static str,
+    /// Anzeigetitel als Schlüssel, siehe [`CommandInfo::title`].
+    pub title: CommandKey,
+    /// Kategorie zur Gruppierung, siehe [`CommandInfo::category`].
+    pub category: CommandKey,
     /// Standardkürzel im gpui Format, etwa `ctrl-shift-p`. Leer, wenn es keines gibt.
     pub default_keys: &'static [&'static str],
+}
+
+impl CommandInfo {
+    /// Der Titel in der gewählten Sprache.
+    pub fn title(&self) -> &'static str {
+        self.title.t()
+    }
+
+    /// Die Kategorie in der gewählten Sprache.
+    pub fn category(&self) -> &'static str {
+        self.category.t()
+    }
 }
 
 /// Fehler beim Registrieren: die Kennung ist schon vergeben.
@@ -36,7 +50,7 @@ pub struct DuplicateCommand(pub CommandId);
 
 impl fmt::Display for DuplicateCommand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Befehl {} ist schon registriert", self.0.0)
+        write!(f, "Command {} is already registered", self.0.0)
     }
 }
 
@@ -259,488 +273,488 @@ pub fn default_registry() -> CommandRegistry {
     const DEFAULTS: [CommandInfo; 81] = [
         CommandInfo {
             id: TRANSPORT_TOGGLE_PLAY,
-            title: "Wiedergabe starten oder stoppen",
-            category: "Transport",
+            title: CommandKey::PlayToggle,
+            category: CommandKey::CatTransport,
             default_keys: &["space"],
         },
         CommandInfo {
             id: TRANSPORT_PLAY,
-            title: "Wiedergabe starten",
-            category: "Transport",
+            title: CommandKey::Play,
+            category: CommandKey::CatTransport,
             default_keys: &[],
         },
         CommandInfo {
             id: TRANSPORT_PAUSE,
-            title: "Wiedergabe anhalten",
-            category: "Transport",
+            title: CommandKey::Pause,
+            category: CommandKey::CatTransport,
             default_keys: &[],
         },
         CommandInfo {
             id: TRANSPORT_STOP,
-            title: "Wiedergabe stoppen",
-            category: "Transport",
+            title: CommandKey::Stop,
+            category: CommandKey::CatTransport,
             default_keys: &[],
         },
         CommandInfo {
             id: TRANSPORT_TOGGLE_LOOP,
-            title: "Schleife ein oder aus",
-            category: "Transport",
+            title: CommandKey::ToggleLoop,
+            category: CommandKey::CatTransport,
             default_keys: &[],
         },
         CommandInfo {
             id: TRANSPORT_TOGGLE_PUNCH,
-            title: "Nur Loop Bereich aufnehmen (Punch)",
-            category: "Transport",
+            title: CommandKey::TogglePunch,
+            category: CommandKey::CatTransport,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_COMMAND_PALETTE,
-            title: "Befehlspalette",
-            category: "Ansicht",
+            title: CommandKey::CommandPalette,
+            category: CommandKey::CatView,
             default_keys: &["ctrl-shift-p"],
         },
         CommandInfo {
             id: VIEW_TOGGLE_THEME,
-            title: "Theme hell oder dunkel",
-            category: "Ansicht",
+            title: CommandKey::ToggleTheme,
+            category: CommandKey::CatView,
             default_keys: &["ctrl-shift-t"],
         },
         CommandInfo {
             id: VIEW_TOGGLE_LEFT_DOCK,
-            title: "Linke Seitenleiste ein oder aus",
-            category: "Ansicht",
+            title: CommandKey::ToggleLeftDock,
+            category: CommandKey::CatView,
             default_keys: &["ctrl-b"],
         },
         CommandInfo {
             id: VIEW_TOGGLE_RIGHT_DOCK,
-            title: "Rechte Seitenleiste ein oder aus",
-            category: "Ansicht",
+            title: CommandKey::ToggleRightDock,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_TOGGLE_BOTTOM_DOCK,
-            title: "Unteren Bereich ein oder aus",
-            category: "Ansicht",
+            title: CommandKey::ToggleBottomDock,
+            category: CommandKey::CatView,
             default_keys: &["ctrl-j"],
         },
         CommandInfo {
             id: VIEW_MIXER_FULL,
-            title: "Mixer im Vollbild",
-            category: "Ansicht",
+            title: CommandKey::MixerFull,
+            category: CommandKey::CatView,
             default_keys: &["tab"],
         },
         CommandInfo {
             id: VIEW_MIXER,
-            title: "Mixer im unteren Bereich",
-            category: "Ansicht",
+            title: CommandKey::MixerBottom,
+            category: CommandKey::CatView,
             default_keys: &["f9"],
         },
         CommandInfo {
             id: VIEW_PIANO_ROLL,
-            title: "Piano Roll anzeigen",
-            category: "Ansicht",
+            title: CommandKey::PianoRoll,
+            category: CommandKey::CatView,
             default_keys: &["f7"],
         },
         CommandInfo {
             id: VIEW_TOGGLE_GHOSTS,
-            title: "Ghost Notes ein oder aus",
-            category: "Ansicht",
+            title: CommandKey::ToggleGhosts,
+            category: CommandKey::CatView,
             default_keys: &["ctrl-shift-g"],
         },
         CommandInfo {
             id: EDIT_TOGGLE_SCALE_LOCK,
-            title: "Skalen Sperre ein oder aus",
-            category: "Bearbeiten",
+            title: CommandKey::ToggleScaleLock,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_SNAP_TO_SCALE,
-            title: "An Skala anpassen",
-            category: "Bearbeiten",
+            title: CommandKey::SnapToScale,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_SPLIT_NOTES,
-            title: "Noten zerteilen …",
-            category: "Bearbeiten",
+            title: CommandKey::SplitNotes,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_HISTORY,
-            title: "Verlauf anzeigen",
-            category: "Ansicht",
+            title: CommandKey::History,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_METERING,
-            title: "Metering anzeigen",
-            category: "Ansicht",
+            title: CommandKey::Metering,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_CHORDS,
-            title: "Akkorde anzeigen",
-            category: "Ansicht",
+            title: CommandKey::Chords,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_PAGE_SONG,
-            title: "Song Seite anzeigen",
-            category: "Ansicht",
+            title: CommandKey::PageSong,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_PAGE_BEAT,
-            title: "Beat Seite anzeigen",
-            category: "Ansicht",
+            title: CommandKey::PageBeat,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_TOGGLE_PAGE,
-            title: "Seite Song oder Beat wechseln",
-            category: "Ansicht",
+            title: CommandKey::TogglePage,
+            category: CommandKey::CatView,
             default_keys: &["ctrl-tab"],
         },
         CommandInfo {
             id: VIEW_TOGGLE_FOLLOW,
-            title: "Mitlaufen ein oder aus",
-            category: "Ansicht",
+            title: CommandKey::ToggleFollow,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_TOGGLE_OVERVIEW,
-            title: "Übersichtsleiste zeigen oder ausblenden",
-            category: "Ansicht",
+            title: CommandKey::ToggleOverview,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_TOGGLE_TRANSIENTS,
-            title: "Transienten anzeigen",
-            category: "Ansicht",
+            title: CommandKey::ToggleTransients,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_TOGGLE_CHORD_TRACK,
-            title: "Akkord Spur anzeigen",
-            category: "Ansicht",
+            title: CommandKey::ToggleChordTrack,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_TOGGLE_TEMPO_TRACK,
-            title: "Tempo Spur anzeigen",
-            category: "Ansicht",
+            title: CommandKey::ToggleTempoTrack,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_FIT_ALL,
-            title: "Alles zeigen",
-            category: "Ansicht",
+            title: CommandKey::FitAll,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: VIEW_FIT_SELECTION,
-            title: "Auswahl zeigen",
-            category: "Ansicht",
+            title: CommandKey::FitSelection,
+            category: CommandKey::CatView,
             default_keys: &[],
         },
         CommandInfo {
             id: MARKER_ADD,
-            title: "Marker setzen",
-            category: "Marker",
+            title: CommandKey::MarkerAdd,
+            category: CommandKey::CatMarker,
             default_keys: &[],
         },
         CommandInfo {
             id: MARKER_PREV,
-            title: "Zum vorigen Marker springen",
-            category: "Marker",
+            title: CommandKey::MarkerPrev,
+            category: CommandKey::CatMarker,
             default_keys: &[],
         },
         CommandInfo {
             id: MARKER_NEXT,
-            title: "Zum nächsten Marker springen",
-            category: "Marker",
+            title: CommandKey::MarkerNext,
+            category: CommandKey::CatMarker,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_UNDO,
-            title: "Rückgängig",
-            category: "Bearbeiten",
+            title: CommandKey::Undo,
+            category: CommandKey::CatEdit,
             default_keys: &["ctrl-z"],
         },
         CommandInfo {
             id: EDIT_REDO,
-            title: "Wiederholen",
-            category: "Bearbeiten",
+            title: CommandKey::Redo,
+            category: CommandKey::CatEdit,
             default_keys: &["ctrl-shift-z", "ctrl-y"],
         },
         CommandInfo {
             id: EDIT_MODE_GRID,
-            title: "Edit Modus Grid",
-            category: "Bearbeiten",
+            title: CommandKey::ModeGrid,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SLIP,
-            title: "Edit Modus Free",
-            category: "Bearbeiten",
+            title: CommandKey::ModeSlip,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SHUFFLE,
-            title: "Edit Modus Ripple",
-            category: "Bearbeiten",
+            title: CommandKey::ModeShuffle,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SPOT,
-            title: "Edit Modus Position",
-            category: "Bearbeiten",
+            title: CommandKey::ModeSpot,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_CUT,
-            title: "Clips ausschneiden",
-            category: "Bearbeiten",
+            title: CommandKey::Cut,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_COPY,
-            title: "Clips kopieren",
-            category: "Bearbeiten",
+            title: CommandKey::Copy,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_PASTE,
-            title: "Clips einfügen",
-            category: "Bearbeiten",
+            title: CommandKey::Paste,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_SPOT_CLIP,
-            title: "Clip an Position setzen",
-            category: "Bearbeiten",
+            title: CommandKey::SpotClip,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_SPLIT_TRANSIENTS,
-            title: "An Transienten teilen",
-            category: "Bearbeiten",
+            title: CommandKey::SplitTransients,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_QUANTIZE_AUDIO,
-            title: "Quantisieren an Raster",
-            category: "Bearbeiten",
+            title: CommandKey::QuantizeAudio,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_ALIGN_TO_BEAT,
-            title: "Auf Takt ausrichten",
-            category: "Bearbeiten",
+            title: CommandKey::AlignToBeat,
+            category: CommandKey::CatEdit,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_ADD_AUDIO,
-            title: "Audio Spur hinzufügen",
-            category: "Spur",
+            title: CommandKey::AddAudioTrack,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_ADD_MIDI,
-            title: "MIDI Spur hinzufügen",
-            category: "Spur",
+            title: CommandKey::AddMidiTrack,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: AUDIO_SETTINGS,
-            title: "Audio Einstellungen",
-            category: "Audio",
+            title: CommandKey::AudioSettings,
+            category: CommandKey::CatAudio,
             default_keys: &[],
         },
         CommandInfo {
             id: SETTINGS_OPEN,
-            title: "Einstellungen",
-            category: "Einstellungen",
+            title: CommandKey::Settings,
+            category: CommandKey::CatSettings,
             default_keys: &["ctrl-,"],
         },
         CommandInfo {
             id: SETTINGS_GENERAL,
-            title: "Settings: General",
-            category: "Einstellungen",
+            title: CommandKey::SettingsGeneral,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: SETTINGS_APPEARANCE,
-            title: "Settings: Appearance",
-            category: "Einstellungen",
+            title: CommandKey::SettingsAppearance,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: SETTINGS_MIDI,
-            title: "Settings: MIDI",
-            category: "Einstellungen",
+            title: CommandKey::SettingsMidi,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: SETTINGS_EDITING,
-            title: "Settings: Editing",
-            category: "Einstellungen",
+            title: CommandKey::SettingsEditing,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: SETTINGS_RECORDING,
-            title: "Settings: Recording",
-            category: "Einstellungen",
+            title: CommandKey::SettingsRecording,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: SETTINGS_PLUGINS,
-            title: "Settings: Plugins",
-            category: "Einstellungen",
+            title: CommandKey::SettingsPlugins,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: TOOLS_DETECT_TEMPO,
-            title: "Tempo erkennen",
-            category: "Audio",
+            title: CommandKey::DetectTempo,
+            category: CommandKey::CatAudio,
             default_keys: &[],
         },
         CommandInfo {
             id: RECORD_MASTER_TOGGLE,
-            title: "Master aufnehmen (Resampling) ein oder aus",
-            category: "Transport",
+            title: CommandKey::RecordMaster,
+            category: CommandKey::CatTransport,
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_CAPTURE_MIDI,
-            title: "MIDI erfassen",
-            category: "Bearbeiten",
+            title: CommandKey::CaptureMidi,
+            category: CommandKey::CatEdit,
             default_keys: &["ctrl-shift-m"],
         },
         CommandInfo {
             id: UPDATE_CHECK,
-            title: "Nach Updates suchen",
-            category: "Einstellungen",
+            title: CommandKey::CheckUpdates,
+            category: CommandKey::CatSettings,
             default_keys: &[],
         },
         CommandInfo {
             id: TOOLS_SAVE_AUDIO_LOG,
-            title: "Letzte Minuten sichern",
-            category: "Audio",
+            title: CommandKey::SaveAudioLog,
+            category: CommandKey::CatAudio,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_ADD_SEND,
-            title: "Send Spur hinzufügen",
-            category: "Spur",
+            title: CommandKey::AddSendTrack,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_RENAME,
-            title: "Spur umbenennen",
-            category: "Spur",
+            title: CommandKey::RenameTrack,
+            category: CommandKey::CatTrack,
             default_keys: &["f2"],
         },
         CommandInfo {
             id: TRACK_SETTINGS,
-            title: "Spur Einstellungen\u{2026}",
-            category: "Spur",
+            title: CommandKey::TrackSettings,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_DUPLICATE,
-            title: "Spur duplizieren",
-            category: "Spur",
+            title: CommandKey::DuplicateTrack,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_DELETE,
-            title: "Spur löschen",
-            category: "Spur",
+            title: CommandKey::DeleteTrack,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_COLLAPSE_ALL,
-            title: "Alle Spuren einklappen",
-            category: "Spur",
+            title: CommandKey::CollapseTracks,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: TRACK_EXPAND_ALL,
-            title: "Alle Spuren ausklappen",
-            category: "Spur",
+            title: CommandKey::ExpandTracks,
+            category: CommandKey::CatTrack,
             default_keys: &[],
         },
         CommandInfo {
             id: MIXER_RESET_CLIPS,
-            title: "Clip-Anzeigen zurücksetzen",
-            category: "Mixer",
+            title: CommandKey::ResetClips,
+            category: CommandKey::CatMixer,
             default_keys: &[],
         },
         CommandInfo {
             id: HELP_SHORTCUTS,
-            title: "Tastenkürzel anzeigen",
-            category: "Hilfe",
+            title: CommandKey::Shortcuts,
+            category: CommandKey::CatHelp,
             default_keys: &["f1"],
         },
         CommandInfo {
             id: FILE_NEW_PROJECT,
-            title: "Neues Projekt",
-            category: "Datei",
+            title: CommandKey::NewProject,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
         CommandInfo {
             id: FILE_OPEN,
-            title: "Projekt öffnen …",
-            category: "Datei",
+            title: CommandKey::Open,
+            category: CommandKey::CatFile,
             default_keys: &["ctrl-o"],
         },
         CommandInfo {
             id: FILE_SAVE,
-            title: "Speichern",
-            category: "Datei",
+            title: CommandKey::Save,
+            category: CommandKey::CatFile,
             default_keys: &["ctrl-s"],
         },
         CommandInfo {
             id: FILE_SAVE_AS,
-            title: "Speichern unter …",
-            category: "Datei",
+            title: CommandKey::SaveAs,
+            category: CommandKey::CatFile,
             default_keys: &["ctrl-shift-s"],
         },
         CommandInfo {
             id: FILE_MISSING,
-            title: "Fehlende Dateien …",
-            category: "Datei",
+            title: CommandKey::Missing,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
         CommandInfo {
             id: FILE_LOAD_DEMO,
-            title: "Demo Projekt laden",
-            category: "Datei",
+            title: CommandKey::LoadDemo,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
         CommandInfo {
             id: FILE_EXPORT,
-            title: "Exportieren …",
-            category: "Datei",
+            title: CommandKey::Export,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
         CommandInfo {
             id: FILE_EXPORT_STEMS,
-            title: "Stems exportieren …",
-            category: "Datei",
+            title: CommandKey::ExportStems,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
         CommandInfo {
             id: FILE_IMPORT_MIDI,
-            title: "MIDI importieren …",
-            category: "Datei",
+            title: CommandKey::ImportMidi,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
         CommandInfo {
             id: FILE_EXPORT_MIDI,
-            title: "MIDI exportieren …",
-            category: "Datei",
+            title: CommandKey::ExportMidi,
+            category: CommandKey::CatFile,
             default_keys: &[],
         },
     ];
@@ -781,28 +795,37 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<u32> {
 }
 
 /// Früherer Titel eines umbenannten Befehls, damit die Suche ihn noch findet.
-fn former_title(id: CommandId) -> Option<&'static str> {
+fn former_title(id: CommandId) -> Option<CommandKey> {
     match id {
-        EDIT_MODE_SLIP => Some("Edit Modus Slip"),
-        EDIT_MODE_SHUFFLE => Some("Edit Modus Shuffle"),
-        EDIT_MODE_SPOT => Some("Edit Modus Spot"),
+        EDIT_MODE_SLIP => Some(CommandKey::FormerModeSlip),
+        EDIT_MODE_SHUFFLE => Some(CommandKey::FormerModeShuffle),
+        EDIT_MODE_SPOT => Some(CommandKey::FormerModeSpot),
         _ => None,
     }
 }
 
-/// Befehle, die zur Anfrage passen, bester Treffer zuerst, bei Gleichstand nach Titel.
+/// Der beste Treffer von `query` im Text des Schlüssels in einer der Sprachen.
+fn score_of(query: &str, key: CommandKey) -> Option<u32> {
+    Lang::ALL
+        .into_iter()
+        .filter_map(|lang| fuzzy_score(query, key.text(lang)))
+        .max()
+}
+
+/// Befehle, die zur Anfrage passen, bester Treffer zuerst, bei Gleichstand nach dem Titel der
+/// gewählten Sprache. Gesucht wird in den Titeln beider Sprachen und in der Kennung.
 pub fn search(registry: &CommandRegistry, query: &str) -> Vec<CommandId> {
     let mut hits: Vec<(u32, &CommandInfo)> = registry
         .all()
         .iter()
         .filter_map(|c| {
-            let by_title = fuzzy_score(query, c.title);
+            let by_title = score_of(query, c.title);
             let by_id = fuzzy_score(query, c.id.as_str());
-            let by_old = former_title(c.id).and_then(|old| fuzzy_score(query, old));
+            let by_old = former_title(c.id).and_then(|old| score_of(query, old));
             by_title.max(by_id).max(by_old).map(|score| (score, c))
         })
         .collect();
-    hits.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| a.title.cmp(b.title)));
+    hits.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| a.title().cmp(b.title())));
     hits.into_iter().map(|(_, c)| c.id).collect()
 }
 
@@ -810,11 +833,11 @@ pub fn search(registry: &CommandRegistry, query: &str) -> Vec<CommandId> {
 mod tests {
     use super::*;
 
-    fn info(id: &'static str, title: &'static str) -> CommandInfo {
+    fn info(id: &'static str, title: CommandKey) -> CommandInfo {
         CommandInfo {
             id: CommandId(id),
             title,
-            category: "Test",
+            category: CommandKey::CatHelp,
             default_keys: &[],
         }
     }
@@ -822,19 +845,26 @@ mod tests {
     #[test]
     fn duplicate_id_is_rejected_and_registry_unchanged() {
         let mut r = CommandRegistry::new();
-        assert_eq!(r.register(info("a.b", "Eins")), Ok(()));
+        assert_eq!(r.register(info("a.b", CommandKey::Undo)), Ok(()));
         assert_eq!(
-            r.register(info("a.b", "Zwei")),
+            r.register(info("a.b", CommandKey::Redo)),
             Err(DuplicateCommand(CommandId("a.b")))
         );
         assert_eq!(r.all().len(), 1);
-        assert_eq!(r.get(CommandId("a.b")).map(|c| c.title), Some("Eins"));
+        assert_eq!(
+            r.get(CommandId("a.b")).map(|c| c.title),
+            Some(CommandKey::Undo)
+        );
     }
 
     #[test]
     fn order_is_stable_and_get_finds_commands() {
         let mut r = CommandRegistry::new();
-        for (id, t) in [("c", "C"), ("a", "A"), ("b", "B")] {
+        for (id, t) in [
+            ("c", CommandKey::Cut),
+            ("a", CommandKey::Copy),
+            ("b", CommandKey::Paste),
+        ] {
             assert!(r.register(info(id, t)).is_ok());
         }
         let ids: Vec<_> = r.all().iter().map(|c| c.id.as_str()).collect();
@@ -865,18 +895,18 @@ mod tests {
         let piano = info(VIEW_PIANO_ROLL).expect("piano roll");
         assert_eq!(
             (full.title, full.default_keys, full.category),
-            ("Mixer im Vollbild", &["tab"][..], "Ansicht")
+            (CommandKey::MixerFull, &["tab"][..], CommandKey::CatView)
         );
         assert_eq!(
             (mixer.title, mixer.default_keys),
-            ("Mixer im unteren Bereich", &["f9"][..])
+            (CommandKey::MixerBottom, &["f9"][..])
         );
         assert_eq!(
             (piano.title, piano.default_keys),
-            ("Piano Roll anzeigen", &["f7"][..])
+            (CommandKey::PianoRoll, &["f7"][..])
         );
-        assert_eq!(mixer.category, "Ansicht");
-        assert_eq!(piano.category, "Ansicht");
+        assert_eq!(mixer.category, CommandKey::CatView);
+        assert_eq!(piano.category, CommandKey::CatView);
     }
 
     #[test]
@@ -887,7 +917,7 @@ mod tests {
             // Die Kürzel bindet die Song Seite, im Shell Kontext nähmen sie der Piano Roll
             // die Tasten weg.
             assert!(info.default_keys.is_empty());
-            assert_eq!(info.category, "Bearbeiten");
+            assert_eq!(info.category, CommandKey::CatEdit);
         }
     }
 
@@ -908,8 +938,8 @@ mod tests {
     fn default_registry_has_add_send_track_without_a_shortcut() {
         let r = default_registry();
         let info = r.get(TRACK_ADD_SEND);
-        assert_eq!(info.map(|c| c.title), Some("Send Spur hinzufügen"));
-        assert_eq!(info.map(|c| c.category), Some("Spur"));
+        assert_eq!(info.map(|c| c.title), Some(CommandKey::AddSendTrack));
+        assert_eq!(info.map(|c| c.category), Some(CommandKey::CatTrack));
         assert_eq!(info.map(|c| c.default_keys), Some(&[][..]));
     }
 
@@ -918,12 +948,12 @@ mod tests {
         let r = default_registry();
         let audio = r.get(TRACK_ADD_AUDIO);
         assert_eq!(audio.map(|c| c.id.as_str()), Some("track.add_audio"));
-        assert_eq!(audio.map(|c| c.title), Some("Audio Spur hinzufügen"));
+        assert_eq!(audio.map(|c| c.title), Some(CommandKey::AddAudioTrack));
         let midi = r.get(TRACK_ADD_MIDI);
         assert_eq!(midi.map(|c| c.id.as_str()), Some("track.add_midi"));
-        assert_eq!(midi.map(|c| c.title), Some("MIDI Spur hinzufügen"));
+        assert_eq!(midi.map(|c| c.title), Some(CommandKey::AddMidiTrack));
         for info in [audio, midi] {
-            assert_eq!(info.map(|c| c.category), Some("Spur"));
+            assert_eq!(info.map(|c| c.category), Some(CommandKey::CatTrack));
             assert_eq!(info.map(|c| c.default_keys), Some(&[][..]));
         }
     }
@@ -935,18 +965,18 @@ mod tests {
             (
                 TRACK_COLLAPSE_ALL,
                 "track.collapse_all",
-                "Alle Spuren einklappen",
+                CommandKey::CollapseTracks,
             ),
             (
                 TRACK_EXPAND_ALL,
                 "track.expand_all",
-                "Alle Spuren ausklappen",
+                CommandKey::ExpandTracks,
             ),
         ] {
             let info = r.get(id);
             assert_eq!(info.map(|c| c.id.as_str()), Some(text));
             assert_eq!(info.map(|c| c.title), Some(title));
-            assert_eq!(info.map(|c| c.category), Some("Spur"));
+            assert_eq!(info.map(|c| c.category), Some(CommandKey::CatTrack));
             assert_eq!(info.map(|c| c.default_keys), Some(&[][..]));
         }
     }
@@ -956,8 +986,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(FILE_NEW_PROJECT);
         assert_eq!(info.map(|c| c.id.as_str()), Some("file.new_project"));
-        assert_eq!(info.map(|c| c.title), Some("Neues Projekt"));
-        assert_eq!(info.map(|c| c.category), Some("Datei"));
+        assert_eq!(info.map(|c| c.title), Some(CommandKey::NewProject));
+        assert_eq!(info.map(|c| c.category), Some(CommandKey::CatFile));
         assert_eq!(info.map(|c| c.default_keys), Some(&[][..]));
     }
 
@@ -966,8 +996,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(FILE_LOAD_DEMO);
         assert_eq!(info.map(|c| c.id.as_str()), Some("file.load_demo"));
-        assert_eq!(info.map(|c| c.title), Some("Demo Projekt laden"));
-        assert_eq!(info.map(|c| c.category), Some("Datei"));
+        assert_eq!(info.map(|c| c.title), Some(CommandKey::LoadDemo));
+        assert_eq!(info.map(|c| c.category), Some(CommandKey::CatFile));
         assert_eq!(info.map(|c| c.default_keys), Some(&[][..]));
     }
 
@@ -1005,7 +1035,7 @@ mod tests {
             .count();
         assert_eq!(tab, 1);
         for id in [VIEW_PAGE_SONG, VIEW_PAGE_BEAT, VIEW_TOGGLE_PAGE] {
-            assert_eq!(r.get(id).map(|c| c.category), Some("Ansicht"));
+            assert_eq!(r.get(id).map(|c| c.category), Some(CommandKey::CatView));
         }
     }
 
@@ -1016,15 +1046,19 @@ mod tests {
             (
                 VIEW_TOGGLE_FOLLOW,
                 "view.toggle_follow",
-                "Mitlaufen ein oder aus",
+                CommandKey::ToggleFollow,
             ),
-            (VIEW_FIT_ALL, "view.fit_all", "Alles zeigen"),
-            (VIEW_FIT_SELECTION, "view.fit_selection", "Auswahl zeigen"),
+            (VIEW_FIT_ALL, "view.fit_all", CommandKey::FitAll),
+            (
+                VIEW_FIT_SELECTION,
+                "view.fit_selection",
+                CommandKey::FitSelection,
+            ),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
             assert_eq!(info.id.as_str(), text);
             assert_eq!(info.title, title);
-            assert_eq!(info.category, "Ansicht");
+            assert_eq!(info.category, CommandKey::CatView);
             // Die Tasten gelten nur im Kontext der Zeitleiste.
             assert!(info.default_keys.is_empty());
         }
@@ -1034,14 +1068,14 @@ mod tests {
     fn default_registry_has_the_marker_commands_without_global_keys() {
         let r = default_registry();
         for (id, text, title) in [
-            (MARKER_ADD, "marker.add", "Marker setzen"),
-            (MARKER_PREV, "marker.prev", "Zum vorigen Marker springen"),
-            (MARKER_NEXT, "marker.next", "Zum nächsten Marker springen"),
+            (MARKER_ADD, "marker.add", CommandKey::MarkerAdd),
+            (MARKER_PREV, "marker.prev", CommandKey::MarkerPrev),
+            (MARKER_NEXT, "marker.next", CommandKey::MarkerNext),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
             assert_eq!(info.id.as_str(), text);
             assert_eq!(info.title, title);
-            assert_eq!(info.category, "Marker");
+            assert_eq!(info.category, CommandKey::CatMarker);
             // M, Komma und Punkt gelten nur im Kontext der Zeitleiste.
             assert!(info.default_keys.is_empty());
         }
@@ -1053,8 +1087,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(VIEW_TOGGLE_GHOSTS).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "view.toggle_ghosts");
-        assert_eq!(info.title, "Ghost Notes ein oder aus");
-        assert_eq!(info.category, "Ansicht");
+        assert_eq!(info.title, CommandKey::ToggleGhosts);
+        assert_eq!(info.category, CommandKey::CatView);
         assert_eq!(info.default_keys, &["ctrl-shift-g"]);
         // Kein anderer Befehl belegt dasselbe Kürzel.
         let same = r
@@ -1073,18 +1107,18 @@ mod tests {
             (
                 EDIT_TOGGLE_SCALE_LOCK,
                 "edit.toggle_scale_lock",
-                "Skalen Sperre ein oder aus",
+                CommandKey::ToggleScaleLock,
             ),
             (
                 EDIT_SNAP_TO_SCALE,
                 "edit.snap_to_scale",
-                "An Skala anpassen",
+                CommandKey::SnapToScale,
             ),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
             assert_eq!(info.id.as_str(), text);
             assert_eq!(info.title, title);
-            assert_eq!(info.category, "Bearbeiten");
+            assert_eq!(info.category, CommandKey::CatEdit);
             assert!(info.default_keys.is_empty());
         }
         assert!(search(&r, "skala").contains(&EDIT_SNAP_TO_SCALE));
@@ -1095,16 +1129,20 @@ mod tests {
     fn default_registry_has_the_edit_modes_without_global_keys() {
         let r = default_registry();
         for (id, text, title) in [
-            (EDIT_MODE_GRID, "edit.mode_grid", "Edit Modus Grid"),
-            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Free"),
-            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Ripple"),
-            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Position"),
-            (EDIT_SPOT_CLIP, "edit.spot_clip", "Clip an Position setzen"),
+            (EDIT_MODE_GRID, "edit.mode_grid", CommandKey::ModeGrid),
+            (EDIT_MODE_SLIP, "edit.mode_slip", CommandKey::ModeSlip),
+            (
+                EDIT_MODE_SHUFFLE,
+                "edit.mode_shuffle",
+                CommandKey::ModeShuffle,
+            ),
+            (EDIT_MODE_SPOT, "edit.mode_spot", CommandKey::ModeSpot),
+            (EDIT_SPOT_CLIP, "edit.spot_clip", CommandKey::SpotClip),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
             assert_eq!(info.id.as_str(), text);
             assert_eq!(info.title, title);
-            assert_eq!(info.category, "Bearbeiten");
+            assert_eq!(info.category, CommandKey::CatEdit);
             // 1 bis 4 und P gelten nur im Kontext der Zeitleiste.
             assert!(info.default_keys.is_empty());
         }
@@ -1125,8 +1163,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(VIEW_TOGGLE_CHORD_TRACK).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "view.toggle_chord_track");
-        assert_eq!(info.title, "Akkord Spur anzeigen");
-        assert_eq!(info.category, "Ansicht");
+        assert_eq!(info.title, CommandKey::ToggleChordTrack);
+        assert_eq!(info.category, CommandKey::CatView);
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "akkord spur").contains(&VIEW_TOGGLE_CHORD_TRACK));
     }
@@ -1136,8 +1174,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(VIEW_TOGGLE_TEMPO_TRACK).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "view.toggle_tempo_track");
-        assert_eq!(info.title, "Tempo Spur anzeigen");
-        assert_eq!(info.category, "Ansicht");
+        assert_eq!(info.title, CommandKey::ToggleTempoTrack);
+        assert_eq!(info.category, CommandKey::CatView);
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "tempo spur").contains(&VIEW_TOGGLE_TEMPO_TRACK));
     }
@@ -1149,20 +1187,20 @@ mod tests {
             (
                 VIEW_TOGGLE_TRANSIENTS,
                 "view.toggle_transients",
-                "Transienten anzeigen",
-                "Ansicht",
+                CommandKey::ToggleTransients,
+                CommandKey::CatView,
             ),
             (
                 EDIT_SPLIT_TRANSIENTS,
                 "edit.split_at_transients",
-                "An Transienten teilen",
-                "Bearbeiten",
+                CommandKey::SplitTransients,
+                CommandKey::CatEdit,
             ),
             (
                 EDIT_QUANTIZE_AUDIO,
                 "edit.quantize_audio",
-                "Quantisieren an Raster",
-                "Bearbeiten",
+                CommandKey::QuantizeAudio,
+                CommandKey::CatEdit,
             ),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
@@ -1190,8 +1228,8 @@ mod tests {
     fn default_registry_has_the_loop_command_without_a_global_key() {
         let r = default_registry();
         let info = r.get(TRANSPORT_TOGGLE_LOOP).expect("Befehl fehlt");
-        assert_eq!(info.category, "Transport");
-        assert!(info.title.contains("Schleife"));
+        assert_eq!(info.category, CommandKey::CatTransport);
+        assert_eq!(info.title, CommandKey::ToggleLoop);
         // L gilt nur in der Zeitleiste, global bliebe es beim Tippen im Weg.
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "schleife").contains(&TRANSPORT_TOGGLE_LOOP));
@@ -1202,10 +1240,10 @@ mod tests {
         let r = default_registry();
         let info = r.get(TRANSPORT_TOGGLE_PUNCH).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "transport.toggle_punch");
-        assert_eq!(info.category, "Transport");
+        assert_eq!(info.category, CommandKey::CatTransport);
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "punch").contains(&TRANSPORT_TOGGLE_PUNCH));
-        assert_eq!(info.title, "Nur Loop Bereich aufnehmen (Punch)");
+        assert_eq!(info.title, CommandKey::TogglePunch);
     }
 
     #[test]
@@ -1266,21 +1304,25 @@ mod tests {
 
     #[test]
     fn search_sorts_by_score_then_title() {
+        let _lang = crate::i18n::scoped(Lang::En);
         let mut r = CommandRegistry::new();
-        assert!(r.register(info("m", "Mist")).is_ok());
-        assert!(r.register(info("s2", "Stop B")).is_ok());
-        assert!(r.register(info("s1", "Stop A")).is_ok());
+        // "Paste clips", "Stop playback", "Start playback"
+        assert!(r.register(info("z", CommandKey::Paste)).is_ok());
+        assert!(r.register(info("y", CommandKey::Stop)).is_ok());
+        assert!(r.register(info("x", CommandKey::Play)).is_ok());
         let ids: Vec<_> = search(&r, "s").iter().map(|c| c.as_str()).collect();
         // Wortanfang zuerst, bei Gleichstand nach Titel.
-        assert_eq!(ids, ["s1", "s2", "m"]);
+        assert_eq!(ids, ["x", "y", "z"]);
         assert_eq!(search(&r, "qqq"), Vec::<CommandId>::new());
     }
 
     #[test]
-    fn empty_search_lists_everything_sorted_by_title() {
+    fn empty_search_lists_everything_sorted_by_the_title_of_the_language() {
+        let _lang = crate::i18n::scoped(Lang::En);
         let mut r = CommandRegistry::new();
-        assert!(r.register(info("b", "Beta")).is_ok());
-        assert!(r.register(info("a", "Alpha")).is_ok());
+        // "Start playback" / "Wiedergabe starten", "Stop playback" / "Wiedergabe stoppen"
+        assert!(r.register(info("b", CommandKey::Stop)).is_ok());
+        assert!(r.register(info("a", CommandKey::Play)).is_ok());
         let ids: Vec<_> = search(&r, "").iter().map(|c| c.as_str()).collect();
         assert_eq!(ids, ["a", "b"]);
     }
@@ -1290,8 +1332,8 @@ mod tests {
         let registry = default_registry();
         let info = registry.get(AUDIO_SETTINGS).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "audio.settings");
-        assert_eq!(info.title, "Audio Einstellungen");
-        assert_eq!(info.category, "Audio");
+        assert_eq!(info.title, CommandKey::AudioSettings);
+        assert_eq!(info.category, CommandKey::CatAudio);
         assert!(info.default_keys.is_empty());
         // Die Palette findet ihn über den Titel.
         assert!(search(&registry, "audio ein").contains(&AUDIO_SETTINGS));
@@ -1302,7 +1344,7 @@ mod tests {
         let r = default_registry();
         let info = r.get(HELP_SHORTCUTS).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "help.shortcuts");
-        assert_eq!(info.title, "Tastenkürzel anzeigen");
+        assert_eq!(info.title, CommandKey::Shortcuts);
         assert_eq!(info.default_keys, &["f1"]);
         assert!(search(&r, "tastenk").contains(&HELP_SHORTCUTS));
         let f1 = r
@@ -1318,8 +1360,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(EDIT_ALIGN_TO_BEAT).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "edit.align_to_beat");
-        assert_eq!(info.title, "Auf Takt ausrichten");
-        assert_eq!(info.category, "Bearbeiten");
+        assert_eq!(info.title, CommandKey::AlignToBeat);
+        assert_eq!(info.category, CommandKey::CatEdit);
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "takt").contains(&EDIT_ALIGN_TO_BEAT));
     }
@@ -1329,8 +1371,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(TOOLS_DETECT_TEMPO).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "tools.detect_tempo");
-        assert_eq!(info.title, "Tempo erkennen");
-        assert_eq!(info.category, "Audio");
+        assert_eq!(info.title, CommandKey::DetectTempo);
+        assert_eq!(info.category, CommandKey::CatAudio);
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "tempo").contains(&TOOLS_DETECT_TEMPO));
     }
@@ -1349,7 +1391,7 @@ mod tests {
         let r = default_registry();
         let info = r.get(TOOLS_SAVE_AUDIO_LOG).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "tools.save_audio_log");
-        assert_eq!(info.title, "Letzte Minuten sichern");
+        assert_eq!(info.title, CommandKey::SaveAudioLog);
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "letzte min").contains(&TOOLS_SAVE_AUDIO_LOG));
     }
@@ -1359,7 +1401,7 @@ mod tests {
         let r = default_registry();
         let info = r.get(EDIT_CAPTURE_MIDI).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "edit.capture_midi");
-        assert_eq!(info.title, "MIDI erfassen");
+        assert_eq!(info.title, CommandKey::CaptureMidi);
         assert_eq!(info.default_keys, &["ctrl-shift-m"]);
         assert!(search(&r, "erfass").contains(&EDIT_CAPTURE_MIDI));
         let taken = r
@@ -1375,7 +1417,7 @@ mod tests {
         let r = default_registry();
         let info = r.get(SETTINGS_OPEN).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "settings.open");
-        assert_eq!(info.title, "Einstellungen");
+        assert_eq!(info.title, CommandKey::Settings);
         assert_eq!(info.default_keys, &["ctrl-,"]);
         assert!(search(&r, "einstell").contains(&SETTINGS_OPEN));
         let taken = r
@@ -1391,8 +1433,8 @@ mod tests {
         let r = default_registry();
         let info = r.get(MIXER_RESET_CLIPS).expect("Befehl fehlt");
         assert_eq!(info.id.as_str(), "mixer.reset_clips");
-        assert_eq!(info.title, "Clip-Anzeigen zurücksetzen");
-        assert_eq!(info.category, "Mixer");
+        assert_eq!(info.title, CommandKey::ResetClips);
+        assert_eq!(info.category, CommandKey::CatMixer);
         assert!(search(&r, "clip").contains(&MIXER_RESET_CLIPS));
         assert!(search(&r, "zurücks").contains(&MIXER_RESET_CLIPS));
     }
@@ -1401,8 +1443,8 @@ mod tests {
     fn default_registry_has_the_history_view_without_a_shortcut() {
         let r = default_registry();
         let info = r.all().iter().find(|c| c.id.as_str() == "view.history");
-        assert_eq!(info.map(|c| c.title), Some("Verlauf anzeigen"));
-        assert_eq!(info.map(|c| c.category), Some("Ansicht"));
+        assert_eq!(info.map(|c| c.title), Some(CommandKey::History));
+        assert_eq!(info.map(|c| c.category), Some(CommandKey::CatView));
         assert_eq!(info.map(|c| c.default_keys), Some(&[][..]));
     }
 }

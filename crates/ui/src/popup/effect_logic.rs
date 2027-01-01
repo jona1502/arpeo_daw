@@ -7,6 +7,7 @@
 use crate::band_view::BandLayout;
 use crate::fx_look::{Plan, Width};
 use crate::fx_params::FxKind;
+use crate::i18n::effect_label;
 use crate::popup::effect_cables::Wiring;
 use crate::song::slot_choice::{SlotColumn, slot_label};
 use std::collections::HashMap;
@@ -176,8 +177,12 @@ pub fn info(project: &Project, key: Key) -> Option<EffectInfo> {
     else {
         return None;
     };
+    let shown = match external {
+        Some(_) => name.as_str(),
+        None => effect_label(name),
+    };
     Some(EffectInfo {
-        title: effect_title(owner_name, key.1, name),
+        title: effect_title(owner_name, key.1, shown),
         track: owner_name.to_owned(),
         slot: Some(slot_label(SlotColumn::Inserts, key.1)),
         effect: name.clone(),

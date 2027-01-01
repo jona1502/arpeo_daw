@@ -5,6 +5,7 @@
 //! [`Gestures`] fasst eine Bewegung zu einem Undo Schritt zusammen. Das Lernen, das Menü und das Weitergeben der Werte liegen in der Shell
 //! (`shell/midi_learn.rs`), die Datei schreibt die app.
 
+use crate::i18n::{SettingsKey, SettingsMsg};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -46,14 +47,19 @@ impl MidiControl {
 }
 
 impl std::fmt::Display for MidiControl {
-    /// "CC 21, Kanal 1", Kanäle zählen für Menschen ab 1.
+    /// "CC 21, channel 1" in der gewählten Sprache, Kanäle zählen für Menschen ab 1.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let channel = self.channel + 1;
-        if self.number == PITCH {
-            write!(f, "Pitch Rad, Kanal {channel}")
+        let text = if self.number == PITCH {
+            SettingsMsg::PitchWheel { channel }.text()
         } else {
-            write!(f, "CC {}, Kanal {channel}", self.number)
-        }
+            SettingsMsg::ControlChange {
+                number: self.number,
+                channel,
+            }
+            .text()
+        };
+        f.write_str(&text)
     }
 }
 
@@ -118,9 +124,9 @@ impl ControlTarget {
     ) -> Option<String> {
         let track = |id| project.track(id).map(|t| t.name.as_str());
         Some(match self {
-            Self::TrackVolume(id) => format!("{} · Lautstärke", track(id)?),
-            Self::TrackPan(id) => format!("{} · Pan", track(id)?),
-            Self::MasterVolume => "Master · Lautstärke".to_owned(),
+            Self::TrackVolume(id) => SettingsMsg::TrackVolume { track: track(id)? }.text(),
+            Self::TrackPan(id) => SettingsMsg::TrackPan { track: track(id)? }.text(),
+            Self::MasterVolume => SettingsKey::MasterVolume.t().to_owned(),
             Self::Effect { key, kind, index } => {
                 let name = kind
                     .param_label(index)
@@ -132,7 +138,8 @@ impl ControlTarget {
                 param: id,
             } => {
                 let title = info(project, plugin_slot(project, instance)?)?.title;
-                let name = param(instance, id).unwrap_or_else(|| format!("Parameter {id}"));
+                let name = param(instance, id)
+                    .unwrap_or_else(|| SettingsMsg::PluginParameter { id }.text());
                 format!("{title} · {name}")
             }
         })

@@ -14,6 +14,7 @@
 //! * Unveränderte Clips tauchen im Edit nicht auf.
 
 use std::any::Any;
+use std::collections::HashMap;
 
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TrackId};
 
@@ -133,38 +134,58 @@ impl Edit for GroupClipEdit {
     }
 }
 
-/// Um wie viele Spuren die Gruppe wandert, wenn der Hauptclip von `from` nach `to` wechselt.
-/// 0, wenn das für irgendeinen Clip nicht geht (außerhalb der Spuren, andere Spurart).
-pub fn group_track_shift(project: &Project, ids: &[ClipId], from: TrackId, to: TrackId) -> isize {
-    let index_of = |id: TrackId| project.tracks.iter().position(|t| t.id == id);
-    let (Some(a), Some(b)) = (index_of(from), index_of(to)) else {
-        return 0;
-    };
-    let shift = b as isize - a as isize;
-    let fits = ids.iter().all(|id| {
-        let Some(place) = placement_of(project, *id) else {
-            return true;
-        };
-        let Some(i) = index_of(place.track) else {
-            return false;
-        };
-        let target = i
-            .checked_add_signed(shift)
-            .and_then(|j| project.tracks.get(j));
-        let kind = project.tracks.get(i).map(|t| t.kind);
-        matches!((kind, target), (Some(k), Some(t)) if compatible(k, t.kind))
-    });
-    if fits { shift } else { 0 }
+/// Die neue Spur jedes Clips, wenn der Hauptclip von `from` nach `to` wechselt. Zeilen sind die
+/// sichtbaren Spuren; ein Clip einer verdeckten Unterspur (`Track::parent`, siehe
+/// [`super::family::edit_project`]) folgt seiner Hauptspur auf dieselbe Lage der Zielspur, die
+/// `families` nennt. `None`, wenn alle auf ihren Spuren bleiben: kein Wechsel, oder für
+/// irgendeinen Clip geht er nicht (außerhalb der Spuren, andere Spurart, Lage fehlt).
+fn group_targets(
+    project: &Project,
+    families: &Project,
+    ids: &[ClipId],
+    from: TrackId,
+    to: TrackId,
+) -> Option<HashMap<ClipId, TrackId>> {
+    let rows: Vec<TrackId> = project
+        .tracks
+        .iter()
+        .filter(|t| t.parent.is_none())
+        .map(|t| t.id)
+        .collect();
+    let row_of = |id: TrackId| rows.iter().position(|t| *t == id);
+    let shift = row_of(to)? as isize - row_of(from)? as isize;
+    if shift == 0 {
+        return None;
+    }
+    ids.iter()
+        .filter_map(|id| placement_of(project, *id))
+        .map(|place| {
+            let source = project.track(place.track)?;
+            let row = row_of(source.parent.unwrap_or(source.id))?;
+            let mut target = *rows.get(row.checked_add_signed(shift)?)?;
+            if let Some(main) = source.parent {
+                let lane = project.layers(main).position(|t| t.id == source.id)?;
+                target = families.layers(target).nth(lane)?.id;
+            }
+            compatible(source.kind, project.track(target)?.kind).then_some((place.clip.id, target))
+        })
+        .collect()
 }
 
 /// Die Vorschauen aller gewählten Clips (`ids`) zum Zug des Hauptclips `primary`, der Hauptclip
-/// eingeschlossen. Clips, die es nicht gibt, fehlen.
-pub fn group_previews(project: &Project, ids: &[ClipId], primary: Preview) -> Vec<Preview> {
+/// eingeschlossen. Clips, die es nicht gibt, fehlen. Zu `project` und `families` siehe
+/// `group_targets`.
+pub fn group_previews(
+    project: &Project,
+    families: &Project,
+    ids: &[ClipId],
+    primary: Preview,
+) -> Vec<Preview> {
     let Some(origin) = placement_of(project, primary.clip) else {
         return Vec::new();
     };
     let wanted = primary.start.0 as i64 - origin.clip.start.0 as i64;
-    let shift = group_track_shift(project, ids, origin.track, primary.track);
+    let targets = group_targets(project, families, ids, origin.track, primary.track);
     let min_start = ids
         .iter()
         .filter_map(|id| placement_of(project, *id))
@@ -176,11 +197,8 @@ pub fn group_previews(project: &Project, ids: &[ClipId], primary: Preview) -> Ve
     ids.iter()
         .filter_map(|id| placement_of(project, *id))
         .map(|p| {
-            let from = project.tracks.iter().position(|t| t.id == p.track);
-            let track = from
-                .and_then(|i| i.checked_add_signed(shift))
-                .and_then(|j| project.tracks.get(j))
-                .map_or(p.track, |t| t.id);
+            let moved = targets.as_ref().and_then(|t| t.get(&p.clip.id));
+            let track = moved.copied().unwrap_or(p.track);
             Preview {
                 clip: p.clip.id,
                 track,
@@ -504,7 +522,7 @@ mod tests {
     #[test]
     fn previews_shift_every_clip_by_the_primary_delta() {
         let p = project();
-        let out = group_previews(&p, &[id(1), id(3)], pv(1, 1, 1920));
+        let out = group_previews(&p, &p, &[id(1), id(3)], pv(1, 1, 1920));
         let got: Vec<_> = out
             .iter()
             .map(|v| (v.clip.0, v.track.0, v.start.0))
@@ -516,7 +534,7 @@ mod tests {
     fn previews_stop_at_the_start_of_the_song() {
         let p = project();
         // Der Hauptclip wollte 960 nach links, Clip 3 darf nur 1000 weit, Clip 1 nur 960.
-        let out = group_previews(&p, &[id(1), id(3)], pv(3, 2, 0));
+        let out = group_previews(&p, &p, &[id(1), id(3)], pv(3, 2, 0));
         let got: Vec<_> = out.iter().map(|v| (v.clip.0, v.start.0)).collect();
         assert_eq!(got, vec![(1, 0), (3, 40)]);
     }
@@ -524,10 +542,10 @@ mod tests {
     #[test]
     fn previews_follow_a_track_change_of_the_primary() {
         let p = project();
-        let out = group_previews(&p, &[id(1), id(2)], pv(1, 2, 960));
+        let out = group_previews(&p, &p, &[id(1), id(2)], pv(1, 2, 960));
         assert!(out.iter().all(|v| v.track == TrackId(2)));
         // Clip 3 liegt schon auf Spur 2, eine Spur tiefer wäre die Audiospur: bleibt.
-        let out = group_previews(&p, &[id(1), id(3)], pv(1, 2, 960));
+        let out = group_previews(&p, &p, &[id(1), id(3)], pv(1, 2, 960));
         let tracks: Vec<_> = out.iter().map(|v| v.track.0).collect();
         assert_eq!(tracks, vec![1, 2]);
     }
@@ -535,22 +553,20 @@ mod tests {
     #[test]
     fn track_shift_is_refused_when_one_clip_would_not_fit() {
         let p = project();
-        assert_eq!(
-            group_track_shift(&p, &[id(1), id(2)], TrackId(1), TrackId(2)),
-            1
-        );
-        assert_eq!(
-            group_track_shift(&p, &[id(1), id(3)], TrackId(1), TrackId(2)),
-            0
-        );
-        assert_eq!(group_track_shift(&p, &[id(1)], TrackId(1), TrackId(9)), 0);
-        assert_eq!(group_track_shift(&p, &[id(3)], TrackId(2), TrackId(1)), -1);
+        let target = |ids: &[ClipId], from, to, clip| {
+            let targets = group_targets(&p, &p, ids, TrackId(from), TrackId(to))?;
+            targets.get(&id(clip)).copied()
+        };
+        assert_eq!(target(&[id(1), id(2)], 1, 2, 1), Some(TrackId(2)));
+        assert_eq!(target(&[id(1), id(3)], 1, 2, 1), None);
+        assert_eq!(target(&[id(1)], 1, 9, 1), None);
+        assert_eq!(target(&[id(3)], 2, 1, 3), Some(TrackId(1)));
     }
 
     #[test]
     fn move_edit_is_one_step_and_reverts_exactly() {
         let p = project();
-        let previews = group_previews(&p, &[id(1), id(2), id(3)], pv(2, 1, 4800));
+        let previews = group_previews(&p, &p, &[id(1), id(2), id(3)], pv(2, 1, 4800));
         let edit = group_move_edit(&p, &previews, false, || id(99)).expect("Änderung");
         assert_eq!(edit.edits.len(), 3);
         assert_eq!(edit.label(), "3 Clips verschieben");
@@ -566,7 +582,7 @@ mod tests {
     #[test]
     fn move_edit_across_tracks_reverts_the_clip_order() {
         let p = project();
-        let previews = group_previews(&p, &[id(1), id(2)], pv(1, 2, 960));
+        let previews = group_previews(&p, &p, &[id(1), id(2)], pv(1, 2, 960));
         let edit = group_move_edit(&p, &previews, false, || id(99)).expect("Änderung");
         let mut q = p.clone();
         edit.apply_project(&mut q);
@@ -580,7 +596,7 @@ mod tests {
     #[test]
     fn unchanged_previews_give_no_edit() {
         let p = project();
-        let previews = group_previews(&p, &[id(1), id(2)], pv(1, 1, 960));
+        let previews = group_previews(&p, &p, &[id(1), id(2)], pv(1, 1, 960));
         assert_eq!(group_move_edit(&p, &previews, false, || id(99)), None);
     }
 
@@ -588,7 +604,7 @@ mod tests {
     fn copy_edit_keeps_the_originals_and_uses_fresh_ids() {
         let p = project();
         let mut next = 50;
-        let previews = group_previews(&p, &[id(1), id(3)], pv(1, 1, 2880));
+        let previews = group_previews(&p, &p, &[id(1), id(3)], pv(1, 1, 2880));
         let edit = group_move_edit(&p, &previews, true, || {
             next += 1;
             id(next)

@@ -1,6 +1,7 @@
 //! Updates in der Shell: erste Frage, Suche im Hintergrund, Marke und Fortschritt in der
 //! Titelleiste, Dialog und Neustart. Der Ablauf selbst steht ohne gpui in [`crate::update`].
 
+use crate::i18n::{CommonKey, UpdateKey, UpdateMsg};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,13 +29,44 @@ const NOTES_MAX_H: f32 = 260.0;
 /// Höhe der Knöpfe.
 const BUTTON_H: f32 = 28.0;
 
-/// Eine Meldung, die auf ihr Fenster wartet.
+/// Eine Meldung, die auf ihr Fenster wartet. Der Text entsteht erst beim Zeigen, in der dann
+/// gewählten Sprache.
 struct Notice {
-    level: PromptLevel,
-    title: String,
-    detail: String,
+    about: About,
     /// Erst zeigen, wenn nichts läuft: sie kommt nicht auf einen Klick hin.
     quiet: bool,
+}
+
+/// Worüber eine [`Notice`] meldet.
+enum About {
+    /// Es gibt keine neuere Version.
+    UpToDate { version: String },
+    /// Etwas ging schief.
+    Failed(UpdateError),
+}
+
+impl About {
+    fn level(&self) -> PromptLevel {
+        match self {
+            Self::UpToDate { .. } => PromptLevel::Info,
+            Self::Failed(UpdateError::Signature) => PromptLevel::Critical,
+            Self::Failed(_) => PromptLevel::Warning,
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match self {
+            Self::UpToDate { .. } => UpdateKey::UpToDateTitle.t(),
+            Self::Failed(error) => error.title(),
+        }
+    }
+
+    fn detail(&self) -> String {
+        match self {
+            Self::UpToDate { version } => UpdateMsg::UpToDate { version }.text(),
+            Self::Failed(error) => error.detail(),
+        }
+    }
 }
 
 /// Was die Shell zum Updater hält.
@@ -189,8 +221,8 @@ impl Shell {
             if manual {
                 match self.updates.flow.phase() {
                     Phase::Ready { .. } => self.updates.open_requested = true,
-                    Phase::Downloading { .. } => self.say("Das Update wird schon geladen", cx),
-                    _ => self.say("Die Suche läuft schon", cx),
+                    Phase::Downloading { .. } => self.say(UpdateKey::AlreadyLoading.t(), cx),
+                    _ => self.say(UpdateKey::AlreadyChecking.t(), cx),
                 }
             }
             cx.notify();
@@ -198,7 +230,7 @@ impl Shell {
         }
         self.prefs.set_update_checked_at(now_secs());
         if manual {
-            self.say("Suche nach Updates …", cx);
+            self.say(UpdateKey::Checking.t(), cx);
         }
         let port = self.updates.port.clone();
         let work = cx.background_spawn(async move { port.check() });
@@ -226,9 +258,7 @@ impl Shell {
                 self.status = None;
                 let version = self.updates.port.current_version();
                 self.updates.notices.push_back(Notice {
-                    level: PromptLevel::Info,
-                    title: "Arpeo ist aktuell".to_owned(),
-                    detail: format!("Version {version} ist die neueste."),
+                    about: About::UpToDate { version },
                     quiet: false,
                 });
             }
@@ -246,15 +276,8 @@ impl Shell {
     }
 
     fn report_update_error(&mut self, error: &UpdateError, quiet: bool) {
-        let level = if *error == UpdateError::Signature {
-            PromptLevel::Critical
-        } else {
-            PromptLevel::Warning
-        };
         self.updates.notices.push_back(Notice {
-            level,
-            title: error.title().to_owned(),
-            detail: error.detail(),
+            about: About::Failed(error.clone()),
             quiet,
         });
     }
@@ -271,9 +294,9 @@ impl Shell {
             this.update(cx, |shell, cx| {
                 match shell.updates.flow.downloaded(result) {
                     Outcome::Staged => {
-                        shell.say("Update geladen, oben „Neu starten“", cx);
+                        shell.say(UpdateKey::Loaded.t(), cx);
                     }
-                    Outcome::Cancelled => shell.say("Download abgebrochen", cx),
+                    Outcome::Cancelled => shell.say(UpdateKey::DownloadCancelled.t(), cx),
                     // Der Nutzer arbeitet inzwischen weiter.
                     Outcome::Failed(error) => shell.report_update_error(&error, true),
                     _ => {}
@@ -340,10 +363,10 @@ impl Shell {
         {
             // Die Antwort braucht niemand, der Dialog bleibt bis zum Klick.
             drop(window.prompt(
-                notice.level,
-                &notice.title,
-                Some(&notice.detail),
-                &[PromptButton::ok("OK")],
+                notice.about.level(),
+                notice.about.title(),
+                Some(&notice.about.detail()),
+                &[PromptButton::ok(CommonKey::Ok.t())],
                 cx,
             ));
         } else if self.updates.open_requested && !self.modal_open() {
@@ -359,13 +382,12 @@ impl Shell {
         self.updates.asked = true;
         let answer = window.prompt(
             PromptLevel::Info,
-            "Beim Start nach Updates suchen?",
-            Some(
-                "Bei der Suche fragt Arpeo bei GitHub nach neuen Versionen. GitHub sieht dabei \
-                 deine IP-Adresse und den Zeitpunkt; Arpeo sendet keine Kennung und keine \
-                 Nutzungsdaten.",
-            ),
-            &[PromptButton::ok("Ja, suchen"), PromptButton::cancel("Nein")],
+            UpdateKey::QuestionTitle.t(),
+            Some(UpdateKey::QuestionDetail.t()),
+            &[
+                PromptButton::ok(UpdateKey::QuestionYes.t()),
+                PromptButton::cancel(UpdateKey::QuestionNo.t()),
+            ],
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -417,7 +439,10 @@ impl Shell {
                 row.child(
                     button(
                         "update-mark",
-                        &format!("Update {}", offer.version),
+                        &UpdateMsg::Mark {
+                            version: &offer.version,
+                        }
+                        .text(),
                         true,
                         true,
                         t,
@@ -429,9 +454,9 @@ impl Shell {
             Phase::Downloading { .. } => {
                 let percent = self.updates.flow.percent().unwrap_or(0);
                 let text = if self.updates.flow.cancelling() {
-                    "Wird abgebrochen …".to_owned()
+                    UpdateKey::Cancelling.t().to_owned()
                 } else {
-                    format!("Update {percent} %")
+                    UpdateMsg::Progress { percent }.text()
                 };
                 Some(
                     row.child(
@@ -441,9 +466,10 @@ impl Shell {
                     )
                     .when(!self.updates.flow.cancelling(), |row| {
                         row.child(
-                            button("update-cancel", "Abbrechen", false, true, t).on_click(
-                                cx.listener(|shell, _, _window, cx| shell.cancel_update(cx)),
-                            ),
+                            button("update-cancel", CommonKey::Cancel.t(), false, true, t)
+                                .on_click(
+                                    cx.listener(|shell, _, _window, cx| shell.cancel_update(cx)),
+                                ),
                         )
                     })
                     .into_any_element(),
@@ -452,12 +478,15 @@ impl Shell {
             Phase::Ready { offer, .. } => {
                 let tip = match self.restart_reason(cx) {
                     Some(reason) => reason.to_owned(),
-                    None => format!("Version {} ist geladen", offer.version),
+                    None => UpdateMsg::VersionReady {
+                        version: &offer.version,
+                    }
+                    .text(),
                 };
                 let t2 = *t;
                 Some(
                     row.child(
-                        button("update-mark", "Neu starten", true, true, t)
+                        button("update-mark", UpdateKey::Restart.t(), true, true, t)
                             .hint(move || NameTip(tip.clone().into(), t2))
                             .on_click(open),
                     )
@@ -495,41 +524,41 @@ impl Shell {
         let focus = self.updates.dialog.as_ref()?;
         let current = self.updates.port.current_version();
         let (title, offer, ready) = match self.updates.flow.phase() {
-            Phase::Available(offer) => ("Update verfügbar", offer, false),
-            Phase::Ready { offer, .. } => ("Update geladen", offer, true),
+            Phase::Available(offer) => (UpdateKey::Available.t(), offer, false),
+            Phase::Ready { offer, .. } => (UpdateKey::Downloaded.t(), offer, true),
             _ => return None,
         };
         let muted = Hsla::from(t.text_muted);
-        let later = button("update-later", "Später", false, true, t)
+        let later = button("update-later", UpdateKey::Later.t(), false, true, t)
             .on_click(cx.listener(|shell, _, window, cx| shell.close_update_dialog(window, cx)));
         let reason = if ready { self.restart_reason(cx) } else { None };
         let mut actions = div().flex().flex_none().justify_end().gap(px(8.0));
         if ready {
             actions = actions.child(later).child(
-                button("update-restart", "Neu starten", true, reason.is_none(), t).on_click(
-                    cx.listener(|shell, _, window, cx| shell.request_restart(window, cx)),
-                ),
+                button(
+                    "update-restart",
+                    UpdateKey::Restart.t(),
+                    true,
+                    reason.is_none(),
+                    t,
+                )
+                .on_click(cx.listener(|shell, _, window, cx| shell.request_restart(window, cx))),
             );
         } else {
             actions = actions
                 .child(
-                    button("update-skip", "Version überspringen", false, true, t).on_click(
+                    button("update-skip", UpdateKey::Skip.t(), false, true, t).on_click(
                         cx.listener(|shell, _, window, cx| shell.skip_update(window, cx)),
                     ),
                 )
                 .child(later)
                 .child(
-                    button(
-                        "update-download",
-                        "Herunterladen und installieren",
-                        true,
-                        true,
-                        t,
-                    )
-                    .on_click(cx.listener(|shell, _, window, cx| {
-                        shell.close_update_dialog(window, cx);
-                        shell.start_update_download(cx);
-                    })),
+                    button("update-download", UpdateKey::Download.t(), true, true, t).on_click(
+                        cx.listener(|shell, _, window, cx| {
+                            shell.close_update_dialog(window, cx);
+                            shell.start_update_download(cx);
+                        }),
+                    ),
                 );
         }
         // Eine leere Zeile behält ihre Höhe.
@@ -569,31 +598,42 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .child(div().flex_none().child(format!(
-                "Arpeo {} · {} (jetzt {current})",
-                offer.version,
-                size_text(offer.size)
-            )))
+            .child(
+                div().flex_none().child(
+                    UpdateMsg::Headline {
+                        version: &offer.version,
+                        size: &size_text(offer.size),
+                        current: &current,
+                    }
+                    .text(),
+                ),
+            )
             .when(
                 offer.project_format > self.updates.port.project_format(),
                 |d| {
                     d.child(
-                    div()
-                        .debug_selector(|| "update-format".into())
-                        .flex_none()
-                        .p(px(8.0))
-                        .rounded(px(FIELD_RADIUS))
-                        .border_1()
-                        .border_color(Hsla::from(t.meter_warn))
-                        .child(format!(
-                            "Neues Projektformat: Projekte, die Version {} speichert, kann deine \
-                             jetzige Version nicht mehr öffnen.",
-                            offer.version
-                        )),
-                )
+                        div()
+                            .debug_selector(|| "update-format".into())
+                            .flex_none()
+                            .p(px(8.0))
+                            .rounded(px(FIELD_RADIUS))
+                            .border_1()
+                            .border_color(Hsla::from(t.meter_warn))
+                            .child(
+                                UpdateMsg::NewFormat {
+                                    version: &offer.version,
+                                }
+                                .text(),
+                            ),
+                    )
                 },
             )
-            .child(div().flex_none().text_color(muted).child("Neuerungen"))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(muted)
+                    .child(UpdateKey::Notes.t()),
+            )
             .child(
                 div()
                     .id("update-notes")
@@ -607,7 +647,7 @@ impl Shell {
                 div()
                     .flex_none()
                     .text_color(muted)
-                    .child("Zum Installieren startet Arpeo neu und öffnet dasselbe Projekt wieder.")
+                    .child(UpdateKey::RestartNote.t())
             }))
             .children(reason.map(|reason| {
                 div()
@@ -674,7 +714,7 @@ fn button(
 /// Der Neustart als Befehl: Aufnahmen abwarten, nach dem Speichern fragen, installieren und
 /// erst dann neu starten. Bricht der Nutzer ab, bleibt die geladene Version liegen.
 pub(super) async fn restart(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) {
-    if !finish_recordings(this, cx, "Trotzdem neu starten").await {
+    if !finish_recordings(this, cx, UpdateKey::RestartAnyway.t()).await {
         return;
     }
     show_lost(this, cx).await;
@@ -696,7 +736,7 @@ pub(super) async fn restart(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContex
             if !may_go_on(this, cx) {
                 return;
             }
-            this.update(cx, |shell, cx| shell.say("Update wird installiert …", cx))
+            this.update(cx, |shell, cx| shell.say(UpdateKey::Installing.t(), cx))
                 .ok();
             let result = cx
                 .background_spawn(async move { port.install(&staged) })

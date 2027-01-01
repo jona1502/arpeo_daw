@@ -75,6 +75,8 @@ fn open(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
                     track.clips = clips;
                     p.tracks.push(track);
                 }
+                // Der Zähler steht hinter den von Hand vergebenen Kennungen.
+                while p.next_clip_id().0 < 30 {}
             });
         });
     });
@@ -270,4 +272,197 @@ fn tools_over_all_tracks_always_take_the_layers(cx: &mut TestAppContext) {
         );
         assert_eq!(spans(&shell, DRUMS, cx).len(), 3, "eingeklappt {folded}");
     }
+}
+
+/// Die gewählten Clips, nach Kennung.
+fn selected(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<u32> {
+    let mut ids: Vec<u32> = shell.read_with(cx, |shell, cx| {
+        let page = shell.song_page.read(cx);
+        let view = page.timeline().read(cx);
+        view.selected_ids().iter().map(|c| c.0).collect()
+    });
+    ids.sort_unstable();
+    ids
+}
+
+/// Ein Klick ins Leere gibt der Zeitleiste den Fokus, dann Strg+A.
+fn press_select_all(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    let empty = at(shell, VOCAL, 30, cx);
+    drag(empty, empty, cx);
+    cx.simulate_keystrokes("ctrl-a");
+    cx.run_until_parked();
+}
+
+fn keys(keys: &str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+/// Wählt die Spur `track` und setzt den Abspielkopf auf Takt `bar` (ab 0).
+fn aim(shell: &Entity<Shell>, track: TrackId, bar: u64, cx: &mut VisualTestContext) {
+    shell.update(cx, |shell, cx| {
+        shell.song_page.update(cx, |page, cx| {
+            page.select_track(Some(track), cx);
+            page.set_playhead(Tick(bar * BAR), cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+fn total(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+    project(shell, cx)
+        .tracks
+        .iter()
+        .map(|t| t.clips.len())
+        .sum()
+}
+
+#[gpui::test]
+fn select_all_takes_the_clips_of_folded_layers(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    assert_eq!(selected(&shell, cx), [1, 2, 11, 12, 21]);
+    // Ein Schritt am Song lässt die verdeckten Clips gewählt.
+    keys("0", cx);
+    let p = project(&shell, cx);
+    assert!(
+        p.tracks.iter().flat_map(|t| &t.clips).all(|c| c.muted),
+        "alle stumm"
+    );
+    assert_eq!(selected(&shell, cx), [1, 2, 11, 12, 21]);
+}
+
+#[gpui::test]
+fn folding_after_a_single_selection_still_deselects(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    let clip = at(&shell, TWO, 2, cx);
+    drag(clip, clip, cx);
+    assert_eq!(selected(&shell, cx), [11]);
+    fold(&shell, cx);
+    assert!(selected(&shell, cx).is_empty());
+}
+
+#[gpui::test]
+fn deleting_everything_takes_the_folded_layers_in_one_step(cx: &mut TestAppContext) {
+    for mode in ["1", "3"] {
+        let (shell, cx) = open(cx);
+        fold(&shell, cx);
+        let before = project(&shell, cx);
+        let steps = undo_len(&shell, cx);
+        press_select_all(&shell, cx);
+        keys(mode, cx);
+        keys("delete", cx);
+        assert_eq!(total(&shell, cx), 0, "Modus {mode}");
+        assert_eq!(undo_len(&shell, cx), steps + 1);
+        undo(&shell, cx);
+        assert_eq!(project(&shell, cx).tracks, before.tracks, "Modus {mode}");
+    }
+}
+
+#[gpui::test]
+fn copying_everything_keeps_the_lanes(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    keys("ctrl-c", cx);
+    let steps = undo_len(&shell, cx);
+    aim(&shell, VOCAL, 8, cx);
+    keys("ctrl-v", cx);
+    assert_eq!(spans(&shell, VOCAL, cx), [(0, 4), (8, 4), (32, 4), (40, 4)]);
+    assert_eq!(spans(&shell, TWO, cx), [(0, 4), (16, 4), (32, 4), (48, 4)]);
+    assert_eq!(spans(&shell, DRUMS, cx), [(0, 16), (32, 16)]);
+    assert_eq!(undo_len(&shell, cx), steps + 1);
+}
+
+#[gpui::test]
+fn cutting_everything_and_pasting_brings_every_clip_back(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    keys("ctrl-x", cx);
+    assert_eq!(total(&shell, cx), 0);
+    aim(&shell, VOCAL, 0, cx);
+    keys("ctrl-v", cx);
+    assert_eq!(spans(&shell, VOCAL, cx), [(0, 4), (8, 4)]);
+    assert_eq!(spans(&shell, TWO, cx), [(0, 4), (16, 4)]);
+    assert_eq!(spans(&shell, DRUMS, cx), [(0, 16)]);
+}
+
+#[gpui::test]
+fn pasting_where_a_lane_is_missing_changes_nothing(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    keys("ctrl-c", cx);
+    let before = project(&shell, cx);
+    let steps = undo_len(&shell, cx);
+    aim(&shell, DRUMS, 8, cx);
+    keys("ctrl-v", cx);
+    assert_eq!(project(&shell, cx).tracks, before.tracks);
+    assert_eq!(undo_len(&shell, cx), steps);
+}
+
+#[gpui::test]
+fn duplicating_everything_keeps_each_clip_on_its_track(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    keys("ctrl-d", cx);
+    assert_eq!(spans(&shell, VOCAL, cx), [(0, 4), (8, 4), (20, 4), (28, 4)]);
+    assert_eq!(spans(&shell, TWO, cx), [(0, 4), (16, 4), (20, 4), (36, 4)]);
+    assert_eq!(spans(&shell, DRUMS, cx), [(0, 16), (20, 16)]);
+    assert_eq!(
+        selected(&shell, cx).len(),
+        5,
+        "die Kopien, auch die verdeckten"
+    );
+}
+
+#[gpui::test]
+fn dragging_the_selection_takes_the_folded_clips_along(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    let (from, to) = (at(&shell, VOCAL, 2, cx), at(&shell, VOCAL, 6, cx));
+    drag(from, to, cx);
+    assert_eq!(spans(&shell, VOCAL, cx), [(4, 4), (12, 4)]);
+    assert_eq!(spans(&shell, TWO, cx), [(4, 4), (20, 4)]);
+    assert_eq!(spans(&shell, DRUMS, cx), [(4, 16)]);
+    // Auch beim zweiten Zug bleiben die verdeckten dabei.
+    let (from, to) = (at(&shell, VOCAL, 6, cx), at(&shell, VOCAL, 2, cx));
+    drag(from, to, cx);
+    assert_eq!(spans(&shell, TWO, cx), [(0, 4), (16, 4)]);
+}
+
+#[gpui::test]
+fn resizing_the_selection_also_resizes_the_folded_clips(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    fold(&shell, cx);
+    press_select_all(&shell, cx);
+    let end = |quarter, shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        let edge = at(shell, VOCAL, quarter, cx);
+        point(edge.x - px(2.0), edge.y)
+    };
+    let (from, to) = (end(4, &shell, cx), end(8, &shell, cx));
+    drag(from, to, cx);
+    assert_eq!(spans(&shell, VOCAL, cx), [(0, 8), (8, 8)]);
+    assert_eq!(spans(&shell, TWO, cx), [(0, 8), (16, 8)]);
+}
+
+#[gpui::test]
+fn the_folded_row_shows_that_its_hidden_clips_are_selected(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    let lit = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        shell.read_with(cx, |s, cx| {
+            let page = s.song_page.read(cx);
+            page.timeline().read(cx).selected_mark_count()
+        })
+    };
+    fold(&shell, cx);
+    assert_eq!(lit(&shell, cx), 0);
+    press_select_all(&shell, cx);
+    assert_eq!(lit(&shell, cx), 2);
+    keys("escape", cx);
+    assert_eq!(lit(&shell, cx), 0);
 }

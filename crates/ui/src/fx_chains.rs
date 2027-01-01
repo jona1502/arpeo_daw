@@ -4,6 +4,7 @@
 //! ([`crate::fx_presets`]). Laden belegt die Plätze ab A und ist mit allen Werten ein einziger
 //! Undo Schritt ([`LoadChainEdit`]). Tonart und Stimmlage gehören zum Song, keine Kette setzt sie.
 
+use crate::i18n::{FxKey, FxMsg, effect_label, preset_label};
 use rustdaw_model::{AutoLane, AutoTarget, INSERT_SLOTS, Project, Slot};
 
 use crate::fx_params::FxKind;
@@ -18,7 +19,16 @@ use crate::song::clip_lanes::{
 use crate::song::families::{LAYER_NO_EFFECT, is_layer};
 
 /// Die Zeile in den Menüs der Plätze.
-pub const CHAINS_ENTRY: &str = "Ketten \u{2026}";
+pub const CHAINS_ENTRY: FxKey = FxKey::ChainsEntry;
+
+/// Die Menüs geben die Zeile direkt als Kind aus, aufgelöst wird beim Zeichnen.
+impl gpui::IntoElement for FxKey {
+    type Element = &'static str;
+
+    fn into_element(self) -> Self::Element {
+        self.t()
+    }
+}
 
 mod factory;
 
@@ -94,7 +104,7 @@ pub fn capture(
     owner: InsertOwner,
     name: &str,
 ) -> Result<(Chain, Vec<String>), String> {
-    let (_, slots) = owner_slots(project, owner).ok_or("Die Spur gibt es nicht mehr")?;
+    let (_, slots) = owner_slots(project, owner).ok_or_else(|| FxKey::TrackGone.t())?;
     let mut chain = Chain {
         name: name.to_owned(),
         effects: Vec::new(),
@@ -118,11 +128,11 @@ pub fn capture(
     }
     match (chain.effects.is_empty(), missing.is_empty()) {
         (false, _) => Ok((chain, missing)),
-        (true, true) => Err("Hier ist kein Effekt zum Speichern".into()),
-        (true, false) => Err(format!(
-            "Eine Kette kann nur eingebaute Effekte, nicht {}",
-            listed(&missing)
-        )),
+        (true, true) => Err(FxKey::NothingToSave.t().into()),
+        (true, false) => Err(FxMsg::ChainUnknownPlugin {
+            name: listed(&missing).to_string(),
+        }
+        .text()),
     }
 }
 
@@ -132,7 +142,11 @@ pub(crate) fn listed<S: AsRef<str>>(names: &[S]) -> String {
     match names.as_slice() {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [first @ .., last] => format!("{} und {last}", first.join(", ")),
+        [first @ .., last] => FxMsg::ListLast {
+            list: first.join(", "),
+            last: (*last).to_owned(),
+        }
+        .text(),
     }
 }
 
@@ -187,15 +201,15 @@ impl LoadChainEdit {
         {
             return Err(LAYER_NO_EFFECT.to_owned());
         }
-        let (track, slots) = owner_slots(project, owner).ok_or("Die Spur gibt es nicht mehr")?;
+        let (track, slots) = owner_slots(project, owner).ok_or_else(|| FxKey::TrackGone.t())?;
         let instrument = |s: &Slot| s.external().is_some_and(|p| p.instrument);
         let start = slots.iter().rposition(instrument).map_or(0, |i| i + 1);
         if start + chain.effects.len() > INSERT_SLOTS {
-            return Err(format!(
-                "Die Kette braucht {} Plätze, frei sind {}",
-                chain.effects.len(),
-                INSERT_SLOTS - start
-            ));
+            return Err(FxMsg::ChainNeedsSlots {
+                need: chain.effects.len(),
+                free: INSERT_SLOTS - start,
+            }
+            .text());
         }
         let from: Vec<InsertState> = slots
             .iter()
@@ -211,8 +225,10 @@ impl LoadChainEdit {
         new[start..].fill(Slot::Empty);
         let mut to = Vec::new();
         for (slot, effect) in (start..).zip(&chain.effects) {
-            let kind = FxKind::from_name(&effect.effect)
-                .ok_or_else(|| format!("Den Effekt {} gibt es nicht", effect.effect))?;
+            let kind = FxKind::from_name(&effect.effect).ok_or_else(|| {
+                let name = effect_label(&effect.effect).to_owned();
+                FxMsg::ChainNoEffect { name }.text()
+            })?;
             new[slot] = Slot::Plugin {
                 name: effect.effect.clone(),
                 bypass: effect.bypass,
@@ -276,20 +292,28 @@ impl LoadChainEdit {
         let (own, plugins) = (names(false), names(true));
         let mut text = Vec::new();
         if !own.is_empty() {
-            text.push(format!("Ersetzt {}.", listed(&own)));
+            let own: Vec<&str> = own.iter().map(|n| effect_label(n)).collect();
+            let list = listed(&own);
+            text.push(FxMsg::ChainReplaces { list }.text());
         }
         match plugins.len() {
             0 => {}
-            1 => text.push(format!("Entfernt das Plugin {}.", plugins[0])),
-            _ => text.push(format!("Entfernt die Plugins {}.", listed(&plugins))),
+            1 => {
+                let name = plugins[0].to_owned();
+                text.push(FxMsg::ChainRemovesPlugin { name }.text());
+            }
+            _ => {
+                let list = listed(&plugins);
+                text.push(FxMsg::ChainRemovesPlugins { list }.text());
+            }
         }
         let in_clips = (self.clips.iter().flat_map(|(_, l)| l))
             .filter(|l| matches!(l.target, AutoTarget::Insert { slot, .. } if self.replaced.contains(&slot)))
             .count();
         match self.lanes.len() + in_clips {
             0 => {}
-            1 => text.push("Eine Automation entfällt.".to_owned()),
-            n => text.push(format!("{n} Automationen entfallen.")),
+            1 => text.push(FxKey::OneAutomationGone.t().to_owned()),
+            count => text.push(FxMsg::ChainAutomationsGone { count }.text()),
         }
         (!text.is_empty()).then(|| text.join(" "))
     }
@@ -381,10 +405,11 @@ impl Edit for LoadChainEdit {
     }
 
     fn label(&self) -> String {
-        format!(
-            "Kette \u{201e}{}\u{201c} in {} laden",
-            self.name, self.track
-        )
+        FxMsg::ChainLoad {
+            name: preset_label(&self.name).to_owned(),
+            track: self.track.clone(),
+        }
+        .text()
     }
 }
 

@@ -1,66 +1,11 @@
 //! Reiter des Einstellungsfensters ohne gpui (ADR 0101): ihre Namen, Befehle und das Verzeichnis
-//! aller Einstellungen für die Suche. Neue Texte des Fensters stehen in [`text`], an einem Ort,
-//! damit die Umstellung auf Englisch und Deutsch sie findet.
+//! aller Einstellungen für die Suche. Die Texte stehen als [`SettingsKey`] in [`crate::i18n`].
 
 use crate::commands::{
     AUDIO_SETTINGS, CommandId, HELP_SHORTCUTS, SETTINGS_APPEARANCE, SETTINGS_EDITING,
     SETTINGS_GENERAL, SETTINGS_MIDI, SETTINGS_PLUGINS, SETTINGS_RECORDING,
 };
-
-/// Neue Texte des Fensters.
-pub mod text {
-    /// Titel des Fensters.
-    pub const TITLE: &str = "Einstellungen";
-    /// Platzhalter im Suchfeld.
-    pub const SEARCH_HINT: &str = "Einstellungen suchen";
-    /// Suche ohne Treffer.
-    pub const NO_RESULT: &str = "Keine Einstellung gefunden";
-    /// Knopf unten.
-    pub const CLOSE: &str = "Schließen";
-
-    /// Überschriften der Gruppen.
-    pub const UPDATES: &str = "Updates";
-    /// Favoriten des Browsers.
-    pub const BROWSER: &str = "Browser";
-    /// Farben.
-    pub const LOOK: &str = "Farben";
-    /// Die Spurliste.
-    pub const TRACK_LIST: &str = "Spurliste";
-    /// Weitere Ansicht.
-    pub const VIEW: &str = "Ansicht";
-    /// Audio Gerät.
-    pub const DEVICE: &str = "Gerät";
-    /// Audio Logger.
-    pub const LOGGER: &str = "Logger";
-    /// MIDI Gerät.
-    pub const MIDI_DEVICE: &str = "Gerät";
-    /// MIDI Zuweisungen.
-    pub const ASSIGNMENTS: &str = "Zuweisungen";
-    /// Raster.
-    pub const GRID: &str = "Raster";
-    /// Tempo und Import.
-    pub const IMPORT: &str = "Tempo und Import";
-    /// Clips und Noten.
-    pub const CLIPS: &str = "Clips und Noten";
-    /// Aufnahme.
-    pub const TAKES: &str = "Aufnahme";
-    /// Vorzählen und Metronom.
-    pub const CLICK: &str = "Vorzählen und Metronom";
-    /// Plugin Ordner.
-    pub const FOLDERS: &str = "Ordner";
-    /// Plugins.
-    pub const PLUGINS: &str = "Plugins";
-
-    /// Ohne aktiven Updater.
-    pub const NO_UPDATER: &str = "Updates sind in diesem Build aus";
-    /// Keine Zuweisung.
-    pub const NO_ASSIGNMENT: &str =
-        "Keine Zuweisungen. Rechtsklick auf einen Regler, dann \"MIDI zuweisen\".";
-    /// Zuweisung entfernen.
-    pub const RELEASE: &str = "Lösen";
-    /// Anwenden ist während der Aufnahme gesperrt.
-    pub const LOCKED: &str = "Während der Aufnahme lässt sich das Gerät nicht wechseln";
-}
+use crate::i18n::{Lang, SettingsKey};
 
 /// Ein Reiter des Fensters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -97,17 +42,22 @@ impl Tab {
         Tab::Shortcuts,
     ];
 
-    /// Name in Liste und Menü.
-    pub const fn label(self) -> &'static str {
+    /// Name in Liste und Menü in der gewählten Sprache.
+    pub fn label(self) -> &'static str {
+        self.name_key().t()
+    }
+
+    /// Der Schlüssel des Namens.
+    const fn name_key(self) -> SettingsKey {
         match self {
-            Tab::General => "General",
-            Tab::Appearance => "Appearance",
-            Tab::Audio => "Audio",
-            Tab::Midi => "MIDI",
-            Tab::Editing => "Editing",
-            Tab::Recording => "Recording",
-            Tab::Plugins => "Plugins",
-            Tab::Shortcuts => "Shortcuts",
+            Tab::General => SettingsKey::TabGeneral,
+            Tab::Appearance => SettingsKey::TabAppearance,
+            Tab::Audio => SettingsKey::TabAudio,
+            Tab::Midi => SettingsKey::TabMidi,
+            Tab::Editing => SettingsKey::TabEditing,
+            Tab::Recording => SettingsKey::TabRecording,
+            Tab::Plugins => SettingsKey::TabPlugins,
+            Tab::Shortcuts => SettingsKey::TabShortcuts,
         }
     }
 
@@ -153,12 +103,12 @@ pub struct Entry {
     /// Kennung der Zeile.
     pub id: &'static str,
     /// Beschriftung.
-    pub label: &'static str,
-    /// Weitere Suchwörter.
-    pub words: &'static str,
+    pub label: SettingsKey,
+    /// Weitere Suchwörter, nie sichtbar.
+    pub words: SettingsKey,
 }
 
-const fn entry(tab: Tab, id: &'static str, label: &'static str, words: &'static str) -> Entry {
+const fn entry(tab: Tab, id: &'static str, label: SettingsKey, words: SettingsKey) -> Entry {
     Entry {
         tab,
         id,
@@ -171,220 +121,264 @@ const fn entry(tab: Tab, id: &'static str, label: &'static str, words: &'static 
 pub const ENTRIES: &[Entry] = &[
     entry(
         Tab::General,
+        "general-language",
+        SettingsKey::LanguageRow,
+        SettingsKey::WordsLanguage,
+    ),
+    entry(
+        Tab::General,
         "general-update-check",
-        "Beim Start nach Updates suchen",
-        "version automatisch",
+        SettingsKey::UpdateCheck,
+        SettingsKey::WordsUpdateCheck,
     ),
     entry(
         Tab::General,
         "general-version",
-        "Version",
-        "nach updates suchen update",
+        SettingsKey::Version,
+        SettingsKey::WordsVersion,
     ),
     entry(
         Tab::General,
         "general-favorites",
-        "Favoriten im Browser",
-        "ordner entfernen browser",
+        SettingsKey::Favorites,
+        SettingsKey::WordsFavorites,
     ),
     entry(
         Tab::Appearance,
         "appearance-theme",
-        "Theme",
-        "dunkel hell farbe",
+        SettingsKey::Theme,
+        SettingsKey::WordsTheme,
     ),
     entry(
         Tab::Appearance,
         "appearance-accent",
-        "Akzentfarbe",
-        "orange grün",
+        SettingsKey::Accent,
+        SettingsKey::WordsAccent,
     ),
     entry(
         Tab::Appearance,
         "appearance-track-mode",
-        "Inserts und Sends zeigen als",
-        "spurliste spalten seitenleiste",
+        SettingsKey::TrackMode,
+        SettingsKey::WordsTrackMode,
     ),
     entry(
         Tab::Appearance,
         "appearance-insert-column",
-        "Spalte INSERTS",
-        "spurliste",
+        SettingsKey::InsertColumn,
+        SettingsKey::WordsColumn,
     ),
     entry(
         Tab::Appearance,
         "appearance-send-column",
-        "Spalte SENDS",
-        "spurliste",
+        SettingsKey::SendColumn,
+        SettingsKey::WordsColumn,
     ),
     entry(
         Tab::Appearance,
         "appearance-inserts",
-        "Insert Plätze in der Spurliste",
-        "1-5 1-10",
+        SettingsKey::InsertSlots,
+        SettingsKey::WordsInsertSlots,
     ),
     entry(
         Tab::Appearance,
         "appearance-sends",
-        "Send Plätze in der Spurliste",
-        "a-e a-j",
+        SettingsKey::SendSlots,
+        SettingsKey::WordsSendSlots,
     ),
     entry(
         Tab::Appearance,
         "appearance-overview",
-        "Übersichtsleiste unter der Zeitleiste",
-        "overview",
+        SettingsKey::Overview,
+        SettingsKey::WordsOverview,
     ),
     entry(
         Tab::Appearance,
         "appearance-advanced-effects",
-        "Alle Regler in Effektfenstern",
-        "erweitert advanced",
+        SettingsKey::AdvancedFx,
+        SettingsKey::WordsAdvancedFx,
     ),
     entry(
         Tab::Audio,
         "audio-output",
-        "Ausgabegerät",
-        "output lautsprecher",
+        SettingsKey::AudioOutput,
+        SettingsKey::WordsAudioOutput,
     ),
-    entry(Tab::Audio, "audio-input", "Eingabegerät", "input mikrofon"),
+    entry(
+        Tab::Audio,
+        "audio-input",
+        SettingsKey::AudioInput,
+        SettingsKey::WordsAudioInput,
+    ),
     entry(
         Tab::Audio,
         "audio-channels",
-        "Eingangskanäle",
-        "mono stereo",
+        SettingsKey::AudioChannels,
+        SettingsKey::WordsAudioChannels,
     ),
-    entry(Tab::Audio, "audio-rate", "Sample Rate", "hz khz"),
-    entry(Tab::Audio, "audio-buffer", "Puffergröße", "buffer"),
-    entry(Tab::Audio, "audio-latency", "Latenz", "gemessen"),
-    entry(Tab::Audio, "audio-dropouts", "Aussetzer", "xrun"),
+    entry(
+        Tab::Audio,
+        "audio-rate",
+        SettingsKey::AudioRate,
+        SettingsKey::WordsAudioRate,
+    ),
+    entry(
+        Tab::Audio,
+        "audio-buffer",
+        SettingsKey::AudioBuffer,
+        SettingsKey::WordsAudioBuffer,
+    ),
+    entry(
+        Tab::Audio,
+        "audio-latency",
+        SettingsKey::AudioLatency,
+        SettingsKey::WordsAudioLatency,
+    ),
+    entry(
+        Tab::Audio,
+        "audio-dropouts",
+        SettingsKey::AudioDropouts,
+        SettingsKey::WordsAudioDropouts,
+    ),
     entry(
         Tab::Audio,
         "audio-log",
-        "Audio Logger (Master, im Speicher)",
-        "letzte minuten sichern",
+        SettingsKey::AudioLog,
+        SettingsKey::WordsAudioLog,
     ),
     entry(
         Tab::Midi,
         "midi-input",
-        "MIDI Eingang",
-        "keyboard gerät controller",
+        SettingsKey::MidiInput,
+        SettingsKey::WordsMidiInput,
     ),
     entry(
         Tab::Midi,
         "midi-assignments",
-        "MIDI Zuweisungen",
-        "learn lösen cc controller",
+        SettingsKey::MidiAssignments,
+        SettingsKey::WordsMidiAssignments,
     ),
-    entry(Tab::Editing, "editing-grid", "Standard-Raster", "snap"),
+    entry(
+        Tab::Editing,
+        "editing-grid",
+        SettingsKey::GridDefault,
+        SettingsKey::WordsGridDefault,
+    ),
     entry(
         Tab::Editing,
         "editing-snap",
-        "Einrasten standardmäßig an",
-        "snap raster",
+        SettingsKey::SnapDefault,
+        SettingsKey::WordsSnapDefault,
     ),
     entry(
         Tab::Editing,
         "editing-auto-bpm",
-        "Auto BPM standardmäßig an",
-        "tempo",
+        SettingsKey::AutoBpmDefault,
+        SettingsKey::WordsAutoBpm,
     ),
     entry(
         Tab::Editing,
         "editing-bpm-answer",
-        "BPM automatisch erkennen?",
-        "tempo import",
+        SettingsKey::BpmQuestion,
+        SettingsKey::WordsBpmQuestion,
     ),
     entry(
         Tab::Editing,
         "editing-warp-import",
-        "Loops beim Import ans Projekt Tempo anpassen",
-        "warp",
+        SettingsKey::WarpImport,
+        SettingsKey::WordsWarpImport,
     ),
     entry(
         Tab::Editing,
         "editing-crossfade",
-        "Überlappende Clips automatisch überblenden",
-        "blenden crossfade",
+        SettingsKey::Crossfade,
+        SettingsKey::WordsCrossfade,
     ),
     entry(
         Tab::Editing,
         "editing-audition",
-        "Noten anhören",
-        "piano roll tasten",
+        SettingsKey::Audition,
+        SettingsKey::WordsAudition,
     ),
     entry(
         Tab::Recording,
         "recording-layers",
-        "Aufnahme über Material legt eine Unterspur an",
-        "take ebene unterspur",
+        SettingsKey::RecordLayers,
+        SettingsKey::WordsRecordLayers,
     ),
     entry(
         Tab::Recording,
         "recording-count-in",
-        "Vorzählen",
-        "count in takt",
+        SettingsKey::CountIn,
+        SettingsKey::WordsCountIn,
     ),
     entry(
         Tab::Recording,
         "recording-count-in-play",
-        "Auch beim Abspielen",
-        "vorzählen count in",
+        SettingsKey::CountInPlay,
+        SettingsKey::WordsCountInPlay,
     ),
     entry(
         Tab::Recording,
         "recording-click-volume",
-        "Metronom Lautstärke",
-        "click klick",
+        SettingsKey::ClickVolume,
+        SettingsKey::WordsClickVolume,
     ),
     entry(
         Tab::Recording,
         "recording-click-accent",
-        "Akzent auf der Eins",
-        "metronom click",
+        SettingsKey::ClickAccent,
+        SettingsKey::WordsClickAccent,
     ),
     entry(
         Tab::Plugins,
         "plugins-default-dirs",
-        "Standardordner",
-        "plugin suchordner",
+        SettingsKey::DefaultDirs,
+        SettingsKey::WordsDefaultDirs,
     ),
     entry(
         Tab::Plugins,
         "plugins-own-dirs",
-        "Eigene Ordner",
-        "plugin hinzufügen suchordner",
+        SettingsKey::OwnDirs,
+        SettingsKey::WordsOwnDirs,
     ),
-    entry(Tab::Plugins, "plugins-scan", "Suche", "neu scannen plugin"),
+    entry(
+        Tab::Plugins,
+        "plugins-scan",
+        SettingsKey::ScanRow,
+        SettingsKey::WordsScanRow,
+    ),
     entry(
         Tab::Plugins,
         "plugins-found",
-        "Gefundene Plugins",
-        "clap lv2 vst3",
+        SettingsKey::FoundPlugins,
+        SettingsKey::WordsFoundPlugins,
     ),
     entry(
         Tab::Plugins,
         "plugins-blocked",
-        "Gesperrt",
-        "gesperrte plugins freigeben absturz",
+        SettingsKey::Blocked,
+        SettingsKey::WordsBlocked,
     ),
     entry(
         Tab::Shortcuts,
         "shortcuts-list",
-        "Tastenkürzel",
-        "shortcuts tasten hilfe",
+        SettingsKey::ShortcutsRow,
+        SettingsKey::WordsShortcutsRow,
     ),
 ];
 
 /// Die Beschriftung der Zeile `id`. Suche und Reiter nehmen dieselbe, sie steht nur hier (die
 /// Zeilen der Audio Ansicht ausgenommen).
 pub fn label(id: &str) -> &'static str {
-    ENTRIES.iter().find(|e| e.id == id).map_or("", |e| e.label)
+    ENTRIES
+        .iter()
+        .find(|e| e.id == id)
+        .map_or("", |e| e.label.t())
 }
 
 /// Die Einstellungen, in deren Beschriftung, Suchwörtern oder Reiter jedes Wort aus `query`
-/// vorkommt, Groß und Klein egal. Treffer in der Beschriftung stehen zuerst. Leer bei leerer
-/// Anfrage.
+/// vorkommt, Groß und Klein egal, in beiden Sprachen. Treffer in der Beschriftung stehen zuerst.
+/// Leer bei leerer Anfrage.
 pub fn find(query: &str) -> Vec<&'static Entry> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
@@ -393,10 +387,14 @@ pub fn find(query: &str) -> Vec<&'static Entry> {
     let mut found: Vec<(bool, &Entry)> = ENTRIES
         .iter()
         .filter_map(|e| {
-            let label = e.label.to_lowercase();
-            let all = format!("{label} {} {}", e.words, e.tab.label().to_lowercase());
+            let labels = Lang::ALL.map(|l| e.label.text(l).to_lowercase());
+            let rest = Lang::ALL.map(|l| {
+                format!("{} {}", e.words.text(l), e.tab.name_key().text(l)).to_lowercase()
+            });
+            let all = format!("{} {}", labels.join(" "), rest.join(" "));
             let hit = words.iter().all(|w| all.contains(w));
-            hit.then(|| (!words.iter().all(|w| label.contains(w)), e))
+            let in_label = labels.iter().any(|l| words.iter().all(|w| l.contains(w)));
+            hit.then_some((!in_label, e))
         })
         .collect();
     found.sort_by_key(|(elsewhere, _)| *elsewhere);
@@ -425,7 +423,7 @@ mod tests {
     #[test]
     fn every_entry_has_a_label_for_its_row() {
         for e in ENTRIES {
-            assert_eq!(label(e.id), e.label);
+            assert_eq!(label(e.id), e.label.t());
             assert!(!label(e.id).is_empty(), "{}", e.id);
         }
         assert_eq!(label("gibt-es-nicht"), "");

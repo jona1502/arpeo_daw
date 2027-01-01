@@ -20,6 +20,7 @@ use crate::commands::{
     VIEW_TOGGLE_GHOSTS, VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE,
     VIEW_TOGGLE_RIGHT_DOCK, VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_TRANSIENTS,
 };
+use crate::i18n::ShellKey;
 use crate::settings_tabs::Tab;
 
 /// Ein Menü der Titelleiste.
@@ -61,9 +62,9 @@ pub enum Submenu {
 
 impl Submenu {
     /// Beschriftung der Zeile, die es aufklappt.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Submenu::OpenRecent => "Open Recent",
+            Submenu::OpenRecent => ShellKey::OpenRecent.t(),
         }
     }
 }
@@ -79,8 +80,20 @@ impl Menu {
         Menu::Settings,
     ];
 
-    /// Name in der Titelleiste, wie im Entwurf englisch.
-    pub const fn label(self) -> &'static str {
+    /// Name in der Titelleiste in der gewählten Sprache.
+    pub fn label(self) -> &'static str {
+        match self {
+            Menu::File => ShellKey::MenuFile.t(),
+            Menu::Edit => ShellKey::MenuEdit.t(),
+            Menu::View => ShellKey::MenuView.t(),
+            Menu::Track => ShellKey::MenuTrack.t(),
+            Menu::Tools => ShellKey::MenuTools.t(),
+            Menu::Settings => ShellKey::MenuSettings.t(),
+        }
+    }
+
+    /// Feste Kennung, für Elemente und Tests.
+    pub const fn id(self) -> &'static str {
         match self {
             Menu::File => "File",
             Menu::Edit => "Edit",
@@ -201,30 +214,6 @@ impl Menu {
             ],
         }
     }
-}
-
-/// Kürzel im gpui Format als Text für das Menü, etwa `ctrl-shift-z` als "Strg+Umschalt+Z".
-pub fn shortcut_text(keys: &str) -> String {
-    keys.split('-')
-        .filter(|k| !k.is_empty())
-        .map(|key| match key {
-            "ctrl" => "Strg".to_owned(),
-            "shift" => "Umschalt".to_owned(),
-            "alt" => "Alt".to_owned(),
-            "space" => "Leertaste".to_owned(),
-            "tab" => "Tab".to_owned(),
-            "enter" => "Eingabe".to_owned(),
-            "escape" => "Esc".to_owned(),
-            other => {
-                let mut chars = other.chars();
-                chars
-                    .next()
-                    .map(|c| c.to_uppercase().chain(chars).collect())
-                    .unwrap_or_default()
-            }
-        })
-        .collect::<Vec<String>>()
-        .join("+")
 }
 
 #[cfg(test)]
@@ -455,17 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn shortcuts_are_shown_in_german_with_plus() {
-        assert_eq!(shortcut_text("ctrl-z"), "Strg+Z");
-        assert_eq!(shortcut_text("ctrl-shift-z"), "Strg+Umschalt+Z");
-        assert_eq!(shortcut_text("space"), "Leertaste");
-        assert_eq!(shortcut_text("tab"), "Tab");
-        assert_eq!(shortcut_text("ctrl-tab"), "Strg+Tab");
-        assert_eq!(shortcut_text("ctrl-b"), "Strg+B");
-        assert_eq!(shortcut_text(""), "");
-    }
-
-    #[test]
     fn settings_has_one_entry_per_tab_in_the_order_of_the_window() {
         use crate::settings_tabs::Tab;
         let expected: Vec<MenuItem> = Tab::ALL
@@ -481,9 +459,9 @@ mod tests {
             .items()
             .iter()
             .filter_map(|item| match item {
-                MenuItem::Command(id) => {
-                    Some(Menu::Settings.entry_label(*id, registry.get(*id).expect("Befehl").title))
-                }
+                MenuItem::Command(id) => Some(
+                    Menu::Settings.entry_label(*id, registry.get(*id).expect("Befehl").title()),
+                ),
                 _ => None,
             })
             .collect();

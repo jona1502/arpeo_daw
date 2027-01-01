@@ -6,6 +6,7 @@
 //! Werte trägt (ADR 0017 Nachtrag, ADR 0019). Die Oberfläche kennt `dsp` nicht, deshalb
 //! steht sie hier doppelt.
 
+use crate::i18n::{FxKey as K, choice_label};
 use crate::widgets::knob::{KnobSpec, Mapping, Unit};
 
 /// Art eines eingebauten Effekts, entspricht `InsertKind` der Engine.
@@ -260,11 +261,13 @@ impl FxParam {
         };
         match self.control {
             Control::Knob(spec) => spec.format(spec.from_frac(frac)),
-            Control::Toggle { .. } => if frac >= 0.5 { "an" } else { "aus" }.to_owned(),
+            Control::Toggle { .. } => {
+                let state = if frac >= 0.5 { K::On } else { K::Off };
+                state.t().to_lowercase()
+            }
             Control::Choice { labels, values, .. } => labels
                 .get(step_index(frac, values.len()))
-                .copied()
-                .unwrap_or("?")
+                .map_or("?", |label| choice_label(label))
                 .to_owned(),
         }
     }

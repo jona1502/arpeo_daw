@@ -66,6 +66,7 @@ fn plan(p: &Project, values: &FxValues, chain: &Chain) -> LoadChainEdit {
 
 #[test]
 fn loading_fills_the_slots_from_a_and_undo_brings_everything_back() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&["EQ", "Comp", "Sat", "Gate"].map(Slot::built_in));
     let before = p.clone();
     let mut values = FxValues::default();
@@ -94,6 +95,7 @@ fn loading_fills_the_slots_from_a_and_undo_brings_everything_back() {
 
 #[test]
 fn free_slots_need_no_question_and_plugins_are_named() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let values = FxValues::default();
     let new = chain(&[("EQ", &[])]);
     assert_eq!(plan(&project(&[]), &values, &new).question(), None);
@@ -111,6 +113,7 @@ fn free_slots_need_no_question_and_plugins_are_named() {
 
 #[test]
 fn an_instrument_stays_and_the_chain_follows_it() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&[Slot::Empty, plugin("Synth", true), Slot::built_in("EQ")]);
     let edit = plan(
         &p,
@@ -135,6 +138,7 @@ fn an_instrument_stays_and_the_chain_follows_it() {
 
 #[test]
 fn lanes_never_move_to_a_foreign_knob() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project(&["EQ", "Comp", "Sat"].map(Slot::built_in));
     let volume = p.next_lane_id();
     let volume_lane = AutoLane::new(volume, AutoTarget::TrackVolume(TrackId(0)));
@@ -186,6 +190,7 @@ fn the_master_takes_a_chain_with_its_lanes() {
 
 #[test]
 fn a_missing_track_or_effect_gives_a_reason() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project(&[]);
     let values = FxValues::default();
     let gone = InsertOwner::Track(TrackId(9));
@@ -196,6 +201,7 @@ fn a_missing_track_or_effect_gives_a_reason() {
 
 #[test]
 fn capturing_keeps_bypass_and_values_and_names_what_is_missing() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut bypassed = Slot::built_in("Comp");
     if let Slot::Plugin { bypass, .. } = &mut bypassed {
         *bypass = true;

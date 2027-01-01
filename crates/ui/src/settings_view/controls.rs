@@ -64,7 +64,7 @@ pub(super) fn row(
         .text_size(px(FONT_CHIP))
         .child(
             div()
-                .debug_selector(|| format!("settings-label-{label}"))
+                .debug_selector(|| format!("settings-label-{id}"))
                 .flex()
                 .items_center()
                 .w(px(LABEL_W))
@@ -73,7 +73,7 @@ pub(super) fn row(
                 .text_color(Hsla::from(t.text_muted))
                 .child(
                     div()
-                        .debug_selector(|| format!("settings-text-{label}"))
+                        .debug_selector(|| format!("settings-text-{id}"))
                         .min_w_0()
                         .child(label.to_owned()),
                 ),

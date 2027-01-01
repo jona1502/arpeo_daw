@@ -1,5 +1,6 @@
 //! Geräteliste und die Schnittstelle zur app, ohne gpui.
 
+use crate::i18n::SettingsKey;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -187,20 +188,22 @@ impl NoDevices {
         Self::default()
     }
 
-    const REASON: &'static str = "kein Audio System angebunden";
+    fn reason() -> &'static str {
+        SettingsKey::NoAudioSystem.t()
+    }
 }
 
 impl AudioDevices for NoDevices {
     fn request_devices(&self) {
         self.queue
             .borrow_mut()
-            .push_back(AudioEvent::Devices(Err(Self::REASON.to_owned())));
+            .push_back(AudioEvent::Devices(Err(Self::reason().to_owned())));
     }
 
     fn apply(&self, _selection: &AudioSelection) {
         self.queue
             .borrow_mut()
-            .push_back(AudioEvent::Failed(Self::REASON.to_owned()));
+            .push_back(AudioEvent::Failed(Self::reason().to_owned()));
     }
 
     fn poll(&self, sink: &mut dyn FnMut(AudioEvent)) {

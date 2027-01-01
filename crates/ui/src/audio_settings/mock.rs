@@ -1,5 +1,6 @@
 //! Feste Beispielgeräte für die Mock Engine, ohne Audio System.
 
+use crate::i18n::WindowsMsg;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -49,7 +50,7 @@ fn named(name: &str, rates: &[u32], buffer: Option<(u32, u32)>) -> DeviceCaps {
 /// Der Systemstandard, der gerade auf `hardware` zeigt.
 fn system_default(hardware: &str, rates: &[u32], buffer: Option<(u32, u32)>) -> DeviceCaps {
     DeviceCaps {
-        label: format!("Systemstandard ({hardware})"),
+        label: WindowsMsg::SystemDefault { hardware }.text(),
         hardware: Some(hardware.to_owned()),
         ..caps(MockDevices::SYSTEM, true, rates, buffer)
     }
@@ -130,10 +131,10 @@ impl AudioDevices for MockDevices {
     fn apply(&self, selection: &AudioSelection) {
         let mut state = self.state.borrow_mut();
         if selection.output.as_deref() == Some(Self::FAILING) {
-            state.queue.push_back(AudioEvent::Failed(format!(
-                "\"{}\" ist nicht verfügbar (Mock)",
-                Self::FAILING
-            )));
+            let why = WindowsMsg::DeviceUnavailable {
+                name: Self::FAILING,
+            };
+            state.queue.push_back(AudioEvent::Failed(why.text()));
             return;
         }
         state.current = selection.clone();
@@ -192,6 +193,7 @@ mod tests {
 
     #[test]
     fn the_list_shows_friendly_names_a_system_default_and_an_alsa_device() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let list = example_list();
         let default = list.default_output().expect("Standard");
         assert!(

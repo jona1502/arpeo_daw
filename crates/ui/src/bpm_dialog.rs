@@ -4,6 +4,7 @@
 //! zeichnet nur und meldet die Antwort als [`BpmDialogEvent`], Speichern und Erkennen erledigt die
 //! Shell. Escape heißt "Nicht erkennen" ohne Merken, Enter "Erkennen".
 
+use crate::i18n::WindowsKey;
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, StatefulInteractiveElement,
@@ -22,7 +23,7 @@ const WINDOW_W: f32 = 460.0;
 /// Höhe der Knöpfe in Pixeln.
 const BUTTON_H: f32 = 30.0;
 /// Breite der Knöpfe in Pixeln.
-const BUTTON_W: f32 = 120.0;
+pub(crate) const BUTTON_W: f32 = 120.0;
 
 /// Was das Fenster seinem Besitzer meldet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +39,7 @@ pub enum BpmDialogEvent {
 
 /// Das Fenster mit Frage, Haken und zwei Knöpfen.
 pub struct BpmDialog {
-    text: String,
+    names: Vec<String>,
     remember: bool,
     theme: Theme,
     focus: FocusHandle,
@@ -48,7 +49,7 @@ impl BpmDialog {
     /// Neues Fenster für die importierten Dateien `names`, Haken aus.
     pub fn new(names: &[String], theme: Theme, cx: &mut Context<Self>) -> Self {
         Self {
-            text: question_text(names),
+            names: names.to_vec(),
             remember: false,
             theme,
             focus: cx.focus_handle(),
@@ -133,33 +134,45 @@ impl Render for BpmDialog {
                 div()
                     .text_size(px(FONT_POPUP_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("BPM automatisch erkennen?"),
+                    .child(WindowsKey::AutoBpmQuestion.t()),
             )
-            .child(div().text_size(px(FONT_LABEL)).child(self.text.clone()))
-            .child(div().text_size(px(FONT_CHIP)).child(
-                check_row("bpm-dialog-remember", "Antwort merken", self.remember, &t).on_click(
-                    cx.listener(|this, _, _, cx| {
+            .child(
+                div()
+                    .text_size(px(FONT_LABEL))
+                    .child(question_text(&self.names)),
+            )
+            .child(
+                div().text_size(px(FONT_CHIP)).child(
+                    check_row(
+                        "bpm-dialog-remember",
+                        WindowsKey::RememberAnswer.t(),
+                        self.remember,
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.remember = !this.remember;
                         cx.notify();
-                    }),
+                    })),
                 ),
-            ))
+            )
             .child(
                 div()
                     .flex()
                     .justify_end()
                     .gap(px(10.0))
                     .child(
-                        button("bpm-dialog-skip", "Nicht erkennen", false, &t).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| this.answer(BpmAnswer::Skip, cx)),
-                        ),
+                        button("bpm-dialog-skip", WindowsKey::DoNotDetect.t(), false, &t)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| this.answer(BpmAnswer::Skip, cx)),
+                            ),
                     )
                     .child(
-                        button("bpm-dialog-detect", "Erkennen", true, &t).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| this.answer(BpmAnswer::Detect, cx)),
-                        ),
+                        button("bpm-dialog-detect", WindowsKey::Detect.t(), true, &t)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| this.answer(BpmAnswer::Detect, cx)),
+                            ),
                     ),
             );
 

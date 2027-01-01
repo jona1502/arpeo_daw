@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::bpm_ask::BpmAnswer;
+use crate::i18n::Lang;
 use crate::mixer::full::chain_layout::DEFAULT_H;
 use crate::song::publish::ClickSettings;
 use crate::song::track_view::TrackView;
@@ -117,6 +118,10 @@ pub trait Preferences {
     fn update_skipped(&self) -> Option<String>;
     /// Merkt die übersprungene Version.
     fn set_update_skipped(&self, version: &str);
+    /// Sprache der Oberfläche, ohne Wahl Englisch.
+    fn language(&self) -> Lang;
+    /// Merkt die Sprache.
+    fn set_language(&self, lang: Lang);
 }
 
 /// Speicher nur im Arbeitsspeicher: Vorgabe ohne app, Mock Engine und Tests.
@@ -146,6 +151,7 @@ pub struct MemoryPreferences {
     update_check: Cell<Option<bool>>,
     update_checked: Cell<Option<u64>>,
     update_skipped: RefCell<Option<String>>,
+    language: Cell<Lang>,
 }
 
 impl Default for MemoryPreferences {
@@ -155,6 +161,7 @@ impl Default for MemoryPreferences {
             update_check: Cell::default(),
             update_checked: Cell::default(),
             update_skipped: RefCell::default(),
+            language: Cell::default(),
             bpm: Cell::new(None),
             favorites: RefCell::new(Vec::new()),
             recent: RefCell::new(Vec::new()),
@@ -370,6 +377,14 @@ impl Preferences for MemoryPreferences {
 
     fn set_update_skipped(&self, version: &str) {
         *self.update_skipped.borrow_mut() = Some(version.to_owned());
+    }
+
+    fn language(&self) -> Lang {
+        self.language.get()
+    }
+
+    fn set_language(&self, lang: Lang) {
+        self.language.set(lang);
     }
 
     fn audio_log_minutes(&self) -> u32 {

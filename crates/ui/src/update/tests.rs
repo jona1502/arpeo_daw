@@ -209,6 +209,7 @@ type Block = fn(&mut Blockers);
 
 #[test]
 fn every_blocker_has_its_reason() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     assert_eq!(block_reason(&Blockers::default()), None);
     let all: [(Block, &str); 6] = [
         (|b| b.playing = true, "Erst die Wiedergabe stoppen"),
@@ -236,6 +237,7 @@ fn every_blocker_has_its_reason() {
 
 #[test]
 fn the_size_reads_in_german() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     assert_eq!(size_text(12_345_678), "12,4 MB");
     assert_eq!(size_text(900), "0,1 MB");
     assert_eq!(size_text(0), "0,0 MB");
@@ -270,6 +272,7 @@ fn notes_lose_their_markdown_signs() {
 
 #[test]
 fn every_error_has_a_german_text() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     for error in [
         UpdateError::Signature,
         UpdateError::Offline,

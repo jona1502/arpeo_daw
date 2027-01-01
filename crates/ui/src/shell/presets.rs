@@ -1,6 +1,7 @@
 //! Presets der eingebauten Effekte in der Shell (ADR 0068): Liste öffnen, laden als Undo Schritt,
 //! speichern und löschen. Dateien fasst nur der Hintergrund an (siehe [`EffectPresets`]).
 
+use crate::i18n::WindowsMsg;
 use std::collections::VecDeque;
 
 use gpui::WeakEntity;
@@ -62,14 +63,30 @@ impl<T: PresetEntry> Job<T> {
             } => {
                 let name = entry.name().to_owned();
                 match store.save(&entry, overwrite) {
-                    Ok(()) => Done::Ok(format!("\u{201e}{name}\u{201c} gespeichert{note}")),
+                    Ok(()) => Done::Ok(
+                        WindowsMsg::PresetSaved {
+                            name: &name,
+                            note: &note,
+                        }
+                        .text(),
+                    ),
                     Err(SaveError::Exists) => Done::Exists(name),
-                    Err(SaveError::Failed(e)) => Done::Failed(format!("Nicht gespeichert: {e}")),
+                    Err(SaveError::Failed(e)) => Done::Failed(
+                        WindowsMsg::NotSaved {
+                            error: &e.to_string(),
+                        }
+                        .text(),
+                    ),
                 }
             }
             Job::Delete(name) => match store.delete(&name) {
-                Ok(()) => Done::Ok(format!("\u{201e}{name}\u{201c} gelöscht")),
-                Err(e) => Done::Failed(format!("Nicht gelöscht: {e}")),
+                Ok(()) => Done::Ok(WindowsMsg::Deleted { name: &name }.text()),
+                Err(e) => Done::Failed(
+                    WindowsMsg::NotDeleted {
+                        error: &e.to_string(),
+                    }
+                    .text(),
+                ),
             },
         }
     }
@@ -221,9 +238,7 @@ impl Shell {
         }
         let text = match done {
             Some(Done::Failed(text)) => text,
-            Some(Done::Exists(name)) => {
-                format!("Nicht gespeichert: \u{201e}{name}\u{201c} gibt es schon")
-            }
+            Some(Done::Exists(name)) => WindowsMsg::NameExists { name: &name }.text(),
             Some(Done::Ok(_)) | None => return,
         };
         self.status = Some((text.into(), Instant::now()));

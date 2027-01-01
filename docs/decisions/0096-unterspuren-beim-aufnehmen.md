@@ -15,6 +15,7 @@ Eine Unterspur ist eine echte Audio Spur mit `Track::parent`. Ihr Signal läuft 
 * Eigen: Pegel, Pan, Stumm, Solo, Eingang, Clips.
 * Nicht erlaubt: Inserts, Sends, eigener Ausgang.
 * Eine Ebene. Hauptspur und Unterspur sind Audio Spuren, MIDI, Bus und Master haben keine Unterspuren.
+* Eine neue Unterspur heißt wie ihre Hauptspur mit einer Nummer ab 2. Wird die Hauptspur umbenannt, ziehen die so benannten Unterspuren im selben Schritt mit und behalten ihre Nummer, ist der Name vergeben, nehmen sie die erste freie. Selbst vergebene Namen bleiben.
 
 ### Modell
 
@@ -46,7 +47,7 @@ In der Oberfläche ist das Anlegen schon beim Start der Aufnahme ein Schritt der
 
 Ansicht: Eine Unterspur steht eingerückt und niedriger direkt unter ihrer Hauptspur, mit einer Linie in deren Farbe; statt der Plätze steht "über <Hauptspur>", Sends und Ausgang fehlen. Im Mixer ist sie ein schmaler Zug neben der Hauptspur, und wer sie wählt, sieht in der Plugin Reihe die Kette der Hauptspur. Der Pfeil der Hauptspur klappt ihre Unterspuren in Spurliste, Zeitleiste, Übersicht und beiden Mixern zugleich ein. Das ist Zustand der Ansicht wie das übrige Einklappen: nicht gespeichert, kein Undo. Die Liedlänge zählt verdeckte Clips mit. Nimmt eine verdeckte Unterspur auf, klappt die Familie auf.
 
-Werkzeuge: Eingeklappt gehören die Unterspuren zur Hauptspur, sonst liefen beide unbemerkt auseinander. Zeitbereich (Löschen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Teilen, Verschieben) und das Nachrücken im Modus Shuffle wirken dann auf sie mit, als ein Undo Schritt; dünne Striche in der Zeile der Hauptspur zeigen, dass darunter Clips liegen. Hat das Ziel beim Einfügen oder Verschieben nicht genug Unterspuren, wird abgelehnt. Ausgeklappt gilt die Auswahl wie bei jeder Spur. Abschnitte und Tempo erfassen Unterspuren immer. Die Auswahl einzelner Clips (auch Rahmen und Strg+A) erfasst nur sichtbare.
+Werkzeuge: Eingeklappt gehören die Unterspuren zur Hauptspur, sonst liefen beide unbemerkt auseinander. Zeitbereich (Löschen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Teilen, Verschieben) und das Nachrücken im Modus Shuffle wirken dann auf sie mit, als ein Undo Schritt; dünne Striche in der Zeile der Hauptspur zeigen, dass darunter Clips liegen. Hat das Ziel beim Einfügen oder Verschieben nicht genug Unterspuren, wird abgelehnt. Ausgeklappt gilt die Auswahl wie bei jeder Spur. Abschnitte und Tempo erfassen Unterspuren immer. Klick und Rahmen wählen nur sichtbare Clips, und wer eine Familie einklappt, wählt die Clips ihrer Unterspuren ab. Strg+A erfasst alle Clips, auch die eingeklappter Unterspuren: was danach mit der Auswahl geschieht, gilt für sie mit, jeder bleibt auf seiner Lage, und ihre Striche tragen die Farbe der Auswahl.
 
 ## Folgen
 
