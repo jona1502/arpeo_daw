@@ -128,7 +128,11 @@ fn the_view_menu_stays_open_while_toggling(cx: &mut TestAppContext) {
     // Die Symbole wechseln die Ansicht, dort gibt es kein Menü.
     click(cx, "view-mode-sidebar");
     assert_eq!(view(cx).mode, TrackViewMode::Sidebar);
-    assert!(!shown(cx, "view-menu-button"));
+    // Dort bietet das Menü nur die Master Spur.
+    click(cx, "view-menu-button");
+    assert!(shown(cx, "view-menu-master"));
+    assert!(!shown(cx, "view-menu-inserts") && !shown(cx, "view-menu-sends"));
+    click(cx, "view-menu-button");
     assert_header_fits(cx);
     click(cx, "view-mode-columns");
     assert_eq!(view(cx).mode, TrackViewMode::Columns);

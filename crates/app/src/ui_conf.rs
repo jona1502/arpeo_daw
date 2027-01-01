@@ -1433,6 +1433,8 @@ mod tests {
             track_inserts_all: Some(true),
             track_sends_all: Some(false),
             track_mode: Some(TrackModeSetting::Sidebar),
+            track_master: Some(false),
+            track_master_sidebar: Some(true),
             ..UiConf::default()
         }
     }
@@ -1547,6 +1549,8 @@ mod tests {
         assert!(text.contains("track_inserts=off\n"), "{text}");
         assert!(text.contains("track_sends=on\n"), "{text}");
         assert!(text.contains("track_view=sidebar\n"), "{text}");
+        assert!(text.contains("track_master=off\n"), "{text}");
+        assert!(text.contains("track_master_sidebar=on\n"), "{text}");
         let loaded = parse(&text);
         assert_eq!(loaded.conf, track_view_conf());
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);

@@ -153,6 +153,25 @@ mod tests {
     }
 
     #[test]
+    fn the_master_row_is_chosen_per_view_and_off_beside_the_strips() {
+        let columns = TrackView::default();
+        assert!(columns.master());
+        let sidebar = TrackView {
+            mode: TrackViewMode::Sidebar,
+            ..columns
+        };
+        assert!(!sidebar.master());
+        let sidebar = sidebar.with_master(true);
+        assert!(sidebar.master() && sidebar.master_columns);
+        let off = TrackView {
+            mode: TrackViewMode::Columns,
+            ..sidebar
+        }
+        .with_master(false);
+        assert!(!off.master() && off.master_sidebar);
+    }
+
+    #[test]
     fn the_strips_take_their_width_from_the_list() {
         assert_eq!(list_avail(1280.0, true), 1280.0 - INSPECTOR_W);
         assert_eq!(list_avail(1280.0, false), 1280.0);

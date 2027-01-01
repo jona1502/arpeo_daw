@@ -36,6 +36,13 @@ fn sidebar(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
     (shell, cx)
 }
 
+/// Schaltet die Master Spur der gezeigten Ansicht im Menü um.
+fn toggle_master_row(cx: &mut VisualTestContext) {
+    click(cx, "view-menu-button");
+    click(cx, "view-menu-master");
+    click(cx, "view-menu-button");
+}
+
 fn assert_rows_match(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     let timeline = on_song(shell, cx, |p, _| p.timeline().clone());
     let area = bounds(cx, "song-timeline");
@@ -258,6 +265,7 @@ fn the_strip_bottoms_are_level_and_clear_of_the_scale(cx: &mut TestAppContext) {
 fn names_stay_readable_and_buttons_visible_in_a_narrow_list(cx: &mut TestAppContext) {
     let (shell, cx) = sidebar(cx);
     let id = ids(&shell, cx)[0].0;
+    toggle_master_row(cx);
     for width in [1280.0, 1920.0] {
         cx.simulate_resize(size(px(width), px(720.0)));
         cx.run_until_parked();
@@ -346,4 +354,51 @@ fn a_saved_sidebar_shows_the_strips_at_the_start(cx: &mut TestAppContext) {
         bounds(cx, &format!("track-row-{id}")).size.height,
         px(TRACK_SLIM_ROW_H)
     );
+}
+
+#[gpui::test]
+fn the_master_row_is_off_beside_the_strips_and_can_be_shown(cx: &mut TestAppContext) {
+    let (shell, cx) = sidebar(cx);
+    let id = ids(&shell, cx)[0].0;
+    let revision = on_song(&shell, cx, |p, _| p.revision());
+    assert!(!shown(cx, "master-row"));
+    assert!(shown(cx, "inspector-master"), "der Kanalzug bleibt");
+    assert_rows_match(&shell, cx);
+    let header = bounds(cx, "list-header");
+    // Die erste Spur rückt direkt unter den Kopf.
+    let first = bounds(cx, &format!("track-row-{id}"));
+    assert_eq!(first.top(), header.bottom());
+    toggle_master_row(cx);
+    assert!(shown(cx, "master-row"));
+    assert_rows_match(&shell, cx);
+    assert_eq!(
+        bounds(cx, &format!("track-row-{id}")).top(),
+        header.bottom() + px(TRACK_SLIM_ROW_H)
+    );
+    // Die Wahl gilt je Ansicht.
+    click(cx, "view-mode-columns");
+    assert!(shown(cx, "master-row"));
+    toggle_master_row(cx);
+    assert!(!shown(cx, "master-row"));
+    assert_rows_match(&shell, cx);
+    click(cx, "view-mode-sidebar");
+    assert!(shown(cx, "master-row"));
+    assert_eq!(on_song(&shell, cx, |p, _| p.revision()), revision);
+}
+
+#[gpui::test]
+fn a_hidden_master_row_takes_its_automation_rows_with_it(cx: &mut TestAppContext) {
+    let (shell, cx) = open_demo(cx);
+    on_song(&shell, cx, |p, cx| p.toggle_master_lanes(cx));
+    let rows = |cx: &mut VisualTestContext| {
+        on_song(&shell, cx, |p, cx| {
+            p.timeline().read(cx).project().tracks.len()
+        })
+    };
+    let with = rows(cx);
+    toggle_master_row(cx);
+    assert!(rows(cx) < with, "Automation Zeilen des Masters fehlen auch");
+    assert_rows_match(&shell, cx);
+    toggle_master_row(cx);
+    assert_eq!(rows(cx), with);
 }
