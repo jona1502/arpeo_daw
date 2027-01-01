@@ -729,8 +729,12 @@ mod tests {
         m.reconcile(&mut tx, None);
         assert_eq!(
             text(&received(&mut rx)),
-            [kind(c, 0, Some(tune)), param(c, 0, 0, 1.0)],
-            "nur Tune, mit seinen Werten, der Bypass bleibt in der Engine stehen"
+            [
+                kind(c, 0, None),
+                kind(c, 0, Some(tune)),
+                param(c, 0, 0, 1.0)
+            ],
+            "nur Tune, erst leeren (gleiche Art bliebe), der Bypass bleibt in der Engine stehen"
         );
         m.reconcile(&mut tx, None);
         assert!(received(&mut rx).is_empty(), "nur einmal");

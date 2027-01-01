@@ -330,6 +330,10 @@ mod tests {
             [
                 MasterChange::Kind {
                     slot: 0,
+                    kind: None
+                },
+                MasterChange::Kind {
+                    slot: 0,
                     kind: Some(tune)
                 },
                 MasterChange::Param {
