@@ -42,8 +42,7 @@ impl SettingsWindow {
     /// Eine Zeile mit einem Kästchen. `change` bekommt den neuen Wert.
     fn check_item(
         &self,
-        id: &'static str,
-        control: &'static str,
+        (id, control): (&'static str, &'static str),
         label: &str,
         on: bool,
         change: fn(bool) -> Change,
@@ -87,8 +86,7 @@ impl SettingsWindow {
         let mode = self.updates.as_ref().map_or(Mode::Off, |info| info.mode);
         if mode == Mode::Active {
             items.push(self.check_item(
-                "general-update-check",
-                "settings-update-check",
+                ("general-update-check", "settings-update-check"),
                 "Beim Start nach Updates suchen",
                 self.settings.update_check,
                 Change::UpdateCheck,
@@ -223,8 +221,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "appearance-insert-column",
-                "settings-insert-column",
+                ("appearance-insert-column", "settings-insert-column"),
                 "Spalte INSERTS",
                 s.insert_column,
                 Change::InsertColumn,
@@ -232,8 +229,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "appearance-send-column",
-                "settings-send-column",
+                ("appearance-send-column", "settings-send-column"),
                 "Spalte SENDS",
                 s.send_column,
                 Change::SendColumn,
@@ -258,8 +254,7 @@ impl SettingsWindow {
             ),
             heading(words::VIEW, t),
             self.check_item(
-                "appearance-overview",
-                "settings-overview",
+                ("appearance-overview", "settings-overview"),
                 "Übersichtsleiste unter der Zeitleiste",
                 s.overview_strip,
                 Change::OverviewStrip,
@@ -267,8 +262,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "appearance-advanced-effects",
-                "settings-advanced-effects",
+                ("appearance-advanced-effects", "settings-advanced-effects"),
                 "Alle Regler in Effektfenstern",
                 s.advanced_effects,
                 Change::AdvancedEffects,
@@ -398,8 +392,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "editing-snap",
-                "settings-snap-on",
+                ("editing-snap", "settings-snap-on"),
                 "Einrasten standardmäßig an",
                 s.snap_on,
                 Change::SnapOn,
@@ -408,8 +401,7 @@ impl SettingsWindow {
             ),
             heading(words::IMPORT, t),
             self.check_item(
-                "editing-auto-bpm",
-                "settings-auto-bpm",
+                ("editing-auto-bpm", "settings-auto-bpm"),
                 "Auto BPM standardmäßig an",
                 s.auto_bpm,
                 Change::AutoBpm,
@@ -425,8 +417,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "editing-warp-import",
-                "settings-warp-import",
+                ("editing-warp-import", "settings-warp-import"),
                 "Loops beim Import ans Projekt Tempo anpassen",
                 s.warp_import,
                 Change::WarpImport,
@@ -435,8 +426,7 @@ impl SettingsWindow {
             ),
             heading(words::CLIPS, t),
             self.check_item(
-                "editing-crossfade",
-                "settings-auto-crossfade",
+                ("editing-crossfade", "settings-auto-crossfade"),
                 "Überlappende Clips automatisch überblenden",
                 s.auto_crossfade,
                 Change::AutoCrossfade,
@@ -444,8 +434,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "editing-audition",
-                "settings-note-audition",
+                ("editing-audition", "settings-note-audition"),
                 "Noten anhören",
                 s.note_audition,
                 Change::NoteAudition,
@@ -478,8 +467,7 @@ impl SettingsWindow {
         vec![
             heading(words::TAKES, t),
             self.check_item(
-                "recording-layers",
-                "settings-record-layers",
+                ("recording-layers", "settings-record-layers"),
                 "Aufnahme über Material legt eine Unterspur an",
                 self.settings.record_layers,
                 Change::RecordLayers,
@@ -496,8 +484,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "recording-count-in-play",
-                "settings-count-in-play",
+                ("recording-count-in-play", "settings-count-in-play"),
                 "Auch beim Abspielen",
                 click.count_in_play,
                 Change::CountInPlay,
@@ -513,8 +500,7 @@ impl SettingsWindow {
                 cx,
             ),
             self.check_item(
-                "recording-click-accent",
-                "settings-click-accent",
+                ("recording-click-accent", "settings-click-accent"),
                 "Akzent auf der Eins",
                 click.accent,
                 Change::ClickAccent,
