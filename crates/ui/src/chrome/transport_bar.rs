@@ -194,8 +194,17 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
             count_in_panel(chrome.click, &t, cx)
         }),
     );
-    let punch = text_button("tr-punch", "Punch", chrome.punch, &t)
-        .on_click(cx.listener(|shell, _, _window, cx| shell.toggle_punch(cx)));
+    // Nur bei aktivem Punch: die Marke warnt vor einer gekürzten Aufnahme und schaltet ihn aus.
+    let punch = chrome.punch.then(|| {
+        punch_mark(&t)
+            .hint(move || {
+                Tip(
+                    "Nur der Loop Bereich wird aufgenommen, Klick schaltet aus",
+                    t,
+                )
+            })
+            .on_click(cx.listener(|shell, _, _window, cx| shell.toggle_punch(cx)))
+    });
     let looping = icon_button(
         "tr-loop",
         Icon::Repeat,
@@ -398,8 +407,7 @@ pub fn view(props: TransportBarProps<'_>, cx: &mut Context<Shell>) -> impl IntoE
         .child(stop)
         .child(gap(19.4))
         .child(record)
-        .child(gap(8.0))
-        .child(punch)
+        .children(punch.map(|mark| div().flex_none().ml(px(6.0)).child(mark)))
         .child(gap(19.4))
         .child(looping)
         .child(gap(19.4))
@@ -472,25 +480,24 @@ fn icon_button(
         .child(icon(glyph).size(px(ICON_XL)).text_color(Hsla::from(color)))
 }
 
-/// Ein Transportknopf mit Text, in der Farbe der Aufnahme, solange `active`.
-fn text_button(id: &'static str, label: &'static str, active: bool, t: &Theme) -> Stateful<Div> {
+/// Die kleine Marke "Punch" in der Farbe der Aufnahme.
+fn punch_mark(t: &Theme) -> Stateful<Div> {
     let hover = Hsla::from(t.control);
-    let color = Hsla::from(if active { t.rec } else { t.text });
+    let color = Hsla::from(t.rec);
     div()
-        .id(id)
-        .flex()
+        .id("tr-punch")
+        .debug_selector(|| "tr-punch".into())
         .flex_none()
-        .items_center()
-        .justify_center()
-        .h(px(TRANSPORT_BUTTON))
-        .px(px(10.0))
-        .rounded(px(8.0))
+        .px(px(6.0))
+        .py(px(2.0))
+        .rounded(px(CHIP_RADIUS))
+        .border_1()
+        .border_color(color)
         .cursor_pointer()
-        .text_size(px(FONT_CHIP))
+        .text_size(px(FONT_SMALL))
         .text_color(color)
-        .when(active, |d| d.bg(hover))
         .hover(move |s| s.bg(hover))
-        .child(label)
+        .child("Punch")
 }
 
 /// Knopf mit Icon und Beschriftung rechts in der Leiste. Sichtbares Dock hinterlegt ihn,

@@ -47,7 +47,7 @@ Der Nachteil ist etwas mehr Arbeit im Callback, bei zwei Kanälen aus einem Ster
 
 ## Nachtrag: Punch In und Out
 
-**Entscheidung.** Der Schalter "Punch" (Befehl `transport.toggle_punch`, Knopf neben der Aufnahme Taste) ist reiner Zustand der Oberfläche (`ChromeState::punch`), nicht im Projekt und nicht gespeichert. Der Punch Bereich ist der Schleifenbereich der Zeitleiste, beim Einschalten ohne Bereich entsteht der Standardbereich. Das Lineal zeigt ihn als Band in der Farbe der Aufnahme unter dem Streifen der Schleife.
+**Entscheidung.** Der Schalter "Punch" (Befehl `transport.toggle_punch`, Eintrag im Menü Tools mit Häkchen) ist reiner Zustand der Oberfläche (`ChromeState::punch`), nicht im Projekt und nicht gespeichert. Der Punch Bereich ist der Schleifenbereich der Zeitleiste, beim Einschalten ohne Bereich entsteht der Standardbereich. Einen festen Knopf in der Transportleiste gibt es nicht, nur solange Punch an ist, steht neben der Aufnahme Taste eine kleine Marke "Punch", ein Klick schaltet aus. Das Lineal zeigt ihn als Band in der Farbe der Aufnahme unter dem Streifen der Schleife.
 
 Die Aufnahme läuft unverändert von Anfang an durch (Vorlauf hörbar, Mithören geht), die Datei behält alles. Beim Start hält die Shell den Bereich fest. Nach dem Stopp kürzt `plan_recording` den Clip jeder scharfen Spur zerstörungsfrei: Beginn, Länge und `offset` kommen über die Tempo Karte aus dem schon um die Latenz verschobenen Dateibeginn (`punch_trim`), es bleibt ein Undo Schritt. Beginnt die Datei im Bereich, bleibt ihr Beginn, endet sie darin, bleibt ihr Ende. Erreicht sie den Punch In nicht (oder beginnt sie nach dem Punch Out), entsteht kein Clip, die Datei bleibt auf der Platte.
 

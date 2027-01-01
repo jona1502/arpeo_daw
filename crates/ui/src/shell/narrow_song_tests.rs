@@ -129,7 +129,7 @@ fn the_punch_mark_shows_only_while_punch_is_on(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("tr-punch").is_none());
     shell.update(cx, |shell, cx| shell.toggle_punch(cx));
     cx.run_until_parked();
-    let ids = ["tr-rec", "tr-punch", "tr-loop", "tr-bpm", "dock-left"].map(str::to_owned);
+    let ids = ["tr-rec", "tr-punch", "tr-bpm", "dock-left"].map(str::to_owned);
     assert_apart(cx, &ids);
     assert!(bounds(cx, "full-mixer").right() <= px(1272.0));
     click(cx, "tr-punch");

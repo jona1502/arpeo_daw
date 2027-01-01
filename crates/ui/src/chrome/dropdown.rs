@@ -9,7 +9,9 @@ use gpui::{
 };
 
 use super::menu::{Menu, MenuItem, shortcut_text};
-use crate::commands::{CommandRegistry, EDIT_REDO, EDIT_UNDO, FILE_OPEN};
+use crate::commands::{
+    CommandId, CommandRegistry, EDIT_REDO, EDIT_UNDO, FILE_OPEN, TRANSPORT_TOGGLE_PUNCH,
+};
 use crate::design::{FIELD_RADIUS, FONT_STATUS, TITLEBAR_H};
 use crate::shell::{FileCommand, Shell};
 use crate::theme::Theme;
@@ -36,6 +38,7 @@ pub fn view(
     registry: &CommandRegistry,
     labels: &HistoryLabels,
     recent: &[PathBuf],
+    punch: bool,
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> gpui::Anchored {
@@ -70,7 +73,7 @@ pub fn view(
                         Some(what) => (format!("{title}: {what}"), true),
                         None => (title.to_owned(), false),
                     },
-                    _ => (title.to_owned(), true),
+                    _ => (checked_label(id, title, punch), true),
                 };
                 let item = row(ix, label, keys, enabled, &t);
                 if enabled {
@@ -127,6 +130,15 @@ pub fn view(
         .anchor(gpui::Anchor::TopLeft)
         .snap_to_window_with_margin(px(8.0))
         .child(panel)
+}
+
+/// Beschriftung eines Befehls. Der Punch Schalter bekommt ein Häkchen, solange er an ist.
+fn checked_label(id: CommandId, title: &str, punch: bool) -> String {
+    if punch && id == TRANSPORT_TOGGLE_PUNCH {
+        format!("\u{2713} {title}")
+    } else {
+        title.to_owned()
+    }
 }
 
 /// Eine Zeile mit Beschriftung links und Kürzel rechts. Ohne `enabled` grau und ohne Hover.

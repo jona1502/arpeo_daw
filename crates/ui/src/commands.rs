@@ -268,7 +268,7 @@ pub fn default_registry() -> CommandRegistry {
         },
         CommandInfo {
             id: TRANSPORT_TOGGLE_PUNCH,
-            title: "Punch In und Out ein oder aus",
+            title: "Nur Loop Bereich aufnehmen (Punch)",
             category: "Transport",
             default_keys: &[],
         },
