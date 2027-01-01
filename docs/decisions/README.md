@@ -109,6 +109,7 @@ Was dadurch einfacher oder schwerer wird.
 | 0090 | Warp Marker: Klang und Bedienung | [0090-warp-marker.md](0090-warp-marker.md) |
 | 0091 | Insert Effekte ziehen: verschieben, tauschen, kopieren | [0091-effekte-ziehen.md](0091-effekte-ziehen.md) |
 | 0092 | Alle zehn Insert und Send Plätze in der Spurliste | [0092-alle-zehn-plaetze.md](0092-alle-zehn-plaetze.md) |
+| 0093 | Tune an rauen und knarrenden Stimmen | [0093-tune-raue-stimmen.md](0093-tune-raue-stimmen.md) |
 | 0094 | Spurhöhe je Spur frei ziehen | [0094-spurhoehe.md](0094-spurhoehe.md) |
 | 0095 | Regler je Band in Multi 4 | [0095-regler-je-band-in-multi-4.md](0095-regler-je-band-in-multi-4.md) |
 | 0096 | Unterspuren beim Aufnehmen | [0096-unterspuren-beim-aufnehmen.md](0096-unterspuren-beim-aufnehmen.md) |

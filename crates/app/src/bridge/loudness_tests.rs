@@ -182,9 +182,17 @@ fn the_values_survive_stop_and_the_return_to_the_start() {
     let (mut core, mut engine, _out) = setup(true);
     core.send(Command::Play);
     // Lang genug, dass die halb stillen Blöcke am Stop kaum zählen. In Stücken, die der Ring fasst.
-    for _ in 0..9 {
+    // Auf die Messung warten statt auf die Uhr: eine langsame Maschine hinge sonst hinterher, der
+    // Ring liefe über, oder der Rest käme erst nach dem Vergleichswert an.
+    for second in 1..=9 {
         render(&mut engine, 1.0);
-        std::thread::sleep(Duration::from_millis(100));
+        wait("Messung hält mit", || {
+            [(Some(TRACK), 2), (None, 1)].iter().all(|&(track, slot)| {
+                let report = core.insert_loudness(track, slot);
+                // 16 Punkte je Sekunde, der letzte ist erst mit dem nächsten Stück fertig.
+                report.is_some_and(|r| r.trace.len() >= 16 * second - 1)
+            })
+        });
     }
     let values = |core: &BridgeCore| {
         [(Some(TRACK), 2), (None, 1)].map(|(track, slot)| {
@@ -196,7 +204,19 @@ fn the_values_survive_stop_and_the_return_to_the_start() {
         values(&core).iter().all(|(i, _)| i.is_finite())
     });
     // Der Rest im Ring: alles, was bis hierhin gerendert ist, soll gemessen sein.
-    std::thread::sleep(Duration::from_millis(300));
+    let mut last = None;
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        assert!(
+            Instant::now() < until,
+            "Zeit abgelaufen: Ruhe nach dem Rest"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        let read = (values(&core), core.loudness().read().integrated_lufs);
+        if read.1.is_finite() && last.replace(read) == Some(read) {
+            break;
+        }
+    }
     let before = values(&core);
     let master = core.loudness().read();
     core.send(Command::Stop);
