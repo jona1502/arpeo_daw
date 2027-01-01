@@ -174,7 +174,7 @@ fn group_targets(
 
 /// Die Vorschauen aller gewählten Clips (`ids`) zum Zug des Hauptclips `primary`, der Hauptclip
 /// eingeschlossen. Clips, die es nicht gibt, fehlen. Zu `project` und `families` siehe
-/// [`group_targets`].
+/// `group_targets`.
 pub fn group_previews(
     project: &Project,
     families: &Project,
