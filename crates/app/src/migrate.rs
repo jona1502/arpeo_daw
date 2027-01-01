@@ -93,11 +93,11 @@ pub fn run(bases: &[PathBuf]) {
                 eprintln!("arpeo: {} nach {} verschoben", old.display(), new.display());
             }
             Ok(Outcome::Copied) => eprintln!(
-                "arpeo: {} nach {} kopiert, der alte Ordner bleibt",
+                "arpeo: copied {} to {}, the old folder stays",
                 old.display(),
                 new.display()
             ),
-            Err(err) => eprintln!("arpeo: {} nicht übernommen: {err}", old.display()),
+            Err(err) => eprintln!("arpeo: {} not taken over: {err}", old.display()),
         }
     }
 }

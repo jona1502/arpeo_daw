@@ -75,7 +75,7 @@ pub fn parse(text: &str) -> Result<Json, String> {
     let value = reader.value(0)?;
     reader.skip_space();
     if reader.at != reader.bytes.len() {
-        return Err(reader.error("Zeichen nach dem Ende"));
+        return Err(reader.error("characters after the end"));
     }
     Ok(value)
 }
@@ -87,7 +87,7 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn error(&self, what: &str) -> String {
-        format!("JSON: {what} an Stelle {}", self.at)
+        format!("JSON: {what} at byte {}", self.at)
     }
 
     fn peek(&self) -> Option<u8> {
@@ -105,7 +105,7 @@ impl Reader<'_> {
             self.at += 1;
             Ok(())
         } else {
-            Err(self.error(&format!("'{}' erwartet", char::from(byte))))
+            Err(self.error(&format!("'{}' expected", char::from(byte))))
         }
     }
 
@@ -114,13 +114,13 @@ impl Reader<'_> {
             self.at += word.len();
             Ok(value)
         } else {
-            Err(self.error("unbekanntes Wort"))
+            Err(self.error("unknown word"))
         }
     }
 
     fn value(&mut self, depth: usize) -> Result<Json, String> {
         if depth > MAX_DEPTH {
-            return Err(self.error("zu tief verschachtelt"));
+            return Err(self.error("nested too deeply"));
         }
         self.skip_space();
         match self.peek() {
@@ -131,8 +131,8 @@ impl Reader<'_> {
             Some(b'f') => self.word("false", Json::Bool(false)),
             Some(b'n') => self.word("null", Json::Null),
             Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(_) => Err(self.error("unerwartetes Zeichen")),
-            None => Err(self.error("Ende statt Wert")),
+            Some(_) => Err(self.error("unexpected character")),
+            None => Err(self.error("end instead of a value")),
         }
     }
 
@@ -158,7 +158,7 @@ impl Reader<'_> {
                     self.at += 1;
                     return Ok(Json::Object(fields));
                 }
-                _ => return Err(self.error("',' oder '}' erwartet")),
+                _ => return Err(self.error("',' or '}' expected")),
             }
         }
     }
@@ -180,7 +180,7 @@ impl Reader<'_> {
                     self.at += 1;
                     return Ok(Json::Array(items));
                 }
-                _ => return Err(self.error("',' oder ']' erwartet")),
+                _ => return Err(self.error("',' or ']' expected")),
             }
         }
     }
@@ -191,8 +191,8 @@ impl Reader<'_> {
             .get(self.at..self.at + 4)
             .and_then(|d| std::str::from_utf8(d).ok())
             .filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| self.error("vier Hex Ziffern erwartet"))?;
-        let value = u32::from_str_radix(digits, 16).map_err(|_| self.error("Hex Ziffern"))?;
+            .ok_or_else(|| self.error("four hex digits expected"))?;
+        let value = u32::from_str_radix(digits, 16).map_err(|_| self.error("hex digits"))?;
         self.at += 4;
         Ok(value)
     }
@@ -212,7 +212,7 @@ impl Reader<'_> {
             // Die Quelle ist ein &str und die Grenzen liegen auf ASCII Zeichen, das ist gültiges UTF-8.
             out.push_str(
                 std::str::from_utf8(&self.bytes[start..self.at])
-                    .map_err(|_| self.error("kein UTF-8"))?,
+                    .map_err(|_| self.error("not UTF-8"))?,
             );
             match self.peek() {
                 Some(b'"') => {
@@ -221,7 +221,9 @@ impl Reader<'_> {
                 }
                 Some(b'\\') => {
                     self.at += 1;
-                    let escape = self.peek().ok_or_else(|| self.error("Ende im Escape"))?;
+                    let escape = self
+                        .peek()
+                        .ok_or_else(|| self.error("end inside an escape"))?;
                     self.at += 1;
                     match escape {
                         b'"' => out.push('"'),
@@ -233,11 +235,11 @@ impl Reader<'_> {
                         b'r' => out.push('\r'),
                         b't' => out.push('\t'),
                         b'u' => out.push(self.unicode_escape()?),
-                        _ => return Err(self.error("unbekanntes Escape")),
+                        _ => return Err(self.error("unknown escape")),
                     }
                 }
-                Some(_) => return Err(self.error("Steuerzeichen im Text")),
-                None => return Err(self.error("Text ohne Ende")),
+                Some(_) => return Err(self.error("control character in a string")),
+                None => return Err(self.error("string without end")),
             }
         }
     }
@@ -248,19 +250,19 @@ impl Reader<'_> {
         let code = match first {
             0xD800..=0xDBFF => {
                 if !self.bytes[self.at..].starts_with(b"\\u") {
-                    return Err(self.error("hohes Surrogat ohne tiefes"));
+                    return Err(self.error("high surrogate without a low one"));
                 }
                 self.at += 2;
                 let low = self.hex4()?;
                 if !(0xDC00..=0xDFFF).contains(&low) {
-                    return Err(self.error("tiefes Surrogat erwartet"));
+                    return Err(self.error("low surrogate expected"));
                 }
                 0x10000 + ((first - 0xD800) << 10) + (low - 0xDC00)
             }
-            0xDC00..=0xDFFF => return Err(self.error("tiefes Surrogat allein")),
+            0xDC00..=0xDFFF => return Err(self.error("lone low surrogate")),
             other => other,
         };
-        char::from_u32(code).ok_or_else(|| self.error("kein Unicode Zeichen"))
+        char::from_u32(code).ok_or_else(|| self.error("not a Unicode character"))
     }
 
     fn number(&mut self) -> Result<Json, String> {
@@ -271,12 +273,12 @@ impl Reader<'_> {
         match self.peek() {
             Some(b'0') => self.at += 1,
             Some(b'1'..=b'9') => self.digits(),
-            _ => return Err(self.error("Ziffer erwartet")),
+            _ => return Err(self.error("digit expected")),
         }
         if self.peek() == Some(b'.') {
             self.at += 1;
             if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return Err(self.error("Ziffer nach dem Punkt erwartet"));
+                return Err(self.error("digit expected after the point"));
             }
             self.digits();
         }
@@ -286,7 +288,7 @@ impl Reader<'_> {
                 self.at += 1;
             }
             if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return Err(self.error("Ziffer im Exponenten erwartet"));
+                return Err(self.error("digit expected in the exponent"));
             }
             self.digits();
         }
@@ -295,7 +297,7 @@ impl Reader<'_> {
             .ok()
             .and_then(|s| s.parse::<f64>().ok())
             .map(Json::Number)
-            .ok_or_else(|| self.error("keine Zahl"))
+            .ok_or_else(|| self.error("not a number"))
     }
 
     fn digits(&mut self) {

@@ -9,6 +9,7 @@
 //! Dieser Thread ist kein Audio Thread: er darf allokieren und sperren. Die Audio Callbacks
 //! laufen in Threads von cpal und unterliegen den Regeln aus dem Audio Thread.
 
+use crate::i18n::CoreMsg;
 use crate::input_buffer::{Gaps, InputSize, open_with_fallback};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -65,10 +66,7 @@ pub fn pick_format(
         (Some(rate), _) => rate,
         (None, Some((_, rate))) => rate,
         (None, None) => {
-            return Err(
-                "das Gerät nutzt kein f32 Format, bitte PipeWire oder PulseAudio ALSA Plugin nutzen"
-                    .to_owned(),
-            );
+            return Err(CoreMsg::NoF32Format.text());
         }
     };
     let by_rate: Vec<&ConfigRange> = ranges
@@ -76,7 +74,10 @@ pub fn pick_format(
         .filter(|r| r.f32 && (r.min_rate..=r.max_rate).contains(&rate))
         .collect();
     if by_rate.is_empty() {
-        return Err(format!("{rate} Hz wird vom Gerät nicht unterstützt"));
+        return Err(CoreMsg::RateUnsupported {
+            rate: &rate.to_string(),
+        }
+        .text());
     }
     let fits_buffer = |r: &&ConfigRange| match (buffer, r.buffer) {
         // Bis 64 Frames meldet kein Bereich, was PipeWire oder der Treiber wirklich schafft: die
@@ -90,17 +91,20 @@ pub fn pick_format(
             .iter()
             .filter_map(|r| r.buffer)
             .fold((u32::MAX, 0), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
-        return Err(format!(
-            "Puffer {} wird bei {rate} Hz nicht unterstützt, möglich sind {lo} bis {hi}",
-            buffer.unwrap_or(0)
-        ));
+        return Err(CoreMsg::BufferUnsupported {
+            buffer: &buffer.unwrap_or(0).to_string(),
+            rate: &rate.to_string(),
+            lo: &lo.to_string(),
+            hi: &hi.to_string(),
+        }
+        .text());
     }
     let preferred = |channels: u16| candidates.iter().find(|r| r.channels == channels);
     let chosen = default
         .and_then(|(c, _)| preferred(c))
         .or_else(|| preferred(2))
         .or_else(|| candidates.iter().min_by_key(|r| r.channels))
-        .ok_or_else(|| "keine passende Konfiguration".to_owned())?;
+        .ok_or_else(|| CoreMsg::NoMatchingConfig.text())?;
     Ok(Format {
         channels: chosen.channels,
         sample_rate: rate,
@@ -257,9 +261,7 @@ pub fn check_node(
     node: &str,
 ) -> Result<(), String> {
     match system {
-        Ok(nodes) if nodes.sink(node).is_none() => Err(format!(
-            "Gerät \"{node}\" ist nicht angeschlossen oder PipeWire kennt es nicht"
-        )),
+        Ok(nodes) if nodes.sink(node).is_none() => Err(CoreMsg::NodeNotFound { node }.text()),
         _ => Ok(()),
     }
 }
@@ -503,15 +505,20 @@ fn find_output(host: &cpal::Host, name: Option<&str>) -> Result<cpal::Device, St
     let default = host.default_output_device();
     let default_name = default.as_ref().and_then(device_name);
     if is_default_output(name, default_name.as_deref()) {
-        return default.ok_or_else(|| "kein Ausgabegerät gefunden".to_owned());
+        return default.ok_or_else(|| CoreMsg::NoOutputDevice.text());
     }
     let Some(name) = name else {
-        return Err("kein Ausgabegerät gefunden".to_owned());
+        return Err(CoreMsg::NoOutputDevice.text());
     };
     host.output_devices()
-        .map_err(|e| format!("Geräte nicht abrufbar: {e}"))?
+        .map_err(|e| {
+            CoreMsg::DevicesUnavailable {
+                why: &e.to_string(),
+            }
+            .text()
+        })?
         .find(|d| device_name(d).is_some_and(|n| n == name))
-        .ok_or_else(|| format!("Gerät \"{name}\" nicht gefunden"))
+        .ok_or_else(|| CoreMsg::DeviceNotFound { name }.text())
 }
 
 /// Das Eingabegerät mit diesem Namen, oder ohne Namen das Standardgerät.
@@ -520,7 +527,7 @@ fn find_input(host: &cpal::Host, name: Option<&str>) -> Result<cpal::Device, Str
     let Some(name) = name else {
         return host
             .default_input_device()
-            .ok_or_else(|| "kein Eingabegerät gefunden".to_owned());
+            .ok_or_else(|| CoreMsg::NoInputDevice.text());
     };
     if host
         .default_input_device()
@@ -530,22 +537,25 @@ fn find_input(host: &cpal::Host, name: Option<&str>) -> Result<cpal::Device, Str
     {
         return host
             .default_input_device()
-            .ok_or_else(|| "kein Eingabegerät gefunden".to_owned());
+            .ok_or_else(|| CoreMsg::NoInputDevice.text());
     }
     host.input_devices()
-        .map_err(|e| format!("Geräte nicht abrufbar: {e}"))?
+        .map_err(|e| {
+            CoreMsg::DevicesUnavailable {
+                why: &e.to_string(),
+            }
+            .text()
+        })?
         .find(|d| device_name(d).is_some_and(|n| n == name))
-        .ok_or_else(|| format!("Gerät \"{name}\" nicht gefunden"))
+        .ok_or_else(|| CoreMsg::DeviceNotFound { name }.text())
 }
 
 /// Der Text zu einem Fehler beim Bau des Streams. Die beiden häufigen Fälle bekommen einen
 /// deutschen Text, alle anderen den von cpal.
 pub fn build_error_text(err: &cpal::Error) -> String {
     match err.kind() {
-        cpal::ErrorKind::DeviceNotAvailable => "Gerät nicht verfügbar".to_owned(),
-        cpal::ErrorKind::UnsupportedConfig => {
-            "das Gerät unterstützt diese Konfiguration nicht".to_owned()
-        }
+        cpal::ErrorKind::DeviceNotAvailable => CoreMsg::DeviceNotAvailable.text(),
+        cpal::ErrorKind::UnsupportedConfig => CoreMsg::ConfigUnsupported.text(),
         _ => err.to_string(),
     }
 }
@@ -576,11 +586,12 @@ pub fn open_output<T>(
         Route::System | Route::Node(_) => find_output(&host, None)?,
         Route::Alsa(name) => find_output(&host, Some(name))?,
     };
-    let ranges = ranges_of(
-        device
-            .supported_output_configs()
-            .map_err(|e| format!("Konfigurationen nicht abrufbar: {e}"))?,
-    );
+    let ranges = ranges_of(device.supported_output_configs().map_err(|e| {
+        CoreMsg::ConfigsUnavailable {
+            why: &e.to_string(),
+        }
+        .text()
+    })?);
     let default = device
         .default_output_config()
         .ok()
@@ -616,9 +627,12 @@ pub fn open_output<T>(
             None,
         )
         .map_err(|e| build_error_text(&e))?;
-    stream
-        .play()
-        .map_err(|e| format!("Stream startet nicht: {e}"))?;
+    stream.play().map_err(|e| {
+        CoreMsg::StreamNotStarted {
+            why: &e.to_string(),
+        }
+        .text()
+    })?;
     let opened = Opened {
         host: host.id().name().to_owned(),
         // Die Auswahl, wie sie in der Liste steht: bei einem PipeWire Gerät dessen Schlüssel,
@@ -649,13 +663,14 @@ pub fn input_channel_counts(input: Option<&str>) -> Result<(Option<u16>, u16), S
         Route::Alsa(name) => (None, Some(name.as_str())),
     };
     let device = find_input(&host, device)?;
-    let ranges = ranges_of(
-        device
-            .supported_input_configs()
-            .map_err(|e| format!("Konfigurationen nicht abrufbar: {e}"))?,
-    );
+    let ranges = ranges_of(device.supported_input_configs().map_err(|e| {
+        CoreMsg::ConfigsUnavailable {
+            why: &e.to_string(),
+        }
+        .text()
+    })?);
     let max = ranges.iter().map(|r| r.channels).max();
-    Ok((node, max.ok_or_else(|| "keine Eingänge".to_owned())?))
+    Ok((node, max.ok_or_else(|| CoreMsg::NoInputChannels.text())?))
 }
 
 /// Öffnet und startet einen Eingabestream für die Auswahl `input` (`None` ist das
@@ -690,11 +705,12 @@ pub fn open_input<T>(
         Route::System | Route::Node(_) => find_input(&host, None)?,
         Route::Alsa(name) => find_input(&host, Some(name))?,
     };
-    let ranges = ranges_of(
-        device
-            .supported_input_configs()
-            .map_err(|e| format!("Konfigurationen nicht abrufbar: {e}"))?,
-    );
+    let ranges = ranges_of(device.supported_input_configs().map_err(|e| {
+        CoreMsg::ConfigsUnavailable {
+            why: &e.to_string(),
+        }
+        .text()
+    })?);
     let default = device
         .default_input_config()
         .ok()
@@ -759,9 +775,12 @@ pub fn open_input<T>(
                 None,
             )
             .map_err(|e| build_error_text(&e))?;
-        stream
-            .play()
-            .map_err(|e| format!("Stream startet nicht: {e}"))?;
+        stream.play().map_err(|e| {
+            CoreMsg::StreamNotStarted {
+                why: &e.to_string(),
+            }
+            .text()
+        })?;
         Ok::<_, String>(stream)
     })?;
     size.opened(opened);
@@ -1121,10 +1140,10 @@ mod tests {
     fn build_errors_get_a_text() {
         assert_eq!(
             build_error_text(&cpal::ErrorKind::DeviceNotAvailable.into()),
-            "Gerät nicht verfügbar"
+            "Device not available"
         );
         let unsupported = cpal::Error::with_message(cpal::ErrorKind::UnsupportedConfig, "x");
-        assert!(build_error_text(&unsupported).contains("Konfiguration"));
+        assert!(build_error_text(&unsupported).contains("configuration"));
         let other = cpal::Error::with_message(cpal::ErrorKind::DeviceBusy, "busy here");
         assert_eq!(build_error_text(&other), "busy here");
     }

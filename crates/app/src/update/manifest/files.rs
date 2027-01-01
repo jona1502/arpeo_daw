@@ -4,6 +4,7 @@
 //! sie kennen. Die Regeln halten sie trotzdem in Grenzen. `packaging/manifest.py` kennt
 //! dieselben, damit ein Verstoß schon beim Bauen auffällt.
 
+use crate::i18n::CoreMsg;
 use std::collections::{HashMap, HashSet};
 
 /// So viele Dateien darf ein Release höchstens haben.
@@ -79,14 +80,19 @@ pub(crate) fn folders(files: &[FileEntry]) -> HashSet<&str> {
 /// verschieden, der Kern vorhanden und ausführbar, Zahl und Summe begrenzt.
 pub(crate) fn check_files(files: &[FileEntry]) -> Result<(), String> {
     if files.len() > MAX_FILES {
-        return Err("zu viele Dateien".to_owned());
+        return Err(CoreMsg::TooManyFiles.text());
     }
     // Kleingeschriebener Pfad zu Schreibweise und ob es ein Ordner ist.
     let mut seen: HashMap<String, (&str, bool)> = HashMap::new();
     let mut total: u64 = 0;
     for file in files {
         let path = file.path.as_str();
-        let refused = || format!("Pfad nicht erlaubt: {path:?}");
+        let refused = || {
+            CoreMsg::PathNotAllowed {
+                path: &format!("{path:?}"),
+            }
+            .text()
+        };
         if path.len() > MAX_PATH || !path.split('/').all(name_allowed) || !place_allowed(path) {
             return Err(refused());
         }
@@ -106,11 +112,11 @@ pub(crate) fn check_files(files: &[FileEntry]) -> Result<(), String> {
         total = total
             .checked_add(file.size)
             .filter(|&total| total <= MAX_UNPACKED)
-            .ok_or_else(|| "zusammen zu groß".to_owned())?;
+            .ok_or_else(|| CoreMsg::TotalTooLarge.text())?;
     }
     for core in CORE {
         if !files.iter().any(|f| f.path == core && f.executable) {
-            return Err(format!("{core} fehlt oder ist nicht ausführbar"));
+            return Err(CoreMsg::MissingOrNotExecutable { path: core }.text());
         }
     }
     Ok(())

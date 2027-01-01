@@ -3,6 +3,7 @@
 //! Alles Blockierende (Gerät öffnen, Stream beenden, Datei schließen) läuft im Thread des
 //! [`StreamHost`]. Die Oberfläche stößt nur an und holt später die fertigen Aufnahmen ab.
 
+use crate::i18n::CoreMsg;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -44,14 +45,22 @@ pub use crate::record::ring_capacity;
 pub fn note_of(dropped: u64, stream_failed: bool) -> Option<String> {
     let mut parts = Vec::new();
     if dropped > 0 {
-        parts.push(format!("{dropped} Samples verloren, dort ist Stille"));
-    }
-    if stream_failed {
         parts.push(
-            "der Eingabestream meldete einen Fehler, die Aufnahme kann Lücken haben".to_owned(),
+            CoreMsg::SamplesLost {
+                dropped: &dropped.to_string(),
+            }
+            .text(),
         );
     }
-    (!parts.is_empty()).then(|| format!("Aufnahme: {}", parts.join(", ")))
+    if stream_failed {
+        parts.push(CoreMsg::InputStreamError.text());
+    }
+    (!parts.is_empty()).then(|| {
+        CoreMsg::RecordingWarning {
+            what: &parts.join(", "),
+        }
+        .text()
+    })
 }
 
 /// Die Ausgabe, gegen die eine Aufnahme ihren Start misst: was der Spieler beim ersten
@@ -535,7 +544,7 @@ impl RecordPort {
                 let _ = done.send(take_of(Err(why), start_tick, false));
             };
             let Some(dir) = record::default_dir() else {
-                return fail("kein Ordner für Aufnahmen (HOME fehlt)".to_owned());
+                return fail(CoreMsg::NoRecordFolder.text());
             };
             if let Err(e) = std::fs::create_dir_all(&dir) {
                 return fail(format!("{}: {e}", dir.display()));
@@ -943,11 +952,11 @@ mod tests {
     #[test]
     fn the_note_names_lost_samples_and_a_stream_error() {
         assert_eq!(note_of(0, false), None);
-        assert!(note_of(5, false).unwrap().contains("5 Samples"));
+        assert!(note_of(5, false).unwrap().contains("5 samples"));
         let failed = note_of(0, true).unwrap();
-        assert!(failed.contains("Eingabestream"), "{failed}");
+        assert!(failed.contains("input stream"), "{failed}");
         let both = note_of(5, true).unwrap();
-        assert!(both.contains("5 Samples") && both.contains("Eingabestream"));
+        assert!(both.contains("5 samples") && both.contains("input stream"));
     }
 
     #[test]

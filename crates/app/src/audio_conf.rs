@@ -5,6 +5,7 @@
 //! Zahlen. Gelesen wird beim Start, geschrieben nach einem erfolgreichen Anwenden, beides im Oberflächen Thread und nie im Audio Thread.
 //! Eine kaputte Datei ergibt die Voreinstellung und eine Warnung, nie einen Fehler.
 
+use crate::i18n::CoreMsg;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -50,10 +51,12 @@ pub fn parse(text: &str) -> Loaded {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            loaded.warnings.push(format!(
-                "audio.conf Zeile {}: kein Schlüssel=Wert, übergangen",
-                number + 1
-            ));
+            loaded.warnings.push(
+                CoreMsg::AudioConfNotKeyValue {
+                    line: &(number + 1).to_string(),
+                }
+                .text(),
+            );
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
@@ -70,10 +73,13 @@ pub fn parse(text: &str) -> Loaded {
                         conf.sample_rate = n;
                     }
                 }
-                None => loaded.warnings.push(format!(
-                    "audio.conf Zeile {}: \"{key}\" braucht eine Zahl größer 0, übergangen",
-                    number + 1
-                )),
+                None => loaded.warnings.push(
+                    CoreMsg::AudioConfNeedsNumber {
+                        line: &(number + 1).to_string(),
+                        key,
+                    }
+                    .text(),
+                ),
             },
             "input_channels" => {
                 if value.is_empty() {
@@ -81,10 +87,13 @@ pub fn parse(text: &str) -> Loaded {
                 } else if let Some(sel) = InputChannels::from_key(value) {
                     conf.input_channels = Some(sel);
                 } else {
-                    loaded.warnings.push(format!(
-                        "audio.conf Zeile {}: \"input_channels\" kennt \"{value}\" nicht, übergangen",
-                        number + 1
-                    ));
+                    loaded.warnings.push(
+                        CoreMsg::AudioConfUnknownChannels {
+                            line: &(number + 1).to_string(),
+                            value,
+                        }
+                        .text(),
+                    );
                 }
             }
             // Schlüssel späterer Versionen sind kein Fehler.
@@ -205,10 +214,13 @@ pub fn load(path: &Path) -> Loaded {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Loaded::default(),
         Err(err) => Loaded {
             conf: AudioConf::default(),
-            warnings: vec![format!(
-                "audio.conf ({}) nicht lesbar: {err}",
-                path.display()
-            )],
+            warnings: vec![
+                CoreMsg::AudioConfUnreadable {
+                    path: &path.display().to_string(),
+                    why: &err.to_string(),
+                }
+                .text(),
+            ],
         },
     }
 }

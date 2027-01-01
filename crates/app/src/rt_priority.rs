@@ -125,7 +125,7 @@ impl Promoter for Rtkit {
         let info = audio_thread_priority::thread_info_deserialize(
             info.as_slice()
                 .try_into()
-                .map_err(|_| "Kennung hat falsche Größe".to_owned())?,
+                .map_err(|_| "thread id has the wrong size".to_owned())?,
         );
         // Das Handle gibt die Beförderung beim Drop nicht zurück, der Thread endet mit dem
         // Stream, deshalb lassen wir es bewusst liegen.
@@ -145,7 +145,7 @@ pub fn promote_other(pid: u32, tid: u32, sample_rate: u32, frames: u32) -> Resul
 /// Plugin Hosts gibt es bisher nur unter Linux.
 #[cfg(not(target_os = "linux"))]
 pub fn promote_other(_: u32, _: u32, _: u32, _: u32) -> Result<(), String> {
-    Err("nur unter Linux".to_owned())
+    Err("only on Linux".to_owned())
 }
 
 /// Die Kennung eines fremden Threads im Aufbau von `audio_thread_priority` (Quelle der Crate:
@@ -153,15 +153,15 @@ pub fn promote_other(_: u32, _: u32, _: u32, _: u32) -> Result<(), String> {
 /// dem Prozess braucht nur das Zurücknehmen, das es hier nicht gibt.
 #[cfg(target_os = "linux")]
 fn foreign_info(pid: u32, tid: u32) -> Result<Info, String> {
-    let mut info = capture_current().ok_or("keine Kennung")?;
+    let mut info = capture_current().ok_or("no thread id")?;
     // `/proc/thread-self` ist ein Verweis auf `<pid>/task/<tid>`.
     let own: i64 = std::fs::read_link("/proc/thread-self")
         .ok()
         .and_then(|p| p.file_name()?.to_str()?.parse().ok())
-        .ok_or("keine Kennung")?;
+        .ok_or("no thread id")?;
     // Passt der Aufbau nicht mehr zur Crate, wird nichts befördert statt das Falsche.
     if info[..8] != own.to_ne_bytes() || info[16..20] != std::process::id().to_ne_bytes() {
-        return Err("unbekannter Aufbau der Kennung".to_owned());
+        return Err("unknown layout of the thread id".to_owned());
     }
     info[..8].copy_from_slice(&i64::from(tid).to_ne_bytes());
     info[16..20].copy_from_slice(&pid.to_ne_bytes());
@@ -187,7 +187,7 @@ pub fn guard(sample_rate: u32) -> Publisher<fn() -> Option<Info>> {
                 await_and_promote(&control, &mut rtkit, sample_rate, Duration::from_millis(10))
             {
                 eprintln!(
-                    "arpeo: keine Echtzeit Priorität für den Audio Thread ({why}), läuft mit normaler Priorität"
+                    "arpeo: no realtime priority for the audio thread ({why}), running with normal priority"
                 );
             }
         });

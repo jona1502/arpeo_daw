@@ -3,6 +3,7 @@
 //! Signiert wird das Manifest, nicht das Archiv. Gelesen wird es erst, nachdem
 //! [`super::verify`] seine Signatur geprüft hat.
 
+use crate::i18n::CoreMsg;
 use std::cmp::Ordering;
 use std::fmt;
 use std::str::FromStr;
@@ -46,7 +47,7 @@ pub struct VersionError;
 
 impl fmt::Display for VersionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("keine gültige Versionsnummer")
+        f.write_str(&CoreMsg::BadVersion.text())
     }
 }
 
@@ -218,7 +219,10 @@ impl Manifest {
     /// Nur die Version und der verlangte Stand des Updaters.
     pub(crate) fn head(bytes: &[u8]) -> Result<(Version, u32), String> {
         let head: Head = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        let version = head.version.parse().map_err(|_| "Version".to_owned())?;
+        let version = head
+            .version
+            .parse()
+            .map_err(|_| CoreMsg::ManifestVersionField.text())?;
         Ok((version, head.min_updater))
     }
 
@@ -226,19 +230,22 @@ impl Manifest {
     /// vorher, siehe [`super::verify::verify_manifest`].
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
         let raw: Raw = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        let version: Version = raw.version.parse().map_err(|_| "Version".to_owned())?;
+        let version: Version = raw
+            .version
+            .parse()
+            .map_err(|_| CoreMsg::ManifestVersionField.text())?;
         if raw.file != archive_name(&version) {
-            return Err("der Dateiname passt nicht zur Version".to_owned());
+            return Err(CoreMsg::ManifestFileName.text());
         }
         if raw.size == 0 || raw.size > MAX_ARCHIVE {
-            return Err("unmögliche Größe".to_owned());
+            return Err(CoreMsg::ImpossibleSize.text());
         }
         let files = raw
             .files
             .into_iter()
             .map(|f| {
                 Ok(FileEntry {
-                    sha256: digest(&f.sha256).ok_or_else(|| "Prüfsumme".to_owned())?,
+                    sha256: digest(&f.sha256).ok_or_else(|| CoreMsg::Checksum.text())?,
                     path: f.path,
                     size: f.size,
                     executable: f.executable,
@@ -250,7 +257,7 @@ impl Manifest {
             files,
             file: raw.file,
             size: raw.size,
-            sha256: digest(&raw.sha256).ok_or_else(|| "Prüfsumme".to_owned())?,
+            sha256: digest(&raw.sha256).ok_or_else(|| CoreMsg::Checksum.text())?,
             project_format: raw.project_format,
             notes: raw.notes,
             version,

@@ -6,6 +6,7 @@
 //! Auswahl wird gespeichert. Scheitert es, bleiben Stream, Engine, Anzeige und Datei wie sie
 //! waren.
 
+use crate::i18n::CoreMsg;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -106,9 +107,12 @@ pub fn build_list(
         Ok(nodes) => (nodes, None),
         Err(reason) => (
             SystemNodes::default(),
-            Some(format!(
-                "PipeWire nicht abfragbar ({reason}), nur Systemstandard und ALSA Geräte"
-            )),
+            Some(
+                CoreMsg::PipeWireUnavailable {
+                    reason: &reason.to_string(),
+                }
+                .text(),
+            ),
         ),
     };
     let outputs = side(
@@ -145,8 +149,8 @@ fn side(
             .and_then(|name| nodes.iter().find(|n| n.name == name))
             .map(|n| n.label.clone());
         let label = hardware.as_ref().map_or_else(
-            || "Systemstandard".to_owned(),
-            |h| format!("Systemstandard ({h})"),
+            || CoreMsg::SystemDefault.text(),
+            |h| CoreMsg::SystemDefaultNamed { name: h }.text(),
         );
         out.push(DeviceCaps {
             name: SYSTEM_DEFAULT.to_owned(),
@@ -386,10 +390,13 @@ impl AudioController {
             && list.input(&wanted).is_none()
             && let Some(fallback) = list.default_input()
         {
-            state.queue.push_back(AudioEvent::Notice(format!(
-                "Eingabegerät \"{wanted}\" nicht gefunden, Standard \"{}\" gewählt",
-                fallback.name
-            )));
+            state.queue.push_back(AudioEvent::Notice(
+                CoreMsg::InputNotFound {
+                    wanted: &wanted,
+                    chosen: &fallback.name,
+                }
+                .text(),
+            ));
             state.current.input = Some(fallback.name.clone());
         }
         if !silent {
@@ -404,13 +411,12 @@ impl AudioController {
     fn complete_restart(&self, opened: Opened, handle: EngineHandle) {
         self.parts.core.borrow_mut().adopt_resuming(handle);
         self.parts.health.reset();
-        self.state
-            .borrow_mut()
-            .queue
-            .push_back(AudioEvent::Notice(format!(
-                "Die Ausgabe \"{}\" hing nach einem Fehler des Treibers und wurde neu gestartet",
-                opened.device
-            )));
+        self.state.borrow_mut().queue.push_back(AudioEvent::Notice(
+            CoreMsg::OutputRestarted {
+                device: &opened.device,
+            }
+            .text(),
+        ));
     }
 
     /// Öffnet die laufende Auswahl neu, wenn der Stream hängt (siehe [`StallWatch`]). Läuft
@@ -562,9 +568,12 @@ impl AudioController {
                 midi_input: selection.midi_input.clone(),
             };
             if let Err(err) = audio_conf::save(path, &conf) {
-                state.queue.push_back(AudioEvent::Notice(format!(
-                    "Auswahl nicht gespeichert: {err}"
-                )));
+                state.queue.push_back(AudioEvent::Notice(
+                    CoreMsg::ChoiceNotSaved {
+                        why: &err.to_string(),
+                    }
+                    .text(),
+                ));
             }
         }
         state
@@ -581,9 +590,9 @@ impl AudioDevices for AudioController {
     fn apply(&self, selection: &AudioSelection) {
         let mut state = self.state.borrow_mut();
         if state.apply.is_some() {
-            state.queue.push_back(AudioEvent::Failed(
-                "Die vorherige Änderung läuft noch".to_owned(),
-            ));
+            state
+                .queue
+                .push_back(AudioEvent::Failed(CoreMsg::PreviousChangeRunning.text()));
             return;
         }
         // Eingabegerät und Kanalwahl gehören nicht zum Ausgabestream: ändert sich nur das,
@@ -652,10 +661,9 @@ impl AudioController {
                 .map(|p| (p.reply.try_recv(), p.silent))
             {
                 Some((Ok(result), silent)) => Some((result, silent)),
-                Some((Err(TryRecvError::Disconnected), silent)) => Some((
-                    Err("der Audio Thread ist nicht erreichbar".to_owned()),
-                    silent,
-                )),
+                Some((Err(TryRecvError::Disconnected), silent)) => {
+                    Some((Err(CoreMsg::AudioThreadUnreachable.text()), silent))
+                }
                 _ => None,
             }
         };
@@ -717,9 +725,7 @@ impl AudioController {
                 None
             }
             Some(Ok(Err(message))) => Some(message),
-            Some(Err(TryRecvError::Disconnected)) => {
-                Some("der Audio Thread ist nicht erreichbar".to_owned())
-            }
+            Some(Err(TryRecvError::Disconnected)) => Some(CoreMsg::AudioThreadUnreachable.text()),
             Some(Err(TryRecvError::Empty)) | None => None,
         };
         if let Some(message) = failure {
@@ -737,9 +743,13 @@ impl AudioController {
                 // Kein Fehler des Fensters: die Oberfläche hat nichts angewendet. Die Wache
                 // versucht es nach der nächsten Frist wieder.
                 let device = state.current.output.clone().unwrap_or_default();
-                Some(AudioEvent::Notice(format!(
-                    "Die Ausgabe \"{device}\" hängt und ließ sich nicht neu starten ({message})"
-                )))
+                Some(AudioEvent::Notice(
+                    CoreMsg::OutputStuck {
+                        device: &device,
+                        why: &message,
+                    }
+                    .text(),
+                ))
             } else {
                 Some(AudioEvent::Failed(message))
             };
@@ -1056,7 +1066,7 @@ mod tests {
         assert!(
             events
                 .iter()
-                .any(|e| matches!(e, AudioEvent::Failed(m) if m.contains("läuft noch"))),
+                .any(|e| matches!(e, AudioEvent::Failed(m) if m.contains("still running"))),
             "{events:?}"
         );
     }
@@ -1175,9 +1185,7 @@ mod tests {
         );
         // Das Testgerät hat keine MIDI Ports: die Wahl bleibt, die Meldung sagt es.
         assert!(
-            events.contains(&AudioEvent::Notice(
-                "MIDI Eingang nicht gefunden: Keys".to_owned()
-            )),
+            events.contains(&AudioEvent::Notice("MIDI input not found: Keys".to_owned())),
             "{events:?}"
         );
         assert_eq!(core.borrow().midi_input(), Some("Keys"));
@@ -1208,7 +1216,7 @@ mod tests {
         assert!(
             events
                 .iter()
-                .any(|e| matches!(e, AudioEvent::Notice(m) if m.contains("nicht gespeichert"))),
+                .any(|e| matches!(e, AudioEvent::Notice(m) if m.contains("not saved"))),
             "{events:?}"
         );
         assert!(
@@ -1268,7 +1276,7 @@ mod tests {
         );
         let first = &list.outputs[0];
         assert_eq!(first.name, "default");
-        assert_eq!(first.label, "Systemstandard (Volt 1 Analoges Stereo)");
+        assert_eq!(first.label, "System default (Volt 1 Analoges Stereo)");
         assert_eq!(first.hardware.as_deref(), Some("Volt 1 Analoges Stereo"));
         assert!(first.is_default && !first.advanced);
         assert_eq!(
@@ -1277,7 +1285,7 @@ mod tests {
         );
         assert_eq!(
             list.inputs[0].label,
-            "Systemstandard (Volt 1 Analoges Stereo)"
+            "System default (Volt 1 Analoges Stereo)"
         );
         assert_eq!(list.notice, None);
     }
@@ -1351,7 +1359,7 @@ mod tests {
             alsa_outputs(),
             Vec::new(),
         );
-        assert_eq!(list.outputs[0].label, "Systemstandard");
+        assert_eq!(list.outputs[0].label, "System default");
         assert_eq!(list.outputs[0].hardware, None);
         assert_eq!(list.outputs.len(), 2);
         assert!(list.inputs.is_empty());
@@ -1372,8 +1380,8 @@ mod tests {
             Vec::new(),
             Vec::new(),
         );
-        assert_eq!(list.outputs[0].label, "Systemstandard");
-        assert_eq!(list.inputs[0].label, "Systemstandard");
+        assert_eq!(list.outputs[0].label, "System default");
+        assert_eq!(list.inputs[0].label, "System default");
     }
 
     #[test]
@@ -1539,7 +1547,7 @@ mod tests {
         c.complete_restart(running(), handle);
         let events = drain(&c);
         assert!(
-            matches!(events.as_slice(), [AudioEvent::Notice(m)] if m.contains("neu gestartet")),
+            matches!(events.as_slice(), [AudioEvent::Notice(m)] if m.contains("was restarted")),
             "{events:?}"
         );
         assert!(!path.exists(), "ein Neustart ändert die Auswahl nicht");

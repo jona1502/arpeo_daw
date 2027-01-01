@@ -1,5 +1,6 @@
 //! Liste der Releases lesen, das Angebot prüfen und das Archiv laden (ADR 0100).
 
+use crate::i18n::CoreMsg;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -65,9 +66,9 @@ pub enum CheckError {
 impl fmt::Display for CheckError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Disabled => f.write_str("Die Suche nach Updates ist nicht eingerichtet"),
+            Self::Disabled => f.write_str(&CoreMsg::UpdatesNotSetUp.text()),
             Self::Fetch(e) => write!(f, "{e}"),
-            Self::List(why) => write!(f, "Die Liste der Versionen ist nicht lesbar: {why}"),
+            Self::List(why) => f.write_str(&CoreMsg::VersionListUnreadable { why }.text()),
             Self::Verify(e) => write!(f, "{e}"),
             Self::Io(e) => write!(f, "{e}"),
         }
@@ -137,7 +138,7 @@ fn release(entry: Value) -> Option<Release> {
 /// Archiv, Manifest oder Signatur und kaputte Einträge fallen weg, Vorabversionen zählen.
 pub fn parse_list(bytes: &[u8]) -> Result<Vec<Release>, CheckError> {
     if bytes.len() as u64 > MAX_LIST {
-        return Err(CheckError::List("zu groß".to_owned()));
+        return Err(CheckError::List(CoreMsg::TooLarge.text()));
     }
     let entries: Vec<Value> =
         serde_json::from_slice(bytes).map_err(|e| CheckError::List(e.to_string()))?;
@@ -216,7 +217,7 @@ pub fn check(
     let manifest = verify_manifest(&signed, &signature, keys, current.clone())?;
     // Ein echtes Manifest unter einem fremden Tag wäre ein Zurück durch die Hintertür.
     if manifest.version != newest.version {
-        return Err(VerifyError::Manifest("die Version passt nicht zum Tag".to_owned()).into());
+        return Err(VerifyError::Manifest(CoreMsg::TagMismatch.text()).into());
     }
     Ok(Some(Offer {
         manifest,

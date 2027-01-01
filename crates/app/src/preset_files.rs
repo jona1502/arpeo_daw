@@ -3,6 +3,7 @@
 //! Ein Ordner je Liste, eine Datei je Eintrag, der Dateiname ist der Name. Geschrieben wird atomar
 //! und nur für den Nutzer lesbar. Was nicht passt, überspringt die Liste und sagt warum.
 
+use crate::i18n::CoreMsg;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read as _};
@@ -25,7 +26,7 @@ pub(crate) fn safe(name: &str) -> Result<&str, String> {
     if clean_name(name).as_deref() == Some(name) {
         Ok(name)
     } else {
-        Err(format!("\u{201e}{name}\u{201c} taugt nicht als Dateiname"))
+        Err(CoreMsg::BadFileName { name }.text())
     }
 }
 
@@ -51,7 +52,12 @@ pub(crate) fn list<T>(
     let mut skipped = Vec::new();
     if paths.len() > MAX_FILES {
         let rest = paths.len() - MAX_FILES;
-        skipped.push(format!("{rest} Dateien zu viel"));
+        skipped.push(
+            CoreMsg::FilesTooMany {
+                count: &rest.to_string(),
+            }
+            .text(),
+        );
         paths.truncate(MAX_FILES);
     }
     let mut found: Vec<(String, T)> = Vec::new();
@@ -96,48 +102,53 @@ fn read(path: &Path) -> Result<(String, String), String> {
         .file_stem()
         .and_then(OsStr::to_str)
         .and_then(|n| safe(n).ok())
-        .ok_or("Name nicht erlaubt")?;
+        .ok_or_else(|| CoreMsg::NameNotAllowed.text())?;
     // Erst fragen, dann öffnen: eine Pipe hielte das Öffnen für immer auf.
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err("keine Datei".into());
+        return Err(CoreMsg::NotAFile.text());
     }
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_BYTES + 1).read_to_string(&mut text))
         .map_err(|e| match e.kind() {
-            ErrorKind::InvalidData => "kein Text".to_owned(),
+            ErrorKind::InvalidData => CoreMsg::NotText.text(),
             _ => e.to_string(),
         })?;
     if text.len() as u64 > MAX_BYTES {
-        return Err("zu groß".into());
+        return Err(CoreMsg::TooLarge.text());
     }
     Ok((name.to_owned(), text))
 }
 
 /// Liest den Inhalt und prüft Kennung und Version. `what` nennt, was erwartet wird.
 pub(crate) fn document(text: &str, format: &str, what: &str) -> Result<Json, String> {
-    let doc = json::parse(text).map_err(|e| format!("beschädigt ({e})"))?;
+    let doc = json::parse(text).map_err(|e| {
+        CoreMsg::Damaged {
+            why: &e.to_string(),
+        }
+        .text()
+    })?;
     if doc.get("format").and_then(Json::as_str) != Some(format) {
-        return Err(format!("nicht als {what} gespeichert"));
+        return Err(CoreMsg::NotSavedAs { what }.text());
     }
     match doc.get("version") {
         Some(Json::Number(v)) if *v == VERSION => Ok(doc),
-        Some(Json::Number(v)) if *v > VERSION => Err("aus einem neueren Arpeo".into()),
-        _ => Err("Version fehlt".into()),
+        Some(Json::Number(v)) if *v > VERSION => Err(CoreMsg::FromNewerArpeo.text()),
+        _ => Err(CoreMsg::PresetVersionMissing.text()),
     }
 }
 
 /// Die Reglerwerte im Feld `werte`.
 pub(crate) fn values(doc: &Json) -> Result<Vec<(String, f32)>, String> {
     let Some(Json::Object(fields)) = doc.get("werte") else {
-        return Err("Werte fehlen".into());
+        return Err(CoreMsg::ValuesMissing.text());
     };
     fields
         .iter()
         .map(|(name, value)| match value {
             Json::Number(v) if (*v as f32).is_finite() => Ok((name.clone(), *v as f32)),
-            _ => Err(format!("{name} ist keine Zahl")),
+            _ => Err(CoreMsg::NotANumber { name }.text()),
         })
         .collect()
 }
