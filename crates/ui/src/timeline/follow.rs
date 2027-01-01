@@ -9,6 +9,9 @@
 //! * **Sprünge.** Liegt der Kopf links vom Ausschnitt (Schleifen Wrap, Seek zurück) oder
 //!   rechts hinter dem Rand (Seek nach vorn), gilt dieselbe Landung bei 10 %. Beginnt die Schleife
 //!   am Anfang des Songs, klemmt der Ausschnitt bei Tick 0.
+//! * **Songende.** Ist das Ende des Inhalts ([`content_end`]) sichtbar, wird nicht geblättert,
+//!   solange der Kopf sichtbar ist. Ein Sprung geht höchstens so weit, dass das Ende mit etwa
+//!   10 % Luft rechts steht, außer der Kopf ist schon dahinter.
 //! * **Pause.** Scrollt der Nutzer während der Wiedergabe von Hand, pausiert das Mitlaufen. Es
 //!   läuft wieder, sobald der Kopf nach dem Verlassen des Ausschnitts wieder darin erscheint
 //!   (durch Scrollen oder weil ein Wrap ihn zurückbringt), oder wenn die Wiedergabe neu startet,
@@ -16,7 +19,7 @@
 //!   Ausschnitt, pausiert es, bis er ihn einmal verlassen hat und zurück ist.
 //! * **Stillstand.** Ohne Wiedergabe bewegt sich der Ausschnitt nie von selbst.
 
-use rustdaw_model::Tick;
+use rustdaw_model::{Project, Tick};
 
 use super::viewport::Viewport;
 
@@ -32,8 +35,28 @@ pub fn playhead_in_view(viewport: &Viewport, playhead: Tick) -> bool {
     x >= 0.0 && x <= viewport.width_px()
 }
 
+/// Wie weit der Inhalt reicht: letzter Clip, Automationspunkt, Abschnitt oder das Ende der
+/// eingeschalteten Schleife. `None` ohne Inhalt.
+pub fn content_end(project: &Project, loop_end: Option<Tick>) -> Option<Tick> {
+    let clips = project
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .map(|c| c.end());
+    let points = project
+        .tracks
+        .iter()
+        .flat_map(|t| &t.lanes)
+        .chain(&project.master_lanes)
+        .flat_map(|l| &l.points)
+        .map(|p| p.tick);
+    let sections = project.sections.iter().map(|s| s.end());
+    clips.chain(points).chain(sections).chain(loop_end).max()
+}
+
 /// Neue Scroll Position (Ticks), wenn der Ausschnitt dem Kopf folgen muss, sonst `None`.
-pub fn follow_target(viewport: &Viewport, playhead: Tick) -> Option<f64> {
+/// `end` ist das Ende des Inhalts, `None` blättert ohne Rücksicht darauf (Aufnahme).
+pub fn follow_target(viewport: &Viewport, playhead: Tick, end: Option<Tick>) -> Option<f64> {
     let width = viewport.width_px();
     if width <= 0.0 {
         return None;
@@ -42,7 +65,18 @@ pub fn follow_target(viewport: &Viewport, playhead: Tick) -> Option<f64> {
     if x >= 0.0 && x <= TRIGGER * width {
         return None;
     }
-    let target = (playhead.0 as f64 - LANDING * width / viewport.px_per_tick()).max(0.0);
+    if playhead_in_view(viewport, playhead)
+        && end.is_some_and(|end| (0.0..=width + 1e-6).contains(&viewport.tick_to_x(end)))
+    {
+        return None;
+    }
+    let visible = width / viewport.px_per_tick();
+    let mut target = playhead.0 as f64 - LANDING * visible;
+    // Bis zum Ende nicht weiter als nötig. Der Kopf steht dann höchstens bei 90 %.
+    if let Some(end) = end.filter(|end| playhead <= *end) {
+        target = target.min(end.0 as f64 - TRIGGER * visible);
+    }
+    let target = target.max(0.0);
     // Steht der Ausschnitt schon dort (Kopf am Songanfang), gibt es nichts zu tun.
     ((target - viewport.scroll_ticks()).abs() > 1e-9).then_some(target)
 }
@@ -108,7 +142,14 @@ impl Follow {
     }
 
     /// Ein Bild lang: liefert die neue Scroll Position, falls der Ausschnitt folgen soll.
-    pub fn step(&mut self, viewport: &Viewport, playhead: Tick, playing: bool) -> Option<f64> {
+    /// `end` wie bei [`follow_target`].
+    pub fn step(
+        &mut self,
+        viewport: &Viewport,
+        playhead: Tick,
+        playing: bool,
+        end: Option<Tick>,
+    ) -> Option<f64> {
         let started = playing && !self.was_playing;
         self.was_playing = playing;
         if !(self.enabled && playing) {
@@ -127,13 +168,14 @@ impl Follow {
             }
             self.paused = None;
         }
-        follow_target(viewport, playhead)
+        follow_target(viewport, playhead, end)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustdaw_model::{Rgb, Section, SectionId};
 
     /// Ein Takt in 4/4.
     const BAR: u64 = 3840;
@@ -152,20 +194,20 @@ mod tests {
     #[test]
     fn target_is_none_while_the_head_is_before_the_trigger() {
         let v = vp(0.0);
-        assert_eq!(follow_target(&v, t(0)), None);
-        assert_eq!(follow_target(&v, t(3000)), None);
+        assert_eq!(follow_target(&v, t(0), None), None);
+        assert_eq!(follow_target(&v, t(3000), None), None);
         // 90 % von 4000 Ticks sind genau 3600.
-        assert_eq!(follow_target(&v, t(3600)), None);
+        assert_eq!(follow_target(&v, t(3600), None), None);
     }
 
     #[test]
     fn target_puts_the_head_at_ten_percent_after_the_trigger() {
         let v = vp(0.0);
-        let s = follow_target(&v, t(3601)).expect("Sprung");
+        let s = follow_target(&v, t(3601), None).expect("Sprung");
         assert!((s - (3601.0 - 400.0)).abs() < 1e-9);
         // Beim Ausschnitt mitten im Song genauso.
         let v = vp(8000.0);
-        let s = follow_target(&v, t(8000 + 3700)).expect("Sprung");
+        let s = follow_target(&v, t(8000 + 3700), None).expect("Sprung");
         assert!((s - (11700.0 - 400.0)).abs() < 1e-9);
     }
 
@@ -173,26 +215,26 @@ mod tests {
     fn target_jumps_for_a_head_left_of_the_view_and_clamps_at_zero() {
         let v = vp(8000.0);
         // Wrap an den Songanfang: 10 % links davon wären negativ, der Ausschnitt klemmt bei 0.
-        assert_eq!(follow_target(&v, t(200)), Some(0.0));
+        assert_eq!(follow_target(&v, t(200), None), Some(0.0));
         // Wrap auf Takt 2: 400 Ticks davor.
-        let s = follow_target(&v, t(BAR)).expect("Sprung");
+        let s = follow_target(&v, t(BAR), None).expect("Sprung");
         assert!((s - (BAR as f64 - 400.0)).abs() < 1e-9);
         // Wrap auf Takt 3 (7680): 400 Ticks davor.
-        let s = follow_target(&v, t(2 * BAR)).expect("Sprung");
+        let s = follow_target(&v, t(2 * BAR), None).expect("Sprung");
         assert!((s - (2.0 * BAR as f64 - 400.0)).abs() < 1e-9);
     }
 
     #[test]
     fn target_jumps_for_a_head_far_to_the_right() {
         let v = vp(0.0);
-        let s = follow_target(&v, t(20_000)).expect("Sprung");
+        let s = follow_target(&v, t(20_000), None).expect("Sprung");
         assert!((s - 19_600.0).abs() < 1e-9);
     }
 
     #[test]
     fn target_ignores_a_view_without_width() {
         let v = Viewport::new(0.0, 0.25);
-        assert_eq!(follow_target(&v, t(5000)), None);
+        assert_eq!(follow_target(&v, t(5000), None), None);
     }
 
     #[test]
@@ -215,38 +257,38 @@ mod tests {
     fn step_scrolls_only_while_playing_and_enabled() {
         let v = vp(0.0);
         let mut f = Follow::new();
-        assert_eq!(f.step(&v, t(3700), false), None);
-        assert!(f.step(&v, t(3700), true).is_some());
+        assert_eq!(f.step(&v, t(3700), false, None), None);
+        assert!(f.step(&v, t(3700), true, None).is_some());
         f.set_enabled(false);
-        assert_eq!(f.step(&v, t(3700), true), None);
+        assert_eq!(f.step(&v, t(3700), true, None), None);
     }
 
     #[test]
     fn manual_scroll_while_playing_pauses_until_the_head_returns() {
         let mut f = Follow::new();
-        assert_eq!(f.step(&vp(0.0), t(1000), true), None);
+        assert_eq!(f.step(&vp(0.0), t(1000), true, None), None);
         // Nutzer scrollt weit nach rechts, der Kopf liegt links außerhalb.
         let away = vp(20_000.0);
         f.manual_scroll(&away, t(1000), true);
         assert!(f.is_paused());
-        assert_eq!(f.step(&away, t(1200), true), None);
+        assert_eq!(f.step(&away, t(1200), true, None), None);
         assert!(f.is_paused());
         // Der Kopf ist wieder im Ausschnitt: das Mitlaufen gilt wieder.
         let back = vp(0.0);
-        assert_eq!(f.step(&back, t(1400), true), None);
+        assert_eq!(f.step(&back, t(1400), true, None), None);
         assert!(!f.is_paused());
-        assert!(f.step(&back, t(3700), true).is_some());
+        assert!(f.step(&back, t(3700), true, None).is_some());
     }
 
     #[test]
     fn manual_scroll_with_the_head_still_visible_keeps_the_pause() {
         let mut f = Follow::new();
-        f.step(&vp(0.0), t(1000), true);
+        f.step(&vp(0.0), t(1000), true, None);
         let v = vp(500.0);
         f.manual_scroll(&v, t(1000), true);
         assert!(f.is_paused());
         // Der Kopf läuft aus dem Bild: keine Folge, solange pausiert.
-        assert_eq!(f.step(&v, t(5000), true), None);
+        assert_eq!(f.step(&v, t(5000), true, None), None);
         assert!(f.is_paused());
     }
 
@@ -262,11 +304,11 @@ mod tests {
     #[test]
     fn restarting_playback_ends_the_pause() {
         let mut f = Follow::new();
-        f.step(&vp(0.0), t(0), true);
+        f.step(&vp(0.0), t(0), true, None);
         f.manual_scroll(&vp(20_000.0), t(0), true);
         assert!(f.is_paused());
-        assert_eq!(f.step(&vp(20_000.0), t(0), false), None);
-        assert!(f.step(&vp(20_000.0), t(0), true).is_some());
+        assert_eq!(f.step(&vp(20_000.0), t(0), false, None), None);
+        assert!(f.step(&vp(20_000.0), t(0), true, None).is_some());
         assert!(!f.is_paused());
     }
 
@@ -296,7 +338,100 @@ mod tests {
         let mut f = Follow::new();
         // Der Kopf lief bis rechts, der Ausschnitt steht bei 8000, dann Wrap auf Takt 2.
         let v = vp(8000.0);
-        assert_eq!(f.step(&v, t(8000 + 1000), true), None);
-        assert_eq!(f.step(&v, t(200), true), Some(0.0));
+        assert_eq!(f.step(&v, t(8000 + 1000), true, None), None);
+        assert_eq!(f.step(&v, t(200), true, None), Some(0.0));
+    }
+
+    /// Fall des Nutzers: 1640 px zeigen Takt 1 bis 83, der Song endet bei Takt 76.
+    fn user_view() -> (Viewport, Tick) {
+        let v = Viewport::new(1640.0, 1640.0 / (82 * BAR) as f64);
+        (v, t(75 * BAR))
+    }
+
+    #[test]
+    fn a_visible_song_end_stops_the_paging() {
+        let (v, end) = user_view();
+        // 90 % von 82 Takten sind 73,8 Takte, vorher sprang der Ausschnitt dort weiter.
+        let head = t(74 * BAR);
+        assert!(
+            follow_target(&v, head, None).is_some(),
+            "ohne Ende wie bisher"
+        );
+        assert_eq!(follow_target(&v, head, Some(end)), None);
+        // Bis an den rechten Rand bleibt er stehen, auch hinter dem Songende.
+        assert_eq!(follow_target(&v, t(82 * BAR), Some(end)), None);
+        // Läuft der Kopf aus dem Bild, folgt er normal, der Kopf steht bei 10 %.
+        let head = t(83 * BAR);
+        let s = follow_target(&v, head, Some(end)).expect("Sprung");
+        assert!((s - (head.0 as f64 - 0.1 * (82 * BAR) as f64)).abs() < 1e-6);
+    }
+
+    /// Ausschnitt von 20 Takten.
+    fn bars20(scroll_bars: u64) -> Viewport {
+        let mut v = Viewport::new(1000.0, 1000.0 / (20 * BAR) as f64);
+        v.set_scroll_ticks((scroll_bars * BAR) as f64);
+        v
+    }
+
+    #[test]
+    fn paging_lands_no_further_than_the_end_with_some_air() {
+        let end = t(75 * BAR);
+        // Ohne Ende landete der Ausschnitt bei Takt 64, mit Ende bei 75 - 18 = 57.
+        let s = follow_target(&bars20(48), t(66 * BAR + 1), Some(end)).expect("Sprung");
+        assert!((s - (57 * BAR) as f64).abs() < 1e-6, "{s}");
+        // Ein Sprung nah ans Ende landet genauso.
+        let s = follow_target(&bars20(0), t(74 * BAR), Some(end)).expect("Sprung");
+        assert!((s - (57 * BAR) as f64).abs() < 1e-6, "{s}");
+        // Hinter dem Ende gilt die normale Landung.
+        let s = follow_target(&bars20(0), t(90 * BAR), Some(end)).expect("Sprung");
+        assert!((s - (88 * BAR) as f64).abs() < 1e-6, "{s}");
+        // Ein Song kürzer als der Ausschnitt klemmt bei 0.
+        assert_eq!(
+            follow_target(&bars20(40), t(BAR), Some(t(8 * BAR))),
+            Some(0.0)
+        );
+    }
+
+    /// Lässt den Kopf in Sechzehnteln laufen und liefert die Sprungziele. Rückwärts darf keiner
+    /// gehen, und der Kopf ist in jedem Bild sichtbar.
+    fn run(v: &mut Viewport, until: u64, end: Tick) -> Vec<f64> {
+        let mut f = Follow::new();
+        let mut jumps = Vec::new();
+        for head in (0..=until).step_by(BAR as usize / 16) {
+            if let Some(s) = f.step(v, t(head), true, Some(end)) {
+                assert!(s > v.scroll_ticks(), "zurück bei {head}");
+                v.set_scroll_ticks(s);
+                jumps.push(s);
+            }
+            assert!(playhead_in_view(v, t(head)), "unsichtbar bei {head}");
+        }
+        jumps
+    }
+
+    #[test]
+    fn a_run_over_the_whole_song_jumps_only_as_often_as_needed() {
+        let (mut v, end) = user_view();
+        assert_eq!(run(&mut v, end.0, end), Vec::<f64>::new());
+
+        let mut v = bars20(0);
+        let end = t(75 * BAR);
+        let jumps = run(&mut v, end.0, end);
+        assert_eq!(jumps.len(), 4, "{jumps:?}");
+        assert!((jumps[3] - (57 * BAR) as f64).abs() < 1e-6, "{jumps:?}");
+    }
+
+    #[test]
+    fn content_end_is_whatever_reaches_furthest() {
+        let mut p = Project::new("x");
+        assert_eq!(content_end(&p, None), None);
+        assert_eq!(content_end(&p, Some(t(4 * BAR))), Some(t(4 * BAR)));
+        p.sections.push(Section {
+            id: SectionId(1),
+            name: String::new(),
+            start: t(2 * BAR),
+            length: t(6 * BAR),
+            color: Rgb(0, 0, 0),
+        });
+        assert_eq!(content_end(&p, Some(t(4 * BAR))), Some(t(8 * BAR)));
     }
 }
