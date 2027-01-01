@@ -315,8 +315,9 @@ fn swap(
     block: usize,
     what: &str,
 ) {
-    for (rig, specs) in [(&reference, old), (&moved, new)] {
-        for i in 0..specs.len() {
+    // Alle Spitzen abholen, auch hinter einem kuerzeren neuen Plan: sie wandern mit.
+    for rig in [&reference, &moved] {
+        for i in 0..old.len().max(new.len()) {
             rig.meters.take_plan_track(i);
         }
     }
@@ -644,6 +645,51 @@ fn a_deleted_track_plays_out_what_waits_before_its_chain() {
                 last = *f;
             }
             assert!(last[0].abs() <= 1e-6, "{what}: {last:?}");
+        }
+    }
+}
+
+#[test]
+fn the_rms_of_a_meter_follows_its_track() {
+    let sources = Sources::new();
+    let sine = |id, level| spec(id, Content::Sine(level, 220.0));
+    // Nicht die Spuren 2 und 5, ihre Ketten aendern den Pegel.
+    let base = [sine(1, 0.8), sine(3, 0.2), sine(4, 0.05)];
+    let new = spec(EMPTY, Content::Nothing);
+    let cases: [(&str, &[Spec]); 4] = [
+        ("verschoben", &[base[2], base[0], base[1]]),
+        ("vorn geloescht", &[base[1], base[2]]),
+        ("vorn eingefuegt", &[new, base[0], base[1], base[2]]),
+        // Loeschen und Einfuegen zugleich: die neue Spur erbt nichts.
+        ("ersetzt", &[new, base[1], base[2]]),
+    ];
+    for (what, after) in cases {
+        let mut rig = start(&sources, &base, false);
+        render(&mut rig.e, 60_000, 256);
+        let rms: Vec<f32> = (0..base.len())
+            .map(|i| rig.meters.plan_track(i).unwrap().rms_l)
+            .collect();
+        assert!(rms[0] > 2.0 * rms[1] && rms[1] > 2.0 * rms[2], "{rms:?}");
+        for i in 0..base.len() {
+            rig.meters.take_plan_track(i);
+        }
+        rig.tx.set_plan(sources.plan(2, after)).unwrap();
+        render(&mut rig.e, 64, 64);
+        for (k, spec) in after.iter().enumerate() {
+            let got = rig.meters.plan_track(k).unwrap();
+            let want = base
+                .iter()
+                .position(|s| s.id == spec.id)
+                .map_or(0.0, |j| rms[j]);
+            assert!(
+                (got.rms_l - want).abs() <= 0.02 * want + 1e-6,
+                "{what}, Spur {}: {} statt {want}",
+                spec.id,
+                got.rms_l
+            );
+            if want == 0.0 {
+                assert_eq!((got.peak_l, got.clipped), (0.0, false), "{what}");
+            }
         }
     }
 }
