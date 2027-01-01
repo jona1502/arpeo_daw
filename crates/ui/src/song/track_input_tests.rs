@@ -190,3 +190,20 @@ fn the_number_goes_on_behind_clips_and_takes_of_the_same_name() {
     let got = record_tracks(&p);
     assert_eq!((got[0].number, got[0].name.as_str()), (12, "Lead Vocal"));
 }
+
+#[test]
+fn channel_names_follow_the_language() {
+    use crate::i18n::{Lang, scoped};
+    let p = ports(2, &[]);
+    for (lang, mono, stereo) in [
+        (Lang::En, "Mono input 2", "Stereo 1+2"),
+        (Lang::De, "Mono Eingang 2", "Stereo 1+2"),
+    ] {
+        let _lang = scoped(lang);
+        let label = |input| input_label(Some(input), Some(&p));
+        assert_eq!(label(InputChannels::Mono(1)), mono);
+        assert_eq!(label(InputChannels::Stereo(0)), stereo);
+        // Auch die Wahl, die dem Gerät fehlt, nennt den Eingang in der Sprache.
+        assert!(label(InputChannels::Mono(4)).starts_with(&mono.replace('2', "5")));
+    }
+}
