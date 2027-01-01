@@ -10,7 +10,7 @@ use gpui::{
     point, px,
 };
 
-use super::menu::{Menu, MenuItem, shortcut_text};
+use super::menu::{Menu, MenuItem};
 use super::submenu::{MenuNav, Rect, SubEntry, SubRow, place};
 use crate::assets::{Icon, icon};
 use crate::commands::{
@@ -19,6 +19,7 @@ use crate::commands::{
 use crate::design::{FIELD_RADIUS, FONT_STATUS, TITLEBAR_H};
 use crate::mixer::view::NameTip;
 use crate::shell::Shell;
+use crate::shortcuts::key_text;
 use crate::theme::Theme;
 use crate::widgets::floating::Floating;
 
@@ -118,13 +119,13 @@ pub fn view(
                 }
                 MenuItem::Command(id) => {
                     let info = registry.get(id);
-                    let title = menu.entry_label(id, info.map_or(id.as_str(), |i| i.title));
+                    let title = menu.entry_label(id, info.map_or(id.as_str(), |i| i.title()));
                     let keys = match (id, state.update_version) {
                         // Die laufende Version steht daneben.
                         (UPDATE_CHECK, Some(version)) => version.to_owned(),
                         _ => info
                             .and_then(|i| i.default_keys.first())
-                            .map(|k| shortcut_text(k))
+                            .map(|k| key_text(k))
                             .unwrap_or_default(),
                     };
                     let (label, enabled) = match id {

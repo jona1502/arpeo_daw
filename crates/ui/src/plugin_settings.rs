@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::{SettingsKey, SettingsMsg};
+
 /// Format einer Plugin Datei.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryFormat {
@@ -52,12 +54,12 @@ impl EntryKind {
     /// Beschriftung in der Liste.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Instrument => "Instrument",
-            Self::AudioEffect => "Effekt",
-            Self::NoteEffect => "Noten Effekt",
-            Self::NoteDetector => "Noten Erkennung",
-            Self::Analyzer => "Analyse",
-            Self::Other => "Sonstiges",
+            Self::Instrument => SettingsKey::KindInstrument.t(),
+            Self::AudioEffect => SettingsKey::KindEffect.t(),
+            Self::NoteEffect => SettingsKey::KindNoteEffect.t(),
+            Self::NoteDetector => SettingsKey::KindNoteDetector.t(),
+            Self::Analyzer => SettingsKey::KindAnalyzer.t(),
+            Self::Other => SettingsKey::KindOther.t(),
         }
     }
 }
@@ -107,19 +109,29 @@ impl ScanReport {
     pub fn text(&self) -> String {
         let mut parts = Vec::new();
         if self.added > 0 {
-            parts.push(format!("{} neu", self.added));
+            parts.push(SettingsMsg::ScanAdded { count: self.added }.text());
         }
         if self.removed > 0 {
-            parts.push(format!("{} entfernt", self.removed));
+            parts.push(
+                SettingsMsg::ScanRemoved {
+                    count: self.removed,
+                }
+                .text(),
+            );
         }
         if self.blocked > 0 {
-            parts.push(format!("{} gesperrt", self.blocked));
+            parts.push(
+                SettingsMsg::ScanBlocked {
+                    count: self.blocked,
+                }
+                .text(),
+            );
         }
         if self.failed > 0 {
-            parts.push(format!("{} nicht gescannt", self.failed));
+            parts.push(SettingsMsg::ScanFailed { count: self.failed }.text());
         }
         if parts.is_empty() {
-            "Keine Änderung".to_owned()
+            SettingsKey::NoChange.t().to_owned()
         } else {
             parts.join(", ")
         }
@@ -272,11 +284,17 @@ impl PluginSettings {
     /// Eine Zeile über dem Stand: "Scannt …", das letzte Ergebnis oder die Anzahl.
     pub fn status(&self) -> String {
         if self.scanning {
-            "Scannt …".to_owned()
+            SettingsKey::Scanning.t().to_owned()
         } else if let Some(report) = &self.last {
-            format!("Zuletzt: {}", report.text())
+            SettingsMsg::ScanLast {
+                report: &report.text(),
+            }
+            .text()
         } else {
-            format!("{} Plugins bekannt", self.plugins.len())
+            SettingsMsg::PluginsKnown {
+                count: self.plugins.len(),
+            }
+            .text()
         }
     }
 }
@@ -345,6 +363,7 @@ mod tests {
 
     #[test]
     fn opening_reads_the_lists_without_scanning() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let fake = Rc::new(Fake::default());
         fake.plugins.borrow_mut().push(entry("EQ"));
         let state = PluginSettings::new(fake.clone());
@@ -352,11 +371,12 @@ mod tests {
         assert_eq!(state.defaults(), [p("/usr/lib/clap")]);
         assert!(!state.scanning());
         assert!(fake.scans.borrow().is_empty());
-        assert_eq!(state.status(), "1 Plugins bekannt");
+        assert_eq!(state.status(), "1 Plugin bekannt");
     }
 
     #[test]
     fn a_scan_runs_until_the_port_reports_and_then_refreshes_the_lists() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let fake = Rc::new(Fake::default());
         let mut state = PluginSettings::new(fake.clone());
         state.rescan(&[p("/opt/a")]);
@@ -416,6 +436,7 @@ mod tests {
 
     #[test]
     fn report_texts_name_only_what_happened() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(ScanReport::default().text(), "Keine Änderung");
         let r = ScanReport {
             added: 3,

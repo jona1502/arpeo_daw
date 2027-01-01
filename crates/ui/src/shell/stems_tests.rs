@@ -523,6 +523,7 @@ fn short_files_belong_to_a_whole_song(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn another_tempo_during_the_stretch_leaves_the_stems(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let song = [
         file("drums_100bpm.wav", 180.0, 0.3, Some((100.0, 0.3, 0.95))),
         file("bass_100bpm.wav", 180.0, 0.3, Some((100.0, 0.3, 0.8))),

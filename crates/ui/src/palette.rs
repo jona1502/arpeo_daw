@@ -8,6 +8,8 @@ use gpui::{
 };
 
 use crate::commands::{CommandId, CommandRegistry, search};
+use crate::i18n::{CommonKey, SettingsKey};
+use crate::shortcuts::key_text;
 use crate::theme::Theme;
 use crate::widgets::caret::typed;
 
@@ -133,20 +135,6 @@ pub enum PaletteEvent {
     Dismiss,
 }
 
-/// Macht aus einem Kürzel im gpui Format eine Anzeige, etwa `ctrl-shift-p` zu `Ctrl+Shift+P`.
-pub fn display_keys(keys: &str) -> String {
-    keys.split('-')
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
 /// Gpui Ansicht der Palette als Überlage mit Eingabefeld und Trefferliste.
 ///
 /// Sie meldet die Wahl als [`PaletteEvent`] per [`EventEmitter`]. Die Eingabe ist ein
@@ -220,7 +208,7 @@ impl Render for Palette {
         let query = if self.state.query().is_empty() {
             div()
                 .text_color(Hsla::from(t.text_muted))
-                .child("Befehl suchen")
+                .child(SettingsKey::SearchCommand.t())
         } else {
             div().child(typed(self.state.query().to_owned()))
         };
@@ -240,7 +228,7 @@ impl Render for Palette {
             let keys = info
                 .default_keys
                 .first()
-                .map(|k| display_keys(k))
+                .map(|k| key_text(k))
                 .unwrap_or_default();
             let mut row = div()
                 .id(("palette-row", ix))
@@ -254,12 +242,12 @@ impl Render for Palette {
                     MouseButton::Left,
                     cx.listener(move |_, _, _, cx| cx.emit(PaletteEvent::Run(id))),
                 )
-                .child(div().flex_1().child(info.title))
+                .child(div().flex_1().child(info.title()))
                 .child(
                     div()
                         .text_xs()
                         .text_color(Hsla::from(t.text_muted))
-                        .child(info.category),
+                        .child(info.category()),
                 )
                 .child(
                     div()
@@ -283,7 +271,7 @@ impl Render for Palette {
                     .flex()
                     .items_center()
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Kein Treffer"),
+                    .child(CommonKey::NoMatch.t()),
             );
         }
         div()
@@ -330,19 +318,24 @@ impl Render for Palette {
 mod tests {
     use super::*;
     use crate::commands::{CommandInfo, default_registry};
+    use crate::i18n::CommandKey;
 
-    fn info(id: &'static str, title: &'static str) -> CommandInfo {
+    fn info(id: &'static str, title: CommandKey) -> CommandInfo {
         CommandInfo {
             id: CommandId(id),
             title,
-            category: "Test",
+            category: CommandKey::CatHelp,
             default_keys: &[],
         }
     }
 
     fn state() -> PaletteState {
         let mut r = CommandRegistry::new();
-        for (id, t) in [("a", "Alpha"), ("b", "Beta"), ("c", "Gamma")] {
+        for (id, t) in [
+            ("a", CommandKey::MarkerAdd),
+            ("b", CommandKey::Undo),
+            ("c", CommandKey::DetectTempo),
+        ] {
             assert!(r.register(info(id, t)).is_ok());
         }
         let mut s = PaletteState::new(r);
@@ -361,6 +354,8 @@ mod tests {
 
     #[test]
     fn selection_clamps_at_both_ends() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::En);
+        // Nach Titel: "Add marker", "Detect tempo", "Undo".
         let mut s = state();
         s.select_prev();
         assert_eq!(s.selected_index(), 0);
@@ -368,7 +363,7 @@ mod tests {
             s.select_next();
         }
         assert_eq!(s.selected_index(), 2);
-        assert_eq!(s.selected(), Some(CommandId("c")));
+        assert_eq!(s.selected(), Some(CommandId("b")));
         s.select_prev();
         assert_eq!(s.selected_index(), 1);
     }
@@ -388,7 +383,7 @@ mod tests {
     #[test]
     fn typing_filters_and_no_match_selects_nothing() {
         let mut s = state();
-        s.push_text("gam");
+        s.push_text("tempo");
         assert_eq!(s.results(), [CommandId("c")]);
         s.push_text("zzz");
         assert!(s.results().is_empty());
@@ -422,7 +417,7 @@ mod tests {
     fn visible_range_follows_the_selection() {
         let mut r = CommandRegistry::new();
         for id in ["a", "b", "c", "d", "e"] {
-            assert!(r.register(info(id, id)).is_ok());
+            assert!(r.register(info(id, CommandKey::Undo)).is_ok());
         }
         let mut s = PaletteState::new(r);
         s.push_text("");
@@ -433,12 +428,5 @@ mod tests {
         assert_eq!(s.visible_range(3), 2..5);
         assert_eq!(s.visible_range(0), 0..0);
         assert_eq!(s.visible_range(99), 0..5);
-    }
-
-    #[test]
-    fn keys_are_shown_in_readable_form() {
-        assert_eq!(display_keys("ctrl-shift-p"), "Ctrl+Shift+P");
-        assert_eq!(display_keys("space"), "Space");
-        assert_eq!(display_keys(""), "");
     }
 }

@@ -561,9 +561,10 @@ impl Shell {
         self.full_mixer_fx = None;
         self.history_revealed = None;
         self.history_list = HistoryListCache::default();
-        self.chrome.project_name = file
-            .as_deref()
-            .map_or_else(|| PLACEHOLDER_PROJECT_NAME.to_owned(), project_name);
+        self.chrome.set_project_name(
+            file.as_deref()
+                .map_or_else(|| PLACEHOLDER_PROJECT_NAME.to_owned(), project_name),
+        );
         self.sync_mixer(cx);
         self.sync_full_mixer_selection(cx);
         self.send_all_params(cx);
@@ -647,7 +648,7 @@ impl Shell {
             page.relocate_files(&saved.moved, cx);
         });
         self.relocate_missing(&saved.moved);
-        self.chrome.project_name = name.clone();
+        self.chrome.set_project_name(name.clone());
         self.files.saved = saved.document;
         self.files.restored = false;
         self.files.autosaved = None;
@@ -784,7 +785,7 @@ async fn confirm_discard(
             .update(cx, |shell, cx| {
                 (
                     shell.is_unsaved(cx),
-                    shell.chrome.project_name.clone(),
+                    shell.chrome.title_name().to_owned(),
                     shell.current_document(cx),
                 )
             })
@@ -1093,7 +1094,7 @@ async fn save(this: &WeakEntity<Shell>, save_as: bool, cx: &mut AsyncWindowConte
         (
             shell.files.store.clone(),
             shell.files.file.clone(),
-            shell.chrome.project_name.clone(),
+            shell.chrome.title_name().to_owned(),
         )
     }) else {
         return false;

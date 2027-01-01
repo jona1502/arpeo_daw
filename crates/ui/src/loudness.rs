@@ -4,6 +4,7 @@
 //! [`crate::link::EngineLink::insert_loudness`] bekommt, und [`SongLoudness`] vom Messen des
 //! ganzen Songs. Werte ohne Messung sind `None`.
 
+use crate::i18n::localize;
 use std::sync::Arc;
 
 use rustdaw_model::{PPQ, TempoMap, Tick};
@@ -194,7 +195,7 @@ fn tenth(v: f32) -> f32 {
 
 /// Zahl mit einer Nachkommastelle und Komma.
 pub fn number(v: f32) -> String {
-    format!("{:.1}", tenth(v)).replace('.', ",")
+    localize(format!("{:.1}", tenth(v)))
 }
 
 /// Wie [`number`], "–" ohne Messung.
@@ -321,6 +322,7 @@ mod tests {
 
     #[test]
     fn a_peak_is_over_only_when_the_shown_number_is() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let t = PRESETS[0];
         assert!(!t.is_over(None));
         assert!(!t.is_over(Some(-1.04)) && !t.is_over(Some(-0.96)));
@@ -333,6 +335,7 @@ mod tests {
 
     #[test]
     fn the_light_and_the_text_say_what_is_missing() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let t = PRESETS[0];
         for (lufs, light, text) in [
             (Some(-14.0), Light::Green, "genau am Ziel"),

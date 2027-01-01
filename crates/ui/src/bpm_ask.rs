@@ -4,6 +4,8 @@
 //! Antwort lässt sich merken, das Trait [`crate::prefs::Preferences`] speichert sie (die app setzt
 //! es um). Die Erkennung selbst steht im Trait [`crate::tempo_detect::TempoDetector`].
 
+use crate::i18n::ShellKey;
+
 /// Die Antwort auf "BPM automatisch erkennen?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BpmAnswer {
@@ -51,8 +53,8 @@ pub fn answer_to_store(answer: BpmAnswer, remember: bool) -> Option<BpmAnswer> {
 /// Zeile im Auto BPM Popup, `None` ohne gemerkte Antwort.
 pub fn remembered_label(remembered: Option<BpmAnswer>) -> Option<&'static str> {
     match remembered? {
-        BpmAnswer::Detect => Some("Gemerkt: immer erkennen"),
-        BpmAnswer::Skip => Some("Gemerkt: nie erkennen"),
+        BpmAnswer::Detect => Some(ShellKey::RememberedDetect.t()),
+        BpmAnswer::Skip => Some(ShellKey::RememberedSkip.t()),
     }
 }
 
@@ -104,6 +106,7 @@ mod tests {
 
     #[test]
     fn the_popup_line_names_the_remembered_answer() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             remembered_label(Some(BpmAnswer::Detect)),
             Some("Gemerkt: immer erkennen")

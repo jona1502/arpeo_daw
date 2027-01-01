@@ -2,6 +2,8 @@
 
 use rustdaw_model::{PPQ, TempoMap, Tick, TimeSig};
 
+use crate::i18n::decimal;
+
 /// Ticks eines Sechzehntels, auf das der Step Raster des Sequencers zählt.
 pub const TICKS_PER_STEP: u64 = PPQ / 4;
 
@@ -60,10 +62,10 @@ pub fn format_time(tick: Tick, map: &TempoMap, format: TimeFormat) -> String {
     }
 }
 
-/// Tempo als "124.00", immer mit zwei Nachkommastellen. Nicht endliche Werte zeigen "–".
+/// Tempo als "124.00" (auf Deutsch "124,00"), immer mit zwei Nachkommastellen. Nicht endliche Werte zeigen "–".
 pub fn bpm_text(bpm: f32) -> String {
     if bpm.is_finite() {
-        format!("{bpm:.2}")
+        decimal(f64::from(bpm), 2)
     } else {
         "–".to_owned()
     }

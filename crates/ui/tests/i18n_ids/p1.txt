@@ -1,0 +1,33 @@
+# Kennungen und feste Werte, die nie übersetzt werden: Datei<TAB>Literal (ADR 0102).
+app/src/ui_conf.rs	# Arpeo Oberfläche, leer heißt Standard\nbpm_answer={value}\n
+app/src/ui_conf.rs	ui.conf ({}) not readable: {err}
+app/src/ui_conf.rs	ui.conf line {line_no}: \"accent\" is orange, green or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"audio_log\" is a number or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"bpm_answer\" is detect, skip or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"click_count_in\" is 0, 1, 2, {THREE_BEATS} or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"click_db\" is -12, -6, 0, 6 or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"default_grid\" is bar, beat, 1/N, 1/NT or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"language\" is en, de or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"mixer_chain_height\" is a number or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"row_heights\" needs heights and an absolute path, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"theme\" is dark, light or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"track_view\" is columns, sidebar or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"update_checked\" is a number or empty, skipped
+app/src/ui_conf.rs	ui.conf line {line_no}: \"{key}\" is on, off or empty, skipped
+app/src/ui_conf.rs	ui.conf line {}: \"{key}\" needs an absolute path, skipped
+app/src/ui_conf.rs	ui.conf line {}: not key=value, skipped
+ui/src/assets.rs	Inter
+ui/src/chrome/audio_info.rs	Mock
+ui/src/chrome/menu.rs	Edit
+ui/src/chrome/menu.rs	File
+ui/src/chrome/menu.rs	Settings
+ui/src/chrome/menu.rs	Tools
+ui/src/chrome/menu.rs	Track
+ui/src/chrome/menu.rs	View
+ui/src/chrome/state.rs	Unbenannt
+ui/src/chrome/titlebar.rs	Arpeo
+ui/src/chrome/volume.rs	-inf dB
+ui/src/commands.rs	Command {} is already registered
+ui/src/keys_piano.rs	ö
+ui/src/lib.rs	Arpeo
+ui/src/widgets/value_field.rs	-inf dB

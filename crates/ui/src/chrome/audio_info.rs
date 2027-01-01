@@ -1,5 +1,7 @@
 //! Angaben zum Audio Gerät für die Titelleiste, ohne gpui.
 
+use crate::i18n::localize;
+
 /// Was die Titelleiste über das Audio Gerät zeigt. Die App füllt es beim Start, die
 /// Oberfläche liest nur.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +40,7 @@ impl AudioInfo {
         Some(if frac == 0 {
             format!("{whole} kHz")
         } else {
-            format!("{whole}.{frac} kHz")
+            localize(format!("{whole}.{frac} kHz"))
         })
     }
 

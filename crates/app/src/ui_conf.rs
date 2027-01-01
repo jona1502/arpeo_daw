@@ -15,7 +15,7 @@
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
 //! `note_audition` (`on`, `off`) für das Anhören der Noten in der Piano Roll, `update_check`
 //! (`on`, `off`, leer heißt noch nicht gefragt), `update_checked` (Sekunden seit 1970 der letzten
-//! Suche) und `update_skip` (übersprungene Version).
+//! Suche), `update_skip` (übersprungene Version) und `language` (`en`, `de`, leer ist Englisch).
 //! Fehlt ein Schlüssel oder ist er leer, gilt der Standard. Zeilen unbekannter Schlüssel bleiben
 //! beim Schreiben erhalten. Pfade mit Zeilenumbruch, relative und solche mit
 //! Leerraum am Rand lassen sich in einer Zeile nicht sicher ablegen und werden nicht geschrieben.
@@ -47,6 +47,15 @@ pub enum Answer {
     Detect,
     /// `skip`: nie erkennen.
     Skip,
+}
+
+/// Sprache in der Datei (`language=en` oder `language=de`), wie `Lang` in `rustdaw_ui`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LanguageSetting {
+    /// `en`: Englisch.
+    En,
+    /// `de`: Deutsch.
+    De,
 }
 
 /// Theme in der Datei (`theme=dark` oder `theme=light`). Die Oberfläche kennt `ThemeMode`, hier steht
@@ -200,6 +209,8 @@ pub struct UiConf {
     pub update_checked: Option<u64>,
     /// Übersprungene Version (`update_skip=0.2.0`).
     pub update_skip: Option<String>,
+    /// Sprache (`language=`), `None` heißt Englisch.
+    pub language: Option<LanguageSetting>,
     /// Zeilen mit Schlüsseln, die diese Version nicht kennt. Sie bleiben beim Schreiben erhalten,
     /// damit eine ältere Version Einstellungen einer neueren nicht löscht.
     pub extra: Vec<String>,
@@ -226,7 +237,7 @@ pub fn parse(text: &str) -> Loaded {
         }
         let Some((key, value)) = line.split_once('=') else {
             loaded.warnings.push(format!(
-                "ui.conf Zeile {}: kein Schlüssel=Wert, übergangen",
+                "ui.conf line {}: not key=value, skipped",
                 number + 1
             ));
             continue;
@@ -239,7 +250,7 @@ pub fn parse(text: &str) -> Loaded {
                 "detect" => loaded.conf.bpm_answer = Some(Answer::Detect),
                 "skip" => loaded.conf.bpm_answer = Some(Answer::Skip),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"bpm_answer\" ist detect, skip oder leer, übergangen"
+                    "ui.conf line {line_no}: \"bpm_answer\" is detect, skip or empty, skipped"
                 )),
             },
             "favorite" => {
@@ -258,12 +269,20 @@ pub fn parse(text: &str) -> Loaded {
                 loaded.conf.plugin_dirs = list;
             }
             "row_heights" => parse_heights_line(&mut loaded, number + 1, value),
+            "language" => match value {
+                "" => loaded.conf.language = None,
+                "en" => loaded.conf.language = Some(LanguageSetting::En),
+                "de" => loaded.conf.language = Some(LanguageSetting::De),
+                _ => loaded.warnings.push(format!(
+                    "ui.conf line {line_no}: \"language\" is en, de or empty, skipped"
+                )),
+            },
             "theme" => match value {
                 "" => loaded.conf.theme = None,
                 "dark" => loaded.conf.theme = Some(ThemeSetting::Dark),
                 "light" => loaded.conf.theme = Some(ThemeSetting::Light),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"theme\" ist dark, light oder leer, übergangen"
+                    "ui.conf line {line_no}: \"theme\" is dark, light or empty, skipped"
                 )),
             },
             "accent" => match value {
@@ -271,7 +290,7 @@ pub fn parse(text: &str) -> Loaded {
                 "orange" => loaded.conf.accent = Some(AccentSetting::Orange),
                 "green" => loaded.conf.accent = Some(AccentSetting::Green),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"accent\" ist orange, green oder leer, übergangen"
+                    "ui.conf line {line_no}: \"accent\" is orange, green or empty, skipped"
                 )),
             },
             "auto_bpm" => parse_switch(&mut loaded, line_no, key, value, |c| &mut c.auto_bpm),
@@ -308,8 +327,8 @@ pub fn parse(text: &str) -> Loaded {
                 ("", _) => loaded.conf.mixer_chain_height = None,
                 (_, Ok(height)) => loaded.conf.mixer_chain_height = Some(height),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"mixer_chain_height\" ist eine Zahl oder leer, \
-                     übergangen"
+                    "ui.conf line {line_no}: \"mixer_chain_height\" is a number or empty, \
+                     skipped"
                 )),
             },
             "advanced_effects" => {
@@ -327,8 +346,8 @@ pub fn parse(text: &str) -> Loaded {
                 ("", _) => loaded.conf.update_checked = None,
                 (_, Ok(secs)) => loaded.conf.update_checked = Some(secs),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"update_checked\" ist eine Zahl oder leer, \
-                     übergangen"
+                    "ui.conf line {line_no}: \"update_checked\" is a number or empty, \
+                     skipped"
                 )),
             },
             "update_skip" => {
@@ -349,8 +368,8 @@ pub fn parse(text: &str) -> Loaded {
                     loaded.conf.click_count_in = Some(CountInSetting::Bars(bars));
                 }
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"click_count_in\" ist 0, 1, 2, {THREE_BEATS} oder \
-                     leer, übergangen"
+                    "ui.conf line {line_no}: \"click_count_in\" is 0, 1, 2, {THREE_BEATS} or \
+                     empty, skipped"
                 )),
             },
             "click_count_in_play" => {
@@ -364,14 +383,14 @@ pub fn parse(text: &str) -> Loaded {
                     loaded.conf.click_db = Some(db);
                 }
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"click_db\" ist -12, -6, 0, 6 oder leer, übergangen"
+                    "ui.conf line {line_no}: \"click_db\" is -12, -6, 0, 6 or empty, skipped"
                 )),
             },
             "audio_log" => match (value, value.parse::<u32>()) {
                 ("", _) => loaded.conf.audio_log = None,
                 (_, Ok(minutes)) => loaded.conf.audio_log = Some(minutes),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"audio_log\" ist eine Zahl oder leer, übergangen"
+                    "ui.conf line {line_no}: \"audio_log\" is a number or empty, skipped"
                 )),
             },
             "track_view" => match value {
@@ -379,14 +398,14 @@ pub fn parse(text: &str) -> Loaded {
                 "columns" => loaded.conf.track_mode = Some(TrackModeSetting::Columns),
                 "sidebar" => loaded.conf.track_mode = Some(TrackModeSetting::Sidebar),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"track_view\" ist columns, sidebar oder leer, übergangen"
+                    "ui.conf line {line_no}: \"track_view\" is columns, sidebar or empty, skipped"
                 )),
             },
             "default_grid" => match (value, GridSetting::parse(value)) {
                 ("", _) => loaded.conf.grid = None,
                 (_, Some(grid)) => loaded.conf.grid = Some(grid),
                 _ => loaded.warnings.push(format!(
-                    "ui.conf Zeile {line_no}: \"default_grid\" ist bar, beat, 1/N, 1/NT oder leer, übergangen"
+                    "ui.conf line {line_no}: \"default_grid\" is bar, beat, 1/N, 1/NT or empty, skipped"
                 )),
             },
             // Schlüssel späterer Versionen sind kein Fehler und bleiben beim Schreiben erhalten.
@@ -409,7 +428,7 @@ fn parse_switch(
         "on" => *field(&mut loaded.conf) = Some(true),
         "off" => *field(&mut loaded.conf) = Some(false),
         _ => loaded.warnings.push(format!(
-            "ui.conf Zeile {line_no}: \"{key}\" ist on, off oder leer, übergangen"
+            "ui.conf line {line_no}: \"{key}\" is on, off or empty, skipped"
         )),
     }
 }
@@ -424,7 +443,7 @@ fn parse_heights_line(loaded: &mut Loaded, line_no: usize, value: &str) {
         .filter(|(heights, project)| is_heights(heights) && Path::new(project).is_absolute());
     let Some((heights, project)) = entry else {
         loaded.warnings.push(format!(
-            "ui.conf Zeile {line_no}: \"row_heights\" braucht Höhen und absoluten Pfad, übergangen"
+            "ui.conf line {line_no}: \"row_heights\" needs heights and an absolute path, skipped"
         ));
         return;
     };
@@ -450,7 +469,7 @@ fn parse_path_line(
     let path = PathBuf::from(value);
     if !path.is_absolute() {
         warnings.push(format!(
-            "ui.conf Zeile {}: \"{key}\" braucht einen absoluten Pfad, übergangen",
+            "ui.conf line {}: \"{key}\" needs an absolute path, skipped",
             number + 1
         ));
     } else if !list.contains(&path) {
@@ -618,6 +637,13 @@ pub fn render(conf: &UiConf) -> String {
     if let Some(minutes) = conf.audio_log {
         text.push_str(&format!("audio_log={minutes}\n"));
     }
+    if let Some(language) = conf.language {
+        let code = match language {
+            LanguageSetting::En => "en",
+            LanguageSetting::De => "de",
+        };
+        text.push_str(&format!("language={code}\n"));
+    }
     for line in &conf.extra {
         text.push_str(line);
         text.push('\n');
@@ -650,7 +676,7 @@ pub fn load(path: &Path) -> Loaded {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Loaded::default(),
         Err(err) => Loaded {
             conf: UiConf::default(),
-            warnings: vec![format!("ui.conf ({}) nicht lesbar: {err}", path.display())],
+            warnings: vec![format!("ui.conf ({}) not readable: {err}", path.display())],
         },
     }
 }
@@ -668,6 +694,7 @@ mod file_prefs {
     use std::path::{Path, PathBuf};
 
     use rustdaw_ui::bpm_ask::BpmAnswer;
+    use rustdaw_ui::i18n::Lang;
     use rustdaw_ui::prefs::Preferences;
     use rustdaw_ui::song::publish::{ClickSettings, CountIn};
     use rustdaw_ui::song::track_view::{TrackView, TrackViewMode};
@@ -675,8 +702,8 @@ mod file_prefs {
     use rustdaw_ui::timeline::viewport::Snap;
 
     use super::{
-        AccentSetting, Answer, CountInSetting, GridSetting, ThemeSetting, TrackModeSetting, UiConf,
-        load, save,
+        AccentSetting, Answer, CountInSetting, GridSetting, LanguageSetting, ThemeSetting,
+        TrackModeSetting, UiConf, load, save,
     };
 
     /// Das Raster der Oberfläche als Wert der Datei, `None` für [`Snap::Off`].
@@ -729,10 +756,7 @@ mod file_prefs {
             if let Some(path) = &self.path
                 && let Err(err) = save(path, &conf)
             {
-                eprintln!(
-                    "arpeo: ui.conf ({}) nicht schreibbar: {err}",
-                    path.display()
-                );
+                eprintln!("arpeo: ui.conf ({}) not writable: {err}", path.display());
             }
             *self.conf.borrow_mut() = conf;
         }
@@ -794,6 +818,22 @@ mod file_prefs {
 
         fn set_plugin_dirs(&self, dirs: &[PathBuf]) {
             self.update(|conf| conf.plugin_dirs = dirs.to_vec());
+        }
+
+        fn language(&self) -> Lang {
+            match self.conf.borrow().language {
+                Some(LanguageSetting::De) => Lang::De,
+                Some(LanguageSetting::En) | None => Lang::En,
+            }
+        }
+
+        fn set_language(&self, lang: Lang) {
+            self.update(|conf| {
+                conf.language = Some(match lang {
+                    Lang::En => LanguageSetting::En,
+                    Lang::De => LanguageSetting::De,
+                });
+            });
         }
 
         fn theme_mode(&self) -> ThemeMode {
@@ -1100,6 +1140,24 @@ mod file_prefs {
         }
 
         #[test]
+        fn the_language_defaults_to_english_and_persists() {
+            use rustdaw_ui::i18n::Lang;
+            let dir = TempDir::new("prefs-language");
+            let path = dir.0.join("ui.conf");
+            std::fs::write(&path, "theme=light\n").unwrap();
+            let prefs = FilePreferences::open(Some(path.clone()));
+            assert_eq!(prefs.language(), Lang::En);
+            prefs.set_language(Lang::De);
+            let again = FilePreferences::open(Some(path.clone()));
+            assert_eq!(again.language(), Lang::De);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("language=de\n"), "{text}");
+            assert!(text.contains("theme=light\n"), "{text}");
+            again.set_language(Lang::En);
+            assert_eq!(FilePreferences::open(Some(path)).language(), Lang::En);
+        }
+
+        #[test]
         fn the_accent_defaults_to_orange_and_persists() {
             use rustdaw_ui::theme::{Accent, ThemeMode};
             let dir = TempDir::new("prefs-accent");
@@ -1301,6 +1359,41 @@ mod tests {
             bpm_answer: answer,
             ..UiConf::default()
         }
+    }
+
+    #[test]
+    fn the_language_is_written_and_read_back() {
+        for language in [None, Some(LanguageSetting::En), Some(LanguageSetting::De)] {
+            let conf = UiConf {
+                language,
+                ..UiConf::default()
+            };
+            let loaded = parse(&render(&conf));
+            assert_eq!(loaded.conf, conf);
+            assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        }
+        let german = UiConf {
+            language: Some(LanguageSetting::De),
+            ..UiConf::default()
+        };
+        assert!(render(&german).contains("language=de\n"));
+    }
+
+    #[test]
+    fn an_old_file_has_no_language_and_keeps_its_lines() {
+        let loaded = parse("theme=light\nfarbe=rot\n");
+        assert_eq!(loaded.conf.language, None);
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert!(!render(&loaded.conf).contains("language="));
+        assert!(render(&loaded.conf).contains("farbe=rot\n"));
+    }
+
+    #[test]
+    fn an_unknown_language_warns_and_keeps_the_default() {
+        let loaded = parse("language=fr\n");
+        assert_eq!(loaded.conf.language, None);
+        assert_eq!(loaded.warnings.len(), 1);
+        assert_eq!(parse("language=de\nlanguage=\n").conf.language, None);
     }
 
     #[test]

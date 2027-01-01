@@ -5,6 +5,7 @@
 //! [`crate::prefs::Preferences`] gemerkt. Die offene Seitenleiste ([`Sidebar`]) ist Zustand der
 //! Sitzung, wie eingeklappte Spuren und Spaltenbreiten.
 
+use crate::i18n::SettingsKey;
 use rustdaw_model::{Project, Slot, Track, TrackId};
 
 use super::sends::can_have_sends;
@@ -32,10 +33,10 @@ impl TrackViewMode {
     pub const ALL: [TrackViewMode; 2] = [TrackViewMode::Columns, TrackViewMode::Sidebar];
 
     /// Beschriftung im Umschalter.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Columns => "Spalten",
-            Self::Sidebar => "Seitenleiste",
+            Self::Columns => SettingsKey::TrackColumns.t(),
+            Self::Sidebar => SettingsKey::TrackSidebar.t(),
         }
     }
 }
@@ -265,6 +266,7 @@ mod tests {
 
     #[test]
     fn mode_labels_are_german_and_in_toggle_order() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let labels: Vec<_> = TrackViewMode::ALL.iter().map(|m| m.label()).collect();
         assert_eq!(labels, ["Spalten", "Seitenleiste"]);
         assert_eq!(TrackViewMode::default(), TrackViewMode::Columns);

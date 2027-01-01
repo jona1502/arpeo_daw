@@ -326,7 +326,7 @@ fn saving_asks_for_a_place_once_and_clears_the_mark(cx: &mut TestAppContext) {
     pick(cx, "/projects/Song");
     assert!(!unsaved(&shell, cx));
     shell.read_with(cx, |s, _| {
-        assert_eq!(s.chrome.project_name, "Song");
+        assert_eq!(s.chrome.title_name(), "Song");
         assert!(!s.chrome.unsaved);
         assert_eq!(
             s.project_file(),
@@ -425,7 +425,7 @@ fn saving_from_the_question_saves_first_and_then_replaces(cx: &mut TestAppContex
     assert!(track_count(&shell, cx) > 1, "das Demo ist geladen");
     shell.read_with(cx, |s, _| {
         assert_eq!(s.project_file(), None);
-        assert_eq!(s.chrome.project_name, PLACEHOLDER_PROJECT_NAME);
+        assert!(s.chrome.is_untitled());
     });
 }
 
@@ -456,7 +456,7 @@ fn opening_restores_everything_and_starts_without_history(cx: &mut TestAppContex
         assert_eq!(page.loop_range(cx), Some((Tick(960), Tick(3840))));
         assert_eq!(s.chrome.master_db, -6.0);
         assert_eq!(s.state.transport.bpm, 98.0);
-        assert_eq!(s.chrome.project_name, "Lied");
+        assert_eq!(s.chrome.title_name(), "Lied");
         assert_eq!(s.project_file(), Some(Path::new(file)));
         assert_eq!(s.state.history().revision(), s.files.history_base);
         let (key, kind) = effect_slots(page.project())[0];

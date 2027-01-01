@@ -12,6 +12,7 @@ use super::popup::{
 };
 use crate::bpm_ask::{BpmAnswer, remembered_label};
 use crate::design::{FIELD_RADIUS, FONT_CHIP, FONT_STATUS};
+use crate::i18n::ShellKey;
 use crate::shell::Shell;
 use crate::song::publish::{ClickSettings, CountIn};
 use crate::theme::Theme;
@@ -138,24 +139,21 @@ pub fn auto_bpm_panel(
 ) -> Stateful<Div> {
     let mut panel = frame("popup-auto-bpm", TransportPopup::AutoBpm, t, cx)
         .child(
-            check_row("popup-auto-bpm-toggle", "Auto BPM", on, t).on_click(cx.listener(
+            check_row("popup-auto-bpm-toggle", ShellKey::AutoBpm.t(), on, t).on_click(cx.listener(
                 |shell, _, _window, cx| {
                     shell.chrome.toggle_auto_bpm();
                     cx.notify();
                 },
             )),
         )
-        .child(note(
-            "Erkennt das Tempo beim Import. Dein eigenes gilt immer.".to_owned(),
-            t,
-        ));
+        .child(note(ShellKey::AutoBpmNote.t().to_owned(), t));
     if let Some(label) = remembered_label(remembered) {
         panel = panel
             .child(separator(t))
             .child(note(label.to_owned(), t))
             .child(
                 row("popup-auto-bpm-reset", t)
-                    .child("Gemerkte Antwort zurücksetzen")
+                    .child(ShellKey::BpmForget.t())
                     .on_click(cx.listener(|shell, _, _window, cx| {
                         shell.reset_bpm_answer(cx);
                     })),
@@ -178,7 +176,7 @@ pub fn grid_panel(
     let mut panel = frame("popup-grid", TransportPopup::Grid, t, cx)
         .child(note(signature_header(sig), t))
         .child(separator(t))
-        .child(note("Raster".to_owned(), t));
+        .child(note(ShellKey::Grid.t().to_owned(), t));
     for (ix, choice) in grid_choices().into_iter().enumerate() {
         let selected = choice == shown;
         panel = panel.child(
@@ -196,7 +194,7 @@ pub fn grid_panel(
     panel
         .child(separator(t))
         .child(
-            check_row("popup-grid-snap", "Einrasten", on, t).on_click(cx.listener(
+            check_row("popup-grid-snap", ShellKey::Snap.t(), on, t).on_click(cx.listener(
                 |shell, _, _window, cx| {
                     shell.toggle_snap(cx);
                 },
@@ -204,9 +202,9 @@ pub fn grid_panel(
         )
         .child(note(
             if on {
-                "Clips und Noten rasten am Raster ein.".to_owned()
+                ShellKey::SnapOnNote.t().to_owned()
             } else {
-                "Frei: kein Einrasten.".to_owned()
+                ShellKey::SnapOffNote.t().to_owned()
             },
             t,
         ))
@@ -214,8 +212,8 @@ pub fn grid_panel(
 
 /// Popup zum Metronom: Lautstärke in Stufen und der Schalter für den Akzent.
 pub fn click_panel(click: ClickSettings, t: &Theme, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let mut panel =
-        frame("popup-click", TransportPopup::Click, t, cx).child(note("Lautstärke".to_owned(), t));
+    let mut panel = frame("popup-click", TransportPopup::Click, t, cx)
+        .child(note(ShellKey::ClickVolume.t().to_owned(), t));
     for (ix, db) in ClickSettings::VOLUMES.into_iter().enumerate() {
         let selected = db == click.volume_db;
         panel = panel.child(
@@ -232,23 +230,24 @@ pub fn click_panel(click: ClickSettings, t: &Theme, cx: &mut Context<Shell>) -> 
     panel
         .child(separator(t))
         .child(
-            check_row("popup-click-accent", "Akzent auf der Eins", click.accent, t).on_click(
-                cx.listener(|shell, _, _window, cx| {
-                    shell.toggle_click_accent(cx);
-                }),
-            ),
+            check_row(
+                "popup-click-accent",
+                ShellKey::ClickAccent.t(),
+                click.accent,
+                t,
+            )
+            .on_click(cx.listener(|shell, _, _window, cx| {
+                shell.toggle_click_accent(cx);
+            })),
         )
         // Der Vorzähler hat nur einen Ort, hier steht, welcher es ist.
-        .child(note(
-            "Vorzählen: Rechtsklick auf den Aufnahme Knopf".to_owned(),
-            t,
-        ))
+        .child(note(ShellKey::CountInHint.t().to_owned(), t))
 }
 
 /// Popup zum Aufnahme Knopf: was vor der Aufnahme gezählt wird.
 pub fn count_in_panel(click: ClickSettings, t: &Theme, cx: &mut Context<Shell>) -> Stateful<Div> {
     let mut panel = frame("popup-count-in", TransportPopup::CountIn, t, cx)
-        .child(note("Vor der Aufnahme zählen?".to_owned(), t));
+        .child(note(ShellKey::CountInQuestion.t().to_owned(), t));
     for (ix, choice) in CountIn::ALL.into_iter().enumerate() {
         let selected = choice == click.count_in;
         panel = panel.child(
@@ -265,7 +264,7 @@ pub fn count_in_panel(click: ClickSettings, t: &Theme, cx: &mut Context<Shell>) 
     panel.child(separator(t)).child(
         check_row(
             "popup-count-in-play",
-            "Auch beim Abspielen",
+            ShellKey::CountInPlay.t(),
             click.count_in_play,
             t,
         )

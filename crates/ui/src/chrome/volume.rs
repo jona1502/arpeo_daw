@@ -5,6 +5,7 @@
 //! Prozent der Bahn. Links davon ist die Skala linear in dB von [`MIN_DB`] bis 0, rechts davon
 //! linear in dB bis [`MAX_DB`].
 
+use crate::i18n::localize;
 use crate::theme::{Color, Theme};
 
 /// Kleinster Pegel, den der Regler einstellt, bevor er auf stumm springt.
@@ -111,13 +112,13 @@ pub fn db_text(db: f32) -> String {
         return "-inf dB".to_owned();
     }
     let tenths = (db.min(MAX_DB) * 10.0).round() / 10.0;
-    if tenths == 0.0 {
+    localize(if tenths == 0.0 {
         "0.0 dB".to_owned()
     } else if tenths > 0.0 {
         format!("+{tenths:.1} dB")
     } else {
         format!("{tenths:.1} dB")
-    }
+    })
 }
 
 /// Lineare Verstärkung zum Pegel, 0.0 für stumm, höchstens [`MAX_GAIN`].

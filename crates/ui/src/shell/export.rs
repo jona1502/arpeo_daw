@@ -2,6 +2,7 @@
 //! Master sammeln, den Export im Hintergrund laufen lassen. Das Rechnen erledigt die app
 //! (siehe [`Exporter`]).
 
+use crate::i18n::localize;
 use std::time::Duration;
 
 use gpui::{PathPromptOptions, Subscription};
@@ -280,7 +281,7 @@ impl Shell {
 
 /// Hinweis, wenn alle Stems um `db` leiser geschrieben wurden.
 fn lowered_message(db: f32) -> Option<String> {
-    let db = (db > 0.0).then(|| format!("{db:.1}").replace('.', ","))?;
+    let db = (db > 0.0).then(|| localize(format!("{db:.1}")))?;
     Some(format!(
         "Alle Stems {db} dB leiser, damit nichts übersteuert"
     ))

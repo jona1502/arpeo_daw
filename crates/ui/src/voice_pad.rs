@@ -3,6 +3,7 @@
 //!
 //! Oben ist der Formant +12, die Stimme klingt heller, wie aus einem kleineren Kopf.
 
+use crate::i18n::localize;
 use crate::widgets::knob::{FINE_FACTOR, KnobSpec, Mapping, Unit};
 
 /// Beide Achsen reichen von `-SPAN` bis `SPAN` Halbtöne, wie ihre Regler.
@@ -119,7 +120,7 @@ impl Point {
         // Der Formant zeigt immer eine Stelle, so springt die Breite beim Ziehen weniger.
         let formant = (limit(self.formant) * 10.0).round() / 10.0 + 0.0;
         let sign = if formant > 0.0 { "+" } else { "" };
-        let formant = format!("{sign}{formant:.1}").replace('.', ",");
+        let formant = localize(format!("{sign}{formant:.1}"));
         format!("{semitones}, Formant {formant} HT")
     }
 }
@@ -278,6 +279,7 @@ mod tests {
 
     #[test]
     fn the_readout_names_both_values() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(at(5.0, 3.0).readout(), "+5 HT, Formant +3,0 HT");
         assert_eq!(at(-2.5, -0.5).readout(), "-2,5 HT, Formant -0,5 HT");
         assert_eq!(at(0.0, -0.0).readout(), "0 HT, Formant 0,0 HT");

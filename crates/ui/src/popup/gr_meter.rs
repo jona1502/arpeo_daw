@@ -4,6 +4,7 @@
 //! wächst von rechts nach links, springt sofort auf eine größere Absenkung und fällt weich zurück,
 //! damit kurze Spitzen sichtbar bleiben. Steht der Wert, zeichnet nichts neu.
 
+use crate::i18n::localize;
 use gpui::{
     Context, FontWeight, Hsla, IntoElement, ParentElement, Render, Styled, Window, div, px,
     relative,
@@ -53,7 +54,7 @@ impl Reading {
     pub fn text(&self) -> String {
         let shown = (self.db * 10.0).round() / 10.0;
         let sign = if shown > 0.0 { "-" } else { "" };
-        format!("{sign}{shown:.1} dB").replace('.', ",")
+        localize(format!("{sign}{shown:.1} dB"))
     }
 
     /// Gefüllter Anteil des Balkens bei vollem Ausschlag `range` in dB.
@@ -195,6 +196,7 @@ mod tests {
 
     #[test]
     fn the_text_is_german_and_has_no_negative_zero() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut r = Reading::default();
         assert_eq!(r.text(), "0,0 dB");
         r.tick(0.04, 0.016);

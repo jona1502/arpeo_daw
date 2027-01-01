@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::submenu::{SubAction, SubEntry, SubRow};
+use crate::i18n::{ShellKey, ShellMsg};
 
 /// So viele Zeichen hat ein gekürzter Ordner höchstens.
 pub const MAX_DETAIL: usize = 44;
@@ -62,7 +63,7 @@ pub fn details(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Die Einträge: je Projekt eine Zeile, neueste zuerst, darunter "Clear list". Ohne Projekte leer.
+/// Die Einträge: je Projekt eine Zeile, neueste zuerst, darunter "Clear list", in der gewählten Sprache. Ohne Projekte leer.
 pub fn entries(recent: &[PathBuf], missing: &HashSet<PathBuf>) -> Vec<SubEntry> {
     if recent.is_empty() {
         return Vec::new();
@@ -75,7 +76,7 @@ pub fn entries(recent: &[PathBuf], missing: &HashSet<PathBuf>) -> Vec<SubEntry> 
             let name = file_name(file);
             SubEntry::Row(SubRow {
                 label: if gone {
-                    format!("{name} (missing)")
+                    ShellMsg::MissingRecent { name: &name }.text()
                 } else {
                     name
                 },
@@ -92,7 +93,7 @@ pub fn entries(recent: &[PathBuf], missing: &HashSet<PathBuf>) -> Vec<SubEntry> 
         .collect();
     out.push(SubEntry::Separator);
     out.push(SubEntry::Row(SubRow {
-        label: "Clear list".to_owned(),
+        label: ShellKey::ClearRecent.t().to_owned(),
         detail: String::new(),
         hint: None,
         dimmed: false,
