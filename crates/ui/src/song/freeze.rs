@@ -636,13 +636,113 @@ mod tests {
     }
 
     #[test]
-    fn a_family_cannot_be_frozen() {
+    fn a_family_freezes_at_its_main_track_only() {
         let p = with_layer(&project(), 2);
-        for id in [2, 4] {
-            let why = freeze_blocker(&p, TrackId(id), |_| true).unwrap();
-            assert!(why.contains("Unterspur"), "{why}");
-            assert!(why.contains("nicht einfrieren"), "{why}");
-        }
+        assert_eq!(freeze_blocker(&p, TrackId(2), |_| true), None);
+        let why = freeze_blocker(&p, TrackId(4), |_| true).unwrap();
+        assert!(why.contains("Unterspuren lassen sich"), "{why}");
+        // Die Lagen zählen mit: eine Hauptspur ohne eigene Clips geht auch.
+        let mut empty = p.clone();
+        empty.track_mut(TrackId(2)).unwrap().clips.clear();
+        assert_eq!(freeze_blocker(&empty, TrackId(2), |_| true), None);
+    }
+
+    #[test]
+    fn everything_of_a_layer_that_is_in_the_file_thaws_the_family() {
+        use rustdaw_model::{AutoPoint, LaneId, PointCurve};
+        let p = with_layer(&project(), 2);
+        let frozen = frozen_for(&p, 2);
+        assert!(frozen.is_frozen(&p, TrackId(2), 120.0));
+        let thaws = |change: &dyn Fn(&mut Track)| {
+            let mut q = p.clone();
+            change(q.track_mut(TrackId(4)).unwrap());
+            !frozen.is_frozen(&q, TrackId(2), 120.0)
+        };
+        let volume = || {
+            let mut lane = AutoLane::new(LaneId(1), AutoTarget::TrackVolume(TrackId(4)));
+            lane.insert_point(AutoPoint {
+                tick: Tick(0),
+                value: 0.5,
+                curve: PointCurve::Linear,
+            });
+            lane
+        };
+        assert!(thaws(&|t| t.clips[0].start = Tick(480)));
+        assert!(thaws(&|t| t.clips[0].muted = true));
+        assert!(thaws(&|t| t.clips.clear()));
+        assert!(thaws(&|t| t.volume_db = -3.0));
+        assert!(thaws(&|t| t.pan = -0.5));
+        assert!(thaws(&|t| t.mute = true));
+        assert!(thaws(&|t| t.lanes.push(volume())));
+        assert!(thaws(&|t| t.clips[0].lanes.push(volume())));
+        assert!(!thaws(&|t| t.name = "x".into()));
+        assert!(!thaws(&|t| t.color = Rgb(9, 9, 9)));
+        assert!(!thaws(&|t| t.rec_arm = true));
+        // Eine Lage weg oder eine neue, auch leere, ist eine andere Familie.
+        let mut gone = p.clone();
+        gone.tracks.retain(|t| t.id != TrackId(4));
+        assert!(!frozen.is_frozen(&gone, TrackId(2), 120.0));
+        let mut more = p.clone();
+        let mut empty = Track::new(TrackId(5), "neu", Rgb(1, 2, 3), TrackKind::Audio);
+        empty.parent = Some(TrackId(2));
+        more.tracks.push(empty);
+        assert!(!frozen.is_frozen(&more, TrackId(2), 120.0));
+        // Fader, Pan und Stumm der Hauptspur wirken weiter live.
+        let mut main = p.clone();
+        let t = main.track_mut(TrackId(2)).unwrap();
+        (t.volume_db, t.pan, t.mute, t.solo) = (-12.0, 0.5, true, true);
+        assert!(frozen.is_frozen(&main, TrackId(2), 120.0));
+    }
+
+    #[test]
+    fn a_soloed_layer_runs_the_family_live_and_keeps_the_file() {
+        let p = with_layer(&project(), 2);
+        let mut frozen = frozen_for(&p, 2);
+        let mut solo = p.clone();
+        solo.track_mut(TrackId(4)).unwrap().solo = true;
+        assert!(!frozen.is_frozen(&solo, TrackId(2), 120.0));
+        let why = freeze_blocker(&solo, TrackId(2), |_| true).unwrap();
+        assert!(why.contains("Solo"), "{why}");
+        assert!(lost_text(&solo, &[TrackId(2)]).contains("Solo"));
+        // Speichern und Öffnen behält den Eintrag, nach dem Solo gilt er wieder.
+        let mut saved = solo.clone();
+        frozen.write_to(&mut saved, 120.0);
+        frozen = FrozenTracks::take_from(&mut saved);
+        assert!(frozen.is_frozen(&p, TrackId(2), 120.0));
+    }
+
+    #[test]
+    fn a_sidechain_on_a_layer_keeps_the_family_live() {
+        let mut p = with_layer(&project(), 2);
+        let frozen = frozen_for(&p, 2);
+        p.track_mut(TrackId(1)).unwrap().inserts[1] = Slot::Plugin {
+            name: "Compressor".into(),
+            bypass: false,
+            external: None,
+            sidechain: Some(TrackId(4)),
+        };
+        assert!(!frozen.is_frozen(&p, TrackId(2), 120.0));
+        let why = freeze_blocker(&p, TrackId(2), |_| true).unwrap();
+        assert!(why.contains("Unterspur"), "{why}");
+    }
+
+    #[test]
+    fn a_frozen_family_keeps_its_layers_without_clips_and_unfreezes_unchanged() {
+        let p = with_layer(&project(), 2);
+        let mut frozen = frozen_for(&p, 2);
+        let mut q = p.clone();
+        let mut assets = Vec::new();
+        let done = apply(&mut q, &mut assets, &frozen, &frozen.frozen_ids(&p, 120.0));
+        assert_eq!(done, [TrackId(2)]);
+        assert_eq!(q.track(TrackId(2)).unwrap().clips.len(), 1);
+        let mut layer = p.track(TrackId(4)).unwrap().clone();
+        layer.clips.clear();
+        assert_eq!(q.track(TrackId(4)), Some(&layer), "bleibt fürs Mithören");
+        frozen.remove(TrackId(2));
+        let mut q = p.clone();
+        let done = apply(&mut q, &mut assets, &frozen, &frozen.frozen_ids(&p, 120.0));
+        assert!(done.is_empty());
+        assert_eq!(q, p);
     }
 
     #[test]
@@ -659,11 +759,7 @@ mod tests {
         assert!(apply(&mut q, &mut assets, &frozen, &before).is_empty());
         assert_eq!((q, assets.len()), (layered.clone(), 0));
         assert!(frozen.is_frozen(&p, TrackId(1), 120.0), "Undo");
-        assert_eq!(
-            lost_text(&layered, &[TrackId(1)]),
-            "Spur a hat Unterspuren: läuft wieder live"
-        );
-        assert!(lost_text(&p, &[TrackId(1)]).starts_with("Spur a bearbeitet"));
+        assert!(lost_text(&layered, &[TrackId(1)]).starts_with("Spur a bearbeitet"));
     }
 
     fn frozen_for(p: &Project, id: u32) -> FrozenTracks {
