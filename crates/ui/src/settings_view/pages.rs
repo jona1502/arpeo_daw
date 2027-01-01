@@ -13,7 +13,7 @@ use crate::chrome::popup::{click_volume_label, count_in_label, grid_choices};
 use crate::settings::{
     AUDIO_LOG_CHOICES, Change, audio_log_label, bpm_answer_choices, slot_choice_label, theme_label,
 };
-use crate::settings_tabs::{Tab, text as words};
+use crate::settings_tabs::{Tab, label, text as words};
 use crate::song::publish::{ClickSettings, CountIn};
 use crate::song::slot_choice::SlotColumn;
 use crate::song::track_view::TrackViewMode;
@@ -44,7 +44,6 @@ impl SettingsWindow {
     fn check_item(
         &self,
         (id, control): (&'static str, &'static str),
-        label: &str,
         on: bool,
         change: fn(bool) -> Change,
         t: &Theme,
@@ -53,7 +52,7 @@ impl SettingsWindow {
         let control = check(control, on, t)
             .on_click(cx.listener(move |this, _, _, cx| this.change(change(!on), cx)))
             .into_any_element();
-        row(id, label, vec![control], self.marked(id), t)
+        row(id, label(id), vec![control], self.marked(id), t)
     }
 
     /// Eine Zeile mit Knöpfen zur Wahl: je Wahl Beschriftung und Änderung.
@@ -61,7 +60,6 @@ impl SettingsWindow {
         &self,
         id: &'static str,
         control: &'static str,
-        label: &str,
         choices: Vec<(String, bool, Change)>,
         t: &Theme,
         cx: &mut Context<Self>,
@@ -75,7 +73,7 @@ impl SettingsWindow {
                     .into_any_element()
             })
             .collect();
-        row(id, label, chips, self.marked(id), t)
+        row(id, label(id), chips, self.marked(id), t)
     }
 
     fn general(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<Item> {
@@ -88,7 +86,6 @@ impl SettingsWindow {
         if mode == Mode::Active {
             items.push(self.check_item(
                 ("general-update-check", "settings-update-check"),
-                "Beim Start nach Updates suchen",
                 self.settings.update_check,
                 Change::UpdateCheck,
                 t,
@@ -108,7 +105,7 @@ impl SettingsWindow {
         }
         items.push(row(
             "general-version",
-            "Version",
+            label("general-version"),
             controls,
             self.marked("general-version"),
             t,
@@ -145,7 +142,7 @@ impl SettingsWindow {
         };
         items.push(row(
             "general-favorites",
-            "Favoriten im Browser",
+            label("general-favorites"),
             vec![favorites],
             self.marked("general-favorites"),
             t,
@@ -204,26 +201,18 @@ impl SettingsWindow {
         };
         vec![
             heading(words::LOOK, t),
-            self.choice_item("appearance-theme", "settings-theme", "Theme", themes, t, cx),
+            self.choice_item("appearance-theme", "settings-theme", themes, t, cx),
             row(
                 "appearance-accent",
-                "Akzentfarbe",
+                label("appearance-accent"),
                 accents,
                 self.marked("appearance-accent"),
                 t,
             ),
             heading(words::TRACK_LIST, t),
-            self.choice_item(
-                "appearance-track-mode",
-                "settings-track-mode",
-                "Inserts und Sends zeigen als",
-                modes,
-                t,
-                cx,
-            ),
+            self.choice_item("appearance-track-mode", "settings-track-mode", modes, t, cx),
             self.check_item(
                 ("appearance-insert-column", "settings-insert-column"),
-                "Spalte INSERTS",
                 s.insert_column,
                 Change::InsertColumn,
                 t,
@@ -231,7 +220,6 @@ impl SettingsWindow {
             ),
             self.check_item(
                 ("appearance-send-column", "settings-send-column"),
-                "Spalte SENDS",
                 s.send_column,
                 Change::SendColumn,
                 t,
@@ -240,7 +228,6 @@ impl SettingsWindow {
             self.choice_item(
                 "appearance-inserts",
                 "settings-insert-slots",
-                "Insert Plätze in der Spurliste",
                 slots(
                     SlotColumn::Inserts,
                     s.insert_slots_all,
@@ -252,7 +239,6 @@ impl SettingsWindow {
             self.choice_item(
                 "appearance-sends",
                 "settings-send-slots",
-                "Send Plätze in der Spurliste",
                 slots(SlotColumn::Sends, s.send_slots_all, Change::SendSlotsAll),
                 t,
                 cx,
@@ -260,7 +246,6 @@ impl SettingsWindow {
             heading(words::VIEW, t),
             self.check_item(
                 ("appearance-overview", "settings-overview"),
-                "Übersichtsleiste unter der Zeitleiste",
                 s.overview_strip,
                 Change::OverviewStrip,
                 t,
@@ -268,7 +253,6 @@ impl SettingsWindow {
             ),
             self.check_item(
                 ("appearance-advanced-effects", "settings-advanced-effects"),
-                "Alle Regler in Effektfenstern",
                 s.advanced_effects,
                 Change::AdvancedEffects,
                 t,
@@ -292,14 +276,7 @@ impl SettingsWindow {
             heading(words::DEVICE, t),
             self.audio_item(AudioPage::Audio, t),
             heading(words::LOGGER, t),
-            self.choice_item(
-                "audio-log",
-                "settings-audio-log",
-                "Audio Logger (Master, im Speicher)",
-                logs,
-                t,
-                cx,
-            ),
+            self.choice_item("audio-log", "settings-audio-log", logs, t, cx),
         ]
     }
 
@@ -363,7 +340,7 @@ impl SettingsWindow {
             heading(words::ASSIGNMENTS, t),
             row(
                 "midi-assignments",
-                "MIDI Zuweisungen",
+                label("midi-assignments"),
                 vec![assignments],
                 self.marked("midi-assignments"),
                 t,
@@ -388,17 +365,9 @@ impl SettingsWindow {
             .to_vec();
         vec![
             heading(words::GRID, t),
-            self.choice_item(
-                "editing-grid",
-                "settings-grid",
-                "Standard-Raster",
-                grids,
-                t,
-                cx,
-            ),
+            self.choice_item("editing-grid", "settings-grid", grids, t, cx),
             self.check_item(
                 ("editing-snap", "settings-snap-on"),
-                "Einrasten standardmäßig an",
                 s.snap_on,
                 Change::SnapOn,
                 t,
@@ -407,23 +376,14 @@ impl SettingsWindow {
             heading(words::IMPORT, t),
             self.check_item(
                 ("editing-auto-bpm", "settings-auto-bpm"),
-                "Auto BPM standardmäßig an",
                 s.auto_bpm,
                 Change::AutoBpm,
                 t,
                 cx,
             ),
-            self.choice_item(
-                "editing-bpm-answer",
-                "settings-answer",
-                "BPM automatisch erkennen?",
-                answers,
-                t,
-                cx,
-            ),
+            self.choice_item("editing-bpm-answer", "settings-answer", answers, t, cx),
             self.check_item(
                 ("editing-warp-import", "settings-warp-import"),
-                "Loops beim Import ans Projekt Tempo anpassen",
                 s.warp_import,
                 Change::WarpImport,
                 t,
@@ -432,7 +392,6 @@ impl SettingsWindow {
             heading(words::CLIPS, t),
             self.check_item(
                 ("editing-crossfade", "settings-auto-crossfade"),
-                "Überlappende Clips automatisch überblenden",
                 s.auto_crossfade,
                 Change::AutoCrossfade,
                 t,
@@ -440,7 +399,6 @@ impl SettingsWindow {
             ),
             self.check_item(
                 ("editing-audition", "settings-note-audition"),
-                "Noten anhören",
                 s.note_audition,
                 Change::NoteAudition,
                 t,
@@ -473,24 +431,15 @@ impl SettingsWindow {
             heading(words::TAKES, t),
             self.check_item(
                 ("recording-layers", "settings-record-layers"),
-                "Aufnahme über Material legt eine Unterspur an",
                 self.settings.record_layers,
                 Change::RecordLayers,
                 t,
                 cx,
             ),
             heading(words::CLICK, t),
-            self.choice_item(
-                "recording-count-in",
-                "settings-count-in",
-                "Vorzählen",
-                counts,
-                t,
-                cx,
-            ),
+            self.choice_item("recording-count-in", "settings-count-in", counts, t, cx),
             self.check_item(
                 ("recording-count-in-play", "settings-count-in-play"),
-                "Auch beim Abspielen",
                 click.count_in_play,
                 Change::CountInPlay,
                 t,
@@ -499,14 +448,12 @@ impl SettingsWindow {
             self.choice_item(
                 "recording-click-volume",
                 "settings-click-volume",
-                "Metronom Lautstärke",
                 volumes,
                 t,
                 cx,
             ),
             self.check_item(
                 ("recording-click-accent", "settings-click-accent"),
-                "Akzent auf der Eins",
                 click.accent,
                 Change::ClickAccent,
                 t,
@@ -645,14 +592,14 @@ impl SettingsWindow {
             heading(words::FOLDERS, t),
             row(
                 "plugins-default-dirs",
-                "Standardordner",
+                label("plugins-default-dirs"),
                 vec![list(defaults)],
                 self.marked("plugins-default-dirs"),
                 t,
             ),
             row(
                 "plugins-own-dirs",
-                "Eigene Ordner",
+                label("plugins-own-dirs"),
                 vec![list(vec![own, div().flex().child(add).into_any_element()])],
                 self.marked("plugins-own-dirs"),
                 t,
@@ -660,21 +607,29 @@ impl SettingsWindow {
             heading(words::PLUGINS, t),
             row(
                 "plugins-scan",
-                "Suche",
+                label("plugins-scan"),
                 vec![rescan, note(self.plugins.status(), t).into_any_element()],
                 self.marked("plugins-scan"),
                 t,
             ),
             row(
                 "plugins-found",
-                &format!("Gefundene Plugins ({})", self.plugins.plugins().len()),
+                &format!(
+                    "{} ({})",
+                    label("plugins-found"),
+                    self.plugins.plugins().len()
+                ),
                 vec![found],
                 self.marked("plugins-found"),
                 t,
             ),
             row(
                 "plugins-blocked",
-                &format!("Gesperrt ({})", self.plugins.blocked().len()),
+                &format!(
+                    "{} ({})",
+                    label("plugins-blocked"),
+                    self.plugins.blocked().len()
+                ),
                 vec![blocked],
                 self.marked("plugins-blocked"),
                 t,

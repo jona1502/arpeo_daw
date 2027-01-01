@@ -178,8 +178,8 @@ pub const ENTRIES: &[Entry] = &[
     entry(
         Tab::General,
         "general-version",
-        "Nach Updates suchen",
-        "update version beim start",
+        "Version",
+        "nach updates suchen update",
     ),
     entry(
         Tab::General,
@@ -355,7 +355,7 @@ pub const ENTRIES: &[Entry] = &[
         "Eigene Ordner",
         "plugin hinzufügen suchordner",
     ),
-    entry(Tab::Plugins, "plugins-scan", "Neu scannen", "plugin suche"),
+    entry(Tab::Plugins, "plugins-scan", "Suche", "neu scannen plugin"),
     entry(
         Tab::Plugins,
         "plugins-found",
@@ -365,8 +365,8 @@ pub const ENTRIES: &[Entry] = &[
     entry(
         Tab::Plugins,
         "plugins-blocked",
-        "Gesperrte Plugins",
-        "freigeben absturz",
+        "Gesperrt",
+        "gesperrte plugins freigeben absturz",
     ),
     entry(
         Tab::Shortcuts,
@@ -375,6 +375,12 @@ pub const ENTRIES: &[Entry] = &[
         "shortcuts tasten hilfe",
     ),
 ];
+
+/// Die Beschriftung der Zeile `id`. Suche und Reiter nehmen dieselbe, sie steht nur hier (die
+/// Zeilen der Audio Ansicht ausgenommen).
+pub fn label(id: &str) -> &'static str {
+    ENTRIES.iter().find(|e| e.id == id).map_or("", |e| e.label)
+}
 
 /// Die Einstellungen, in deren Beschriftung, Suchwörtern oder Reiter jedes Wort aus `query`
 /// vorkommt, Groß und Klein egal. Treffer in der Beschriftung stehen zuerst. Leer bei leerer
@@ -414,6 +420,15 @@ mod tests {
                 e.id
             );
         }
+    }
+
+    #[test]
+    fn every_entry_has_a_label_for_its_row() {
+        for e in ENTRIES {
+            assert_eq!(label(e.id), e.label);
+            assert!(!label(e.id).is_empty(), "{}", e.id);
+        }
+        assert_eq!(label("gibt-es-nicht"), "");
     }
 
     #[test]
