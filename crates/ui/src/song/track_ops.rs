@@ -19,7 +19,9 @@ use rustdaw_model::{AssetId, AutoTarget, Project, Rgb, Track, TrackId, TrackKind
 
 use crate::history::{Commands, Edit};
 use crate::song::families::{family_end, lighter};
+use crate::song::import::TrackRename;
 use crate::song::plugin_choice::copy_slot;
+use crate::song::record_layers::{free_layer_name, layer_name, layer_number};
 use crate::song::track_list::list_tracks;
 use crate::timeline::rows::RowHeights;
 
@@ -75,6 +77,8 @@ pub struct RenameTrackEdit {
     pub from: String,
     /// Name nachher.
     pub to: String,
+    /// Unterspuren, deren Name aus dem der Hauptspur gebildet ist und mitzieht (ADR 0096).
+    pub layers: Vec<(TrackId, TrackRename)>,
 }
 
 /// Entfernt eine Spur samt Clips. Zurücknehmen stellt sie an derselben Stelle der Liste wieder
@@ -223,7 +227,10 @@ fn move_track(project: &mut Project, from: usize, to: usize) {
 
 impl Edit for RenameTrackEdit {
     fn approx_bytes(&self) -> usize {
-        std::mem::size_of_val(self) + self.from.len() + self.to.len()
+        let layers = self.layers.iter().map(|(_, name)| {
+            std::mem::size_of::<(TrackId, TrackRename)>() + name.from.len() + name.to.len()
+        });
+        std::mem::size_of_val(self) + self.from.len() + self.to.len() + layers.sum::<usize>()
     }
 
     fn apply(&self, _out: &mut Commands) {}
@@ -234,11 +241,21 @@ impl Edit for RenameTrackEdit {
         if let Some(t) = project.track_mut(self.track) {
             t.name.clone_from(&self.to);
         }
+        for (layer, name) in &self.layers {
+            if let Some(t) = project.track_mut(*layer) {
+                t.name.clone_from(&name.to);
+            }
+        }
     }
 
     fn revert_project(&self, project: &mut Project) {
         if let Some(t) = project.track_mut(self.track) {
             t.name.clone_from(&self.from);
+        }
+        for (layer, name) in &self.layers {
+            if let Some(t) = project.track_mut(*layer) {
+                t.name.clone_from(&name.from);
+            }
         }
     }
 
@@ -439,16 +456,61 @@ fn insert_family(project: &mut Project, index: usize, head: &Track, layers: &[Tr
     }
 }
 
-/// Der Edit zum Umbenennen. `None`, wenn es die Spur nicht gibt, der neue Name leer ist oder
-/// nach dem Kürzen dem alten gleicht.
+/// Der Edit zum Umbenennen, jeder Weg geht über ihn. Automatisch benannte Unterspuren der Spur
+/// ziehen mit ([`layer_renames`]). `None`, wenn es die Spur nicht gibt, der neue Name leer ist
+/// oder nach dem Kürzen dem alten gleicht.
 pub fn rename_edit(project: &Project, track: TrackId, raw: &str) -> Option<RenameTrackEdit> {
     let current = project.track(track)?;
     let to = normalize_name(raw)?;
     (to != current.name).then(|| RenameTrackEdit {
         track,
         from: current.name.clone(),
+        layers: layer_renames(project, current, &to),
         to,
     })
+}
+
+/// Die Unterspuren von `main`, deren Name beim Anlegen aus dem der Hauptspur entstand, mit dem
+/// Namen zu `to`. Jede behält ihre Nummer, ist der Name vergeben, nimmt sie wie beim Anlegen die
+/// erste freie.
+fn layer_renames(project: &Project, main: &Track, to: &str) -> Vec<(TrackId, TrackRename)> {
+    let follow: Vec<(&Track, u32)> = project
+        .layers(main.id)
+        .filter_map(|t| Some((t, layer_number(&t.name, &main.name)?)))
+        .collect();
+    let mut taken: Vec<String> = project
+        .tracks
+        .iter()
+        .filter(|t| t.id != main.id && follow.iter().all(|(layer, _)| layer.id != t.id))
+        .map(|t| t.name.clone())
+        .collect();
+    // Erst behält jede ihre freie Nummer, dann weichen die übrigen aus.
+    let kept: Vec<Option<String>> = follow
+        .iter()
+        .map(|&(_, number)| {
+            let name = layer_name(to, number);
+            (!taken.contains(&name)).then(|| {
+                taken.push(name.clone());
+                name
+            })
+        })
+        .collect();
+    follow
+        .iter()
+        .zip(kept)
+        .map(|(&(layer, _), name)| {
+            let name = name.unwrap_or_else(|| {
+                let name = free_layer_name(to, |name| taken.iter().any(|t| t == name));
+                taken.push(name.clone());
+                name
+            });
+            let rename = TrackRename {
+                from: layer.name.clone(),
+                to: name,
+            };
+            (layer.id, rename)
+        })
+        .collect()
 }
 
 /// Der Edit zum Löschen, `None` ohne die Spur.
@@ -1203,6 +1265,7 @@ mod tests {
             track: TrackId(999),
             from: "a".into(),
             to: "b".into(),
+            layers: Vec::new(),
         };
         ghost.apply_project(&mut p);
         ghost.revert_project(&mut p);
