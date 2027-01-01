@@ -136,3 +136,41 @@ fn a_foreign_file_is_set_aside() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(save(&project, &full(), false).unwrap(), None, "nichts da");
 }
+
+/// `x.rustdaw` und `x.arpeo` im selben Ordner sind zwei Projekte mit eigenen Zuweisungen.
+#[test]
+fn two_projects_of_one_name_do_not_share_the_assignments() {
+    let dir = Dir::new("twins");
+    let old = dir.0.join("p.rustdaw");
+    let new = dir.0.join("p.arpeo");
+    std::fs::write(&old, "x").unwrap();
+    save(&old, &full(), true).unwrap();
+    let kept = std::fs::read(path_for(&old)).unwrap();
+    std::fs::write(&new, "x").unwrap();
+    assert_ne!(path_for(&new), path_for(&old));
+    assert_eq!(
+        load(&new),
+        (MidiMap::default(), None),
+        "nicht die des alten"
+    );
+
+    let mut other = MidiMap::default();
+    other.assign(cc(1), ControlTarget::MasterVolume);
+    assert_eq!(save(&new, &other, false).unwrap(), None);
+    assert_eq!(load(&new).0, other);
+    save(&new, &MidiMap::default(), true).unwrap();
+    assert_eq!(std::fs::read(path_for(&old)).unwrap(), kept);
+    assert_eq!(load(&old), (full(), None));
+}
+
+#[test]
+fn an_arpeo_project_alone_uses_the_plain_name() {
+    let dir = Dir::new("alone");
+    let new = dir.0.join("p.arpeo");
+    std::fs::write(&new, "x").unwrap();
+    assert_eq!(path_for(&new), dir.0.join("p.controller.json"));
+    // Die alte Datei ist weg: die eigene Liste gilt weiter.
+    let own = dir.0.join("p.arpeo.controller.json");
+    std::fs::write(&own, "x").unwrap();
+    assert_eq!(path_for(&new), own);
+}

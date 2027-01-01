@@ -40,6 +40,14 @@ Version 4 wird nur geschrieben, wenn es eine Unterspur gibt, sonst weiter Versio
 * Stumm und Solo der Hauptspur gelten für alle Lagen. Löschen der Hauptspur löscht die Lagen mit.
 * Familien lassen sich vorerst nicht einfrieren.
 
+Plan, Export und Rendern (`app`): Der Export macht aus einer Familie einen Stem auf den Namen der Hauptspur, auch trocken mit Pegel, Pan und Stumm der Unterspuren. "In neue Spur rendern" rechnet bei der Hauptspur die ganze Familie durch ihre Inserts in eine eigene Spur hinter den Unterspuren, eine Unterspur wird trocken gerendert und bleibt Unterspur. Eine schon eingefrorene Spur, die eine Unterspur bekommt, gilt nicht mehr als eingefroren und rechnet live.
+
+In der Oberfläche ist das Anlegen schon beim Start der Aufnahme ein Schritt der Historie, der beim Landen um die Clips ergänzt und bei einem Abbruch wieder entfernt wird. Was während der Aufnahme geschieht, liegt so darüber und rechnet mit der Unterspur, und Undo während der Aufnahme verliert nichts: die fertige Datei legt das Zurückgenommene wieder an. Ein Schritt, der Plätze in der Spurliste zählt, kann durch die spätere Ergänzung oder den Abbruch verrutschen; Undo und Redo stellen deshalb jede Unterspur wieder hinter ihre Hauptspur. Verschieben nimmt eine Familie als Block mit, eine Unterspur bleibt darin, und "Zur eigenen Spur machen" (`SongPage::detach_layer`) stellt sie dahinter.
+
+Ansicht: Eine Unterspur steht eingerückt und niedriger direkt unter ihrer Hauptspur, mit einer Linie in deren Farbe; statt der Plätze steht "über <Hauptspur>", Sends und Ausgang fehlen. Im Mixer ist sie ein schmaler Zug neben der Hauptspur, und wer sie wählt, sieht in der Plugin Reihe die Kette der Hauptspur. Der Pfeil der Hauptspur klappt ihre Unterspuren in Spurliste, Zeitleiste, Übersicht und beiden Mixern zugleich ein. Das ist Zustand der Ansicht wie das übrige Einklappen: nicht gespeichert, kein Undo. Die Liedlänge zählt verdeckte Clips mit. Nimmt eine verdeckte Unterspur auf, klappt die Familie auf.
+
+Werkzeuge: Eingeklappt gehören die Unterspuren zur Hauptspur, sonst liefen beide unbemerkt auseinander. Zeitbereich (Löschen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Teilen, Verschieben) und das Nachrücken im Modus Shuffle wirken dann auf sie mit, als ein Undo Schritt; dünne Striche in der Zeile der Hauptspur zeigen, dass darunter Clips liegen. Hat das Ziel beim Einfügen oder Verschieben nicht genug Unterspuren, wird abgelehnt. Ausgeklappt gilt die Auswahl wie bei jeder Spur. Abschnitte und Tempo erfassen Unterspuren immer. Die Auswahl einzelner Clips (auch Rahmen und Strg+A) erfasst nur sichtbare.
+
 ## Folgen
 
 * Effekte gelten für alle Lagen, kein Plugin läuft doppelt.

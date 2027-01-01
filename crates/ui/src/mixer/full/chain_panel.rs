@@ -168,7 +168,9 @@ impl FullMixerView {
         if self.chain.master {
             return Some(InsertOwner::Master);
         }
-        self.selected_track().map(|t| InsertOwner::Track(t.id))
+        // Eine Unterspur klingt durch die Kette ihrer Hauptspur.
+        self.selected_track()
+            .map(|t| InsertOwner::Track(t.parent.unwrap_or(t.id)))
     }
 
     /// Ob die Reihe aufgeklappt ist.
@@ -528,6 +530,7 @@ impl FullMixerView {
                         .text_color(Hsla::from(t.text_muted))
                         .child(format!("{count} {unit}")),
                 )
+                .children(self.chain_layer_note(owner))
                 .children(self.chain_latency(owner, cx))
                 .child(div().flex_1())
                 .child(
@@ -554,6 +557,24 @@ impl FullMixerView {
                         .text_color(Hsla::from(t.text_muted)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_chain(cx))),
+        )
+    }
+
+    /// "für Vocal 2" im Kopf, wenn eine Unterspur der Hauptspur gewählt ist.
+    fn chain_layer_note(&self, owner: InsertOwner) -> Option<impl IntoElement> {
+        let t = self.theme();
+        let layer = self
+            .selected_track()
+            .filter(|track| track.parent.map(InsertOwner::Track) == Some(owner))?;
+        let id = layer.id;
+        Some(
+            div()
+                .debug_selector(move || format!("chain-layer-{}", id.0))
+                .min_w_0()
+                .truncate()
+                .text_size(px(FONT_SMALL))
+                .text_color(Hsla::from(t.text_muted))
+                .child(format!("für Unterspur {}", layer.name)),
         )
     }
 

@@ -48,6 +48,7 @@ use crate::song::clip_load::ClipLoads;
 use crate::song::colors::{next_free_color, set_color_edit};
 use crate::song::comp_guard::{admit, admit_group};
 use crate::song::demo::{empty_project, loaded};
+use crate::song::families;
 use crate::song::folders::expand_folders;
 use crate::song::freeze::{FrozenTracks, NoFreezer, TrackFreezer, apply};
 use crate::song::import::{
@@ -57,11 +58,14 @@ use crate::song::import::{
 };
 use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
+use crate::song::layer_view::{layer_count, visible_order};
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
 use crate::song::pads::{PadRequest, READ_ONLY_NOTE, engine_tick};
-use crate::song::page_logic::{RenameKey, clip_name, hover_next, rename_key};
+use crate::song::page_logic::{
+    RenameKey, clip_name, hover_next, recording_lost_status, rename_key,
+};
 use crate::song::plugin_choice;
 use crate::song::publish::{ClickSettings, SongSnapshot, build_snapshot};
 use crate::song::retime::{Retimed, Retimer};
@@ -86,10 +90,10 @@ use crate::song::track_layout::{
     master_lanes_h, row_layout, track_blocks,
 };
 use crate::song::track_list::{self, SlotWindow, has_rec_button, toggle_edit};
-use crate::song::track_manage_view::{self, RowUi};
+use crate::song::track_manage_view::{self, MenuFamily, RowUi};
 use crate::song::track_ops::{
     NameInput, OpenMenu, TrackDrag, TrackManageEdit, TrackMenuItem, content_y, delete_edit,
-    display_order, duplicate_edit, line_for_gap, rename_edit, selection_after_delete,
+    detach_edit, duplicate_edit, rename_edit, selection_after_delete,
 };
 use crate::song::track_sidebar;
 use crate::song::track_view::{Sidebar, TrackView, TrackViewMode, list_avail};
@@ -122,6 +126,7 @@ mod dropdowns;
 mod freeze;
 mod heights;
 mod lanes;
+mod layers;
 mod master;
 mod midi;
 mod normalize;
@@ -141,6 +146,7 @@ mod warp;
 mod warp_tests;
 
 pub use align::ClipPlace;
+use layers::OpenTakes;
 pub use record::{TakeFiles, TakeJob};
 pub use sample::SampleRead;
 
@@ -198,6 +204,21 @@ pub enum SongEvent {
     /// Die Seite hat Audio Dateien als Clips (und neue Spuren) angelegt. Der Edit ist schon
     /// angewendet, es ist ein einziger Schritt für die ganze Ablage.
     ImportAudio(Box<ImportAudioEdit>),
+    /// Eine Aufnahme samt Unterspur und gewanderter Scharfschaltung (ADR 0096). Schon
+    /// angewendet, ein Schritt.
+    /// Mit der Kennung des offenen Schritts, den sie ersetzt, `None` für einen eigenen.
+    LayerTake(Box<crate::song::record_layers::LayerTakeEdit>, Option<u64>),
+    /// Aus den Dateien einer Aufnahme wurde nichts, die Shell hält das in einem Dialog fest.
+    LostTake {
+        /// Warum.
+        why: String,
+        /// Die Dateien.
+        paths: Vec<PathBuf>,
+    },
+    /// Zu einer Aufnahme kam nichts: ihr offener Schritt fällt weg.
+    LayerTakeCancelled(u64),
+    /// Diese Wechsel auf eine andere Lage sind zurückgenommen, "I" geht zurück.
+    LayersDropped(Vec<(TrackId, TrackId)>),
     /// Die Seite hat MIDI Dateien als Clips (und neue Spuren) angelegt und in einem leeren Projekt
     /// ihr Tempo übernommen (ADR 0069). Schon angewendet, ein einziger Schritt.
     ImportMidi(Box<ImportMidiEdit>),
@@ -408,6 +429,12 @@ pub struct SongPage {
     pub(crate) theme: Theme,
     /// Zählt die Projektwechsel (siehe [`SongPage::epoch`]).
     epoch: u64,
+    /// Die Aufnahmen, deren Clips noch ausstehen (ADR 0096).
+    open_takes: OpenTakes,
+    /// Die Aufnahmen, deren Dateien gerade gelesen werden.
+    reading: Vec<project::Reading>,
+    /// Zählt die gelesenen Aufnahmen für ihre Kennungen.
+    read_jobs: u64,
     /// Laufende Aufträge im Hintergrund (siehe [`SongPage::is_busy`]).
     jobs: usize,
     pub(crate) project: Project,
@@ -604,6 +631,9 @@ impl SongPage {
         let mut page = Self {
             theme,
             epoch: 0,
+            open_takes: OpenTakes::default(),
+            reading: Vec::new(),
+            read_jobs: 0,
             jobs: 0,
             assets,
             probe: Arc::new(NoProbe),
@@ -977,7 +1007,8 @@ impl SongPage {
         cx: &mut Context<Self>,
     ) {
         let probe = self.probe.clone();
-        self.background_job(
+        self.recording_job(
+            vec![path.clone()],
             async move { probe_files(probe.as_ref(), &[path]) },
             move |page, probed, cx| page.finish_on_new_track(probed, anchor, &name, cx),
             cx,
@@ -995,6 +1026,7 @@ impl SongPage {
         let Some(file) = probed.into_iter().next() else {
             return;
         };
+        let path = file.path.clone();
         let plan = plan_new_track_clip(
             &mut self.project,
             &mut self.assets.borrow_mut(),
@@ -1009,7 +1041,15 @@ impl SongPage {
                 cx.emit(SongEvent::ImportAudio(Box::new(edit)));
                 format!("Clip auf neuer Spur {name} angelegt")
             }
-            None => "Datei nicht lesbar, kein Clip angelegt".to_owned(),
+            None => {
+                let why = "Datei nicht lesbar, kein Clip angelegt";
+                let text = recording_lost_status(why, std::slice::from_ref(&path));
+                cx.emit(SongEvent::LostTake {
+                    why: why.to_owned(),
+                    paths: vec![path],
+                });
+                text
+            }
         };
         cx.emit(SongEvent::RecordingPlaced);
         cx.emit(SongEvent::Status(text));
@@ -1681,7 +1721,7 @@ impl SongPage {
     /// Wählt per Taste eine andere Spur und scrollt sie ins Bild. Der Mixer liest die Wahl
     /// über die Song Seite, ein eigener Abgleich ist nicht nötig.
     pub fn step_selection(&mut self, step: Step, cx: &mut Context<Self>) {
-        let order = display_order(&self.project);
+        let order = visible_order(&self.project, &self.lanes_shown);
         let next = track_keys::step_selection(&order, self.selected_track(), step);
         self.select_track(next, cx);
         self.reveal_selected(cx);
@@ -1689,10 +1729,14 @@ impl SongPage {
 
     /// Scrollt die gewählte Spur ganz ins Bild, mit der kleinsten Bewegung.
     fn reveal_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self
-            .selected_track()
-            .and_then(|id| row_index(&self.project, &self.lanes_shown, id))
-        else {
+        if let Some(id) = self.selected_track() {
+            self.reveal_track(id, cx);
+        }
+    }
+
+    /// Scrollt die Zeile der Spur ganz ins Bild, mit der kleinsten Bewegung.
+    pub(crate) fn reveal_track(&mut self, track: TrackId, cx: &mut Context<Self>) {
+        let Some(index) = row_index(&self.project, &self.lanes_shown, track) else {
             return;
         };
         let rows = row_layout(&self.project, &self.collapsed, &self.lanes_shown);
@@ -1873,6 +1917,14 @@ impl SongPage {
         }
     }
 
+    /// "Zur eigenen Spur machen" (ADR 0096): löst die Unterspur von ihrer Hauptspur, ein Undo
+    /// Schritt.
+    pub fn detach_layer(&mut self, track: TrackId, cx: &mut Context<Self>) {
+        if let Some(edit) = detach_edit(&self.project, track) {
+            self.apply_manage(TrackManageEdit::Detach(edit), cx);
+        }
+    }
+
     /// Öffnet das Kontextmenü der Spur an der Mausstelle und wählt die Spur.
     pub(crate) fn open_menu(&mut self, track: TrackId, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.track_sel = Some(track);
@@ -1907,8 +1959,18 @@ impl SongPage {
             }
             TrackMenuItem::ShowTakes | TrackMenuItem::HideTakes => self.toggle_takes(track, cx),
             TrackMenuItem::ResetHeight => self.reset_height(Some(track), false, cx),
+            TrackMenuItem::Detach => self.detach_layer(track, cx),
+            // Braucht das Fenster, siehe `pick_menu_color`.
+            TrackMenuItem::Color => {}
         }
         cx.notify();
+    }
+
+    /// Der Eintrag "Farbe" des Spur Menüs: öffnet die Farbauswahl am Farbfeld der Spur.
+    pub(crate) fn pick_menu_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((track, _)) = self.menu.take_track() {
+            self.toggle_color_picker(track, window, cx);
+        }
     }
 
     /// Greift den Spurkopf bei Höhe `y` (Fenster): wählt die Spur, ob gezogen wird, zeigt sich
@@ -1952,7 +2014,9 @@ impl SongPage {
             self.scroll.y(),
         ) - master_lanes_h(&self.project, &self.lanes_shown);
         let rows = track_blocks(&self.project, &self.collapsed, &self.lanes_shown);
-        drag.update(&self.project, f32::from(event.position.y), content_y, &rows);
+        let order = visible_order(&self.project, &self.lanes_shown);
+        let y = f32::from(event.position.y);
+        drag.update_in(&self.project, &order, y, content_y, &rows);
         self.drag = Some(drag);
         cx.notify();
     }
@@ -2007,8 +2071,58 @@ impl SongPage {
         cx.notify();
     }
 
+    /// Die Hauptspuren mit eingeklappten Unterspuren, auch der Mixer folgt ihnen.
+    pub fn folded_layers(&self) -> &HashSet<TrackId> {
+        self.lanes_shown.folded_layers()
+    }
+
+    /// Klappt die Unterspuren der Hauptspur ein oder aus (ADR 0096). Nur die Ansicht ändert
+    /// sich, das Projekt nicht.
+    pub fn toggle_layers(&mut self, root: TrackId, cx: &mut Context<Self>) {
+        if layer_count(&self.project, root) == 0 {
+            return;
+        }
+        if self.lanes_shown.toggle_layers(root) {
+            self.leave_hidden(root, cx);
+        }
+        self.refresh_lane_rows(cx);
+        cx.notify();
+    }
+
+    /// Klappt die Unterspuren der Hauptspur aus, etwa weil eine davon aufnimmt.
+    pub(crate) fn unfold_layers(&mut self, root: TrackId, cx: &mut Context<Self>) {
+        if self.lanes_shown.unfold_layers(root) {
+            self.refresh_lane_rows(cx);
+            cx.notify();
+        }
+    }
+
+    /// Was auf einer gerade eingeklappten Unterspur liegt, geht auf die Hauptspur oder zu.
+    fn leave_hidden(&mut self, root: TrackId, cx: &mut Context<Self>) {
+        let hidden = |id: TrackId| {
+            self.project
+                .track(id)
+                .is_some_and(|t| t.parent == Some(root))
+        };
+        if self.track_sel.is_some_and(hidden) {
+            self.track_sel = Some(root);
+            self.sidebar.follow_selection(Some(root));
+        }
+        if self.rename.as_ref().is_some_and(|r| hidden(r.track)) {
+            self.rename = None;
+            self.release_focus = true;
+        }
+        self.drag = None;
+        if self.selected.is_some_and(|(track, _)| hidden(track)) {
+            self.selected = None;
+            self.timeline
+                .update(cx, |timeline, cx| timeline.set_selected(None, cx));
+        }
+    }
+
     /// Klappt alle Spuren ein (`true`) oder aus (`false`).
     pub fn set_all_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        self.collapsed.follow_layers(&self.project);
         self.collapsed.set_all(&self.project, collapsed);
         self.master.collapsed = collapsed;
         self.refresh_lane_rows(cx);
@@ -2079,7 +2193,9 @@ impl SongPage {
         let (Some(menu), Some(effect)) = (menu, plugin_choice::choice(effect)) else {
             return;
         };
-        if let Some(edit) =
+        if families::is_layer(&self.project, menu.track) {
+            cx.emit(SongEvent::Status(families::LAYER_NO_EFFECT.to_owned()));
+        } else if let Some(edit) =
             inserts::insert_edit(&self.project, menu.track, menu.slot, effect.slot())
         {
             self.apply_insert(InsertEdit::Set(Box::new(edit)), cx);
@@ -2554,7 +2670,8 @@ impl Render for SongPage {
             .is_some()
             .then(|| crate::song::row_grip::drag_listener(cx.entity()));
         let marker = self.drag.filter(TrackDrag::is_active).map(|d| {
-            let line = line_for_gap(&self.project, d.track, d.gap());
+            let order = visible_order(&self.project, &self.lanes_shown);
+            let line = d.marker_line(&self.project, &order);
             let rows = track_blocks(&self.project, &self.collapsed, &self.lanes_shown);
             let master_h = master_lanes_h(&self.project, &self.lanes_shown);
             track_manage_view::drop_marker(line, &rows, master_h, cols.total(), &t)
@@ -2574,8 +2691,12 @@ impl Render for SongPage {
                     .track(track)
                     .is_some_and(crate::monitor::has_monitor_button);
                 let custom = self.collapsed.is_custom(track);
+                let family = MenuFamily {
+                    layer: families::is_layer(&self.project, track),
+                    layers: layer_count(&self.project, track),
+                };
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, bounce, audio, custom, &t, cx,
+                    at, frozen, blocked, lanes, takes, bounce, audio, custom, family, &t, cx,
                 ))
             }
             _ => None,

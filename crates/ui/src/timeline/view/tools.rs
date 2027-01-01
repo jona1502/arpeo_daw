@@ -127,8 +127,8 @@ impl TimelineView {
     /// Die Vorschauen eines einzelnen Zugs im Modus Shuffle: der Clip und die nachrückenden.
     fn shuffle_previews(&self, pv: Preview) -> Vec<Preview> {
         match self.drag.zone() {
-            Some(GrabZone::Body) => shuffle_move_previews(&self.project, pv),
-            Some(zone) => shuffle_resize_previews(&self.project, pv, zone),
+            Some(GrabZone::Body) => shuffle_move_previews(&self.ops, pv),
+            Some(zone) => shuffle_resize_previews(&self.ops, pv, zone),
             None => vec![pv],
         }
     }
@@ -146,8 +146,7 @@ impl TimelineView {
         self.drag.cancel();
         // Die Kennung kommt von einer Kopie des Zählers, `emit_group_edit` zieht ihn nach.
         let mut counter = (*self.project).clone();
-        let Some(edit) = shuffle_edit(&self.project, &previews, copy, || counter.next_clip_id())
-        else {
+        let Some(edit) = shuffle_edit(&self.ops, &previews, copy, || counter.next_clip_id()) else {
             return;
         };
         let copies = edit.new_clip_ids();
@@ -403,7 +402,7 @@ impl TimelineView {
             [] => {}
             [one] => self.delete_clip(*one, cx),
             many => {
-                if let Some(edit) = erase_edit(&self.project, many, self.edit_mode.ripples()) {
+                if let Some(edit) = erase_edit(&self.ops, many, self.edit_mode.ripples()) {
                     self.emit_group_edit(edit, cx);
                     self.selection.retain_existing(&self.project);
                     self.emit_primary(cx);

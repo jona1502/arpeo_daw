@@ -13,6 +13,7 @@ use crate::mixer::strip::SetPanEdit;
 use crate::popup::effect_logic::Key;
 use crate::song::big_cells::{ValueField, drag_value, parse_value};
 use crate::song::big_row::BigUi;
+use crate::song::playhead::song_length;
 use crate::song::row_menu::RowMenu;
 use crate::song::row_meter::MeterViews;
 use crate::song::row_view::{inline_lanes, view_options};
@@ -83,13 +84,27 @@ impl RowsState {
 impl SongPage {
     /// Gibt der Zeitleiste den Stand des Projekts samt den Kurven der Spurzeilen.
     pub(super) fn push_timeline(&mut self, cx: &mut Context<Self>) {
+        self.collapsed.follow_layers(&self.project);
         self.lanes_shown.follow_rows(&self.collapsed, &self.project);
+        // Eingeklappte Unterspuren fehlen in der Zeitleiste, das Lied endet trotzdem erst mit
+        // ihren Clips.
+        let floor = if self.lanes_shown.folded_layers().is_empty() {
+            Tick::ZERO
+        } else {
+            song_length(&self.project)
+        };
+        let hidden: Vec<_> = (self.project.tracks.iter())
+            .filter(|t| self.lanes_shown.hides(t))
+            .cloned()
+            .collect();
         let inline = inline_lanes(&self.project, &self.lanes_shown);
         let snapshot = Arc::new(ordered_project(&self.project, &self.lanes_shown));
         let master = self.master_height();
         self.timeline.update(cx, |timeline, cx| {
             timeline.set_inline_lanes(inline);
             timeline.set_master_lane_h(master, cx);
+            timeline.set_song_floor(floor);
+            timeline.set_folded(hidden);
             timeline.set_project(snapshot, cx);
         });
     }

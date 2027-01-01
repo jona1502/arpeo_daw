@@ -1,8 +1,8 @@
 //! "Clips verbinden": welcher Weg gilt und was der eine Undo Schritt ändert.
 
 use rustdaw_model::{
-    AssetId, Clip, ClipContent, ClipId, FadeCurve, Fades, Note, Project, Rgb, Slot, Tick, Track,
-    TrackId, TrackKind,
+    AssetId, AutoLane, AutoPoint, AutoTarget, Clip, ClipContent, ClipId, FadeCurve, Fades, LaneId,
+    Note, PointCurve, Project, Rgb, Slot, Tick, Track, TrackId, TrackKind,
 };
 
 use super::*;
@@ -399,4 +399,107 @@ fn a_rendered_join_is_audible_even_if_the_first_clip_was_muted() {
     let mut after = p.clone();
     join.rendered(AssetId(9)).apply_project(&mut after);
     assert!(!after.tracks[0].clips[0].muted);
+}
+
+/// Hauptspur 1 (Clips bei 960 und 2000) mit den Unterspuren 2 (Clip ab 0, länger) und 3 (leer),
+/// dahinter die Spur 4.
+fn family() -> Project {
+    let mut p = project(
+        TrackKind::Audio,
+        vec![audio(1, 960, 960, 0), audio(2, 2_000, 960, 0)],
+    );
+    for (id, clips) in [(2, vec![audio(3, 0, 4_000, 0)]), (3, Vec::new())] {
+        let mut layer = Track::new(TrackId(id), "lage", Rgb(1, 2, 3), TrackKind::Audio);
+        layer.parent = Some(TrackId(1));
+        layer.clips = clips;
+        p.tracks.push(layer);
+    }
+    p.tracks
+        .push(Track::new(TrackId(4), "d", Rgb(1, 2, 3), TrackKind::Audio));
+    p
+}
+
+fn bounce_of(p: &mut Project, source: u32) -> Project {
+    let edit = bounced_track(
+        p,
+        TrackId(source),
+        Rgb(9, 9, 9),
+        AssetId(5),
+        (Tick::ZERO, Tick(4_000)),
+    )
+    .expect("Spur");
+    let mut after = p.clone();
+    edit.apply_project(&mut after);
+    after
+}
+
+#[test]
+fn a_render_of_a_main_track_counts_the_whole_family() {
+    let p = family();
+    let wet = render_project(&p, TrackId(1), &[ClipId(1)], false);
+    assert_eq!(wet.tracks[0].clips.len(), 1);
+    assert_eq!(wet.tracks[1], p.tracks[1]);
+    assert_eq!(render_start(&wet, TrackId(1)), Some(Tick::ZERO));
+    // Trocken zum Verbinden zählen nur die Clips der Spur.
+    let dry = render_project(&p, TrackId(1), &[ClipId(1)], true);
+    assert_eq!(dry.layers(TrackId(1)).count(), 0);
+    assert_eq!(render_start(&dry, TrackId(1)), Some(Tick(960)));
+    // Eine Unterspur rendert allein.
+    let layer = render_project(&p, TrackId(2), &[ClipId(3)], false);
+    assert_eq!(render_start(&layer, TrackId(2)), Some(Tick::ZERO));
+}
+
+#[test]
+fn the_rendered_family_goes_behind_its_layers_as_a_track_of_its_own() {
+    let mut p = family();
+    p.tracks[0].mute = false;
+    p.tracks[2].solo = true;
+    let after = bounce_of(&mut p, 1);
+    let ids: Vec<u32> = after.tracks.iter().map(|t| t.id.0).collect();
+    assert_eq!(ids[..3], [1, 2, 3], "die Familie bleibt zusammen");
+    assert_eq!(ids[4], 4);
+    let new = &after.tracks[3];
+    assert_eq!((new.parent, new.solo), (None, true));
+    assert!(after.tracks[0].mute);
+    assert!(!after.tracks[1].mute);
+}
+
+#[test]
+fn a_rendered_layer_stays_a_layer_of_its_main_track() {
+    let mut p = family();
+    p.tracks[1].volume_db = -6.0;
+    let after = bounce_of(&mut p, 2);
+    let new = &after.tracks[2];
+    assert_eq!(new.parent, Some(TrackId(1)));
+    assert_eq!((new.volume_db, new.output), (-6.0, None));
+    assert_eq!(after.check_parent(new.id, new.parent), Ok(()));
+    assert!(after.tracks[1].mute && !after.tracks[0].mute);
+}
+
+/// Die Automation eines Clips der Hauptspur gilt nur über dessen Zeit, die Datei der Familie ist
+/// länger.
+#[test]
+fn clip_automation_of_a_main_track_must_cover_the_whole_family() {
+    let mut p = family();
+    let lane = AutoLane::new(LaneId(0), AutoTarget::TrackVolume(TrackId(1)));
+    let mut lane_with_point = lane.clone();
+    lane_with_point.insert_point(AutoPoint {
+        tick: Tick::ZERO,
+        value: 0.5,
+        curve: PointCurve::Linear,
+    });
+    p.tracks[0].clips.truncate(1);
+    p.tracks[0].clips[0].lanes = vec![lane_with_point];
+    assert_eq!(mixer_lanes(&p, &[ClipId(1)]), None);
+    p.tracks[1].clips[0] = audio(3, 960, 960, 0);
+    assert!(mixer_lanes(&p, &[ClipId(1)]).is_some_and(|l| l.len() == 1));
+}
+
+#[test]
+fn a_change_of_a_layer_changes_the_state_of_the_family() {
+    let p = family();
+    let mut q = p.clone();
+    q.tracks[1].clips[0].start = Tick(5);
+    assert_ne!(layer_state(&p, TrackId(1)), layer_state(&q, TrackId(1)));
+    assert_eq!(layer_state(&p, TrackId(4)), Vec::new());
 }

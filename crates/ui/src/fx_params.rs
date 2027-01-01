@@ -148,7 +148,7 @@ impl FxKind {
     pub fn takes_key(self) -> bool {
         match self {
             Self::Compressor | Self::Gate => true,
-            Self::Rack(i) => crate::rack_fx::name(i) == Some("Vintage"),
+            Self::Rack(i) => matches!(crate::rack_fx::name(i), Some("Vintage" | "Multi 6")),
             _ => false,
         }
     }

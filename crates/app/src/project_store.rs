@@ -20,7 +20,7 @@ use crate::controller_file;
 use crate::project_dirs::{
     AUDIO_FILES, BACKUP, BOUNCED_FILES, CurrentProject, ProjectDirs, unix_now,
 };
-use crate::project_file::{self, EXTENSION, Loaded};
+use crate::project_file::{self, EXTENSION, LEGACY_EXTENSION, Loaded, extension_of, is_project};
 use crate::project_move::{self, Mode, Transfer, files_below};
 use crate::running;
 use crate::stretch_refs;
@@ -186,7 +186,7 @@ fn project_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == EXTENSION) && p.is_file())
+        .filter(|p| is_project(p) && p.is_file())
         .collect();
     files.sort();
     files
@@ -217,13 +217,26 @@ fn opened(file: PathBuf, mut loaded: Loaded) -> Opened {
     }
 }
 
+/// Die Endung der Sicherungen zur Projektdatei `file`: ihre eigene, sonst die neuer Projekte.
+fn backup_extension(file: &Path) -> &'static str {
+    extension_of(file).unwrap_or(EXTENSION)
+}
+
 /// Legt den bisherigen Stand von `file` nach `dir`, bevor er überschrieben wird.
 fn keep_previous(file: &Path, dir: &Path) -> Result<(), String> {
     if !file.is_file() {
         return Ok(());
     }
     std::fs::read(file)
-        .and_then(|bytes| backup::write(dir, &name_of(file), unix_now(), &bytes))
+        .and_then(|bytes| {
+            backup::write(
+                dir,
+                &name_of(file),
+                backup_extension(file),
+                unix_now(),
+                &bytes,
+            )
+        })
         .map(|_| ())
         .map_err(|e| format!("Der bisherige Stand ließ sich nicht sichern: {e}"))
 }
@@ -243,9 +256,16 @@ fn offer(marker: &running::Marker) -> Option<Recovery> {
         .file
         .as_deref()
         .map_or_else(|| UNTITLED.to_owned(), name_of);
-    let newest = backup::list(&ProjectDirs::new(marker.root.clone()).backup(), &name)
+    // Eine nie gespeicherte Sitzung kann von einer älteren Version stammen.
+    let extensions = match marker.file.as_deref() {
+        Some(file) => vec![backup_extension(file)],
+        None => vec![EXTENSION, LEGACY_EXTENSION],
+    };
+    let dir = ProjectDirs::new(marker.root.clone()).backup();
+    let newest = extensions
         .into_iter()
-        .next()?;
+        .filter_map(|ext| backup::list(&dir, &name, ext).into_iter().next())
+        .max_by_key(|p| backup::parse(p.file_name()?.to_str()?, &name))?;
     let changed = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     if let Some(saved) = marker.file.as_deref().and_then(changed)
         && changed(&newest)? <= saved
@@ -290,9 +310,12 @@ impl ProjectStore for FileStore {
             .unwrap_or_else(|| PathBuf::from("/"))
     }
 
+    fn suggested_name(&self, name: &str) -> String {
+        format!("{name}.{EXTENSION}")
+    }
+
     fn target(&self, chosen: &Path, current: Option<&Path>) -> Result<Target, String> {
-        let is_project = chosen.extension().is_some_and(|e| e == EXTENSION);
-        let name = if is_project {
+        let name = if is_project(chosen) {
             chosen.file_stem()
         } else {
             chosen.file_name()
@@ -412,7 +435,12 @@ impl ProjectStore for FileStore {
                          Platte: {e}. Bitte noch einmal speichern."
                     ));
                 }
-                backup::prune(&dirs.backup(), &name_of(&file), backup::KEEP);
+                backup::prune(
+                    &dirs.backup(),
+                    &name_of(&file),
+                    backup_extension(&file),
+                    backup::KEEP,
+                );
                 Ok((document, session, renamed))
             });
         let (document, session, renamed) = match result {
@@ -478,15 +506,19 @@ impl ProjectStore for FileStore {
     }
 
     fn load(&self, chosen: &Path) -> Result<Opened, String> {
+        if !chosen.exists() {
+            return Err(format!("{} gibt es nicht", chosen.display()));
+        }
         let file = if chosen.is_dir() {
             let mut found = project_files(chosen);
-            let own = chosen.file_name().map(|n| {
-                let mut name = n.to_os_string();
-                name.push(".");
-                name.push(EXTENSION);
-                chosen.join(name)
+            // Heißt wie der Ordner, `.arpeo` vor `.rustdaw`.
+            let own = [EXTENSION, LEGACY_EXTENSION].into_iter().find_map(|ext| {
+                found
+                    .iter()
+                    .find(|f| f.file_stem() == chosen.file_name() && extension_of(f) == Some(ext))
+                    .cloned()
             });
-            match own.filter(|f| found.contains(f)) {
+            match own {
                 Some(file) => file,
                 None if found.len() == 1 => found.remove(0),
                 None => {
@@ -500,7 +532,7 @@ impl ProjectStore for FileStore {
             chosen.to_path_buf()
         };
         let file = std::path::absolute(file).map_err(|e| e.to_string())?;
-        let loaded = project_file::load(&file).map_err(|e| e.to_string())?;
+        let loaded = project_file::load(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         Ok(opened(file, loaded))
     }
 
@@ -521,11 +553,16 @@ impl ProjectStore for FileStore {
     }
 
     fn autosave(&self, file: Option<&Path>, document: ProjectDocument) -> Option<AutosaveJob> {
-        let (root, name) = match file {
-            Some(file) => (folder_of(file).to_path_buf(), name_of(file)),
+        let (root, name, ext) = match file {
+            Some(file) => (
+                folder_of(file).to_path_buf(),
+                name_of(file),
+                backup_extension(file),
+            ),
             None => (
                 self.current.unsaved_session()?.root().to_path_buf(),
                 UNTITLED.to_owned(),
+                EXTENSION,
             ),
         };
         // Ab jetzt, nicht erst im Auftrag: bis dahin kann der Stretch Cache schon aufräumen.
@@ -538,8 +575,9 @@ impl ProjectStore for FileStore {
             }
             let dir = ProjectDirs::new(root.clone()).backup();
             let text = project_file::encode(&document, &root).map_err(|e| e.to_string())?;
-            backup::write(&dir, &name, unix_now(), text.as_bytes()).map_err(|e| e.to_string())?;
-            backup::prune(&dir, &name, backup::KEEP);
+            backup::write(&dir, &name, ext, unix_now(), text.as_bytes())
+                .map_err(|e| e.to_string())?;
+            backup::prune(&dir, &name, ext, backup::KEEP);
             Ok(())
         }))
     }

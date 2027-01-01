@@ -69,6 +69,8 @@ pub enum Refusal {
     Comp,
     /// Eine Zielspur fehlt oder hat die falsche Art.
     Kind,
+    /// Der Bereich enthält Unterspuren, die die Zielspur nicht hat (ADR 0096).
+    Layers,
 }
 
 impl Refusal {
@@ -77,6 +79,9 @@ impl Refusal {
         match self {
             Self::Comp => BLOCKED,
             Self::Kind => "Der Zeitbereich passt nicht auf diese Spuren, nichts wurde geändert",
+            Self::Layers => {
+                "Die Zielspur hat nicht genug Unterspuren für den Bereich, nichts wurde geändert"
+            }
         }
     }
 }
@@ -300,19 +305,36 @@ pub fn copy_range(project: &Project, range: &TimeRange) -> Option<Clipboard> {
 /// Zielspuren des Bereichs.
 fn targets(
     scratch: &Project,
+    family: &Project,
     inner: &[ClipId],
     range: &TimeRange,
     start: Tick,
     shift: isize,
 ) -> Result<(Vec<Preview>, Vec<TrackId>), Refusal> {
-    let rows = range_tracks(scratch);
+    // Verdeckte Unterspuren zählen nicht als Zeile, sie folgen ihrer Hauptspur.
+    let hidden_main = |id: TrackId| scratch.track(id).and_then(|t| t.parent);
+    let mut rows = range_tracks(scratch);
+    rows.retain(|&id| hidden_main(id).is_none());
     let shifted = |id: TrackId| {
         let row = rows.iter().position(|t| *t == id)?;
         rows.get(row.checked_add_signed(shift)?).copied()
     };
+    // Die Lage einer Unterspur auf der Zielspur: dieselbe Nummer wie auf der alten.
+    let target_of = |id: TrackId| match hidden_main(id) {
+        None => shifted(id).ok_or(Refusal::Kind),
+        Some(_) if shift == 0 => Ok(id),
+        Some(main) => {
+            let lane = scratch.layers(main).position(|t| t.id == id);
+            let target = shifted(main).ok_or(Refusal::Kind)?;
+            lane.and_then(|lane| family.layers(target).nth(lane))
+                .map(|t| t.id)
+                .ok_or(Refusal::Layers)
+        }
+    };
     let tracks = range
         .tracks
         .iter()
+        .filter(|&&id| hidden_main(id).is_none())
         .map(|id| shifted(*id))
         .collect::<Option<Vec<_>>>()
         .ok_or(Refusal::Kind)?;
@@ -320,7 +342,7 @@ fn targets(
         .iter()
         .filter_map(|id| placement_of(scratch, *id))
         .map(|place| {
-            let track = shifted(place.track).ok_or(Refusal::Kind)?;
+            let track = target_of(place.track)?;
             let kind = |id| scratch.track(id).map(|t| t.kind);
             if kind(place.track) != kind(track) {
                 return Err(Refusal::Kind);
@@ -349,11 +371,25 @@ pub fn move_range(
     copy: bool,
     new_id: &mut impl FnMut() -> ClipId,
 ) -> Result<Option<Change>, Refusal> {
+    move_range_in(project, project, range, start, shift, copy, new_id)
+}
+
+/// Wie [`move_range`] mit verdeckten Unterspuren: `project` ist von
+/// [`super::family::edit_project`], `family` nennt alle Unterspuren der Zielspuren.
+pub fn move_range_in(
+    project: &Project,
+    family: &Project,
+    range: &TimeRange,
+    start: Tick,
+    shift: isize,
+    copy: bool,
+    new_id: &mut impl FnMut() -> ClipId,
+) -> Result<Option<Change>, Refusal> {
     if start == range.start && shift == 0 {
         return Ok(None);
     }
     let op = if copy { RangeOp::Copy } else { RangeOp::Move };
-    place(project, range, start, shift, op, new_id)
+    place(project, family, range, start, shift, op, new_id)
 }
 
 /// Kopiert den Inhalt direkt hinter den Bereich. `Ok(None)`, wenn nichts darin liegt.
@@ -362,11 +398,20 @@ pub fn duplicate_range(
     range: &TimeRange,
     new_id: &mut impl FnMut() -> ClipId,
 ) -> Result<Option<Change>, Refusal> {
-    place(project, range, range.end, 0, RangeOp::Duplicate, new_id)
+    place(
+        project,
+        project,
+        range,
+        range.end,
+        0,
+        RangeOp::Duplicate,
+        new_id,
+    )
 }
 
 fn place(
     project: &Project,
+    family: &Project,
     range: &TimeRange,
     start: Tick,
     shift: isize,
@@ -374,7 +419,7 @@ fn place(
     new_id: &mut impl FnMut() -> ClipId,
 ) -> Result<Option<Change>, Refusal> {
     let pieces = cut_edges(project, range, new_id);
-    let (previews, tracks) = targets(&pieces.scratch, &pieces.inner, range, start, shift)?;
+    let (previews, tracks) = targets(&pieces.scratch, family, &pieces.inner, range, start, shift)?;
     let copy = op != RangeOp::Move;
     let Some(moved) = group_move_edit(&pieces.scratch, &previews, copy, new_id) else {
         return Ok(None);
@@ -398,7 +443,23 @@ pub fn paste_range(
     track: Option<TrackId>,
     new_id: &mut impl FnMut() -> ClipId,
 ) -> Result<Option<Change>, Refusal> {
-    let paste = board.paste(project, playhead, snap, track, new_id);
+    paste_range_in(project, project, board, playhead, snap, track, new_id)
+}
+
+/// Wie [`paste_range`] mit verdeckten Unterspuren, siehe [`move_range_in`].
+pub fn paste_range_in(
+    project: &Project,
+    family: &Project,
+    board: &Clipboard,
+    playhead: Tick,
+    snap: Snap,
+    track: Option<TrackId>,
+    new_id: &mut impl FnMut() -> ClipId,
+) -> Result<Option<Change>, Refusal> {
+    let paste = board.paste_in(project, family, playhead, snap, track, new_id);
+    if paste.unlayered > 0 {
+        return Err(Refusal::Layers);
+    }
     if paste.skipped > 0 {
         return Err(Refusal::Kind);
     }

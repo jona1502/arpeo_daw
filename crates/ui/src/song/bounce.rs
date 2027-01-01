@@ -282,7 +282,8 @@ fn continuous(project: &Project, assets: &AssetTable, asset: AssetId, a: &Clip, 
 }
 
 /// Das Projekt, wie es gerendert wird: auf der Spur `track` nur die Clips `ids`. `dry`: ohne
-/// Inserts und deren Automation.
+/// Inserts, deren Automation und Unterspuren. Sonst zählt bei einer Hauptspur die ganze Familie,
+/// ihre Unterspuren mit allen Clips (ADR 0096).
 pub fn render_project(project: &Project, track: TrackId, ids: &[ClipId], dry: bool) -> Project {
     let mut sub = project.clone();
     if let Some(t) = sub.track_mut(track) {
@@ -292,12 +293,42 @@ pub fn render_project(project: &Project, track: TrackId, ids: &[ClipId], dry: bo
             t.lanes.clear();
         }
     }
+    if dry {
+        sub.tracks
+            .retain(|t| t.id == track || t.parent != Some(track));
+    }
     sub
+}
+
+/// Die Spur `track` und ihre Unterspuren.
+fn family(project: &Project, track: TrackId) -> impl Iterator<Item = &Track> {
+    let main = project.track(track).into_iter();
+    main.chain(project.layers(track))
+}
+
+/// Beginn und Ende aller Clips der Spur und ihrer Unterspuren.
+fn family_span(project: &Project, track: TrackId) -> Option<(Tick, Tick)> {
+    let clips = || family(project, track).flat_map(|t| &t.clips);
+    Some((
+        clips().map(|c| c.start).min()?,
+        clips().map(Clip::end).max()?,
+    ))
+}
+
+/// Ab hier beginnt die gerenderte Datei der Spur im Projekt von [`render_project`].
+pub fn render_start(project: &Project, track: TrackId) -> Option<Tick> {
+    family_span(project, track).map(|(from, _)| from)
+}
+
+/// Die Unterspuren von `track`, um zu merken, ob sich während eines Renderns eine geändert hat.
+pub fn layer_state(project: &Project, track: TrackId) -> Vec<Track> {
+    project.layers(track).cloned().collect()
 }
 
 /// Die Automation für Pegel und Pan, die der neue Clip einer gerenderten Spur bekommt: die der
 /// Clips `ids`. Die Regler der Effekte stecken in der Datei. `None`, wenn sie sich nicht ohne
-/// Klangänderung zu einem Clip verbinden lässt.
+/// Klangänderung zu einem Clip verbinden lässt, bei einer Hauptspur auch, wenn die Datei der
+/// Familie länger ist als ihre Clips.
 pub fn mixer_lanes(project: &Project, ids: &[ClipId]) -> Option<Vec<AutoLane>> {
     let mut clips: Vec<Clip> = ids
         .iter()
@@ -312,13 +343,23 @@ pub fn mixer_lanes(project: &Project, ids: &[ClipId]) -> Option<Vec<AutoLane>> {
     if clips.is_empty() {
         return Some(Vec::new());
     }
-    merged_lanes(&clips.iter().collect::<Vec<_>>())
+    let lanes = merged_lanes(&clips.iter().collect::<Vec<_>>())?;
+    let source = ids.iter().find_map(|id| placement_of(project, *id));
+    let layered = source.filter(|p| project.layers(p.track).any(|l| !l.clips.is_empty()));
+    if let Some(source) = layered.filter(|_| !lanes.is_empty()) {
+        let own = (clips.first()?.start, clips.iter().map(Clip::end).max()?);
+        if family_span(project, source.track) != Some(own) {
+            return None;
+        }
+    }
+    Some(lanes)
 }
 
 /// Zusatz am Namen der neuen Spur.
 pub const BOUNCE_SUFFIX: &str = " (gerendert)";
 
-/// Neue Spur mit der gerenderten Datei direkt unter dem Original, das stumm wird. Ein Schritt.
+/// Neue Spur mit der gerenderten Datei direkt unter dem Original und seinen Unterspuren, das
+/// stumm wird. Ein Schritt.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BounceTrackEdit {
     /// Platz der neuen Spur in `Project::tracks`.
@@ -384,6 +425,9 @@ impl Edit for BounceTrackEdit {
 /// Der Edit für die gerenderte Datei `asset` der Spur `source`, ab `from` über `length` Ticks.
 /// Die neue Spur übernimmt Fader, Pan, Solo, Ausgang, Sends und die Automation davon. Die
 /// Inserts stecken in der Datei. `None` ohne die Spur.
+///
+/// Eine gerenderte Unterspur bleibt Unterspur ihrer Hauptspur, deren Kette sie weiter hört. Bei
+/// einer Hauptspur ist die Datei die ganze Familie, die neue Spur ist eine eigene (ADR 0096).
 pub fn bounced_track(
     project: &mut Project,
     source: TrackId,
@@ -391,16 +435,22 @@ pub fn bounced_track(
     asset: AssetId,
     (from, length): (Tick, Tick),
 ) -> Option<BounceTrackEdit> {
-    let index = project.tracks.iter().position(|t| t.id == source)?;
-    let old = project.tracks.get(index)?.clone();
+    let old = project.track(source)?.clone();
+    let last = |t: &Track| t.id == source || t.parent == Some(source);
+    let index = project.tracks.iter().rposition(last)?;
+    let main = Some(project.family_root(source)).filter(|&m| m != source);
+    let solo = old.solo || project.layers(source).any(|t| t.solo);
     let id = project.next_track_id();
     let name = format!("{}{BOUNCE_SUFFIX}", old.name);
     let mut track = Track::new(id, name.as_str(), color, TrackKind::Audio);
     track.volume_db = old.volume_db;
     track.pan = old.pan;
-    track.solo = old.solo;
-    track.output = old.output;
-    track.sends = old.sends;
+    track.solo = solo;
+    track.parent = main;
+    if main.is_none() {
+        track.output = old.output;
+        track.sends = old.sends;
+    }
     for lane in &old.lanes {
         let target = match lane.target {
             AutoTarget::TrackVolume(_) => AutoTarget::TrackVolume(id),
