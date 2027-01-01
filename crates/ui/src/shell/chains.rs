@@ -102,7 +102,7 @@ impl Shell {
             return;
         };
         let content = PanelContent {
-            title: Some(WindowsMsg::ChainsFor { name: &name }.text()),
+            title: Some(WindowsMsg::ChainsFor { name }.text()),
             with_default: false,
             factory: factory().iter().map(|c| c.name).collect(),
         };
