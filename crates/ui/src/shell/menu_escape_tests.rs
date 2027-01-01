@@ -125,3 +125,16 @@ fn escape_closes_the_menus_of_the_mixer(cx: &mut TestAppContext) {
     escape(cx);
     assert!(!has(cx), "Kanalzug");
 }
+
+#[gpui::test]
+fn escape_closes_the_view_menu_and_no_hint_lies_above_it(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_demo(cx);
+    let at = bounds(cx, "view-menu-button").center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("view-menu").is_some());
+    assert!(cx.update(|_, cx| crate::widgets::floating::hints_hidden(cx)));
+    escape(cx);
+    assert!(cx.debug_bounds("view-menu").is_none());
+    assert!(!cx.update(|_, cx| crate::widgets::floating::hints_hidden(cx)));
+}

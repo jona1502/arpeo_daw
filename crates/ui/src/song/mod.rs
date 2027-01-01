@@ -46,6 +46,8 @@ pub mod midi_files;
 pub mod midi_take;
 pub mod new_track;
 #[cfg(test)]
+mod list_header_tests;
+#[cfg(test)]
 mod overview_top_tests;
 pub mod pads;
 pub mod page_logic;

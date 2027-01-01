@@ -10,7 +10,7 @@ use gpui::{
 };
 use rustdaw_model::{Project, Rgb, Section, Tick, Track, TrackKind};
 
-use crate::design::{HEADER_H, MARKER_LANE_TOP, RULER_H, SECTION_H, SECTION_TOP, TRACK_BIG_ROW_H};
+use crate::design::{HEADER_H, MARKER_LANE_TOP, SECTION_H, SECTION_TOP, TRACK_BIG_ROW_H};
 use crate::layout_tests::bounds;
 use crate::pages::song::{SongEvent, SongPage};
 use crate::theme::Theme;
@@ -124,10 +124,6 @@ fn the_strip_sits_under_the_ruler_and_sections_get_their_own_row(cx: &mut TestAp
         assert_eq!(strip.size.height, px(SECTION_H));
         let extra = if with_sections { SECTION_H } else { 0.0 };
         assert_eq!(header_h(&page, cx), HEADER_H + extra);
-        // Die Beschriftung der Abschnitte liegt auf der Höhe ihrer Zeile.
-        let label = bounds(cx, "section-lane-label");
-        let row = if with_sections { HEADER_H } else { RULER_H };
-        assert_eq!(label.top(), area.top() + px(row));
         set_overview(&page, cx, false);
         assert!(cx.debug_bounds("overview-strip").is_none());
         assert_eq!(header_h(&page, cx), HEADER_H);
