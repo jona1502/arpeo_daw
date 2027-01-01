@@ -98,5 +98,6 @@ pub(crate) fn msg(msg: ShellMsg<'_>) -> String {
         ShellMsg::RecordFailed { why } => format!("Recording failed: {why}"),
         ShellMsg::TempoDetected { bpm, name } => format!("Tempo detected: {bpm} BPM ({name})"),
         ShellMsg::NoTempo { names } => format!("No tempo detected: {names}"),
+        ShellMsg::MissingRecent { name } => format!("{name} (missing)"),
     }
 }

@@ -104,5 +104,6 @@ pub(crate) fn msg(msg: ShellMsg<'_>) -> String {
         ShellMsg::RecordFailed { why } => format!("Aufnahme fehlgeschlagen: {why}"),
         ShellMsg::TempoDetected { bpm, name } => format!("Tempo erkannt: {bpm} BPM ({name})"),
         ShellMsg::NoTempo { names } => format!("Kein Tempo erkannt: {names}"),
+        ShellMsg::MissingRecent { name } => format!("{name} (fehlt)"),
     }
 }

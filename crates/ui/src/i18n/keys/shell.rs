@@ -89,6 +89,7 @@ pub enum ShellMsg<'a> {
     RecordFailed { why: &'a str },
     TempoDetected { bpm: &'a str, name: &'a str },
     NoTempo { names: &'a str },
+    MissingRecent { name: &'a str },
 }
 
 impl ShellMsg<'_> {
