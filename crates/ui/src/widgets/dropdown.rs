@@ -1,9 +1,9 @@
 //! Auswahlfeld: Zustand von Liste, Auswahl und Offen/Zu, dazu die gpui Ansicht.
 
 use gpui::{
-    Context, Div, EventEmitter, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
-    prelude::FluentBuilder, px,
+    Context, Div, EventEmitter, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, Window, anchored,
+    deferred, div, prelude::FluentBuilder, px,
 };
 
 use super::field_bg;
@@ -72,6 +72,24 @@ impl DropdownState {
         std::mem::replace(&mut self.open, false)
     }
 
+    /// Der Eintrag `step` weiter (oder zurück), am Rand stehen bleibend. `None` ohne Einträge.
+    pub fn neighbor(&self, step: isize) -> Option<usize> {
+        let last = self.items.len().checked_sub(1)?;
+        Some(match self.selected {
+            Some(at) => at.saturating_add_signed(step).min(last),
+            None if step < 0 => last,
+            None => 0,
+        })
+    }
+
+    /// Wählt den Eintrag `step` weiter, ohne die Liste zu öffnen. Liefert ihn bei Änderung.
+    pub fn step(&mut self, step: isize) -> Option<usize> {
+        let open = self.open;
+        let chosen = self.neighbor(step).and_then(|ix| self.choose(ix));
+        self.open = open;
+        chosen
+    }
+
     /// Wählt den Eintrag `index` und schließt die Liste. Liefert den Index, wenn sich die
     /// Auswahl ändert, `None` bei gleicher oder ungültiger Wahl (die Liste schließt trotzdem,
     /// außer der Index ist ungültig).
@@ -135,6 +153,8 @@ pub struct Dropdown {
     dots: Vec<Color>,
     /// Ebene, auf der das Feld liegt, siehe [`layer::dropdown_layer`].
     host: usize,
+    /// Tabstopp und Tasten, nur in Fenstern mit Tastaturbedienung.
+    keyboard: bool,
 }
 
 impl Dropdown {
@@ -146,7 +166,15 @@ impl Dropdown {
             width: DROPDOWN_W,
             dots: Vec::new(),
             host: ROOT,
+            keyboard: false,
         }
+    }
+
+    /// Macht das Feld per Tastatur erreichbar: Tab fokussiert, Eingabe oder Leertaste öffnen,
+    /// Pfeile wählen. Nicht überall, denn ein Klick nähme dann den Fokus der Ansicht.
+    pub fn with_keyboard(mut self) -> Self {
+        self.keyboard = true;
+        self
     }
 
     /// Setzt die Ebene, auf der das Feld liegt, etwa [`layer::MODAL`] in einem modalen Fenster.
@@ -211,6 +239,24 @@ impl Dropdown {
         cx.notify();
     }
 
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let chosen = match event.keystroke.key.as_str() {
+            "enter" | "space" => {
+                self.state.toggle();
+                None
+            }
+            "up" => self.state.step(-1),
+            "down" => self.state.step(1),
+            "escape" if self.state.close() => None,
+            _ => return,
+        };
+        cx.stop_propagation();
+        if let Some(ix) = chosen {
+            cx.emit(DropdownEvent::Selected(ix));
+        }
+        cx.notify();
+    }
+
     /// Wechselt das Theme.
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
@@ -238,6 +284,12 @@ impl Render for Dropdown {
             .text_size(px(FONT_LABEL))
             .text_color(Hsla::from(t.text))
             .cursor_pointer()
+            .when(self.keyboard, |field| {
+                field
+                    .tab_index(0)
+                    .focus(move |style| style.border_color(Hsla::from(t.accent)))
+                    .on_key_down(cx.listener(|this, event, _, cx| this.on_key(event, cx)))
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -342,6 +394,18 @@ mod tests {
         assert_eq!(list_height(12), 322.0);
         assert_eq!(list_height(13), 335.0);
         assert_eq!(list_height(22), list_height(13));
+    }
+
+    #[test]
+    fn the_arrow_keys_step_and_stay_at_the_ends() {
+        let mut d = DropdownState::new(items(), Some(0));
+        assert_eq!(d.step(-1), None);
+        assert_eq!(d.step(1), Some(1));
+        assert_eq!(d.step(1), Some(2));
+        assert_eq!(d.step(1), None);
+        assert!(!d.is_open());
+        assert_eq!(DropdownState::new(Vec::new(), None).step(1), None);
+        assert_eq!(DropdownState::new(items(), None).step(-1), Some(2));
     }
 
     #[test]
