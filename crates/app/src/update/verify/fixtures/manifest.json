@@ -1,0 +1,35 @@
+{
+  "version": "9.9.9",
+  "file": "arpeo-9.9.9-x86_64-linux.tar.zst",
+  "size": 4,
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "project_format": 4,
+  "notes": "Testdaten",
+  "min_updater": 1,
+  "files": [
+    {
+      "path": "bin/arpeo",
+      "size": 9,
+      "sha256": "4aa41e6287780ddf6486d7cc686e6ff37579c4f2aa66c0b01475f828d985067d",
+      "executable": true
+    },
+    {
+      "path": "bin/rustdaw-plugin-scan",
+      "size": 23,
+      "sha256": "115697c4954de94d840359e32b74f00592f39f71d2849d038d3ad4f38f5d1f51",
+      "executable": true
+    },
+    {
+      "path": "bin/rustdaw-plugin-host",
+      "size": 23,
+      "sha256": "f03b963cc6cccaae829fd7f83a06c27ff08f5dd9497cbfc8832093598a68193f",
+      "executable": true
+    },
+    {
+      "path": "install.sh",
+      "size": 10,
+      "sha256": "043df5bdbf6639d7a77e1d44c5226fd7371e5259a1e4df3a0dd5d64c30dca44f",
+      "executable": true
+    }
+  ]
+}

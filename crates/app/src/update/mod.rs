@@ -61,7 +61,24 @@ mod tests {
         assert_eq!(enabled(), !public_keys().is_empty());
         for key in public_keys() {
             assert!(PublicKey::decode(key).is_ok(), "{key}");
+            assert!(key.lines().nth(1).is_some_and(verify::is_slh_dsa), "{key}");
         }
+    }
+
+    /// Auch mit eingebauten Schlüsseln bleibt ein Entwickler Bau aus.
+    #[test]
+    #[cfg(feature = "gui")]
+    fn a_developer_build_never_updates_itself() {
+        let kind = install::detect(
+            Path::new("/home/x/rustdaw/target/release/arpeo"),
+            Path::new("/home/x"),
+        );
+        assert_eq!(kind, install::InstallKind::Developer);
+        let updater = port::AppUpdater::new(&kind, relaunch::Restart::default());
+        assert_eq!(
+            rustdaw_ui::update::Updater::mode(&updater),
+            rustdaw_ui::update::Mode::Off
+        );
     }
 
     /// Im Ordner der Schlüssel liegen nur öffentliche, und alle sind eingebaut.

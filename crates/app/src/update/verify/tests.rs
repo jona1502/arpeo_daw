@@ -60,14 +60,6 @@ fn a_changed_trusted_comment_is_refused() {
 }
 
 #[test]
-fn the_old_signature_format_is_refused() {
-    let key = TestKey::new(1);
-    let bytes = manifest_json("0.2.0", "0.2.0");
-    let result = check(&bytes, &key.sign_legacy(&bytes), &[&key.public], "0.1.0");
-    assert!(matches!(result, Err(VerifyError::BadSignature)));
-}
-
-#[test]
 fn what_is_no_signature_is_refused() {
     let key = TestKey::new(1);
     let bytes = manifest_json("0.2.0", "0.2.0");
@@ -77,20 +69,56 @@ fn what_is_no_signature_is_refused() {
     }
 }
 
-/// Die Signatur ist von `minisign` selbst, aus den Tests von `minisign-verify`.
+/// Manifest, öffentliche Schlüssel und Signaturen von `minisign` 2.0.1 selbst, mit
+/// Wegwerfschlüsseln, deren private Hälfte gelöscht ist.
+const SIGNED: &[u8] = include_bytes!("fixtures/manifest.json");
+const SLH_KEY: &str = include_str!("fixtures/slh.pub");
+const SLH_SIGNATURE: &str = include_str!("fixtures/manifest.slh.minisig");
+const ED_KEY: &str = include_str!("fixtures/ed.pub");
+const ED_SIGNATURE: &str = include_str!("fixtures/manifest.ed.minisig");
+
 #[test]
-fn a_signature_of_minisign_itself_is_accepted() {
-    let key = "untrusted comment: minisign public key E7620F1842B4E81F\n\
-               RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n";
-    let sig = "untrusted comment: signature from minisign secret key\n\
-        RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\n\
-        trusted comment: timestamp:1556193335\tfile:test\n\
-        y/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==\n";
-    // Signatur gültig, erst das Lesen scheitert: "test" ist kein Manifest.
-    let good = check(b"test", sig, &[key], "0.1.0");
-    assert!(matches!(good, Err(VerifyError::Manifest(_))), "{good:?}");
-    let bad = check(b"Test", sig, &[key], "0.1.0");
-    assert!(matches!(bad, Err(VerifyError::BadSignature)));
+fn a_signature_of_minisign_2_is_accepted() {
+    let manifest = check(SIGNED, SLH_SIGNATURE, &[SLH_KEY], "0.1.0").unwrap();
+    assert_eq!(manifest.version, v("9.9.9"));
+    // Sie passt durch die Grenze beim Herunterladen, mit Luft für längere Kommentare.
+    let size = SLH_SIGNATURE.len() as u64;
+    assert!(size > 10_000 && size < MAX_SIGNATURE - 4096, "{size}");
+
+    let mut changed = SIGNED.to_vec();
+    let at = changed.len() - 3;
+    changed[at] ^= 1;
+    let comment = SLH_SIGNATURE.replace("commit 0000", "commit 0001");
+    assert_ne!(comment, SLH_SIGNATURE);
+    let foreign = TestKey::new(9);
+    for (bytes, sig, key) in [
+        (&changed[..], SLH_SIGNATURE, SLH_KEY),
+        (SIGNED, &comment, SLH_KEY),
+        (SIGNED, SLH_SIGNATURE, &foreign.public),
+    ] {
+        let result = check(bytes, sig, &[key], "0.1.0");
+        assert!(
+            matches!(result, Err(VerifyError::BadSignature)),
+            "{result:?}"
+        );
+    }
+}
+
+/// Nur SLH-DSA (ADR 0100): eine gültige Ed25519 Signatur von minisign zählt nicht, auch nicht mit
+/// ihrem Schlüssel.
+#[test]
+fn ed25519_is_refused() {
+    let signature = minisign_verify::Signature::decode(ED_SIGNATURE).unwrap();
+    let key = minisign_verify::PublicKey::decode(ED_KEY).unwrap();
+    key.verify(SIGNED, &signature, false).unwrap();
+
+    for keys in [&[ED_KEY][..], &[SLH_KEY, ED_KEY]] {
+        let result = check(SIGNED, ED_SIGNATURE, keys, "0.1.0");
+        assert!(
+            matches!(result, Err(VerifyError::BadSignature)),
+            "{result:?}"
+        );
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Hilfen für die Tests des Updaters: Wegwerf Schlüssel und Signaturen im Format von minisign.
 //!
-//! Die Schlüssel entstehen bei jedem Testlauf neu mit `openssl` und liegen nur im Ordner des
-//! Tests. Ins Repo kommt nie ein privater Schlüssel.
+//! Die Schlüssel (SLH-DSA, wie minisign 2) entstehen bei jedem Testlauf neu mit `openssl` ab
+//! 3.5 und liegen nur im Ordner des Tests. Ins Repo kommt nie ein privater Schlüssel.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -117,11 +117,14 @@ impl TestKey {
     pub fn new(number: u8) -> Self {
         let dir = TempDir::new("key");
         let secret = dir.path().join("secret.pem");
-        openssl(&["genpkey", "-algorithm", "ed25519"], &[("-out", &secret)]);
+        openssl(
+            &["genpkey", "-algorithm", "SLH-DSA-SHA2-128s"],
+            &[("-out", &secret)],
+        );
         let der = openssl(&["pkey", "-pubout", "-outform", "DER"], &[("-in", &secret)]);
         // Die letzten 32 Byte der DER Form sind der öffentliche Schlüssel.
         let id = [number; 8];
-        let blob = [b"Ed".as_slice(), &id, &der[der.len() - 32..]].concat();
+        let blob = [b"SL".as_slice(), &id, &der[der.len() - 32..]].concat();
         let public = format!("untrusted comment: Testschlüssel\n{}\n", base64(&blob));
         Self { dir, id, public }
     }
@@ -130,7 +133,13 @@ impl TestKey {
         let input = self.dir.path().join("input");
         std::fs::write(&input, data).expect("Eingabe");
         openssl(
-            &["pkeyutl", "-sign", "-rawin"],
+            &[
+                "pkeyutl",
+                "-sign",
+                "-rawin",
+                "-pkeyopt",
+                "context-string:minisign",
+            ],
             &[
                 ("-inkey", &self.dir.path().join("secret.pem")),
                 ("-in", &input),
@@ -138,37 +147,15 @@ impl TestKey {
         )
     }
 
-    /// Eine Signatur wie von `minisign -S`: über den BLAKE2b Hash, der vertraute Kommentar ist
-    /// mit unterschrieben.
+    /// Eine Signatur wie von `minisign -S` in Version 2: über den SHA-256 der Daten, der
+    /// vertraute Kommentar ist mit unterschrieben.
     pub fn sign(&self, data: &[u8]) -> String {
-        let file = self.dir.path().join("data");
-        std::fs::write(&file, data).expect("Daten");
-        let hashed = self.dir.path().join("hash");
-        let hash_args = ["dgst", "-blake2b512", "-binary", "-out"];
-        let status = Command::new("openssl")
-            .args(hash_args)
-            .args([&hashed, &file])
-            .status()
-            .expect("die Tests brauchen openssl");
-        assert!(status.success());
-        let hash = std::fs::read(&hashed).expect("Hash");
-        self.signature(b"ED", &hash, "trusted comment: timestamp:1\tfile:test")
-    }
-
-    /// Das alte Format ohne Hash vorab, das die App ablehnt.
-    pub fn sign_legacy(&self, data: &[u8]) -> String {
-        self.signature(b"Ed", data, "trusted comment: timestamp:1\tfile:test")
-    }
-
-    fn signature(&self, algorithm: &[u8; 2], signed: &[u8], trusted: &str) -> String {
-        let signature = self.raw_sign(signed);
-        let comment = &trusted["trusted comment: ".len()..];
-        let global = self.raw_sign(&[signature.as_slice(), comment.as_bytes()].concat());
-        let blob = [algorithm.as_slice(), &self.id, &signature].concat();
+        let comment = "timestamp:1\tfile:test";
+        let message = [Sha256::digest(data).as_slice(), comment.as_bytes()].concat();
+        let blob = [b"SL".as_slice(), &self.id, &self.raw_sign(&message)].concat();
         format!(
-            "untrusted comment: Testsignatur\n{}\n{trusted}\n{}\n",
-            base64(&blob),
-            base64(&global)
+            "untrusted comment: Testsignatur\n{}\ntrusted comment: {comment}\n",
+            base64(&blob)
         )
     }
 }
