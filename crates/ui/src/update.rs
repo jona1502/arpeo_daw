@@ -414,6 +414,14 @@ impl UpdateFlow {
         let Some(manual) = self.check.take() else {
             return Outcome::Silent;
         };
+        // Inzwischen wird geladen oder liegt etwas bereit: das bleibt, nur Warnungen zählen.
+        if matches!(self.phase, Phase::Downloading { .. } | Phase::Ready { .. }) {
+            return match result {
+                Ok(_) if manual && matches!(self.phase, Phase::Ready { .. }) => Outcome::Show,
+                Ok(_) => Outcome::Silent,
+                Err(error) => Self::check_failed(error, manual, skipped),
+            };
+        }
         match result {
             Ok(Some(offer)) => {
                 if !manual && skipped == Some(offer.version.as_str()) {
@@ -435,13 +443,19 @@ impl UpdateFlow {
                     Outcome::Silent
                 }
             }
-            Err(error) if manual => Outcome::Failed(error),
-            // Von selbst gemeldet wird nur, was der Nutzer wissen muss.
-            Err(UpdateError::Signature) => Outcome::Failed(UpdateError::Signature),
-            Err(UpdateError::ManualInstall(version)) if skipped != Some(version.as_str()) => {
+            Err(error) => Self::check_failed(error, manual, skipped),
+        }
+    }
+
+    /// Von selbst gemeldet wird nur, was der Nutzer wissen muss.
+    fn check_failed(error: UpdateError, manual: bool, skipped: Option<&str>) -> Outcome {
+        match error {
+            error if manual => Outcome::Failed(error),
+            UpdateError::Signature => Outcome::Failed(UpdateError::Signature),
+            UpdateError::ManualInstall(version) if skipped != Some(version.as_str()) => {
                 Outcome::Failed(UpdateError::ManualInstall(version))
             }
-            Err(_) => Outcome::Silent,
+            _ => Outcome::Silent,
         }
     }
 
@@ -532,6 +546,13 @@ impl UpdateFlow {
                 ..
             } => Some(staged.clone()),
             _ => None,
+        }
+    }
+
+    /// Der Neustart ist gescheitert: vorher wird noch einmal vorbereitet.
+    pub fn restart_failed(&mut self) {
+        if let Phase::Ready { installed, .. } = &mut self.phase {
+            *installed = false;
         }
     }
 

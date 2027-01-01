@@ -696,6 +696,8 @@ pub(super) async fn restart(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContex
             if !may_go_on(this, cx) {
                 return;
             }
+            this.update(cx, |shell, cx| shell.say("Update wird installiert …", cx))
+                .ok();
             let result = cx
                 .background_spawn(async move { port.install(&staged) })
                 .await;
@@ -722,6 +724,7 @@ pub(super) async fn restart(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContex
             match port.restart(shell.project_file()) {
                 Ok(()) => shell.close_for_restart(window),
                 Err(error) => {
+                    shell.updates.flow.restart_failed();
                     shell.report_update_error(&error, false);
                     cx.notify();
                 }
