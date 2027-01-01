@@ -941,6 +941,8 @@ mod folder_tests;
 #[cfg(test)]
 mod font_tests;
 #[cfg(test)]
+mod freeze_family_tests;
+#[cfg(test)]
 mod full_mixer_tests;
 #[cfg(test)]
 mod insert_drag_tests;

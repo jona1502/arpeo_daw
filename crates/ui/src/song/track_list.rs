@@ -723,6 +723,7 @@ fn row(
         .child(swatch(project, track, &t, ui, cx))
         .child(name)
         .when(frozen, |d| d.child(freeze_mark(&t)))
+        .children(layer_row::frozen_mark(track, &t, ui))
         .children(layer_row::fold_chip(project, track, ui, &t, cx))
         .child(
             div()

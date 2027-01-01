@@ -1382,3 +1382,7 @@ mod ui_tests {
         assert_eq!(frozen_dir(Some(OsStr::new("rel")), None), None);
     }
 }
+
+#[cfg(all(test, feature = "gui"))]
+#[path = "freeze_family_tests.rs"]
+mod family_tests;
