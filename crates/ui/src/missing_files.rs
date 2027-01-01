@@ -4,6 +4,7 @@
 //! Suche, Lesen und das Übernehmen erledigt die Shell. Escape bricht die Suche ab oder schließt,
 //! Enter übernimmt.
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use std::path::PathBuf;
 
 use gpui::{
@@ -16,7 +17,7 @@ use rustdaw_model::AssetId;
 use crate::design::{
     FIELD_RADIUS, FONT_CHIP, FONT_LABEL, FONT_POPUP_TITLE, POPUP_PAD_X, POPUP_RADIUS,
 };
-use crate::relink::{MissingFile, mismatch};
+use crate::relink::{Mismatch, MissingFile, mismatch};
 use crate::song::import::{AudioInfo, Skip};
 use crate::theme::Theme;
 
@@ -64,7 +65,7 @@ pub enum RowState {
         /// Was dort liegt.
         info: AudioInfo,
         /// Die Abweichung.
-        reason: String,
+        reason: Mismatch,
         /// Ob der Nutzer sie trotzdem will.
         accepted: bool,
     },
@@ -86,8 +87,39 @@ pub struct Row {
     pub file: MissingFile,
     /// Was für sie gefunden wurde.
     pub state: RowState,
-    /// Warum die letzte Wahl nicht ging.
-    pub note: Option<String>,
+    /// Der Ort der letzten Wahl, wenn er sich nicht lesen ließ.
+    pub unreadable: Option<PathBuf>,
+}
+
+/// Die Meldung unter der Liste, der Text entsteht beim Zeichnen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// So viele Dateien fand die Ordnersuche, sie hat nicht alles durchsucht, wenn `truncated`.
+    Found {
+        /// Zahl der Funde.
+        count: usize,
+        /// Ob die Suche vorzeitig endete.
+        truncated: bool,
+    },
+    /// Übernehmen geht erst nach Aufnahme oder Dateivorgang.
+    Busy,
+}
+
+impl Note {
+    /// Der Text in der gewählten Sprache.
+    pub fn text(self) -> String {
+        match self {
+            Note::Found {
+                count,
+                truncated: false,
+            } => WindowsMsg::Found { count }.text(),
+            Note::Found {
+                count,
+                truncated: true,
+            } => WindowsMsg::FoundNotAll { count }.text(),
+            Note::Busy => WindowsKey::RelinkBusy.t().to_owned(),
+        }
+    }
 }
 
 impl Row {
@@ -115,7 +147,7 @@ impl Row {
 pub struct MissingDialog {
     rows: Vec<Row>,
     searching: bool,
-    note: Option<String>,
+    note: Option<Note>,
     theme: Theme,
     focus: FocusHandle,
 }
@@ -128,7 +160,7 @@ impl MissingDialog {
             .map(|file| Row {
                 file,
                 state: RowState::Open,
-                note: None,
+                unreadable: None,
             })
             .collect();
         Self {
@@ -184,8 +216,8 @@ impl MissingDialog {
         cx.notify();
     }
 
-    pub(crate) fn set_note(&mut self, note: &str, cx: &mut Context<Self>) {
-        self.note = Some(note.to_owned());
+    pub(crate) fn set_note(&mut self, note: Note, cx: &mut Context<Self>) {
+        self.note = Some(note);
         cx.notify();
     }
 
@@ -202,12 +234,9 @@ impl MissingDialog {
             .filter(|(row, _)| self.rows.get(*row).is_some_and(Row::wants_search))
             .collect();
         let found = outcomes.len();
-        self.note = Some(if truncated {
-            format!(
-                "{found} gefunden. Nicht alles durchsucht, bitte einen kleineren Ordner wählen."
-            )
-        } else {
-            format!("{found} gefunden")
+        self.note = Some(Note::Found {
+            count: found,
+            truncated,
         });
         self.take_outcomes(outcomes, cx);
     }
@@ -221,7 +250,7 @@ impl MissingDialog {
             let Some(row) = self.rows.get_mut(index) else {
                 continue;
             };
-            row.note = None;
+            row.unreadable = None;
             match outcome {
                 Outcome::Several(paths) => row.state = RowState::Candidates(paths),
                 Outcome::One(path, Ok(info)) => {
@@ -236,7 +265,7 @@ impl MissingDialog {
                     };
                 }
                 Outcome::One(path, Err(_)) => {
-                    row.note = Some(format!("Nicht lesbar: {}", path.display()));
+                    row.unreadable = Some(path);
                 }
             }
         }
@@ -348,12 +377,12 @@ impl MissingDialog {
                     .font_weight(FontWeight::MEDIUM)
                     .child(row.file.name()),
             )
-            .child(line(format!("war in {folder}"), muted))
+            .child(line(WindowsMsg::WasIn { folder: &folder }.text(), muted))
             .child(line(row.file.usage.label(), muted));
         match &row.state {
             RowState::Open => {}
             RowState::Candidates(paths) => {
-                info = info.child(line("Mehrere Treffer, bitte wählen:".into(), accent));
+                info = info.child(line(WindowsKey::SeveralHits.t().into(), accent));
                 for (n, path) in paths.iter().enumerate() {
                     let picked = path.clone();
                     info = info.child(
@@ -371,7 +400,13 @@ impl MissingDialog {
                 }
             }
             RowState::Found { path, .. } => {
-                info = info.child(line(format!("gefunden: {}", path.display()), text));
+                info = info.child(line(
+                    WindowsMsg::FoundAt {
+                        path: &path.display().to_string(),
+                    }
+                    .text(),
+                    text,
+                ));
             }
             RowState::Warn {
                 path,
@@ -380,17 +415,20 @@ impl MissingDialog {
                 ..
             } => {
                 let word = if *accepted {
-                    "wird verwendet"
+                    WindowsKey::InUse.t()
                 } else {
-                    "passt nicht"
+                    WindowsKey::DoesNotFit.t()
                 };
                 info = info
                     .child(line(format!("{word}: {}", path.display()), text))
-                    .child(line(reason.clone(), accent));
+                    .child(line(reason.text(), accent));
             }
         }
-        if let Some(note) = &row.note {
-            info = info.child(line(note.clone(), accent));
+        if let Some(path) = &row.unreadable {
+            let note = WindowsMsg::NotReadable {
+                path: &path.display().to_string(),
+            };
+            info = info.child(line(note.text(), accent));
         }
         let mut actions = div().flex().flex_none().gap(px(6.0));
         if matches!(
@@ -401,14 +439,26 @@ impl MissingDialog {
             }
         ) {
             actions = actions.child(
-                button(format!("missing-accept-{index}"), "Trotzdem", false, &t).on_mouse_down(
+                button(
+                    format!("missing-accept-{index}"),
+                    WindowsKey::UseAnyway.t(),
+                    false,
+                    &t,
+                )
+                .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| this.accept(index, cx)),
                 ),
             );
         }
         actions = actions.child(
-            button(format!("missing-file-{index}"), "Datei wählen", false, &t).on_mouse_down(
+            button(
+                format!("missing-file-{index}"),
+                WindowsKey::ChooseFile.t(),
+                false,
+                &t,
+            )
+            .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |_, _, _, cx| cx.emit(MissingEvent::ChooseFile(index))),
             ),
@@ -439,23 +489,23 @@ impl Render for MissingDialog {
             list = list.child(self.row(index, row, cx));
         }
         let note = if self.searching {
-            Some("Suche läuft …".to_owned())
+            Some(WindowsKey::Searching.t().to_owned())
         } else {
-            self.note.clone()
+            self.note.map(Note::text)
         };
         let search = if self.searching {
-            button("missing-stop", "Suche abbrechen", false, &t).on_mouse_down(
+            button("missing-stop", WindowsKey::StopSearch.t(), false, &t).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.emit(MissingEvent::CancelSearch)),
             )
         } else {
-            button("missing-folder", "Ordner durchsuchen", false, &t).on_mouse_down(
+            button("missing-folder", WindowsKey::SearchFolder.t(), false, &t).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.emit(MissingEvent::ChooseFolder)),
             )
         };
         let ready = self.can_apply();
-        let apply = button("missing-apply", "Übernehmen", ready, &t).on_mouse_down(
+        let apply = button("missing-apply", WindowsKey::Apply.t(), ready, &t).on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.apply(cx)),
         );
@@ -464,7 +514,7 @@ impl Render for MissingDialog {
                 .flex()
                 .gap(px(10.0))
                 .child(
-                    button("missing-close", "Schließen", false, &t).on_mouse_down(
+                    button("missing-close", CommonKey::Close.t(), false, &t).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| this.close(cx)),
                     ),
@@ -492,10 +542,10 @@ impl Render for MissingDialog {
                 div()
                     .text_size(px(FONT_POPUP_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Fehlende Dateien"),
+                    .child(WindowsKey::MissingFilesTitle.t()),
             )
             .child(line(
-                "Ohne sie bleiben die Clips im Projekt, sind aber stumm.".into(),
+                WindowsKey::MissingNote.t().into(),
                 Hsla::from(t.text_muted),
             ))
             .child(list)

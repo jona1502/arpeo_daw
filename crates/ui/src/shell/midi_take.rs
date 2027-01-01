@@ -3,11 +3,9 @@
 //! für Rückgängig anlegen.
 
 use super::*;
+use crate::i18n::WindowsKey;
 use crate::song::midi_take::{MidiTake, MidiTakeEdit, TrackChange, status_text};
 use rustdaw_model::{Rgb, TrackId};
-
-/// Name des wachsenden Clips.
-const LIVE_NAME: &str = "Aufnahme…";
 
 impl Shell {
     /// Beginnt die MIDI Aufnahme auf `tracks`.
@@ -69,7 +67,7 @@ impl Shell {
             .into_iter()
             .map(|TrackChange { track, added, .. }| {
                 let mut clip = added;
-                clip.name = LIVE_NAME.to_owned();
+                clip.name = WindowsKey::LiveTake.t().to_owned();
                 clip.color = Some(Rgb(rec.r, rec.g, rec.b));
                 (track, clip)
             })
@@ -128,7 +126,7 @@ impl Shell {
         if let Some(mark) = self.take_join.take()
             && self.state.history().revision() == mark + 1
         {
-            self.state.join_last_steps("Aufnahme");
+            self.state.join_last_steps(WindowsKey::TakeStep.t());
         }
     }
 }

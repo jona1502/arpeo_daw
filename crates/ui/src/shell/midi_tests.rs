@@ -200,6 +200,7 @@ fn the_export_writes_the_song_with_the_tempo_of_the_transport(cx: &mut TestAppCo
 
 #[gpui::test]
 fn a_file_the_dialog_did_not_ask_about_is_not_replaced(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let dir = std::env::temp_dir().join(format!("arpeo-midi-ui-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("da.mid"), "alt").unwrap();

@@ -1,6 +1,7 @@
 //! Aufnahmen, deren Datei noch aussteht oder nicht ins Projekt kam: Schließen und Wechseln warten
 //! auf sie, und was nicht hineinging, steht mit seinem Pfad in einem Dialog, bis er bestätigt ist.
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use std::path::Path;
 
 use gpui::{AsyncWindowContext, PromptButton, PromptLevel, WeakEntity};
@@ -117,10 +118,13 @@ impl Shell {
     fn in_flight_detail(&self, cx: &App) -> String {
         let reading = self.song_page.read(cx).reading_paths();
         if reading.is_empty() {
-            "Die Datei der Aufnahme ist noch nicht angekommen.".to_owned()
+            WindowsKey::TakeNotArrived.t().to_owned()
         } else {
             let paths: Vec<String> = reading.iter().map(|p| p.display().to_string()).collect();
-            format!("Noch nicht gelesen:\n{}", paths.join("\n"))
+            WindowsMsg::NotYetRead {
+                paths: &paths.join("\n"),
+            }
+            .text()
         }
     }
 }
@@ -150,9 +154,12 @@ pub(super) async fn show_lost(this: &WeakEntity<Shell>, cx: &mut AsyncWindowCont
         loop {
             let answer = cx.prompt(
                 PromptLevel::Warning,
-                "Aufnahme nicht im Projekt",
+                WindowsKey::TakeNotInProject.t(),
                 Some(&detail),
-                &[PromptButton::ok("OK"), PromptButton::new("Ordner öffnen")],
+                &[
+                    PromptButton::ok(CommonKey::Ok.t()),
+                    PromptButton::new(WindowsKey::OpenFolder.t()),
+                ],
             );
             // Nach "Ordner öffnen" bleibt der Pfad stehen, bis OK gedrückt ist.
             if !matches!(answer.await, Ok(1)) {
@@ -199,7 +206,7 @@ pub(super) async fn finish_recordings(
     loop {
         this.update(cx, |shell, cx| {
             if shell.recording_in_flight(cx) {
-                shell.say("Die Aufnahme wird noch fertiggestellt", cx);
+                shell.say(WindowsKey::TakeFinishing.t(), cx);
             }
         })
         .ok();
@@ -207,7 +214,7 @@ pub(super) async fn finish_recordings(
         // Während des Wartens begonnen: erst stoppen.
         let recording = this.update(cx, |shell, cx| {
             if shell.capturing {
-                shell.say("Erst die Aufnahme stoppen", cx);
+                shell.say(WindowsKey::StopRecordingFirst.t(), cx);
             }
             shell.capturing
         });
@@ -222,12 +229,12 @@ pub(super) async fn finish_recordings(
         };
         let answer = cx.prompt(
             PromptLevel::Warning,
-            "Die Aufnahme ist noch nicht fertig",
+            WindowsKey::TakeNotReady.t(),
             Some(&detail),
             &[
-                PromptButton::ok("Weiter warten"),
+                PromptButton::ok(WindowsKey::KeepWaiting.t()),
                 PromptButton::new(go_on),
-                PromptButton::cancel("Abbrechen"),
+                PromptButton::cancel(CommonKey::Cancel.t()),
             ],
         );
         match answer.await {

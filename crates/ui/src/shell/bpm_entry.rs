@@ -4,6 +4,7 @@
 //! und erkennt dann nicht (ADR 0018, Nachtrag). Nach Undo oder in einem anderen Projekt gilt
 //! wieder die Erkennung.
 
+use crate::i18n::WindowsMsg;
 use gpui::{FocusHandle, KeyDownEvent};
 
 use super::*;
@@ -115,7 +116,11 @@ impl Shell {
         };
         let (at, text) = (entry.at, parse(&entry.text));
         let Some(bpm) = text else {
-            let range = format!("Das Tempo geht von {BPM_MIN} bis {BPM_MAX} BPM");
+            let range = WindowsMsg::TempoRange {
+                min: BPM_MIN,
+                max: BPM_MAX,
+            }
+            .text();
             self.status = Some((range.into(), Instant::now()));
             return;
         };
@@ -180,7 +185,10 @@ impl Shell {
         };
         (self.own_tempo == Some(now)).then(|| {
             let bpm = bpm_label(now.bpm);
-            format!("Dein Tempo {bpm} BPM bleibt, Auto BPM hat nichts geändert")
+            WindowsMsg::OwnTempoKept {
+                bpm: &bpm.to_string(),
+            }
+            .text()
         })
     }
 }

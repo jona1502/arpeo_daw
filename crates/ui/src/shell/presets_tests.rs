@@ -132,6 +132,7 @@ impl Setup<'_> {
 
 #[gpui::test]
 fn loading_a_preset_reaches_the_engine_and_is_one_undo_step(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     let key = t.key;
     t.shell
@@ -261,6 +262,7 @@ fn deleting_asks_first(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn errors_and_skipped_files_are_shown(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     *t.port.skipped.lock().unwrap() = vec!["Halb.json: beschädigt".into()];
     *t.port.fail.lock().unwrap() = Some("Platte voll".into());
@@ -478,6 +480,7 @@ fn quick_jobs_run_in_the_order_they_were_given(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_failed_save_is_reported_after_the_list_was_closed(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     *t.port.fail.lock().unwrap() = Some("Platte voll".into());
     t.click("effect-presets");

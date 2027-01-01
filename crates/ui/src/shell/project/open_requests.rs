@@ -1,6 +1,7 @@
 //! Aufträge zum Öffnen von außen (ADR 0099). Sie gehen den Weg von "Öffnen", mit der Frage bei
 //! ungespeicherten Änderungen, und nie mitten in einer Aufnahme.
 
+use crate::i18n::WindowsKey;
 use gpui::Window;
 
 use super::*;
@@ -48,13 +49,9 @@ impl Shell {
         };
         window.activate_window();
         if self.capturing || self.chrome.recording {
-            self.say(
-                "Während der Aufnahme wird kein Projekt geöffnet. Erst stoppen, dann noch \
-                 einmal öffnen.",
-                cx,
-            );
+            self.say(WindowsKey::NoOpenWhileRecording.t(), cx);
         } else if self.project_file() == Some(path.as_path()) {
-            self.say("Dieses Projekt ist schon offen", cx);
+            self.say(WindowsKey::AlreadyOpen.t(), cx);
         } else {
             self.file_command(FileCommand::Open(Some(path)), cx);
         }

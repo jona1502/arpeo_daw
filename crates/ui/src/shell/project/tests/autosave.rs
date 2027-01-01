@@ -73,6 +73,7 @@ fn a_failed_autosave_says_so_and_is_tried_again(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn after_a_crash_the_backup_is_restored_as_unsaved(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let store = Arc::new(FakeStore::default());
     let recovery = offer(&store);
     let (shell, cx) = shell_with(cx, &store);
@@ -92,6 +93,7 @@ fn after_a_crash_the_backup_is_restored_as_unsaved(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_declined_recovery_is_dismissed_and_changes_nothing(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let store = Arc::new(FakeStore::default());
     offer(&store);
     let (shell, cx) = shell_with(cx, &store);
@@ -105,6 +107,7 @@ fn a_declined_recovery_is_dismissed_and_changes_nothing(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn closing_the_window_tells_the_store(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, cx, store) = shell(cx);
     add_track(&shell, cx);
     assert!(!cx.simulate_close(), "erst die Frage");

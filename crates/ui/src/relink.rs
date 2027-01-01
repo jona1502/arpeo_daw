@@ -4,6 +4,7 @@
 //! gefundene Datei eine neue [`AssetId`] bekommt und alles, was die alte nutzte, auf sie zeigt:
 //! [`RelinkEdit`] ist damit ein gewöhnlicher Edit am Projekt, ein Undo Schritt.
 
+use crate::i18n::{WindowsKey, WindowsMsg, decimal};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -71,16 +72,19 @@ pub struct Usage {
 impl Usage {
     /// Lesbar, etwa "2 Clips, 1 Sampler".
     pub fn label(self) -> String {
-        let parts = [
-            (self.clips, "Clip", "Clips"),
-            (self.takes, "Take", "Takes"),
-            (self.samplers, "Sampler", "Sampler"),
-        ];
-        let parts: Vec<String> = parts
-            .into_iter()
-            .filter(|p| p.0 > 0)
-            .map(|(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
-            .collect();
+        let parts: Vec<String> = [
+            (self.clips > 0).then(|| WindowsMsg::Clips { count: self.clips }.text()),
+            (self.takes > 0).then(|| WindowsMsg::Takes { count: self.takes }.text()),
+            (self.samplers > 0).then(|| {
+                WindowsMsg::Samplers {
+                    count: self.samplers,
+                }
+                .text()
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         parts.join(", ")
     }
 }
@@ -165,19 +169,54 @@ pub fn missing_files(
     list
 }
 
+/// Warum eine Datei nicht passt, der Text entsteht beim Zeichnen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mismatch {
+    /// Die Länge war bekannt und ist eine andere.
+    Differs {
+        /// Länge der gefundenen Datei.
+        seconds: f64,
+        /// Länge der alten.
+        known: f64,
+    },
+    /// Kürzer, als die Clips brauchen.
+    Short {
+        /// Länge der gefundenen Datei.
+        seconds: f64,
+        /// Was die Clips brauchen.
+        needed: f64,
+    },
+}
+
+impl Mismatch {
+    /// Der Text in der gewählten Sprache.
+    pub fn text(self) -> String {
+        match self {
+            Mismatch::Differs { seconds, known } => WindowsMsg::LengthDiffers {
+                seconds: &decimal(seconds, 2),
+                known: &decimal(known, 2),
+            }
+            .text(),
+            Mismatch::Short { seconds, needed } => WindowsMsg::TooShort {
+                seconds: &decimal(seconds, 2),
+                needed: &decimal(needed, 2),
+            }
+            .text(),
+        }
+    }
+}
+
 /// Warum eine Datei von `seconds` Länge nicht zu `file` passt, `None` wenn nichts dagegen
 /// spricht. Die Abtastrate kennt das Projekt nicht.
-pub fn mismatch(file: &MissingFile, seconds: f64) -> Option<String> {
+pub fn mismatch(file: &MissingFile, seconds: f64) -> Option<Mismatch> {
     if let Some(known) = file.known_seconds
         && (known - seconds).abs() > TOLERANCE
     {
-        return Some(format!("{seconds:.2} s lang statt {known:.2} s"));
+        return Some(Mismatch::Differs { seconds, known });
     }
-    (seconds + TOLERANCE < file.needed_seconds).then(|| {
-        format!(
-            "nur {seconds:.2} s lang, die Clips brauchen {:.2} s",
-            file.needed_seconds
-        )
+    (seconds + TOLERANCE < file.needed_seconds).then_some(Mismatch::Short {
+        seconds,
+        needed: file.needed_seconds,
     })
 }
 
@@ -317,7 +356,7 @@ impl Edit for RelinkEdit {
     }
 
     fn label(&self) -> String {
-        "Dateien neu verbinden".to_owned()
+        WindowsKey::RelinkStep.t().to_owned()
     }
 }
 

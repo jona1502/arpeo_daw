@@ -5,6 +5,7 @@
 //! Hintergrund Task und legt das Ergebnis im [`TransientCache`] ab, je Dateipfad und
 //! Empfindlichkeitsstufe einmal.
 
+use crate::i18n::WindowsKey;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -69,7 +70,7 @@ pub struct NoTransientDetector;
 
 impl TransientDetector for NoTransientDetector {
     fn detect(&self, _path: &Path, _sensitivity: f32) -> Result<TransientSet, String> {
-        Err("keine Transienten Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoTransientDetection.t().to_string())
     }
 }
 

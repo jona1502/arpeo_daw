@@ -382,6 +382,7 @@ fn restart_installs_and_restarts_an_untouched_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn cancelling_the_save_question_keeps_the_download_for_later(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, port, cx) = with(MockUpdater::offering("0.2.0"), Some(false), cx);
     shell.update(cx, |shell, cx| shell.run_command(TRACK_ADD_AUDIO, cx));
     ready(&shell, cx);

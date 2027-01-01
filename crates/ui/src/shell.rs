@@ -1002,6 +1002,8 @@ mod updates;
 mod updates_tests;
 #[cfg(test)]
 mod voice_pad_tests;
+#[cfg(test)]
+mod window_language_tests;
 
 pub use project::FileCommand;
 use project::ProjectFiles;

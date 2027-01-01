@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::fxdrop::{FxDrag, FxSource, FxTarget};
+use crate::i18n::{WindowsKey, WindowsMsg};
 use crate::plugin_instances::PluginHealth;
 
 /// Ein Plugin, dessen Fenster aufgeht, sobald es bereit ist.
@@ -51,9 +52,22 @@ impl Shell {
             }
             PluginHealth::Ready => self.effects.request(key),
             PluginHealth::Failed(why) => {
-                self.say(format!("{} startet nicht: {why}", info.effect), cx);
+                self.say(
+                    WindowsMsg::PluginNotStarting {
+                        effect: &info.effect,
+                        why: &why.to_string(),
+                    }
+                    .text(),
+                    cx,
+                );
             }
-            PluginHealth::Dead => self.say(format!("{} ist abgestürzt", info.effect), cx),
+            PluginHealth::Dead => self.say(
+                WindowsMsg::PluginCrashed {
+                    effect: &info.effect,
+                }
+                .text(),
+                cx,
+            ),
             // Eine eingefrorene Spur lädt es erst nach dem Auftauen.
             PluginHealth::Resting => {}
         }
@@ -66,7 +80,7 @@ impl Shell {
         let page = self.song_page.read(cx);
         let before = page.revision();
         let Some(track) = page.selected_track() else {
-            self.say("Erst eine Spur wählen, dann den Effekt doppelklicken", cx);
+            self.say(WindowsKey::PickTrackFirst.t(), cx);
             return;
         };
         let drag = FxDrag {
@@ -80,10 +94,7 @@ impl Shell {
         };
         self.apply_mixer(&event, cx);
         if self.song_page.read(cx).revision() == before {
-            self.say(
-                "Der Effekt passt nicht auf diese Spur, oder kein Platz ist frei",
-                cx,
-            );
+            self.say(WindowsKey::EffectDoesNotFit.t(), cx);
         }
     }
 }
