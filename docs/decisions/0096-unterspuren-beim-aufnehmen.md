@@ -15,6 +15,7 @@ Eine Unterspur ist eine echte Audio Spur mit `Track::parent`. Ihr Signal läuft 
 * Eigen: Pegel, Pan, Stumm, Solo, Eingang, Clips.
 * Nicht erlaubt: Inserts, Sends, eigener Ausgang.
 * Eine Ebene. Hauptspur und Unterspur sind Audio Spuren, MIDI, Bus und Master haben keine Unterspuren.
+* Eine neue Unterspur heißt wie ihre Hauptspur mit einer Nummer ab 2. Wird die Hauptspur umbenannt, ziehen die so benannten Unterspuren im selben Schritt mit und behalten ihre Nummer, ist der Name vergeben, nehmen sie die erste freie. Selbst vergebene Namen bleiben.
 
 ### Modell
 
