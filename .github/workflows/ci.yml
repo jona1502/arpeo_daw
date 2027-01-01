@@ -5,10 +5,9 @@ on:
     branches: [main]
     paths-ignore:
       - "web/**"
+  # Ohne paths-ignore: der Job "changes" überspringt die Rust Jobs, übersprungene Jobs melden grün.
   pull_request:
     branches: [main]
-    paths-ignore:
-      - "web/**"
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -20,10 +19,41 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Ohne Debug Infos linken die Test Binaries schneller und target bleibt klein. Gilt auch für das
+  # Test Profil, debug_assertions bleiben an.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+# Caches schreibt nur main, Pull Requests lesen sie: sonst verdrängen ihre Kopien die von main aus
+# der 10 GB Grenze. Vor dem Speichern fliegen die eigenen Crates raus, die baut jeder Lauf neu.
 
 jobs:
+  # Bei Pull Requests, die nur Doku, Notizen oder web/ ändern, laufen die Rust Jobs nicht. Schlägt
+  # dieser Job fehl, laufen sie.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: |
+          rust=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # HEAD ist der Probe Merge, HEAD^1 der Stand von main.
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            if ! grep -qvE '^(web/|docs/|packaging/notes/|[^/]+\.md$)' <<<"$files"; then
+              rust=false
+            fi
+          fi
+          echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+
   fmt:
     name: fmt
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -37,6 +67,8 @@ jobs:
 
   clippy:
     name: clippy
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -45,22 +77,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustup show
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: clippy-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: v2-clippy-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            clippy-${{ runner.os }}-
+            v2-clippy-${{ runner.os }}-
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo clippy (all features)
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Eigene Crates nicht mitspeichern
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   test:
     name: test
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -69,19 +115,61 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustup show
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: test-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: v2-test-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            test-${{ runner.os }}-
-      - name: cargo nextest
-        run: cargo nextest run --workspace --locked --profile ci
+            v2-test-${{ runner.os }}-
       - name: cargo nextest (all features)
         run: cargo nextest run --workspace --all-features --locked --profile ci
+      - name: Upload JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+      - name: Eigene Crates nicht mitspeichern
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  test-default:
+    name: test-default
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install system packages
+        run: pacman -Syu --noconfirm --needed base-devel git rustup alsa-lib lilv lv2 pkgconf libxcb libxkbcommon libxkbcommon-x11 wayland vulkan-icd-loader fontconfig freetype2 dbus cargo-nextest
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup show
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: v2-test-default-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            v2-test-default-${{ runner.os }}-
+      - name: cargo nextest
+        run: cargo nextest run --workspace --locked --profile ci
       # nextest does not run doctests.
       - name: cargo test --doc
         run: cargo test --workspace --doc --locked
@@ -91,45 +179,102 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit
+          name: junit-default
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
+      - name: Eigene Crates nicht mitspeichern
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Windows and macOS have no third party plugins yet (ADR 0078), everything else has to build
   # and pass its tests there too.
   platform:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    needs: changes
+    # Bedingung je Schritt: ein übersprungener Matrix Job meldet nicht unter "windows" und "macos".
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.changes.outputs.rust == 'false' && 'ubuntu-latest' || matrix.os }}
+    env:
+      RUST: ${{ needs.changes.outputs.rust }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: windows
             os: windows-latest
+            nextest: x86_64-pc-windows-msvc
+            sha256: b587e0589dc53fab9054eda963897cebc7f8a185732213a61c6e3cc0bd694328
           - name: macos
             os: macos-latest
+            nextest: universal-apple-darwin
+            sha256: af610191a52cf5a939385b49f5bdb2eea2800235a19ec71ea2a0e4e34fe0fec2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.RUST != 'false'
       - name: Install toolchain from rust-toolchain.toml
+        if: env.RUST != 'false'
         run: rustup toolchain install && rustup show
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        if: env.RUST != 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: platform-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: v2-platform-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            platform-${{ runner.os }}-
+            v2-platform-${{ runner.os }}-
       - name: cargo clippy (all features)
+        if: env.RUST != 'false'
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - name: cargo build (all features)
-        run: cargo build --workspace --all-features --locked
-      - name: cargo test (all features)
-        run: cargo test --workspace --all-features --locked --no-fail-fast
+      # Ohne Dev Abhängigkeiten, also ohne gpui test-support. Gelinkt wird im Test Schritt.
+      - name: cargo check (all features)
+        if: env.RUST != 'false'
+        run: cargo check --workspace --all-features --locked
+      # Wie unter Linux: die Test Binaries laufen nebeneinander statt nacheinander.
+      - name: Install cargo-nextest
+        if: env.RUST != 'false'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.nextest }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o nextest.tar.gz "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.155/cargo-nextest-0.9.155-$TARGET.tar.gz"
+          echo "$SHA256  nextest.tar.gz" | shasum -a 256 -c
+          tar -xzf nextest.tar.gz -C "$HOME/.cargo/bin"
+      - name: cargo nextest (all features)
+        if: env.RUST != 'false'
+        run: cargo nextest run --workspace --all-features --locked --profile ci
+      # nextest does not run doctests.
+      - name: cargo test --doc (all features)
+        if: env.RUST != 'false'
+        run: cargo test --workspace --all-features --doc --locked
+      - name: Eigene Crates nicht mitspeichern
+        if: env.RUST != 'false' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.RUST != 'false' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   doc:
     name: doc
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -138,22 +283,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustup show
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: doc-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: v2-doc-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            doc-${{ runner.os }}-
+            v2-doc-${{ runner.os }}-
       - name: cargo doc
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --all-features --no-deps --locked
+      - name: Eigene Crates nicht mitspeichern
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --workspace
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   deny:
     name: deny
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -162,13 +321,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustup show
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: deny-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: v2-deny-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            deny-${{ runner.os }}-
+            v2-deny-${{ runner.os }}-
       - name: cargo deny
         run: cargo deny --locked check
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ steps.cache.outputs.cache-primary-key }}
