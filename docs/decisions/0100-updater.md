@@ -13,6 +13,7 @@ Neue Versionen kamen nur von Hand ins Programm: Archiv laden, entpacken, `instal
 
 * Signiert wird mit `minisign` das Manifest `arpeo-<v>-x86_64-linux.manifest.json` (Felder `version`, `file`, `size`, `sha256`, `project_format`, `notes`, `min_updater`, `files`), nicht das Archiv. Unbekannte Felder werden ignoriert.
 * Zwei Schlüssel: einer zum Arbeiten, mit Passwort, auf dem Rechner des Nutzers, und eine Reserve, offline. Die App kennt beide öffentlichen aus `packaging/keys/*.pub` (eingebaut von `crates/app/build.rs`), eine gültige Signatur genügt. Ohne Schlüssel dort ist der Updater aus. Weder Adresse noch Schlüssel lassen sich zur Laufzeit ändern.
+* Angenommen werden nur SLH-DSA Signaturen (SLH-DSA-SHA2-128s, der Standard von `minisign` ab Version 2), Ed25519 nicht, auch nicht mit eingetragenem Schlüssel. Gründe: beide Schlüssel sind SLH-DSA, ein zweites Verfahren wäre nur zusätzliche Angriffsfläche, und Signaturen von heute sollen auch gegen Quantenrechner halten. Der Preis: eine Signatur ist rund 10 KB groß (7,9 KB ohne Base64), die Grenze beim Laden 16 KiB, und zum Signieren und Prüfen braucht es `minisign` 2. `minisign-verify` kann beides ohne weitere Abhängigkeit.
 * Die Signatur wird vor dem Lesen des Manifests geprüft. Tag, Version im Manifest, Dateiname und oberster Ordner im Archiv müssen übereinstimmen, die Version muss höher sein als die laufende. Zurück geht es nur auf die lokal behaltene Vorversion.
 * Eine falsche Signatur ist ein Fehler. Es gibt kein "trotzdem installieren" und kein Ausweichen auf ein älteres Release.
 
@@ -58,12 +59,13 @@ Unter `$XDG_CACHE_HOME/arpeo/update` liegen das letzte Angebot (Manifest, Signat
 
 1. Der Workflow `release.yml`, Schritt `entwurf`, baut Archiv und Manifest, bescheinigt ihre Herkunft (Attestation) und legt einen Entwurf an.
 2. `packaging/sign-release.sh` auf dem eigenen Rechner prüft Bescheinigung, Commit, Prüfsumme und Liste, zeigt die Commits seit dem vorigen Release und die Unterschiede zu dessen Liste (fremde Texte ohne Steuerzeichen), signiert und lädt die Signatur hoch. Das Passwort sieht nur `minisign`.
-3. Schritt `veroeffentlichen` prüft die Signatur mit den Schlüsseln von `main` und gibt den Entwurf frei. Liegt dort keiner, geht es wie bisher ohne Signatur.
+3. Schritt `veroeffentlichen` prüft die Signatur mit den Schlüsseln von `main` (in einem Arch Container, Ubuntu hat kein `minisign` mit SLH-DSA) und gibt den Entwurf frei. Liegt dort keiner, geht es wie bisher ohne Signatur.
 
 Schon beim Bauen spielt `packaging/probe.sh` Installieren, Umstellen, Update, Rollback und Entfernen mit dem echten Archiv durch, der Test `release_probe` den Weg aus dem Programm mit einem Schlüssel, der nur in diesem Lauf entsteht.
 
 ## Folgen
 
+* Wer signiert, braucht `minisign` ab 2.0, `sign-release.sh` lehnt ältere mit Meldung ab.
 * Neue Abhängigkeit `minisign-verify`, dazu `sha2` direkt. `curl`, `tar` und `zstd` müssen auf dem Rechner sein, fehlt eines, nennt die Meldung es.
 * Ein neuer Ort außerhalb von `bin/`, `share/` und dem Lesestoff oben braucht `min_updater`, also eine Installation von Hand.
 * Was das Archiv mitbringt, entscheidet allein die Unterschrift. Der Vergleich beim Signieren ist die Stelle, an der eine unerwartete Datei auffallen soll.

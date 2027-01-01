@@ -9,4 +9,6 @@ packaging/sign-release.sh --init arbeit
 packaging/sign-release.sh --init reserve
 ```
 
+Dafür braucht es minisign ab Version 2: die App nimmt nur SLH-DSA (der Standard dort, also ohne `-E`). Ein Ed25519 Schlüssel in diesem Ordner lässt die Tests scheitern.
+
 Private Schlüssel und Passwörter kommen nie in dieses Repository.

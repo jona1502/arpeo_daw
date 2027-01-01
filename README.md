@@ -44,7 +44,7 @@ Projekte heißen `*.arpeo`, ein Doppelklick im Dateimanager öffnet sie, ebenso 
 
 ## Release vorbereiten
 
-`packaging/bundle.sh` baut das Archiv für andere Rechner. Der Workflow „Release“ (von Hand auf `main` starten, Version wie in `Cargo.toml`, Text aus `packaging/notes`) baut es in der CI und legt mit Schritt `entwurf` einen Entwurf an. `packaging/sign-release.sh <Version>` signiert ihn auf dem eigenen Rechner, Schritt `veroeffentlichen` prüft die Signatur und gibt ihn frei. Die Schlüssel legt `packaging/sign-release.sh --init` an, die öffentlichen kommen nach `packaging/keys`.
+`packaging/bundle.sh` baut das Archiv für andere Rechner. Der Workflow „Release“ (von Hand auf `main` starten, Version wie in `Cargo.toml`, Text aus `packaging/notes`) baut es in der CI und legt mit Schritt `entwurf` einen Entwurf an. `packaging/sign-release.sh <Version>` signiert ihn auf dem eigenen Rechner (minisign ab 2.0), Schritt `veroeffentlichen` prüft die Signatur und gibt ihn frei. Die Schlüssel legt `packaging/sign-release.sh --init` an, die öffentlichen kommen nach `packaging/keys`.
 
 ## Plugins
 
