@@ -79,14 +79,21 @@ impl From<io::Error> for VerifyError {
     }
 }
 
+/// Ob die Base64 Zeile eines Schlüssels oder einer Signatur SLH-DSA nennt, also mit den Byte
+/// „SL“ beginnt. Nur diese zählen (ADR 0100).
+pub(super) fn is_slh_dsa(line: &str) -> bool {
+    line.starts_with("U0") && matches!(line.as_bytes().get(2), Some(b'w'..=b'z'))
+}
+
 /// Ob eine der Schlüsseldateien `keys` (Inhalt einer `.pub` Datei) `bytes` unterschrieben hat.
 fn signed(bytes: &[u8], sig: &str, keys: &[&str]) -> bool {
     let Ok(signature) = Signature::decode(sig) else {
         return false;
     };
     keys.iter()
+        .filter(|key| key.lines().nth(1).is_some_and(is_slh_dsa))
         .filter_map(|key| PublicKey::decode(key).ok())
-        // `false`: nur Signaturen mit Hash vorab, wie `minisign` sie heute erzeugt.
+        // Ein SLH-DSA Schlüssel nimmt nur SLH-DSA Signaturen an, `false` betrifft nur Ed25519.
         .any(|key| key.verify(bytes, &signature, false).is_ok())
 }
 
