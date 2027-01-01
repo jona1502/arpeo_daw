@@ -1639,6 +1639,24 @@ mod tests {
         assert_eq!(mode(path.parent().unwrap()), 0o700);
     }
 
+    /// Die Wahl der Plätze je Spur (ADR 0092) steht in derselben Zeile wie die Höhen.
+    #[test]
+    fn row_heights_keep_the_slot_choice_per_track() {
+        // Absolut auf jedem System, Windows verlangt ein Laufwerk.
+        let root = if cfg!(windows) { "C:/p" } else { "/p" };
+        let project = PathBuf::from(format!("{root}/Lied.rustdaw"));
+        let heights = "m:180,3:60,i3:aj,s3:fj,im:ae";
+        let mut conf = UiConf::default();
+        remember_row_heights(&mut conf.row_heights, &project, heights);
+        let loaded = parse(&render(&conf));
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.conf.row_heights, [(project, heights.to_owned())]);
+        // Alte Dateien nur mit Höhen laden weiter.
+        let old = parse(&format!("row_heights=m:180|{root}/alt.rustdaw\n"));
+        assert!(old.warnings.is_empty(), "{:?}", old.warnings);
+        assert_eq!(old.conf.row_heights.len(), 1);
+    }
+
     #[test]
     fn row_heights_are_kept_for_the_last_fifty_projects() {
         // Absolut auf jedem System, Windows verlangt ein Laufwerk.
