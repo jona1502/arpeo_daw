@@ -6,6 +6,7 @@
     packaging/manifest.py show MANIFEST                   lesbar ausgeben
     packaging/manifest.py diff ALT NEU                    Listen der Dateien vergleichen,
                                                           ALT darf "-" sein
+    packaging/manifest.py mask                            stdin ohne Steuerzeichen ausgeben
 """
 
 import hashlib
@@ -27,6 +28,15 @@ NAME = re.compile(r"[A-Za-z0-9_+@][A-Za-z0-9._+@-]{0,63}")
 CORE = ["bin/arpeo", "bin/rustdaw-plugin-scan", "bin/rustdaw-plugin-host", "install.sh"]
 DOCUMENT = re.compile(r"(LICENSE|THIRD-PARTY|README|NOTICE|CHANGELOG|COPYING)(\.txt|\.md)?")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def shown(text, keep=""):
+    """Fremder Text fürs Terminal: alles, was nicht druckbar ist, steht als \\x.. da, auch
+    Schreibrichtungswechsel."""
+    return "".join(
+        c if c.isprintable() or c in keep else c.encode("unicode_escape").decode("ascii")
+        for c in str(text)
+    )
 
 
 def digest(path):
@@ -87,10 +97,10 @@ def listing(archive, version):
             if member.isdir():
                 continue
             if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE):
-                sys.exit(f"{member.name} ist keine normale Datei")
+                sys.exit(f"{shown(member.name)} ist keine normale Datei")
             top, _, path = member.name.partition("/")
             if top != stem(version) or not path:
-                sys.exit(f"{member.name} liegt nicht unter {stem(version)}")
+                sys.exit(f"{shown(member.name)} liegt nicht unter {stem(version)}")
             content = tar.extractfile(member)
             found = hashlib.sha256()
             while block := content.read(1 << 20):
@@ -153,9 +163,9 @@ def check(manifest, archive, version):
 def show(manifest):
     fields = json.loads(manifest.read_bytes())
     for name in ["version", "file", "size", "sha256", "project_format", "min_updater"]:
-        print(f"{name}: {fields.get(name)}")
+        print(f"{name}: {shown(fields.get(name))}")
     print(f"files: {len(fields.get('files', []))}")
-    print(f"notes:\n\n{fields.get('notes')}")
+    print(f"notes:\n\n{shown(fields.get('notes'), keep=chr(10) + chr(9))}")
 
 
 def entries(manifest):
@@ -163,11 +173,6 @@ def entries(manifest):
         return {}
     fields = json.loads(manifest.read_bytes())
     return {file["path"]: file for file in fields.get("files", [])}
-
-
-def shown(path):
-    # Das vorige Manifest ist nicht unbedingt geprüft, keine Steuerzeichen ins Terminal.
-    return path if path.isprintable() else repr(path)
 
 
 def diff(old, new):
@@ -200,6 +205,9 @@ def main(args):
             check(pathlib.Path(manifest), pathlib.Path(archive), version)
         case ["show", manifest]:
             show(pathlib.Path(manifest))
+        case ["mask"]:
+            text = sys.stdin.buffer.read().decode("utf-8", errors="backslashreplace")
+            sys.stdout.write(shown(text, keep="\n\t"))
         case ["diff", old, new]:
             diff(None if old == "-" else pathlib.Path(old), pathlib.Path(new))
         case _:

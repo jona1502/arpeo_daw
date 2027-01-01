@@ -108,8 +108,8 @@ trap 'exit 1' HUP INT TERM
 draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)
 [ "$draft" = true ] || die "$tag ist kein Entwurf."
 commit=$(gh release view "$tag" --repo "$repo" --json targetCommitish --jq .targetCommitish)
-case $commit in *[!0-9a-f]* | '') die "Der Entwurf nennt keinen Commit: $commit" ;; esac
-[ ${#commit} = 40 ] || die "Der Entwurf nennt keinen ganzen Commit: $commit"
+case $commit in *[!0-9a-f]* | '') die "Der Entwurf nennt keinen Commit." ;; esac
+[ ${#commit} = 40 ] || die "Der Entwurf nennt keinen ganzen Commit."
 
 git -C "$root" fetch --quiet origin main
 git -C "$root" merge-base --is-ancestor "$commit" origin/main ||
@@ -136,8 +136,26 @@ for file in "$archive" "$manifest"; do
 done
 python3 -I "$root/packaging/manifest.py" check "$manifest" "$archive" "$version"
 
+# Fremde Texte (Betreff, Autor, Notizen) nie roh ins Terminal.
+mask() {
+  python3 -I "$root/packaging/manifest.py" mask
+}
 echo
-git -C "$root" log -1 --format='Commit %H%n  %an, %ad%n  %s' "$commit"
+git -C "$root" log -1 --format='Commit %H%n  %an, %ad%n  %s' "$commit" >"$work/log"
+mask <"$work/log"
+echo
+# Was kommt seit dem vorigen Release dazu?
+base=$(gh api "repos/$repo/releases" --jq "[.[] | select(.draft | not) | select(.tag_name != \"$tag\")][0].tag_name // empty")
+if [ -n "$base" ]; then
+  case $base in *[!0-9A-Za-z.-]* | [!v]*) die "Seltsamer Tag beim vorigen Release." ;; esac
+  git -C "$root" fetch --quiet origin "refs/tags/$base" || die "Der Tag $base lässt sich nicht holen."
+  git -C "$root" log --format='%h %ad %an: %s' --date=short "FETCH_HEAD..$commit" >"$work/log"
+  echo "Commits seit $base:"
+else
+  git -C "$root" log -30 --format='%h %ad %an: %s' --date=short "$commit" >"$work/log"
+  echo "Noch kein voriges Release, die letzten Commits:"
+fi
+mask <"$work/log"
 echo
 python3 -I "$root/packaging/manifest.py" show "$manifest"
 echo
@@ -147,7 +165,7 @@ echo
 previous=$(gh api "repos/$repo/releases" --jq "[.[] | select(.draft | not) | select(.tag_name != \"$tag\") | select(any(.assets[]; .name | endswith(\".manifest.json\")))][0].tag_name // empty")
 old=-
 if [ -n "$previous" ]; then
-  case $previous in v*[!0-9A-Za-z.-]*) die "Seltsamer Tag beim vorigen Release: $previous" ;; esac
+  case $previous in *[!0-9A-Za-z.-]* | [!v]*) die "Seltsamer Tag beim vorigen Release." ;; esac
   old_name=arpeo-${previous#v}-x86_64-linux
   mkdir "$work/previous"
   gh release download "$previous" --repo "$repo" --dir "$work/previous" \
