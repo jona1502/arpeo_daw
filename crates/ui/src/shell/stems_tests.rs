@@ -218,6 +218,7 @@ const LOOP: File = file("loop.wav", 8.0, 0.0, Some((120.0, 0.0, 0.9)));
 
 #[gpui::test]
 fn stems_in_an_empty_project_move_together(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, link, cx) = open(SONG.to_vec(), cx);
     drop_files(&shell, &names(&SONG), Tick::ZERO, cx);
     // Der sicherste Taktanfang (0,3 s) liegt auf Takt 1, davor ist überall Stille.
@@ -249,6 +250,7 @@ fn stems_keep_their_whole_length_at_the_new_tempo(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn nothing_audible_is_cut_when_the_beat_starts_late(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     // Das Schlagzeug setzt erst nach 16 s ein, das Klavier spielt von Anfang an.
     let song = [
         file("drums.wav", 180.0, 16.1, Some((120.0, 16.1, 0.95))),
@@ -282,6 +284,7 @@ fn stems_in_a_project_with_audio_move_together(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn stems_are_stretched_together_in_one_step(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let song = [
         file("drums_100bpm.wav", 180.0, 0.3, Some((100.0, 0.3, 0.95))),
         file("vocals_100bpm.wav", 180.0, 21.0, Some((131.0, 21.7, 0.8))),
@@ -343,6 +346,7 @@ fn one_failed_stretch_leaves_all_stems(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn unsure_or_foreign_stems_stay_where_they_are(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let unsure = SONG.map(|f| File {
         beats: f.beats.map(|(_, d, _)| (120.0, d, 0.3)),
         ..f
@@ -390,6 +394,7 @@ fn loops_are_still_aligned_one_by_one(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn stems_moved_during_the_detection_stay_as_they_are(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (shell, link, cx) = open(SONG.to_vec(), cx);
     drop_at(&shell, &names(&SONG), DropTarget::new_track(Tick::ZERO), cx);
     step_until(cx, |cx| clip_count(&shell, cx) > 0);

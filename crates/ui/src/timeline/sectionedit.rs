@@ -8,6 +8,7 @@
 //! einem anderen Abschnitt dessen Anfang oder Ende, je nach Hälfte unter dem Zeiger, damit kein
 //! Abschnitt zerschnitten wird.
 
+use crate::i18n::SongKey;
 use std::collections::BTreeSet;
 
 use rustdaw_model::{
@@ -272,11 +273,11 @@ impl SectionMenuItem {
     /// Beschriftung.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rename => "Umbenennen",
-            Self::Duplicate => "Duplizieren",
-            Self::Delete => "Löschen",
-            Self::DeleteCloseGap => "Löschen, Lücke schließen",
-            Self::RemoveMarker => "Nur Abschnitt entfernen",
+            Self::Rename => SongKey::Rename.t(),
+            Self::Duplicate => SongKey::Duplicate.t(),
+            Self::Delete => SongKey::Delete.t(),
+            Self::DeleteCloseGap => SongKey::DeleteCloseGap.t(),
+            Self::RemoveMarker => SongKey::RemoveSectionOnly.t(),
         }
     }
 
@@ -317,13 +318,13 @@ pub fn lane_menu(
         name: name.to_string(),
     };
     [
-        ("Abschnitt anlegen", plan_section(project, at)),
+        (SongKey::CreateSection.t(), plan_section(project, at)),
         (
-            "Abschnitt aus Schleife",
+            SongKey::SectionFromLoop.t(),
             loop_range.and_then(|r| section_from_range(project, r)),
         ),
         (
-            "Abschnitt aus Auswahl",
+            SongKey::SectionFromSelection.t(),
             selection_range(project, selected).and_then(|r| section_from_range(project, r)),
         ),
     ]

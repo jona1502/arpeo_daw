@@ -5,6 +5,7 @@
 //! leere Lane ([`virtual_lane`]): erst der erste Punkt oder ein anderer Modus legt die Lane im
 //! Projekt an, als ein Undo Schritt.
 
+use crate::i18n::SongKey;
 use std::collections::HashMap;
 
 use rustdaw_model::{AutoLane, AutoMode, AutoTarget, LaneId, Project, Track, TrackId, TrackKind};
@@ -63,8 +64,8 @@ pub fn view_label(
 ) -> String {
     match target {
         Some(target) => head_label(&describe(project, params, target)),
-        None if track.kind == TrackKind::Midi => "Noten".to_owned(),
-        None => "Wellenform".to_owned(),
+        None if track.kind == TrackKind::Midi => SongKey::Notes.t().to_owned(),
+        None => SongKey::Waveform.t().to_owned(),
     }
 }
 
@@ -123,6 +124,7 @@ mod tests {
 
     #[test]
     fn a_send_track_shows_its_volume_and_has_no_waveform() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (p, audio, bus) = project();
         let lanes = inline_lanes(&p, &shown());
         assert_eq!(lanes.get(&audio), None);

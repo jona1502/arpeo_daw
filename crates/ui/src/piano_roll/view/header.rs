@@ -1,6 +1,7 @@
 //! Kopfleiste der Piano Roll: Knöpfe für Grundton, Skala, Akkord, Ghost Notes,
 //! Schritteingabe und die Werkzeug Dialoge.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
@@ -42,9 +43,18 @@ impl PianoRollView {
     /// Kopfleiste mit den Auswahlknöpfen. Jeder Klick schaltet den Wert weiter.
     pub(super) fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let t = self.theme;
-        let root = format!("Grundton {}", self.scale.root_name());
-        let scale = format!("Skala {}", self.scale.scale.label());
-        let chord = format!("Akkord {}", self.stamp.label());
+        let root = SongMsg::RootIs {
+            a0: &self.scale.root_name().to_string(),
+        }
+        .text();
+        let scale = SongMsg::ScaleIs {
+            a0: &self.scale.scale.label().to_string(),
+        }
+        .text();
+        let chord = SongMsg::ChordIs {
+            a0: &self.stamp.label().to_string(),
+        }
+        .text();
         div()
             .flex()
             .flex_row()
@@ -65,14 +75,14 @@ impl PianoRollView {
             .child(self.header_button(scale, cx, |v, _| v.scale = v.scale.next_scale()))
             .child(self.header_button(chord, cx, |v, _| v.stamp = v.stamp.next()))
             .child(self.styled_button(
-                "Sperre".to_owned(),
+                SongKey::Lock.t().to_owned(),
                 self.scale_lock,
                 cx,
                 Self::toggle_scale_lock_button,
             ))
-            .child(self.header_button("An Skala".to_owned(), cx, Self::snap_to_scale))
+            .child(self.header_button(SongKey::ToScale.t().to_owned(), cx, Self::snap_to_scale))
             .child(self.styled_button(
-                "Ghost".to_owned(),
+                SongKey::Ghost.t().to_owned(),
                 self.ghost.visible,
                 cx,
                 Self::toggle_ghosts,
@@ -89,28 +99,28 @@ impl PianoRollView {
                     .debug_selector(|| "piano-audition".into())
                     .flex_none()
                     .child(self.styled_button(
-                        "Noten anhören".to_owned(),
+                        SongKey::AuditionNotes.t().to_owned(),
                         self.audition_on,
                         cx,
                         Self::toggle_audition,
                     )),
             )
             .child(self.styled_button(
-                "Mitlaufen".to_owned(),
+                SongKey::Follow.t().to_owned(),
                 self.follow.enabled(),
                 cx,
                 Self::toggle_follow,
             ))
             .child(self.step_button(cx))
             .child(self.typing_button(cx))
-            .child(self.tool_button("Quantisieren…", ToolKind::Quantize, cx))
-            .child(self.tool_button("Arp…", ToolKind::Arp, cx))
-            .child(self.tool_button("Strum…", ToolKind::Strum, cx))
-            .child(self.tool_button("Humanisieren…", ToolKind::Humanize, cx))
-            .child(self.tool_button("Legato…", ToolKind::Legato, cx))
+            .child(self.tool_button(SongKey::QuantizeDots.t(), ToolKind::Quantize, cx))
+            .child(self.tool_button(SongKey::ArpDots.t(), ToolKind::Arp, cx))
+            .child(self.tool_button(SongKey::StrumDots.t(), ToolKind::Strum, cx))
+            .child(self.tool_button(SongKey::HumanizeDots.t(), ToolKind::Humanize, cx))
+            .child(self.tool_button(SongKey::LegatoDots.t(), ToolKind::Legato, cx))
             .when(self.typing_mode, |d| {
                 d.child(self.styled_button(
-                    "Quantisieren".to_owned(),
+                    SongKey::Quantize.t().to_owned(),
                     self.typing_quantize,
                     cx,
                     Self::toggle_typing_quantize,
@@ -121,11 +131,12 @@ impl PianoRollView {
             .child(
                 div()
                     .debug_selector(|| "piano-names".into())
-                    .child(
-                        self.styled_button("Namen".to_owned(), self.show_names, cx, |v, _| {
-                            v.show_names = !v.show_names
-                        }),
-                    ),
+                    .child(self.styled_button(
+                        SongKey::Names.t().to_owned(),
+                        self.show_names,
+                        cx,
+                        |v, _| v.show_names = !v.show_names,
+                    )),
             )
     }
 
@@ -157,7 +168,7 @@ impl PianoRollView {
     /// Schalter der Schritteingabe, gefärbt solange sie an ist.
     fn step_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         self.styled_button(
-            "Eingabe".to_owned(),
+            SongKey::Input.t().to_owned(),
             self.step_mode,
             cx,
             Self::toggle_step_mode,
@@ -167,7 +178,7 @@ impl PianoRollView {
     /// Schalter des Tastaturklaviers (Strg+K), gefärbt solange es an ist.
     fn typing_button(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         self.styled_button(
-            "Tastatur".to_owned(),
+            SongKey::Keyboard.t().to_owned(),
             self.typing_mode,
             cx,
             Self::toggle_typing_mode,
@@ -215,11 +226,11 @@ impl PianoRollView {
     /// Oktave und Velocity des Tastaturklaviers, zum Beispiel "C4 · Velocity 100".
     fn typing_label(&self) -> impl IntoElement + use<> {
         let midi = (i16::from(self.typing.octave()) + 1) * 12;
-        let text = format!(
-            "{} · Velocity {}",
-            pitch_name(u8::try_from(midi).unwrap_or(0)),
-            self.typing.velocity()
-        );
+        let text = SongMsg::NoteVelocity {
+            a0: &(pitch_name(u8::try_from(midi).unwrap_or(0))).to_string(),
+            a1: &self.typing.velocity().to_string(),
+        }
+        .text();
         div()
             .text_size(px(FONT_SMALL))
             .text_color(Hsla::from(self.theme.text_muted))

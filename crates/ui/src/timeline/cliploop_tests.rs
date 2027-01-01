@@ -248,6 +248,7 @@ fn shuffle_ripples_after_a_loop_drag_and_a_left_trim() {
 
 #[test]
 fn mute_and_unloop_are_one_step_for_the_selection() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut muted = audio(2, 4800, 960, 0);
     muted.muted = true;
     let p = song(vec![looped_clip(1, 0, 3840, 0), muted]);

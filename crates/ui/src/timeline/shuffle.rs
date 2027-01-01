@@ -546,6 +546,7 @@ mod tests {
 
     #[test]
     fn move_edit_is_one_undo_step_and_restores_the_order() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let previews = shuffle_move_previews(&p, pv(&p, 2, 2, 150));
         let edit = shuffle_edit(&p, &previews, false, || ClipId(77)).expect("Edit");
@@ -623,6 +624,7 @@ mod tests {
 
     #[test]
     fn deleting_closes_the_gap() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let edit = shuffle_delete_edit(&p, &[ClipId(2)]).expect("Edit");
         assert_eq!(edit.kind, ClipEditKind::Delete);
@@ -641,6 +643,7 @@ mod tests {
 
     #[test]
     fn deleting_several_clips_works_from_the_back() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         // 1 (0..100) und 3 (300..400): erst 3 (nichts dahinter), dann 1, dann rückt 2 vor
         // (100 auf 0). 4 beginnt vor dem Ende von 1 und bleibt.

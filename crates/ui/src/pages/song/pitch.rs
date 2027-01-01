@@ -1,6 +1,7 @@
 //! Rückwärts und Tonhöhe auf der Song Seite (ADR 0088): die Edits, und was die app dafür im
 //! Hintergrund rechnet. Die Regeln stehen in [`crate::song::pitch`].
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::{HashMap, HashSet};
 
 use rustdaw_model::{AssetId, ClipContent};
@@ -19,9 +20,7 @@ impl SongPage {
         let edit = reverse_edit(&self.project, &self.assets.borrow(), clips);
         match edit {
             Some(edit) => self.apply_variant_edit(edit, cx),
-            None => cx.emit(SongEvent::Status(
-                "Rückwärts nicht möglich: kein Clip mit Datei".to_owned(),
-            )),
+            None => cx.emit(SongEvent::Status(SongKey::ReverseNoFile.t().to_owned())),
         }
     }
 
@@ -88,7 +87,12 @@ impl SongPage {
             }
             self.variant_jobs.insert(key.clone(), true);
             let name = crate::song::import::name_from_path(&key.0);
-            cx.emit(SongEvent::Status(format!("{name} wird berechnet…")));
+            cx.emit(SongEvent::Status(
+                SongMsg::Computing {
+                    name: &name.to_string(),
+                }
+                .text(),
+            ));
             let stretcher = self.stretcher.clone();
             let (source, variant) = (key.0.clone(), key.2.clone());
             let work = async move { stretcher.variant(&source, variant) };
@@ -99,8 +103,11 @@ impl SongPage {
                         *running = false;
                     }
                     cx.emit(SongEvent::Status(match result {
-                        Ok(_) => format!("{name} berechnet"),
-                        Err(e) => format!("Berechnen fehlgeschlagen: {e}"),
+                        Ok(_) => SongMsg::Computed {
+                            name: &name.to_string(),
+                        }
+                        .text(),
+                        Err(e) => SongMsg::ComputeFailed { e: &e.to_string() }.text(),
                     }));
                     // Die nächste gewarpte Fassung, nach dem Stand von jetzt.
                     if warped {

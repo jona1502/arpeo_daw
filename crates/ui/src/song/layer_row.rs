@@ -5,6 +5,7 @@
 //! Die Bausteine der Zeile kommen aus [`crate::song::big_row`], die Texte aus
 //! [`crate::song::layer_view`].
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::{
     Context, Div, Hsla, InteractiveElement, MouseButton, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
@@ -117,9 +118,12 @@ pub(crate) fn fold_chip(
     let folded = ui.lanes.is_some_and(|l| l.layers_folded(id));
     let tc = *t;
     let tip = SharedString::from(if folded {
-        format!("Unterspuren ausklappen ({count})")
+        SongMsg::ExpandSubTracks {
+            count: &count.to_string(),
+        }
+        .text()
     } else {
-        "Unterspuren einklappen".to_owned()
+        SongKey::CollapseSubTracks.t().to_owned()
     });
     let label = fold_label(count, folded);
     Some(

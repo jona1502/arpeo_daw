@@ -1,6 +1,7 @@
 //! Familien aus Hauptspur und Unterspuren (ADR 0096), ohne gpui: was jede Bearbeitung beachten
 //! muss, damit die Unterspuren direkt hinter ihrer Hauptspur bleiben und ohne eigene Kette.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Project, Rgb, Track, TrackId};
 
 use crate::fxdrop::FxOwner;
@@ -8,10 +9,10 @@ use crate::history::insert_track_in_order;
 use crate::mixer::view::MixerEvent;
 
 /// Warum ein Effekt nicht auf eine Unterspur geht.
-pub const LAYER_NO_EFFECT: &str = "Unterspur: Effekte liegen auf der Hauptspur";
+pub const LAYER_NO_EFFECT: SongKey = SongKey::LayerNoEffect;
 
 /// Warum eine Unterspur keinen Send bekommt.
-pub const LAYER_NO_SEND: &str = "Unterspur: Sends liegen auf der Hauptspur";
+pub const LAYER_NO_SEND: SongKey = SongKey::LayerNoSend;
 
 /// Ob die Spur eine Unterspur ist.
 #[must_use]
@@ -25,11 +26,11 @@ pub fn refusal(project: &Project, event: &MixerEvent) -> Option<&'static str> {
     let layer = |id| is_layer(project, id);
     let owner = |owner| matches!(owner, FxOwner::Track(id) if layer(id));
     match *event {
-        MixerEvent::Insert { track, .. } if layer(track) => Some(LAYER_NO_EFFECT),
+        MixerEvent::Insert { track, .. } if layer(track) => Some(LAYER_NO_EFFECT.t()),
         MixerEvent::MoveEffect { to, .. } | MixerEvent::CopyOver { to, .. } if owner(to.0) => {
-            Some(LAYER_NO_EFFECT)
+            Some(LAYER_NO_EFFECT.t())
         }
-        MixerEvent::AddSend { track, .. } if layer(track) => Some(LAYER_NO_SEND),
+        MixerEvent::AddSend { track, .. } if layer(track) => Some(LAYER_NO_SEND.t()),
         _ => None,
     }
 }

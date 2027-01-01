@@ -5,6 +5,7 @@
 //! Akkorde. Während eines Zugs bleibt das Projekt unberührt, [`ChordDrag::preview`] zeigt das
 //! Ergebnis, beim Loslassen entsteht genau ein Edit.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{ChordEvent, ChordId, ChordSym, KeyChange, KeyMode, PPQ, Project, Tick};
 
 use super::looprange::snap_tick;
@@ -218,9 +219,9 @@ impl ChordDrag {
         fresh: &mut dyn FnMut() -> ChordId,
     ) -> Option<ChordEdit> {
         let label = if self.part == Part::Body {
-            "Akkorde verschieben"
+            SongKey::UndoMoveChords.t()
         } else {
-            "Akkord Länge ändern"
+            SongKey::UndoChordLength.t()
         };
         ChordEdit::new(label, project, self.result(fresh)?)
     }
@@ -333,10 +334,10 @@ impl Draft {
                     chord: self.chord,
                 };
                 place(&mut after, event, fresh);
-                ChordEdit::new("Akkord setzen", project, after)
+                ChordEdit::new(SongKey::UndoSetChord.t(), project, after)
             }
             PickTarget::Chord(id) => ChordEdit::new(
-                "Akkord ändern",
+                SongKey::UndoChangeChord.t(),
                 project,
                 with_chord(&project.chords, id, self.chord),
             ),
@@ -351,7 +352,7 @@ impl Draft {
         };
         let (tonic, mode) = self.key;
         let after = with_key(&project.keys, KeyChange { at, tonic, mode });
-        KeyEdit::new("Tonart setzen", project, after)
+        KeyEdit::new(SongKey::UndoSetKey.t(), project, after)
     }
 }
 
@@ -446,6 +447,7 @@ mod tests {
 
     #[test]
     fn edges_resize_but_never_to_nothing() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project(&[(BAR, BAR)]);
         let id = p.chords[0].id;
         let mut left = ChordDrag::begin(&p, id, Part::Left, &[], 96.0).expect("Zug");

@@ -5,6 +5,7 @@
 //! Die Plätze verhalten sich wie die der niedrigen Zeile (`song::slot_widgets`), Pegel kommen
 //! aus `song::row_meter`, die Texte und Rechnungen aus `song::big_cells`.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::{
     AnyElement, Context, DispatchPhase, Div, FocusHandle, Hsla, InteractiveElement, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString,
@@ -313,9 +314,12 @@ fn mode_field(
 ) -> Stateful<Div> {
     let tc = *t;
     let key = owner_key(owner);
-    let tip = SharedString::from(format!(
-        "Automation {what}: Klick schaltet den Modus weiter"
-    ));
+    let tip = SharedString::from(
+        SongMsg::AutomationModeHint {
+            what: &what.to_string(),
+        }
+        .text(),
+    );
     field(t)
         .id(format!("row-mode-{key}"))
         .debug_selector(move || format!("row-mode-{}", owner_key(owner)))
@@ -431,7 +435,7 @@ fn head(
     let label = view_label(project, ui.params.unwrap_or(&empty), track, view);
     let target = view.unwrap_or(AutoTarget::TrackVolume(id));
     let mode = mode_of(project, LaneOwner::Track(id), target);
-    let what = view.map_or_else(|| "Lautstärke".to_owned(), |_| label.clone());
+    let what = view.map_or_else(|| SongKey::Volume.t().to_owned(), |_| label.clone());
 
     let width = (ui.cols.track - BAR_W - METER_W - 2.0 * HEAD_PAD).max(0.0);
     let bounds = ui.volume_bounds.cloned().unwrap_or_default();
@@ -801,7 +805,7 @@ fn io_column(
         .debug_selector(move || format!("io-output-{}", id.0))
         .cursor_pointer()
         .hover(|s| s.border_color(Hsla::from(tc.border_strong)))
-        .hint(move || NameTip("Ausgang der Spur".into(), tc))
+        .hint(move || NameTip(SongKey::TrackOutput.t().into(), tc))
         .child(div().min_w_0().truncate().child(output_label(project, id)))
         .child(field_arrow(t))
         .on_click(cx.listener(move |page, event: &gpui::ClickEvent, _, cx| {
@@ -867,7 +871,12 @@ pub(crate) fn input_field(
     if !has_monitor_button(track) {
         return field;
     }
-    let tip = gpui::SharedString::from(format!("Eingang: {text}"));
+    let tip = gpui::SharedString::from(
+        SongMsg::InputOf {
+            text: &text.to_string(),
+        }
+        .text(),
+    );
     field
         .cursor_pointer()
         // Der gewählte Eingang fehlt am Gerät, es gilt der globale.
@@ -943,8 +952,8 @@ pub(crate) fn value_row(
 ) -> Stateful<Div> {
     let tc = *t;
     let (short, label) = match which {
-        ValueField::Volume => ("vol", "Vol"),
-        ValueField::Pan => ("pan", "Pan"),
+        ValueField::Volume => ("vol", SongKey::Vol.t()),
+        ValueField::Pan => ("pan", SongKey::Pan.t()),
     };
     let key = owner_key(owner);
     let row = div()
@@ -1071,7 +1080,7 @@ pub fn master_row(
                 .ml(px(4.0))
                 .whitespace_nowrap()
                 .text_size(px(FONT_TRACK))
-                .child(MASTER_LABEL),
+                .child(MASTER_LABEL.t()),
         )
         .child(
             div()
@@ -1093,10 +1102,16 @@ pub fn master_row(
         if tier >= HeadTier::Mode {
             column = column.child(div().flex_none().h(px(BUTTON_H)));
         }
-        column = column.child(view_field(None, "Automation".to_owned(), &t, cx));
+        column = column.child(view_field(None, SongKey::Automation.t().to_owned(), &t, cx));
     }
     if tier >= HeadTier::Mode {
-        column = column.child(mode_field(None, mode, "Lautstärke".to_owned(), &t, cx));
+        column = column.child(mode_field(
+            None,
+            mode,
+            SongKey::Volume.t().to_owned(),
+            &t,
+            cx,
+        ));
     }
     if tier == HeadTier::Full {
         column = column.child(master_row_view::slider(state, width, &t, cx));

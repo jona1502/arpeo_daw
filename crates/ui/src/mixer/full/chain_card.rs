@@ -6,6 +6,7 @@
 //! ([`crate::widgets::knob`]) mit MIDI Menü auf dem Rechtsklick. Gezogen wird wie auf den
 //! Insert Plätzen ([`crate::fxdrop`], ADR 0091).
 
+use crate::i18n::SongKey;
 use gpui::{
     AnyElement, AppContext as _, Bounds, ClickEvent, Context, Div, Hsla, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, SharedString,
@@ -67,7 +68,7 @@ const METER_H: f32 = 52.0;
 /// Durchmesser des Rings für den Bypass.
 const RING: f32 = 11.0;
 /// Beschriftungen der drei EQ Gains.
-const EQ_LABELS: [&str; 3] = ["Tief", "Mitte", "Höhe"];
+const EQ_LABELS: [SongKey; 3] = [SongKey::EqLow, SongKey::EqMid, SongKey::EqHigh];
 
 /// Ob die Art eine Kurve oder eine Absenkung zeigt.
 fn shows(state: &mut ChainState, kind: FxKind) -> bool {
@@ -335,7 +336,7 @@ fn plugin_body(
         .text_size(px(FONT_SMALL))
         .text_color(Hsla::from(tc.text))
         .hover(move |s| s.bg(Hsla::from(tc.control)))
-        .child("Öffnen")
+        .child(SongKey::Open.t())
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             open_effect(this, owner, slot, cx);
@@ -587,7 +588,7 @@ fn knob(
         .is_none_or(|k| k.kind != kind)
     {
         let label = match kind {
-            FxKind::Eq => EQ_LABELS.get(n).copied().unwrap_or(param.name),
+            FxKind::Eq => EQ_LABELS.get(n).map_or(param.name, |key| key.t()),
             _ => mixer.chain.plan(kind).lone_label(index, param.name),
         };
         let start = values.get(index).copied().unwrap_or(spec.default);

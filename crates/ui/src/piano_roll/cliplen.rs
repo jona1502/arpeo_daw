@@ -4,6 +4,7 @@
 //! Der Griff am Clipende sitzt in einem schmalen Streifen oben im Raster. Gezogen wird das Ende
 //! relativ zum Clipanfang, das Raster rastet wie bei den Noten relativ dazu ein.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Note, PPQ, Tick, TimeSig};
 
 use super::geometry::EDGE_PX;
@@ -85,9 +86,17 @@ pub fn over_limit(notes: &[Note], limit: Option<Tick>) -> usize {
 
 /// Hinweis, dass `count` Noten vor dem nächsten Clip keinen Platz haben.
 pub fn room_hint(count: usize) -> String {
-    let what = if count == 1 { "Note" } else { "Noten" };
+    let what = if count == 1 {
+        SongKey::Note.t()
+    } else {
+        SongKey::Notes.t()
+    };
     // Das Wichtigste zuerst, in einem schmalen Fenster ist die Meldung gekürzt.
-    format!("Kein Platz vor dem nächsten Clip: {count} {what}")
+    SongMsg::NoRoomBeforeNextClip {
+        count: &count.to_string(),
+        what: &what.to_string(),
+    }
+    .text()
 }
 
 /// Ob der Zeiger den Griff am Clipende trifft. `x` ab dem linken Rand des Rasters, `y` ab dem
@@ -194,6 +203,7 @@ mod tests {
 
     #[test]
     fn the_hint_counts_the_notes_behind_the_limit() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let note = |start, length| rustdaw_model::Note {
             start: Tick(start),
             length: Tick(length),

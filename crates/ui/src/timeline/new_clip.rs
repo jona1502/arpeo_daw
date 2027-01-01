@@ -165,6 +165,7 @@ mod tests {
 
     #[test]
     fn edit_creates_an_empty_midi_clip_named_after_the_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let id = p.next_clip_id();
         let edit = create_clip_edit(&p, TrackId(1), Tick(8000), id).expect("Edit");

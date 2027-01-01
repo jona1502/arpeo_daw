@@ -7,6 +7,8 @@
 //! Die wachsende Anzeige während der Aufnahme kommt aus derselben Rechnung wie der Edit
 //! ([`MidiTake::plan`]), nichts davon steht vor dem Stopp im Projekt.
 
+use crate::i18n::SongKey;
+use crate::i18n::SongMsg;
 use std::collections::BTreeSet;
 
 use rustdaw_model::{
@@ -23,7 +25,7 @@ pub const EARLY_US: u64 = 100_000;
 /// Kürzeste Note: Ein und Aus im selben Takt der Oberfläche sollen noch klingen.
 pub const MIN_NOTE: u64 = PPQ / 32;
 /// Name eines neu aufgenommenen Clips.
-pub const CLIP_NAME: &str = "Aufnahme";
+pub const CLIP_NAME: SongKey = SongKey::Recording2;
 
 /// Ein Zeitpunkt, wie ihn die Shell sieht.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,8 +83,16 @@ pub fn armed_midi_tracks(project: &Project) -> Vec<TrackId> {
 
 /// Statusmeldung nach der Aufnahme.
 pub fn status_text(notes: usize) -> String {
-    let word = if notes == 1 { "Note" } else { "Noten" };
-    format!("{notes} {word} aufgenommen")
+    let word = if notes == 1 {
+        SongKey::Note.t()
+    } else {
+        SongKey::Notes.t()
+    };
+    SongMsg::NotesRecorded {
+        n: &notes.to_string(),
+        word,
+    }
+    .text()
 }
 
 fn us_to_ticks(us: u64, bpm: f64) -> u64 {
@@ -378,7 +388,7 @@ fn merge(
             start: Tick(start),
             length: Tick(end - start),
             offset: Tick::ZERO,
-            name: CLIP_NAME.to_owned(),
+            name: CLIP_NAME.t().to_owned(),
             color: None,
             content: ClipContent::Midi { notes: Vec::new() },
         },
@@ -509,7 +519,7 @@ impl Edit for MidiTakeEdit {
     }
 
     fn label(&self) -> String {
-        "MIDI Aufnahme".to_owned()
+        SongKey::MidiRecording.t().to_owned()
     }
 }
 

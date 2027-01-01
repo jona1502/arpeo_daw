@@ -3,6 +3,7 @@
 //! Der Filter "Output" zeigt für einen Bus die Spuren, deren Ausgang (`Track::output`) auf ihn
 //! zeigt, und den Bus selbst. Die Wahl "Bus" bestimmt, welcher Bus im Reiter Sends hervorgehoben wird.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Project, SEND_SLOTS, Track, TrackId, TrackKind};
 
 use crate::mixer::full::layout::INSERT_SLOTS;
@@ -32,12 +33,12 @@ impl MixerTab {
     ];
 
     /// Beschriftung, wie im Entwurf englisch.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            MixerTab::Channels => "Channels",
-            MixerTab::Inserts => "Inserts",
-            MixerTab::Sends => "Sends",
-            MixerTab::Routing => "Routing",
+            MixerTab::Channels => SongKey::TabChannels.t(),
+            MixerTab::Inserts => SongKey::Inserts.t(),
+            MixerTab::Sends => SongKey::Sends.t(),
+            MixerTab::Routing => SongKey::Routing.t(),
         }
     }
 }
@@ -93,7 +94,7 @@ pub enum OutputFilter {
 }
 
 /// Beschriftung für alle Kanalzüge, wie im Entwurf.
-pub const ALL_CHANNELS: &str = "All Channels";
+pub const ALL_CHANNELS: SongKey = SongKey::AllChannels;
 
 /// Die Bus Spuren in der Reihenfolge des Mixers.
 pub fn buses(project: &Project) -> Vec<TrackId> {
@@ -123,8 +124,8 @@ pub fn filter_label(project: &Project, filter: OutputFilter) -> String {
     match resolve_filter(project, filter) {
         OutputFilter::Bus(id) => project
             .track(id)
-            .map_or_else(|| ALL_CHANNELS.to_string(), |t| t.name.clone()),
-        OutputFilter::All => ALL_CHANNELS.to_string(),
+            .map_or_else(|| ALL_CHANNELS.t().to_string(), |t| t.name.clone()),
+        OutputFilter::All => ALL_CHANNELS.t().to_string(),
     }
 }
 
@@ -236,7 +237,7 @@ mod tests {
                 OutputFilter::Bus(delay)
             ]
         );
-        assert_eq!(filter_label(&p, OutputFilter::All), ALL_CHANNELS);
+        assert_eq!(filter_label(&p, OutputFilter::All), ALL_CHANNELS.t());
         assert_eq!(filter_label(&p, OutputFilter::Bus(room)), "Room");
         assert_eq!(
             filter_options(&Project::new("Leer")),
@@ -261,7 +262,7 @@ mod tests {
         );
         assert_eq!(
             filter_label(&p, OutputFilter::Bus(TrackId(99))),
-            ALL_CHANNELS
+            ALL_CHANNELS.t()
         );
     }
 

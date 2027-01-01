@@ -5,6 +5,7 @@
 //! Einstellungen). Hat das Gerät den gewählten Eingang nicht, gilt die globale Wahl, die der
 //! Spur bleibt stehen und heißt dann "fehlt": mit dem alten Gerät gilt sie wieder.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::HashSet;
 
 use rustdaw_model::{InputChannels, Project, TrackId, TrackKind};
@@ -60,11 +61,16 @@ pub fn input_missing(input: Option<InputChannels>, ports: Option<&InputPorts>) -
 pub fn input_label(input: Option<InputChannels>, ports: Option<&InputPorts>) -> String {
     let global = ports.map(|p| channel_label(p.global, &p.names));
     match (input, global) {
-        (None, None) => "Wie global".to_owned(),
-        (None, Some(global)) => format!("Wie global: {global}"),
-        (Some(input), Some(global)) if is_missing(input, ports) => {
-            format!("{} fehlt, nimmt {global}", input.label())
+        (None, None) => SongKey::SameAsGlobal.t().to_owned(),
+        (None, Some(global)) => SongMsg::SameAsGlobalNamed {
+            global: &global.to_string(),
         }
+        .text(),
+        (Some(input), Some(global)) if is_missing(input, ports) => SongMsg::InputMissing {
+            input: &input.label(),
+            global: &global,
+        }
+        .text(),
         (Some(input), _) => channel_label(input, ports.map_or(&[], |p| &p.names)),
     }
 }
@@ -93,11 +99,11 @@ pub fn input_options(
 /// Kurzer Hinweis am Knopf "I": was die Spur hört.
 #[must_use]
 pub fn monitor_tip(input: Option<InputChannels>, ports: Option<&InputPorts>) -> String {
-    format!(
-        "{}: {} (Rechtsklick wählt den Eingang)",
-        crate::monitor::MONITOR_TIP,
-        input_label(input, ports)
-    )
+    SongMsg::InputTip {
+        a0: &(crate::monitor::MONITOR_TIP.t()).to_string(),
+        a1: &(input_label(input, ports)).to_string(),
+    }
+    .text()
 }
 
 /// Setzt den Eingang einer Spur von `from` auf `to`.
@@ -135,11 +141,11 @@ impl Edit for SetInputEdit {
     }
 
     fn label(&self) -> String {
-        format!(
-            "Eingang von {} auf {}",
-            self.name,
-            input_label(self.to, None)
-        )
+        SongMsg::UndoInput {
+            a0: &self.name.to_string(),
+            a1: &(input_label(self.to, None)).to_string(),
+        }
+        .text()
     }
 }
 

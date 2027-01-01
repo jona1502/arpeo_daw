@@ -1,5 +1,6 @@
 //! Kanalzüge des Mixers: Edits für Lautstärke und Panorama, Hörbarkeit und Reihenfolge.
 
+use crate::i18n::SongMsg;
 use std::any::Any;
 use std::collections::HashSet;
 
@@ -43,7 +44,11 @@ impl Edit for SetVolumeEdit {
     }
 
     fn label(&self) -> String {
-        format!("{} Lautstärke auf {} dB", self.name, format_db(self.to))
+        SongMsg::UndoTrackVolume {
+            a0: &self.name.to_string(),
+            a1: &(format_db(self.to)).to_string(),
+        }
+        .text()
     }
 
     /// Nimmt einen Edit derselben Spur auf, der dort weitermacht, wo dieser aufhört: der
@@ -100,7 +105,11 @@ impl Edit for SetPanEdit {
     }
 
     fn label(&self) -> String {
-        format!("{} Panorama auf {}", self.name, format_pan(self.to))
+        SongMsg::UndoTrackPan {
+            a0: &self.name.to_string(),
+            a1: &(format_pan(self.to)).to_string(),
+        }
+        .text()
     }
 
     /// Nimmt einen Edit derselben Spur auf, der dort weitermacht, wo dieser aufhört: der
@@ -267,6 +276,7 @@ mod tests {
 
     #[test]
     fn labels_are_german_and_name_the_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(volume(0.0, -6.0).label(), "Drums Lautstärke auf -6.0 dB");
         assert_eq!(
             volume(0.0, f32::NEG_INFINITY).label(),

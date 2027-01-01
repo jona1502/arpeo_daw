@@ -274,6 +274,7 @@ mod tests {
 
     #[test]
     fn the_label_names_the_clip() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let edit = stretch_edit(&p, ClipId(10), AssetId(8), 0.5).expect("edit");
         assert_eq!(edit.label(), "Clip Loop an Projekt Tempo anpassen");

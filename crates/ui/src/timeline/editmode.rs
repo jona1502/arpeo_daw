@@ -14,6 +14,7 @@
 //!   für eine genaue Startposition (siehe [`super::spot`]).
 
 use super::viewport::{Snap, drag_snap};
+use crate::i18n::SongKey;
 
 /// Edit Modus für Clips.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,20 +42,20 @@ impl EditMode {
     /// Name in der Werkzeugleiste.
     pub fn label(self) -> &'static str {
         match self {
-            EditMode::Grid => "Grid",
-            EditMode::Slip => "Free",
-            EditMode::Shuffle => "Ripple",
-            EditMode::Spot => "Position",
+            EditMode::Grid => SongKey::Grid2.t(),
+            EditMode::Slip => SongKey::ModeFree.t(),
+            EditMode::Shuffle => SongKey::Ripple.t(),
+            EditMode::Spot => SongKey::Position.t(),
         }
     }
 
     /// Kurze Erklärung für den Hinweis der Werkzeugleiste.
     pub fn hint(self) -> &'static str {
         match self {
-            EditMode::Grid => "Clips rasten am Raster ein, mit Alt frei",
-            EditMode::Slip => "Clips frei verschieben, ohne Raster",
-            EditMode::Shuffle => "Spätere Clips der Spur rücken nach, keine Lücken",
-            EditMode::Spot => "Klick auf einen Clip fragt nach der genauen Stelle",
+            EditMode::Grid => SongKey::GridModeHint.t(),
+            EditMode::Slip => SongKey::SlipModeHint.t(),
+            EditMode::Shuffle => SongKey::ShuffleModeHint.t(),
+            EditMode::Spot => SongKey::SpotModeHint.t(),
         }
     }
 
@@ -98,6 +99,7 @@ mod tests {
 
     #[test]
     fn modes_have_distinct_labels_and_hints() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let labels: Vec<&str> = EditMode::ALL.iter().map(|m| m.label()).collect();
         assert_eq!(labels, vec!["Grid", "Free", "Ripple", "Position"]);
         let hints: Vec<&str> = EditMode::ALL.iter().map(|m| m.hint()).collect();

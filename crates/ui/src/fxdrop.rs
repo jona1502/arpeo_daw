@@ -143,7 +143,7 @@ pub fn plan_drop(
     if let FxOwner::Track(track) = owner
         && is_layer(project, track)
     {
-        return Err(LAYER_NO_EFFECT.to_owned());
+        return Err(LAYER_NO_EFFECT.t().to_owned());
     }
     let slots = match owner {
         FxOwner::Track(t) => project.track(t).map(|t| &t.inserts),
@@ -255,7 +255,7 @@ fn owner_name(project: &Project, owner: FxOwner) -> String {
         FxOwner::Track(t) => project
             .track(t)
             .map_or_else(String::new, |t| t.name.clone()),
-        FxOwner::Master => MASTER_NAME.to_owned(),
+        FxOwner::Master => MASTER_NAME.t().to_owned(),
     }
 }
 

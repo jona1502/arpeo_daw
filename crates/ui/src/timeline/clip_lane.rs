@@ -5,6 +5,7 @@
 //! Ziehen, Raster, Rahmen und Menü kommen unverändert aus [`super::autolane`]. [`commit`]
 //! rechnet zurück, jede Geste wird ein [`ReplaceClipEdit`].
 
+use crate::i18n::SongKey;
 use rustdaw_model::{AutoLane, AutoTarget, Clip, ClipId, LaneId, Project, TrackId};
 
 use super::edit::{ClipEditKind, ClipPlacement, ReplaceClipEdit, placement_of};
@@ -122,7 +123,7 @@ pub fn choices(project: &Project, params: &PluginParams, track: TrackId) -> Vec<
                 target: AutoTarget::TrackVolume(_) | AutoTarget::TrackPan(_),
                 ..
             } => out.push(entry),
-            MenuEntry::Group { label, children } if label == "Inserts" => {
+            MenuEntry::Group { label, children } if label == SongKey::Inserts.t() => {
                 let filled = |e: &MenuEntry| matches!(e, MenuEntry::Group { children, .. } if !children.is_empty());
                 out.extend(children.into_iter().filter(filled));
             }

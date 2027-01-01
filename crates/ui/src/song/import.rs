@@ -11,6 +11,7 @@
 //!    [`AssetTable`] ein. Der Edit ist noch nicht angewendet.
 
 use super::record_place::{Placement, TakeTiming, place};
+use crate::i18n::{SongKey, SongMsg};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -79,7 +80,7 @@ pub trait AudioProbe: Send + Sync {
     /// (Voreinstellung).
     fn mono_copy(&self, path: &Path, side: u16) -> Result<PathBuf, String> {
         let _ = (path, side);
-        Err("hier nicht möglich".to_owned())
+        Err(SongKey::NotPossibleHere.t().to_owned())
     }
 }
 
@@ -432,7 +433,7 @@ pub fn name_from_path(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Audio".to_string())
+        .unwrap_or_else(|| SongKey::Audio.t().to_string())
 }
 
 /// Liest die Dateien nacheinander. Dateien ohne Audio Endung werden gar nicht erst geöffnet,
@@ -494,45 +495,88 @@ impl ImportReport {
     /// Meldung für die Titelleiste, etwa "2 Clips angelegt, 1 Datei noch nicht unterstützt".
     pub fn message(&self) -> String {
         if self.wrong_track {
-            return "Diese Spur nimmt kein Audio an (MIDI und Send Spuren)".to_string();
+            return SongKey::TrackTakesNoAudio.t().to_string();
         }
-        let files = |n: usize| if n == 1 { "Datei" } else { "Dateien" };
+        let files = |n: usize| {
+            if n == 1 {
+                SongKey::DroppedFile.t()
+            } else {
+                SongKey::DroppedFiles.t()
+            }
+        };
         let mut parts = Vec::new();
         if self.new_tracks > 0 {
             let noun = if self.new_tracks == 1 {
-                "Spur"
+                SongKey::TrackWord.t()
             } else {
-                "Spuren"
+                SongKey::Tracks.t()
             };
             let names = self.track_names.join(", ");
-            parts.push(format!("{} {noun} angelegt: {names}", self.new_tracks));
+            parts.push(
+                SongMsg::TracksCreated {
+                    count: &self.new_tracks.to_string(),
+                    noun,
+                    names: &names,
+                }
+                .text(),
+            );
         }
         // Clips auf neuen Spuren stecken schon in der Spurmeldung.
         let on_existing = self.imported.saturating_sub(self.new_tracks);
         if on_existing > 0 {
-            let noun = if on_existing == 1 { "Clip" } else { "Clips" };
-            parts.push(format!("{on_existing} {noun} angelegt"));
+            let noun = if on_existing == 1 {
+                SongKey::Clips2.t()
+            } else {
+                SongKey::Clips.t()
+            };
+            parts.push(
+                SongMsg::ClipsCreated {
+                    count: &on_existing.to_string(),
+                    noun,
+                }
+                .text(),
+            );
         }
         if self.unsupported > 0 {
             let n = self.unsupported;
-            parts.push(format!(
-                "{n} {} noch nicht unterstützt (lesbar: WAV, MP3, FLAC, OGG)",
-                files(n)
-            ));
+            parts.push(
+                SongMsg::FilesUnsupported {
+                    n: &n.to_string(),
+                    a1: &(files(n)).to_string(),
+                }
+                .text(),
+            );
         }
         if self.unreadable > 0 {
             let n = self.unreadable;
-            parts.push(format!("{n} {} nicht lesbar", files(n)));
+            parts.push(
+                SongMsg::FilesUnreadable {
+                    n: &n.to_string(),
+                    a1: &(files(n)).to_string(),
+                }
+                .text(),
+            );
         }
         if self.empty > 0 {
             let n = self.empty;
-            parts.push(format!("{n} {} leer", files(n)));
+            parts.push(
+                SongMsg::FilesEmpty {
+                    n: &n.to_string(),
+                    noun: files(n),
+                }
+                .text(),
+            );
         }
         if self.non_audio > 0 {
-            parts.push(format!("{} ignoriert", self.non_audio));
+            parts.push(
+                SongMsg::FilesIgnored {
+                    n: &self.non_audio.to_string(),
+                }
+                .text(),
+            );
         }
         if parts.is_empty() {
-            "Keine Datei abgelegt".to_string()
+            SongKey::NoFileDropped.t().to_string()
         } else {
             parts.join(", ")
         }
@@ -639,9 +683,15 @@ impl Edit for ImportAudioEdit {
 
     fn label(&self) -> String {
         match self.entries.as_slice() {
-            [] => "Audio importieren".to_string(),
-            [one] => format!("Clip {} anlegen", one.clip.name),
-            many => format!("{} Clips anlegen", many.len()),
+            [] => SongKey::ImportAudio.t().to_string(),
+            [one] => SongMsg::UndoAddClip {
+                a0: &one.clip.name.to_string(),
+            }
+            .text(),
+            many => SongMsg::UndoAddClips {
+                a0: &many.len().to_string(),
+            }
+            .text(),
         }
     }
 }
@@ -1758,6 +1808,7 @@ mod tests {
 
     #[test]
     fn the_message_names_the_new_tracks() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let one = ImportReport {
             imported: 1,
             new_tracks: 1,
@@ -1817,6 +1868,7 @@ mod tests {
 
     #[test]
     fn nothing_importable_gives_no_edit_and_a_message() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut project = Project::new("t");
         let mut assets = AssetTable::new();
         let out = plan(
@@ -1834,6 +1886,7 @@ mod tests {
 
     #[test]
     fn messages_count_and_join() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let report = ImportReport {
             imported: 2,
             unsupported: 1,
@@ -1959,6 +2012,7 @@ mod tests {
 
     #[test]
     fn edit_label_names_the_file_or_counts() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut project = Project::new("t");
         let mut assets = AssetTable::new();
         let one = plan(&mut project, &mut assets, &["/a/kick.wav"], at(None, 0))

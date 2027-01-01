@@ -232,6 +232,7 @@ mod tests {
 
     #[test]
     fn finishing_writes_one_in_place_edit() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let mut s = ContentSlip::begin(&p, TrackId(1), ClipId(1), ptr(2500.0)).expect("Zug");
         s.update(ptr(2600.0));

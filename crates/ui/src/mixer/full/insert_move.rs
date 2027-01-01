@@ -185,7 +185,7 @@ pub fn reorder_edit(
             let track = project.track(id)?;
             (track.name.as_str(), &track.inserts)
         }
-        InsertOwner::Master => (MASTER_NAME, &project.master_inserts),
+        InsertOwner::Master => (MASTER_NAME.t(), &project.master_inserts),
     };
     let Slot::Plugin { name, .. } = slots.get(from)? else {
         return None;

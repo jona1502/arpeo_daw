@@ -6,6 +6,7 @@
 //! doppeltes Tempo zählen als dasselbe, es gilt das Verhältnis, das 1 am nächsten liegt. Die
 //! Dehnung selbst läuft über die vorhandene Pipeline ([`crate::song::stretch`]).
 
+use crate::i18n::SongMsg;
 use std::path::{Path, PathBuf};
 
 use rustdaw_model::ClipId;
@@ -216,8 +217,15 @@ pub fn without_stretched(
 pub fn warp_message(count: usize, bpm: f64) -> String {
     let bpm = crate::transport::bpm_label(bpm as f32);
     match count {
-        1 => format!("1 Loop wird auf {bpm} BPM gedehnt"),
-        n => format!("{n} Loops werden auf {bpm} BPM gedehnt"),
+        1 => SongMsg::OneLoopStretched {
+            bpm: &bpm.to_string(),
+        }
+        .text(),
+        n => SongMsg::LoopsStretched {
+            n: &n.to_string(),
+            bpm: &bpm.to_string(),
+        }
+        .text(),
     }
 }
 
@@ -404,6 +412,7 @@ mod tests {
 
     #[test]
     fn stretched_clips_leave_the_plain_alignment() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let jobs = vec![
             (ClipId(1), PathBuf::from("/a")),
             (ClipId(2), PathBuf::from("/b")),

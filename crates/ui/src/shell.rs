@@ -3027,7 +3027,7 @@ impl Shell {
         let output = self
             .audio_settings
             .output_name()
-            .unwrap_or_else(|| DEFAULT_OUTPUT.to_owned());
+            .unwrap_or_else(|| DEFAULT_OUTPUT.t().to_owned());
         self.song_page
             .update(cx, |page, cx| page.set_master_output(output, cx));
         if let Some(view) = self.audio_settings.view() {
@@ -3915,7 +3915,7 @@ impl Shell {
             before: before.clone(),
             after: after.clone(),
             lengths: *lengths,
-            label,
+            label: *label,
         };
         self.song_page.update(cx, |page, cx| {
             page.edit_project(cx, |p| edit.apply_project(p))
@@ -5752,6 +5752,7 @@ mod tests {
 
     #[test]
     fn a_group_of_one_toggle_is_a_plain_step_edit_and_an_empty_group_is_nothing() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut s, _probe) = state();
         s.send_group(&[], "leer".into());
         assert!(!s.history().can_undo());
@@ -5764,6 +5765,7 @@ mod tests {
 
     #[test]
     fn project_edits_are_recorded_and_undone_through_the_shared_history() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         use crate::history::{TrackFlag, TrackFlagEdit};
         use crate::song::demo::demo_project;
         let (mut s, probe) = state();
@@ -5848,6 +5850,7 @@ mod tests {
 
     #[test]
     fn a_tempo_click_is_recorded_and_undo_restores_the_confirmed_tempo() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut s, probe) = state();
         confirm_tempo(&probe, 130.0);
         s.nudge_bpm(10.0, |_| None);
@@ -5867,6 +5870,7 @@ mod tests {
 
     #[test]
     fn setting_the_tempo_is_one_undoable_edit() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut s, probe) = state();
         confirm_tempo(&probe, 120.0);
         s.poll(0.0);
@@ -5907,6 +5911,7 @@ mod tests {
 
     #[test]
     fn tempo_and_alignment_are_one_undo_step() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut s, probe) = state();
         confirm_tempo(&probe, 120.0);
         s.poll(0.0);

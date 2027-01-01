@@ -13,6 +13,7 @@
 //! Plätze ändern sich über dieselben Edits wie im Mixer ([`SetMasterSlotEdit`]), je ein
 //! Undo Schritt.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Project, Slot};
 
 use crate::design::{RULER_H, TRACK_HEADER_H, TRACK_ROW_H};
@@ -24,7 +25,7 @@ use crate::song::track_list::SlotWindow;
 /// Höhe der Master Zeile, so hoch wie eine Spurzeile.
 pub const MASTER_ROW_H: f32 = TRACK_ROW_H;
 /// Name der Zeile.
-pub const MASTER_LABEL: &str = "Master";
+pub const MASTER_LABEL: SongKey = SongKey::Master;
 
 /// Höhe der Master Spur: immer eine Zeile, die Zeile ist stets sichtbar.
 pub const fn lane_h() -> f32 {
@@ -80,8 +81,8 @@ pub fn menu_label(project: &Project, slot: usize, item: MenuItem) -> String {
         MenuItem::Effect(i) => choice_label(InsertChoice::Effect(i)),
         MenuItem::Remove => choice_label(InsertChoice::Remove),
         MenuItem::Bypass => match project.master_inserts.get(slot) {
-            Some(Slot::Plugin { bypass: true, .. }) => "Nicht umgehen".to_string(),
-            _ => "Umgehen (Bypass)".to_string(),
+            Some(Slot::Plugin { bypass: true, .. }) => SongKey::Unbypass.t().to_string(),
+            _ => SongKey::Bypass.t().to_string(),
         },
     }
 }
@@ -240,6 +241,7 @@ mod tests {
 
     #[test]
     fn a_free_slot_offers_all_effects_and_a_filled_one_bypass_and_remove() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let free = menu_items(&p, 2);
         assert_eq!(free.len(), EFFECTS.len());

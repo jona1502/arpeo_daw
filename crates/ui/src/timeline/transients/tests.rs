@@ -216,6 +216,7 @@ fn split_points_are_strictly_inside_sorted_and_unique() {
 
 #[test]
 fn splitting_at_transients_cuts_into_contiguous_slices() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project_with(vec![(TrackKind::Audio, vec![audio(1, 1000, 3000, 500)])]);
     let mut next = 100;
     let edit = split_at_transients_edit(&p, ClipId(1), &ticks(&[2500, 1800, 3400]), || {
@@ -395,6 +396,7 @@ fn sliced_project() -> Project {
 
 #[test]
 fn the_quantize_edit_is_one_undo_step() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = sliced_project();
     let before = p.clone();
     // Reihenfolge der Auswahl spielt keine Rolle.
@@ -454,6 +456,7 @@ fn quantizing_skips_midi_and_handles_tracks_separately() {
 
 #[test]
 fn a_single_quantized_clip_is_labelled_by_name() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project_with(vec![(TrackKind::Audio, vec![audio(10, 1000, 1000, 0)])]);
     let edit = quantize_edit(&p, &[ClipId(10)], Snap::Div(4), 100).expect("Edit");
     assert_eq!(edit.label(), "Clip Take 10 quantisieren");

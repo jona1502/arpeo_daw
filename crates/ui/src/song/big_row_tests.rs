@@ -219,6 +219,7 @@ fn all_five_slots_are_click_targets_inside_their_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_send_track_has_no_send_slots_and_its_name_as_input(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (page, _, cx) = open(project(), 1920.0, cx);
     let tracks = ids(&page, cx);
     let hall = tracks[2].0;
@@ -458,6 +459,7 @@ fn the_header_titles_stay_clear_of_the_window_toggles(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_master_output_names_the_audio_device(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let (page, _, cx) = open(project(), 1920.0, cx);
     page.read_with(cx, |p, _| assert_eq!(p.master_output(), "Systemstandard"));
     page.update(cx, |p, cx| p.set_master_output("Volt 1".into(), cx));

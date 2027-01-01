@@ -4,6 +4,7 @@
 
 use super::autolane::LaneRow;
 use super::*;
+use crate::i18n::SongKey;
 use crate::timeline::autolane as lane_logic;
 use crate::timeline::clip_lane::{
     add_edit, choices, clip_of, commit, has, plot, remove_edit, view_of,
@@ -186,7 +187,7 @@ impl TimelineView {
             };
             list = list.child(self.automation_row(
                 "clip-auto-back".into(),
-                "\u{2039} Zurück".into(),
+                SongKey::BackArrow.t().into(),
                 back,
                 cx,
             ));
@@ -224,10 +225,15 @@ impl TimelineView {
                 this.remove_clip_lane(clip, cx);
             };
             list = list
-                .child(self.automation_row("clip-auto-hide".into(), "Ausblenden".into(), hide, cx))
+                .child(self.automation_row(
+                    "clip-auto-hide".into(),
+                    SongKey::Hide.t().into(),
+                    hide,
+                    cx,
+                ))
                 .child(self.automation_row(
                     "clip-auto-remove".into(),
-                    "Lane entfernen".into(),
+                    SongKey::RemoveLane.t().into(),
                     remove,
                     cx,
                 ));

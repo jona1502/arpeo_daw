@@ -2,6 +2,7 @@
 //! Legato, Arpeggio, Strum, Zerteilen) und die Kontextmenüs der Noten und der Velocity Spur. Die Logik steht in [`super::super::tools`],
 //! hier ist nur die Verdrahtung mit Maus, Tastatur und Zeichnen.
 
+use crate::i18n::{SongKey, SongMsg};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Anchor, Context, Div, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
@@ -25,11 +26,11 @@ const ROW_H: f32 = 26.0;
 const DIALOG_GAP: f32 = 8.0;
 
 /// Einträge des Kontextmenüs der Velocity Spur.
-const LANE_MENU: [(&str, ToolKind); 4] = [
-    ("Velocity skalieren…", ToolKind::VelocityScale),
-    ("Velocity fest setzen…", ToolKind::VelocitySet),
-    ("Crescendo…", ToolKind::Crescendo),
-    ("Decrescendo…", ToolKind::Decrescendo),
+const LANE_MENU: [(SongKey, ToolKind); 4] = [
+    (SongKey::ScaleVelocityDots, ToolKind::VelocityScale),
+    (SongKey::SetFixedVelocityDots, ToolKind::VelocitySet),
+    (SongKey::CrescendoDots, ToolKind::Crescendo),
+    (SongKey::DecrescendoDots, ToolKind::Decrescendo),
 ];
 
 impl PianoRollView {
@@ -176,10 +177,12 @@ impl PianoRollView {
             .gap(px(6.0))
             .px(px(12.0))
             .pt(px(6.0))
-            .child(self.text_button("Abbrechen", false, cx, |this, cx| {
-                this.close_tool(cx);
-            }))
-            .child(self.text_button("Anwenden", true, cx, Self::apply_tool));
+            .child(
+                self.text_button(SongKey::Cancel.t(), false, cx, |this, cx| {
+                    this.close_tool(cx);
+                }),
+            )
+            .child(self.text_button(SongKey::Apply2.t(), true, cx, Self::apply_tool));
         Some(
             panel.child(buttons).child(
                 div()
@@ -187,7 +190,7 @@ impl PianoRollView {
                     .pt(px(4.0))
                     .text_size(px(FONT_SMALL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Umschalt beim Klick: grobe Schritte. Enter wendet an, Esc schließt."),
+                    .child(SongKey::ToolHint.t()),
             ),
         )
     }
@@ -198,6 +201,7 @@ impl PianoRollView {
         let mut panel = panel_frame(self).min_w(px(190.0));
         let (at, corner) = if let Some(at) = self.lane_menu {
             for (label, kind) in LANE_MENU {
+                let label = label.t();
                 panel = panel.child(self.menu_row(label.into(), None, cx, move |this, cx| {
                     this.open_tool(kind, cx);
                 }));
@@ -205,15 +209,27 @@ impl PianoRollView {
             (at, Anchor::BottomLeft)
         } else {
             for parts in PARTS {
-                panel = panel.child(self.menu_row(
-                    format!("In {parts} Teile schneiden").into(),
-                    Some(format!("Alt+{parts}").into()),
-                    cx,
-                    move |this, cx| {
-                        this.close_menus();
-                        this.split_selected(parts, cx);
-                    },
-                ));
+                panel = panel.child(
+                    self.menu_row(
+                        SongMsg::SplitInto {
+                            parts: &parts.to_string(),
+                        }
+                        .text()
+                        .into(),
+                        Some(
+                            SongMsg::AltParts {
+                                parts: &parts.to_string(),
+                            }
+                            .text()
+                            .into(),
+                        ),
+                        cx,
+                        move |this, cx| {
+                            this.close_menus();
+                            this.split_selected(parts, cx);
+                        },
+                    ),
+                );
             }
             (self.note_menu?, Anchor::TopLeft)
         };

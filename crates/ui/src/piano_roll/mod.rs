@@ -19,6 +19,7 @@ pub mod typing;
 pub mod view;
 pub mod wiring;
 
+use crate::i18n::SongKey;
 use rustdaw_model::{ClipContent, ClipId, Note, Project, Tick, TrackId};
 
 use crate::history::{Commands, Edit};
@@ -41,59 +42,59 @@ pub struct NotesEdit {
     /// Länge des Clips vor und nach der Änderung, `None` wenn sie bleibt.
     pub lengths: Option<(Tick, Tick)>,
     /// Deutsches Label.
-    pub label: &'static str,
+    pub label: SongKey,
 }
 
 impl NotesEdit {
     /// Label für [`notes::place_note`].
-    pub const PLACE: &'static str = "Note setzen";
+    pub const PLACE: SongKey = SongKey::PrPlaceNote;
     /// Label für [`notes::place_chord`].
-    pub const PLACE_CHORD: &'static str = "Akkord setzen";
+    pub const PLACE_CHORD: SongKey = SongKey::PrPlaceChord;
     /// Label für eine Note der Schritteingabe ([`step_input::StepInput`]).
-    pub const STEP_INPUT: &'static str = "Note eingeben";
+    pub const STEP_INPUT: SongKey = SongKey::PrStepInput;
     /// Label für einen Aufnahmedurchlauf mit dem Tastaturklavier ([`typing::RecordSession`]).
-    pub const RECORD: &'static str = "Noten aufnehmen";
+    pub const RECORD: SongKey = SongKey::PrRecordNotes;
     /// Label für [`notes::move_notes`].
-    pub const MOVE: &'static str = "Noten verschieben";
+    pub const MOVE: SongKey = SongKey::PrMoveNotes;
     /// Label für [`notes::resize_note`].
-    pub const RESIZE: &'static str = "Notenlänge ändern";
+    pub const RESIZE: SongKey = SongKey::PrResizeNotes;
     /// Label für [`notes::delete_notes`].
-    pub const DELETE: &'static str = "Noten löschen";
+    pub const DELETE: SongKey = SongKey::PrDeleteNotes;
     /// Label für [`notes::set_velocity`].
-    pub const VELOCITY: &'static str = "Velocity ändern";
+    pub const VELOCITY: SongKey = SongKey::PrVelocity;
     /// Label für [`notes::quantize`].
-    pub const QUANTIZE: &'static str = "Quantisieren";
+    pub const QUANTIZE: SongKey = SongKey::Quantize;
     /// Label für [`tools::humanize::humanize`].
-    pub const HUMANIZE: &'static str = "Humanisieren";
+    pub const HUMANIZE: SongKey = SongKey::Humanize;
     /// Label für [`tools::velocity::scale_velocity`].
-    pub const VELOCITY_SCALE: &'static str = "Velocity skalieren";
+    pub const VELOCITY_SCALE: SongKey = SongKey::ScaleVelocity;
     /// Label für [`tools::velocity::fix_velocity`].
-    pub const VELOCITY_SET: &'static str = "Velocity setzen";
+    pub const VELOCITY_SET: SongKey = SongKey::SetVelocity;
     /// Label für die Linie in der Velocity Spur ([`tools::velocity::ramp_velocity`]).
-    pub const VELOCITY_LINE: &'static str = "Velocity Linie";
+    pub const VELOCITY_LINE: SongKey = SongKey::VelocityLine;
     /// Label für Crescendo ([`tools::velocity::ramp_over`]).
-    pub const CRESCENDO: &'static str = "Crescendo";
+    pub const CRESCENDO: SongKey = SongKey::Crescendo;
     /// Label für Decrescendo ([`tools::velocity::ramp_over`]).
-    pub const DECRESCENDO: &'static str = "Decrescendo";
+    pub const DECRESCENDO: SongKey = SongKey::Decrescendo;
     /// Label für [`tools::legato::legato`].
-    pub const LEGATO: &'static str = "Legato";
+    pub const LEGATO: SongKey = SongKey::Legato;
     /// Label für [`tools::legato::set_lengths`].
-    pub const LENGTHS: &'static str = "Längen setzen";
+    pub const LENGTHS: SongKey = SongKey::SetLengths;
     /// Label für [`tools::arp::arpeggiate`].
-    pub const ARP: &'static str = "Arpeggio";
+    pub const ARP: SongKey = SongKey::Arpeggio;
     /// Label für [`tools::strum::strum`].
-    pub const STRUM: &'static str = "Strum";
+    pub const STRUM: SongKey = SongKey::Strum;
     /// Label für [`tools::split::split`].
-    pub const SPLIT: &'static str = "Noten zerteilen";
+    pub const SPLIT: SongKey = SongKey::SplitNotes;
     /// Label für "An Skala anpassen" (`PianoRollView::snap_to_scale`).
-    pub const SCALE_SNAP: &'static str = "An Skala anpassen";
+    pub const SCALE_SNAP: SongKey = SongKey::SnapToScale;
 
     /// Label für Strg+X ([`clipboard::copy_selection`] mit [`notes::delete_notes`]).
-    pub const CUT: &'static str = "Noten ausschneiden";
+    pub const CUT: SongKey = SongKey::CutNotes;
     /// Label für Strg+V ([`clipboard::paste`]).
-    pub const PASTE: &'static str = "Noten einfügen";
+    pub const PASTE: SongKey = SongKey::PasteNotes;
     /// Label für Strg+D ([`clipboard::duplicate`]).
-    pub const DUPLICATE: &'static str = "Noten duplizieren";
+    pub const DUPLICATE: SongKey = SongKey::DuplicateNotes;
 
     /// Setzt die Notenliste des Clips auf `notes` und seine Länge auf `length`.
     fn set(&self, project: &mut Project, notes: &[Note], length: Option<Tick>) {
@@ -131,7 +132,7 @@ impl Edit for NotesEdit {
     }
 
     fn label(&self) -> String {
-        self.label.to_owned()
+        self.label.t().to_owned()
     }
 }
 
@@ -225,7 +226,10 @@ mod tests {
 
     #[test]
     fn chord_label_is_german_and_differs_from_the_single_note() {
-        assert_eq!(NotesEdit::PLACE_CHORD, "Akkord setzen");
+        assert_eq!(
+            NotesEdit::PLACE_CHORD.text(crate::i18n::Lang::De),
+            "Akkord setzen"
+        );
         assert_ne!(NotesEdit::PLACE_CHORD, NotesEdit::PLACE);
     }
 
@@ -238,9 +242,18 @@ mod tests {
             NotesEdit::DELETE,
             NotesEdit::MOVE,
         ];
-        assert_eq!(NotesEdit::CUT, "Noten ausschneiden");
-        assert_eq!(NotesEdit::PASTE, "Noten einfügen");
-        assert_eq!(NotesEdit::DUPLICATE, "Noten duplizieren");
+        assert_eq!(
+            NotesEdit::CUT.text(crate::i18n::Lang::De),
+            "Noten ausschneiden"
+        );
+        assert_eq!(
+            NotesEdit::PASTE.text(crate::i18n::Lang::De),
+            "Noten einfügen"
+        );
+        assert_eq!(
+            NotesEdit::DUPLICATE.text(crate::i18n::Lang::De),
+            "Noten duplizieren"
+        );
         for (i, a) in all.iter().enumerate() {
             assert!(all.iter().skip(i + 1).all(|b| a != b));
         }
@@ -248,6 +261,7 @@ mod tests {
 
     #[test]
     fn label_is_the_german_text_and_no_engine_commands() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let e = edit(1, 7);
         assert_eq!(e.label(), "Note setzen");
         let mut out = Commands::new();

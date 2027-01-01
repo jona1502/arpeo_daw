@@ -1,6 +1,7 @@
 //! Stems auf der Song Seite (ADR 0048, Nachtrag): die Shell entscheidet im Hintergrund
 //! ([`crate::song::stems`]), die Seite verschiebt oder dehnt alle Clips gemeinsam.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::ClipContent;
 
 use super::*;
@@ -107,7 +108,7 @@ impl SongPage {
             move |page, result, cx| {
                 let done = result.and_then(|probed| page.finish_stem_stretch(&job, probed, cx));
                 cx.emit(SongEvent::Status(done.unwrap_or_else(|e| {
-                    format!("Stems nicht gedehnt, alle bleiben unverändert: {e}")
+                    SongMsg::StemsNotStretched { e: &e.to_string() }.text()
                 })));
             },
             cx,
@@ -121,26 +122,32 @@ impl SongPage {
         probed: Vec<Probed>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        const CHANGED: &str = "inzwischen bearbeitet";
+        const CHANGED: SongKey = SongKey::EditedMeanwhile;
         // Bei einem anderen Tempo passt weder die Dehnung noch der Platz.
         if self.start_tempo() != job.bpm as f32 {
-            return Err("Tempo inzwischen geändert".to_owned());
+            return Err(SongKey::TempoChangedMeanwhile.t().to_owned());
         }
         if !self.moved_since(&job.places).is_empty() {
-            return Err(CHANGED.to_owned());
+            return Err(CHANGED.t().to_owned());
         }
         let mut infos = Vec::new();
         for file in probed {
             let info = file
                 .result
-                .map_err(|_| "gedehnte Datei nicht lesbar".to_owned())?;
+                .map_err(|_| SongKey::StretchedUnreadable.t().to_owned())?;
             infos.push((file.path, info));
         }
         let place = {
             let assets = self.assets.borrow();
-            let stems = untouched(&self.project, &assets, &job.clips).ok_or(CHANGED)?;
+            let stems = untouched(&self.project, &assets, &job.clips).ok_or(CHANGED.t())?;
             let same = stems.iter().zip(&job.sources).all(|(s, p)| s.1.path == *p);
-            let start = stems.first().filter(|_| same).ok_or(CHANGED)?.0.clip.start;
+            let start = stems
+                .first()
+                .filter(|_| same)
+                .ok_or(CHANGED.t())?
+                .0
+                .clip
+                .start;
             let map = tempo_map_at(&self.project, job.bpm);
             let audible = shared_audible(&stems);
             stretched_place(&map, start, audible, job.beats.as_ref(), job.ratio)
@@ -150,12 +157,12 @@ impl SongPage {
         for (clip, (path, info)) in job.clips.iter().zip(infos) {
             let mut assets = self.assets.borrow_mut();
             let mut edit = plan_stretch(&self.project, &mut assets, *clip, path, info, job.ratio)
-                .ok_or(CHANGED)?;
-            let after = edit.after.take().ok_or(CHANGED)?;
+                .ok_or(CHANGED.t())?;
+            let after = edit.after.take().ok_or(CHANGED.t())?;
             let ClipContent::Audio { asset, .. } = after.clip.content else {
-                return Err(CHANGED.to_owned());
+                return Err(CHANGED.t().to_owned());
             };
-            let asset = assets.get(asset).ok_or(CHANGED)?;
+            let asset = assets.get(asset).ok_or(CHANGED.t())?;
             edit.after = Some(placed(&map, asset, place, after));
             edits.push(edit);
         }
@@ -166,10 +173,10 @@ impl SongPage {
         edit.apply_project(&mut self.project);
         cx.emit(SongEvent::ClipGroupEdit(Box::new(edit)));
         self.project_edited(cx);
-        Ok(format!(
-            "{} Stems gemeinsam auf {} BPM gedehnt",
-            job.clips.len(),
-            bpm_label(job.bpm as f32)
-        ))
+        Ok(SongMsg::StemsStretched {
+            a0: &job.clips.len().to_string(),
+            a1: &(bpm_label(job.bpm as f32)).to_string(),
+        }
+        .text())
     }
 }

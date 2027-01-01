@@ -6,6 +6,7 @@
 //! Aufnahme Taste (wie in anderen DAWs, Nachtrag in ADR 0027). Der Schalter sitzt auf jeder
 //! Audio Spur im Spurkopf, im Dock Mixer und im Voll Mixer, alle lesen denselben Zustand.
 
+use crate::i18n::SongKey;
 use std::collections::HashSet;
 
 use rustdaw_model::{Project, Track, TrackId, TrackKind};
@@ -128,7 +129,7 @@ impl MonitorState {
 }
 
 /// Tooltip des "I" Knopfs in allen drei Ansichten.
-pub const MONITOR_TIP: &str = "Eingang mithören";
+pub const MONITOR_TIP: SongKey = SongKey::MonitorInput;
 
 /// Ob die Spur einen "I" Knopf bekommt (Spurkopf, Dock Mixer, Voll Mixer).
 pub fn has_monitor_button(track: &Track) -> bool {

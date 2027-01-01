@@ -29,6 +29,7 @@
 //! Modus Spot nach einem Klick die Positionseingabe ([`super::spot`], auch Taste P). Strg+Alt
 //! und Ziehen im Inneren eines Audio Clips verschiebt dessen Inhalt ([`super::slip`]).
 
+use crate::i18n::SongKey;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -2834,7 +2835,7 @@ impl Render for TimelineView {
                             } else {
                                 t.text_muted
                             }))
-                            .child(SPOT_HINT),
+                            .child(SPOT_HINT.t()),
                     );
                 }
             }
@@ -3026,7 +3027,7 @@ impl TimelineView {
         if is_audio && self.transient_on {
             menu = menu
                 .child(self.stepper_row(
-                    "Empfindlichkeit",
+                    SongKey::Sensitivity.t(),
                     format!(
                         "{} %",
                         u32::from(self.transient_step) * 100 / u32::from(SENSITIVITY_STEPS)
@@ -3034,7 +3035,12 @@ impl TimelineView {
                     0,
                     cx,
                 ))
-                .child(self.stepper_row("Stärke", format!("{} %", self.quantize_pct), 1, cx));
+                .child(self.stepper_row(
+                    SongKey::Strength.t(),
+                    format!("{} %", self.quantize_pct),
+                    1,
+                    cx,
+                ));
         }
         let own = placement_of(&self.project, clip).and_then(|p| p.clip.color);
         let mut swatches = div()
@@ -3101,7 +3107,7 @@ impl TimelineView {
                     .pt(px(4.0))
                     .text_size(px(FONT_LABEL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Farbe"),
+                    .child(SongKey::Color.t()),
             )
             .child(swatches);
         menu_at(at, panel)

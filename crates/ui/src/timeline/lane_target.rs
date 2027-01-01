@@ -19,6 +19,7 @@
 //! Ein Ziel kann verschwinden (Send ohne Ziel, leerer Platz, anderer Effekt). Die Lane bleibt
 //! dann im Projekt und wird als "Ziel fehlt" gedimmt gezeigt ([`LaneInfo::missing`]).
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{AutoLane, AutoPoint, AutoTarget, ParamId, PointCurve, Project, Slot, TrackId};
 
 use crate::fx_params::{FxKind, FxParam};
@@ -92,7 +93,13 @@ impl LaneScale {
                     n => format!("R {n} %"),
                 }
             }
-            Self::Switch => if value >= 0.5 { "an" } else { "aus" }.to_owned(),
+            Self::Switch => if value >= 0.5 {
+                SongKey::SwitchOn
+            } else {
+                SongKey::SwitchOff
+            }
+            .t()
+            .to_owned(),
             Self::Fx(param) => param.value_text(value),
             Self::Plugin(range) => range.text(value),
             Self::Plain => format!("{} %", (value * 100.0).round() as u32),
@@ -148,7 +155,7 @@ pub struct LaneInfo {
 }
 
 /// Zusatz im Namen einer Lane, deren Ziel fehlt.
-pub const MISSING_SUFFIX: &str = "Ziel fehlt";
+pub const MISSING_SUFFIX: SongKey = SongKey::TargetMissing;
 
 /// Der Inhalt eines Insert Platzes, soweit seine Parameter bekannt sind.
 enum Effect<'a> {
@@ -203,10 +210,10 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
     };
     match target {
         AutoTarget::TrackVolume(_) | AutoTarget::MasterVolume => {
-            simple("Lautstärke", LaneScale::Level)
+            simple(SongKey::Volume.t(), LaneScale::Level)
         }
-        AutoTarget::TrackPan(_) => simple("Pan", LaneScale::Pan),
-        AutoTarget::TrackMute(_) => simple("Mute", LaneScale::Switch),
+        AutoTarget::TrackPan(_) => simple(SongKey::Pan.t(), LaneScale::Pan),
+        AutoTarget::TrackMute(_) => simple(SongKey::MuteItem2.t(), LaneScale::Switch),
         AutoTarget::Send { track, slot } => {
             let name = project
                 .track(track)
@@ -216,8 +223,15 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
                 .map(|t| t.name.as_str());
             LaneInfo {
                 label: match name {
-                    Some(name) => format!("Send {} \u{2192} {name}", send_name(slot)),
-                    None => format!("Send {}", send_name(slot)),
+                    Some(name) => SongMsg::SendTo {
+                        a0: &(send_name(slot)).to_string(),
+                        name: &name.to_string(),
+                    }
+                    .text(),
+                    None => SongMsg::SendNumber {
+                        a0: &(send_name(slot)).to_string(),
+                    }
+                    .text(),
                 },
                 scale: LaneScale::Level,
                 missing: name.is_none(),
@@ -244,7 +258,11 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
                     missing: false,
                 },
                 None => LaneInfo {
-                    label: format!("Insert {} \u{b7} Parameter {}", insert_name(slot), param.0),
+                    label: SongMsg::InsertParameter {
+                        a0: &(insert_name(slot)).to_string(),
+                        a1: &param.0.to_string(),
+                    }
+                    .text(),
                     scale: LaneScale::Plain,
                     missing: true,
                 },
@@ -256,7 +274,7 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
 /// Der Name der Lane im Kopf: der Name des Ziels, bei fehlendem Ziel mit Zusatz.
 pub fn head_label(info: &LaneInfo) -> String {
     if info.missing {
-        format!("{} \u{b7} {MISSING_SUFFIX}", info.label)
+        format!("{} \u{b7} {}", info.label, MISSING_SUFFIX.t())
     } else {
         info.label.clone()
     }
@@ -390,14 +408,14 @@ pub fn add_menu(project: &Project, params: &PluginParams, owner: LaneOwner) -> V
         },
     };
     match owner {
-        LaneOwner::Master => out.push(leaf("Lautstärke", AutoTarget::MasterVolume)),
+        LaneOwner::Master => out.push(leaf(SongKey::Volume.t(), AutoTarget::MasterVolume)),
         LaneOwner::Track(id) => {
             let Some(track) = project.track(id) else {
                 return out;
             };
-            out.push(leaf("Lautstärke", AutoTarget::TrackVolume(id)));
-            out.push(leaf("Pan", AutoTarget::TrackPan(id)));
-            out.push(leaf("Mute", AutoTarget::TrackMute(id)));
+            out.push(leaf(SongKey::Volume.t(), AutoTarget::TrackVolume(id)));
+            out.push(leaf(SongKey::Pan.t(), AutoTarget::TrackPan(id)));
+            out.push(leaf(SongKey::MuteItem2.t(), AutoTarget::TrackMute(id)));
             let sends = track
                 .sends
                 .iter()
@@ -405,12 +423,16 @@ pub fn add_menu(project: &Project, params: &PluginParams, owner: LaneOwner) -> V
                 .filter_map(|(slot, send)| {
                     let slot = u8::try_from(slot).ok()?;
                     let name = project.track(send.target?)?.name.as_str();
-                    let label = format!("Send {} \u{2192} {name}", send_name(slot));
+                    let label = SongMsg::SendTo {
+                        a0: &(send_name(slot)).to_string(),
+                        name: &name.to_string(),
+                    }
+                    .text();
                     Some(leaf(&label, AutoTarget::Send { track: id, slot }))
                 })
                 .collect();
             out.push(MenuEntry::Group {
-                label: "Sends".to_owned(),
+                label: SongKey::Sends.t().to_owned(),
                 children: sends,
             });
         }
@@ -441,7 +463,7 @@ pub fn add_menu(project: &Project, params: &PluginParams, owner: LaneOwner) -> V
         })
         .collect();
     out.push(MenuEntry::Group {
-        label: "Inserts".to_owned(),
+        label: SongKey::Inserts.t().to_owned(),
         children: inserts,
     });
     out
@@ -619,6 +641,7 @@ mod tests {
 
     #[test]
     fn the_track_menu_offers_the_occupied_sends_and_inserts() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let menu = add_menu(&p, LaneOwner::Track(drums(&p)));
         let labels: Vec<_> = menu.iter().map(MenuEntry::label).collect();
@@ -696,6 +719,7 @@ mod tests {
 
     #[test]
     fn the_master_menu_offers_volume_and_its_inserts() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         p.master_inserts[2] = fx("Limiter");
         let menu = add_menu(&p, LaneOwner::Master);
@@ -728,6 +752,7 @@ mod tests {
 
     #[test]
     fn entry_at_walks_the_tree() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project();
         let menu = add_menu(&p, LaneOwner::Track(drums(&p)));
         assert_eq!(
@@ -994,6 +1019,7 @@ mod tests {
 
     #[test]
     fn missing_targets_are_marked_but_keep_their_lane() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let t = drums(&p);
         // Send ohne Ziel.

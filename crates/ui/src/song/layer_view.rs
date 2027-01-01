@@ -1,6 +1,7 @@
 //! Unterspuren sichtbar (ADR 0096), ohne gpui: was Spurliste, Zeitleiste und Mixer über eine
 //! Familie zeigen.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Project, TrackId};
 
 use crate::song::lane_rows::LanesShown;
@@ -25,7 +26,12 @@ pub fn main_name(project: &Project, track: TrackId) -> Option<&str> {
 /// Der ruhige Hinweis statt der Plätze: "über Vocal".
 #[must_use]
 pub fn over_hint(project: &Project, track: TrackId) -> Option<String> {
-    main_name(project, track).map(|name| format!("über {name}"))
+    main_name(project, track).map(|name| {
+        SongMsg::Via {
+            name: &name.to_string(),
+        }
+        .text()
+    })
 }
 
 /// Ob die Unterspur die letzte ihrer Familie ist: dort endet die Verbindungslinie.
@@ -62,7 +68,7 @@ fn list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [first @ .., last] => format!("{} und {last}", first.join(", ")),
+        [first @ .., last] => format!("{} {} {last}", first.join(", "), SongKey::And.t()),
     }
 }
 
@@ -83,14 +89,17 @@ pub fn recording_status(project: &Project, targets: &[TrackId]) -> Option<String
     }
     let kind = match names.len() {
         0 => return None,
-        1 => "Unterspur",
-        _ => "Unterspuren",
+        1 => SongKey::SubTrack.t(),
+        _ => SongKey::SubTracks.t(),
     };
-    Some(format!(
-        "Nimmt auf {} auf ({kind} von {})",
-        list(&names),
-        list(&mains)
-    ))
+    Some(
+        SongMsg::RecordsOn {
+            names: &list(&names),
+            kind,
+            mains: &list(&mains),
+        }
+        .text(),
+    )
 }
 
 /// Die Spuren der Spurliste von oben nach unten, ohne eingeklappte Unterspuren.

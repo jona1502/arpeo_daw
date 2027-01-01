@@ -1,6 +1,8 @@
 //! Was die Statuszeile nach einer Aufnahme sagt (ADR 0027), ohne gpui: welche Clips entstanden,
 //! wo kein Signal ankam, und wann "Als Mono" angeboten wird.
 
+use crate::i18n::SongKey;
+use crate::i18n::SongMsg;
 use rustdaw_model::{AssetId, ClipContent, InputChannels, Project, TrackId};
 
 use crate::link::Heard;
@@ -38,8 +40,15 @@ fn list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [first @ .., last] if names.len() <= 3 => format!("{} und {last}", first.join(", ")),
-        [a, b, rest @ ..] => format!("{a}, {b} und {} weitere", rest.len()),
+        [first @ .., last] if names.len() <= 3 => {
+            format!("{} {} {last}", first.join(", "), SongKey::And.t())
+        }
+        [a, b, rest @ ..] => SongMsg::AndMoreTwo {
+            a,
+            b,
+            n: &rest.len().to_string(),
+        }
+        .text(),
     }
 }
 
@@ -57,13 +66,20 @@ pub fn landed_status(landed: &[Landed], extra: Option<&str>, note: Option<&str>)
     let (silent, good) = (names(true), names(false));
     let mut parts = Vec::new();
     if !silent.is_empty() {
-        parts.push(format!(
-            "Kein Signal am Eingang bei {}: Mikrofon, Kabel und gewählten Eingang prüfen",
-            list(&silent)
-        ));
+        parts.push(
+            SongMsg::NoSignal {
+                tracks: &list(&silent),
+            }
+            .text(),
+        );
     }
     if !good.is_empty() {
-        parts.push(format!("Aufgenommen: {}", list(&good)));
+        parts.push(
+            SongMsg::Recorded {
+                a0: &(list(&good)).to_string(),
+            }
+            .text(),
+        );
     }
     parts.extend(extra.map(str::to_owned));
     parts.extend(note.map(str::to_owned));
@@ -112,15 +128,23 @@ pub fn one_sided_text(found: &[OneSided]) -> String {
     match found {
         [one] => {
             let (here, there) = if one.side == 0 {
-                ("links", "rechts")
+                (SongKey::SideLeft.t(), SongKey::SideRight.t())
             } else {
-                ("rechts", "links")
+                (SongKey::SideRight.t(), SongKey::SideLeft.t())
             };
-            format!("{} liegt nur {here}, {there} kam kein Signal an.", one.name)
+            SongMsg::OnlyOnOneSide {
+                a0: &one.name.to_string(),
+                here: &here.to_string(),
+                there: &there.to_string(),
+            }
+            .text()
         }
         many => {
             let names: Vec<&str> = many.iter().map(|o| o.name.as_str()).collect();
-            format!("Nur auf einer Seite liegen {}.", list(&names))
+            SongMsg::OneSideOnly {
+                a0: &(list(&names)).to_string(),
+            }
+            .text()
         }
     }
 }
@@ -139,6 +163,7 @@ mod tests {
 
     #[test]
     fn the_status_names_what_was_recorded() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let one = [landed("Lead Vocal 03", Heard::Signal)];
         assert_eq!(
             landed_status(&one, None, None),
@@ -160,6 +185,7 @@ mod tests {
 
     #[test]
     fn silence_comes_first_and_a_note_is_not_lost() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let found = [
             landed("Voc 01", Heard::Signal),
             landed("Git 02", Heard::Silence),
@@ -176,6 +202,7 @@ mod tests {
 
     #[test]
     fn the_question_names_the_side() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let one = |side| OneSided {
             track: TrackId(0),
             name: "Voc 01".into(),

@@ -184,6 +184,7 @@ fn dragging_an_edge_changes_it_and_may_cross_the_other() {
 
 #[test]
 fn splitting_cuts_only_the_clips_crossing_an_edge() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let r = range(&p, 2880, 4800, 1, 2);
     let edit = split_range(&p, &r, &mut ids()).expect("ok").expect("Edit");
@@ -216,6 +217,7 @@ fn edges_on_clip_boundaries_split_nothing() {
 
 #[test]
 fn delete_removes_only_the_range_and_shortens_the_notes() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let r = range(&p, 1920, 4800, 1, 3);
     let edit = delete_range(&p, &r, RangeOp::Delete, false, &mut ids())
@@ -270,6 +272,7 @@ fn ripple_delete_moves_the_later_clips_of_the_range_tracks_by_its_length() {
 
 #[test]
 fn delete_and_split_leave_the_automation_alone() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut p = project();
     let mut lane = AutoLane::new(LaneId(1), AutoTarget::TrackVolume(TrackId(1)));
     lane.points = vec![AutoPoint {
@@ -288,6 +291,7 @@ fn delete_and_split_leave_the_automation_alone() {
 
 #[test]
 fn paste_keeps_the_gaps_and_the_track_distance() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     // Spur 2 beginnt erst 960 nach dem Bereich, Spur 3 liegt von Anfang an darin.
     let r = range(&p, 960, 4800, 2, 3);
@@ -376,6 +380,7 @@ fn copying_an_empty_range_gives_nothing() {
 
 #[test]
 fn duplicate_puts_a_copy_directly_behind_and_keeps_the_originals() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let r = range(&p, 960, 2880, 1, 2);
     let change = duplicate_range(&p, &r, &mut ids())
@@ -392,6 +397,7 @@ fn duplicate_puts_a_copy_directly_behind_and_keeps_the_originals() {
 
 #[test]
 fn moving_cuts_the_pieces_out_and_puts_them_at_the_target() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let r = range(&p, 960, 2880, 1, 2);
     let change = move_range(&p, &r, Tick(12_480), 0, false, &mut ids())
@@ -416,6 +422,7 @@ fn moving_cuts_the_pieces_out_and_puts_them_at_the_target() {
 
 #[test]
 fn moving_with_copy_keeps_the_originals_uncut() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project();
     let r = range(&p, 960, 2880, 1, 1);
     let change = move_range(&p, &r, Tick(960), 3, true, &mut ids())

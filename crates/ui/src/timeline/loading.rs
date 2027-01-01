@@ -5,14 +5,15 @@
 //! läuft (ohne Fortschritt, der Dekoder meldet keinen). Ein gescheiterter Clip trägt einen
 //! roten Rahmen und [`FAILED_LABEL`], unter dem Zeiger mit dem Grund.
 
+use crate::i18n::SongKey;
 use std::time::Duration;
 
 use super::geometry::Rect;
 
 /// Beschriftung eines ladenden Clips.
-pub const LOADING_LABEL: &str = "lädt…";
+pub const LOADING_LABEL: SongKey = SongKey::LoadingDots;
 /// Beschriftung eines gescheiterten Clips.
-pub const FAILED_LABEL: &str = "Fehler";
+pub const FAILED_LABEL: SongKey = SongKey::LoadError;
 /// Dauer eines Durchlaufs des Balkens.
 pub const LOAD_PERIOD: Duration = Duration::from_millis(1_200);
 /// Abstand zwischen zwei Bildern der Animation, so oft zeichnet die Zeitleiste neu, solange
@@ -62,9 +63,9 @@ pub fn load_bar(clip: Rect, phase: f32) -> Option<(Rect, Rect)> {
 /// Beschriftung eines gescheiterten Clips, unter dem Zeiger mit Grund.
 pub fn failed_label(reason: &str, hovered: bool) -> String {
     if hovered && !reason.is_empty() {
-        format!("{FAILED_LABEL}: {reason}")
+        format!("{}: {reason}", FAILED_LABEL.t())
     } else {
-        FAILED_LABEL.to_string()
+        FAILED_LABEL.t().to_string()
     }
 }
 
@@ -116,8 +117,9 @@ mod tests {
 
     #[test]
     fn a_failed_clip_names_its_reason_under_the_pointer() {
-        assert_eq!(failed_label("Datei fehlt", false), FAILED_LABEL);
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
+        assert_eq!(failed_label("Datei fehlt", false), FAILED_LABEL.t());
         assert_eq!(failed_label("Datei fehlt", true), "Fehler: Datei fehlt");
-        assert_eq!(failed_label("", true), FAILED_LABEL);
+        assert_eq!(failed_label("", true), FAILED_LABEL.t());
     }
 }

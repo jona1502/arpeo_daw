@@ -1,6 +1,7 @@
 //! Zustand des Editors unten auf der Beat Seite (Reiter, Maximieren, Seitenleiste) und die
 //! Platzhalter für alles, was das Modell noch nicht kennt.
 
+use crate::i18n::SongKey;
 /// Name der einen Schleife, die die Engine heute spielt. Bis Patterns im Modell stehen (ADR
 /// 0016), ist sie das einzige Pattern im Pool.
 pub const LOOP_PATTERN: &str = "Pattern 1";
@@ -31,10 +32,10 @@ impl EditorTab {
     /// Beschriftung in der Reiterleiste.
     pub fn label(self) -> &'static str {
         match self {
-            EditorTab::Steps => "Steps",
-            EditorTab::PianoRoll => "Piano Roll",
-            EditorTab::Clips => "Clips",
-            EditorTab::Devices => "Devices",
+            EditorTab::Steps => SongKey::Steps.t(),
+            EditorTab::PianoRoll => SongKey::PianoRoll.t(),
+            EditorTab::Clips => SongKey::Clips.t(),
+            EditorTab::Devices => SongKey::Devices.t(),
         }
     }
 
@@ -94,34 +95,18 @@ impl Placeholder {
     /// Hinweis beim Überfahren: was fehlt und wo es entschieden wird.
     pub fn tip(self) -> &'static str {
         match self {
-            Placeholder::PatternChoice => {
-                "Heute gibt es nur die eine Schleife der Engine, Patterns kommen mit ADR 0016"
-            }
-            Placeholder::PatternAdd => "Neue Patterns brauchen Pattern im Modell (ADR 0016)",
-            Placeholder::StepCount => {
-                "Die Engine spielt fest 16 Steps, die Länge kommt mit Pattern::length (ADR 0016)"
-            }
-            Placeholder::Swing => "Swing ist offene Frage 5 in ADR 0016, gerechnet von Spur A",
-            Placeholder::Probability => {
-                "Wahrscheinlichkeit pro Step kennt weder Modell noch Engine (ADR 0016 Nachtrag)"
-            }
-            Placeholder::ChannelMuteSolo => {
-                "Stumm und Solo pro Channel kommen mit Channel im Modell (ADR 0016)"
-            }
-            Placeholder::SampleChoice => {
-                "Die Sample Wahl braucht ChannelSource::Sample im Modell (ADR 0016)"
-            }
-            Placeholder::ChannelVolume => {
-                "Die Lautstärke pro Channel kommt mit Channel::volume_db (ADR 0016)"
-            }
-            Placeholder::ChannelPan => "Das Panorama pro Channel kommt mit Channel::pan (ADR 0016)",
-            Placeholder::SampleEditor => {
-                "Start, Ende und Tonhöhe braucht der Sampler von Spur A und das Modell (ADR 0016 Nachtrag)"
-            }
-            Placeholder::ClipsTab => "Der Clip Launcher gehört zu M5 (ADR 0016 Nachtrag)",
-            Placeholder::DevicesTab => {
-                "Instrumente und Effekte pro Channel brauchen Channel::target (ADR 0016)"
-            }
+            Placeholder::PatternChoice => SongKey::OneLoopOnly.t(),
+            Placeholder::PatternAdd => SongKey::PatternsNeedModel.t(),
+            Placeholder::StepCount => SongKey::FixedSteps.t(),
+            Placeholder::Swing => SongKey::SwingOpen.t(),
+            Placeholder::Probability => SongKey::ProbabilityMissing.t(),
+            Placeholder::ChannelMuteSolo => SongKey::ChannelMuteMissing.t(),
+            Placeholder::SampleChoice => SongKey::SampleChoiceMissing.t(),
+            Placeholder::ChannelVolume => SongKey::ChannelVolumeMissing.t(),
+            Placeholder::ChannelPan => SongKey::ChannelPanMissing.t(),
+            Placeholder::SampleEditor => SongKey::SamplerRangeMissing.t(),
+            Placeholder::ClipsTab => SongKey::LauncherLater.t(),
+            Placeholder::DevicesTab => SongKey::ChannelTargetMissing.t(),
         }
     }
 }

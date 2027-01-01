@@ -5,6 +5,7 @@
 //! Blöcke kommen aus [`crate::chords::blocks`]. Ein Klick auf einen Block meldet dessen Anfang
 //! als [`ChordsEvent::Seek`], die Shell setzt den Abspielkopf dorthin.
 
+use crate::i18n::{SongKey, SongMsg};
 use std::path::Path;
 
 use gpui::{
@@ -131,7 +132,7 @@ impl ChordsView {
             ChordPanel::Ready(report) => report
                 .key
                 .clone()
-                .unwrap_or_else(|| "keine Tonart erkannt".to_string()),
+                .unwrap_or_else(|| SongKey::NoKeyDetected.t().to_string()),
             _ => String::new(),
         };
         div()
@@ -143,7 +144,12 @@ impl ChordsView {
                 div()
                     .text_size(px(FONT_LABEL))
                     .text_color(Hsla::from(t.text))
-                    .child(format!("Tonart: {key}")),
+                    .child(
+                        SongMsg::KeyIs {
+                            key: &key.to_string(),
+                        }
+                        .text(),
+                    ),
             )
             .child(
                 div()
@@ -153,7 +159,15 @@ impl ChordsView {
             )
             .child(div().flex_1())
             .child(
-                chip(&t, "chord-grid", format!("Raster: {}", self.grid.label())).on_mouse_down(
+                chip(
+                    &t,
+                    "chord-grid",
+                    SongMsg::GridIs {
+                        a0: &self.grid.label().to_string(),
+                    }
+                    .text(),
+                )
+                .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         this.grid = this.grid.toggled();
@@ -162,7 +176,12 @@ impl ChordsView {
                 ),
             )
             .child(
-                chip(&t, "chord-import", "Als Akkord Spur übernehmen".to_string()).on_mouse_down(
+                chip(
+                    &t,
+                    "chord-import",
+                    SongKey::ImportAsChordTrack.t().to_string(),
+                )
+                .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| cx.emit(ChordsEvent::Import(this.grid))),
                 ),
@@ -249,7 +268,11 @@ impl ChordsView {
                         .w(px(80.0))
                         .text_size(px(FONT_LABEL))
                         .text_color(Hsla::from(t.text))
-                        .child(b.label.clone().unwrap_or_else(|| "kein Akkord".to_string())),
+                        .child(
+                            b.label
+                                .clone()
+                                .unwrap_or_else(|| SongKey::NoChord.t().to_string()),
+                        ),
                 )
                 .child(
                     div()
@@ -278,16 +301,19 @@ impl Render for ChordsView {
             .p_3()
             .bg(Hsla::from(self.theme.surface));
         match &self.panel {
-            ChordPanel::NoClip => {
-                base.child(self.message("Audio Clip wählen, um Akkorde zu sehen"))
-            }
+            ChordPanel::NoClip => base.child(self.message(SongKey::PickAudioForChords.t())),
             ChordPanel::Analyzing => base.child(self.message("analysiere…")),
-            ChordPanel::Failed(why) => {
-                base.child(self.message(format!("Analyse nicht möglich: {why}")))
-            }
+            ChordPanel::Failed(why) => base.child(
+                self.message(
+                    SongMsg::AnalysisFailed {
+                        why: &why.to_string(),
+                    }
+                    .text(),
+                ),
+            ),
             ChordPanel::Ready(_) if self.blocks.is_empty() => base
                 .child(self.header(cx))
-                .child(self.message("Keine Akkorde erkannt")),
+                .child(self.message(SongKey::NoChordsDetected.t())),
             ChordPanel::Ready(_) => base
                 .child(self.header(cx))
                 .child(self.lane(cx))

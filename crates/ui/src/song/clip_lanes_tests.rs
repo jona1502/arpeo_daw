@@ -125,6 +125,7 @@ fn project(clips: Vec<Clip>) -> Project {
 
 #[test]
 fn joining_midi_clips_keeps_their_automation_or_refuses() {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let p = project(vec![
         clip(1, 0, 100, vec![pan(&[(0, 0.0)])]),
         clip(2, 100, 100, vec![pan(&[(0, 1.0)])]),

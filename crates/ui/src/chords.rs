@@ -10,6 +10,7 @@
 //! Verschieben des Clips und bei Tempoänderungen gültig, nur [`blocks`] rechnet mit der aktuellen
 //! Tempo Karte auf Ticks um. Nichts davon kommt ins Projekt.
 
+use crate::i18n::SongKey;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -61,7 +62,7 @@ pub struct NoAnalyzer;
 
 impl ChordAnalyzer for NoAnalyzer {
     fn analyze(&self, _path: &Path, _start: f64, _len: f64) -> Result<ChordReport, String> {
-        Err("keine Akkord Erkennung angeschlossen".to_string())
+        Err(SongKey::NoChordDetection.t().to_string())
     }
 }
 
@@ -729,6 +730,7 @@ mod tests {
 
     #[test]
     fn the_default_analyzer_reports_that_nothing_is_attached() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let err = NoAnalyzer
             .analyze(Path::new("/m/a.wav"), 0.0, 1.0)
             .expect_err("no analysis");

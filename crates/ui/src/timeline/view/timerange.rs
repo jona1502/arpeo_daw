@@ -2,6 +2,7 @@
 //! Aktionen. Die Regeln stehen ohne gpui in [`super::super::timerange`] (ADR 0084).
 
 use super::*;
+use crate::i18n::SongKey;
 use crate::timeline::edit::EDGE_GRAB_PX;
 use crate::timeline::family;
 use crate::timeline::group::GroupClipEdit;
@@ -590,13 +591,13 @@ impl RangeMenuItem {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Cut => "Ausschneiden",
-            Self::Copy => "Kopieren",
-            Self::Paste => "Am Abspielkopf einfügen",
-            Self::Duplicate => "Duplizieren",
-            Self::Split => "An den Rändern teilen",
-            Self::Loop => "Bereich als Loop",
-            Self::Delete => "Löschen",
+            Self::Cut => SongKey::Cut.t(),
+            Self::Copy => SongKey::Copy2.t(),
+            Self::Paste => SongKey::PasteAtPlayhead.t(),
+            Self::Duplicate => SongKey::Duplicate.t(),
+            Self::Split => SongKey::SplitAtEdges.t(),
+            Self::Loop => SongKey::RangeAsLoop.t(),
+            Self::Delete => SongKey::Delete.t(),
         }
     }
 }

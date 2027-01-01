@@ -4,6 +4,7 @@
 //! Eine eigene Ansicht: ein neues Bild zeichnet nur sie neu, nicht den ganzen Mixer. Achsen,
 //! Glättung und Abbildung der Bins kommen aus [`crate::eq_view`].
 
+use crate::i18n::SongKey;
 use gpui::{
     Context, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Styled, Window,
     canvas, div, fill, point, px, relative,
@@ -110,7 +111,7 @@ impl MasterSpectrum {
             .flex_col()
             .flex_none()
             .mt(px(STEREO_GAP))
-            .child(title("Stereobild", &t))
+            .child(title(SongKey::StereoImage.t(), &t))
             .child(
                 div()
                     .debug_selector(|| "fm-master-stereo".into())

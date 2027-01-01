@@ -4,6 +4,7 @@
 //! Zeilen außerhalb der Skala ab und hebt den Grundton hervor, nur bei einer Skala ungleich
 //! [`Scale::Chromatic`].
 
+use crate::i18n::SongKey;
 /// Anzahl der Halbtöne einer Oktave.
 pub const OCTAVE: u8 = 12;
 
@@ -45,14 +46,14 @@ impl Scale {
     /// Name für den Knopf.
     pub fn label(self) -> &'static str {
         match self {
-            Scale::Chromatic => "Aus",
-            Scale::Major => "Major",
-            Scale::Minor => "Minor",
-            Scale::Dorian => "Dorian",
-            Scale::Mixolydian => "Mixolydian",
-            Scale::PentatonicMajor => "Major Pent.",
-            Scale::PentatonicMinor => "Minor Pent.",
-            Scale::Blues => "Blues",
+            Scale::Chromatic => SongKey::Off.t(),
+            Scale::Major => SongKey::Major.t(),
+            Scale::Minor => SongKey::Minor.t(),
+            Scale::Dorian => SongKey::Dorian.t(),
+            Scale::Mixolydian => SongKey::Mixolydian.t(),
+            Scale::PentatonicMajor => SongKey::MajorPent.t(),
+            Scale::PentatonicMinor => SongKey::MinorPent.t(),
+            Scale::Blues => SongKey::Blues.t(),
         }
     }
 
@@ -196,6 +197,7 @@ mod tests {
 
     #[test]
     fn names_are_german_and_the_root_name_has_no_octave() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(setting(1, Scale::Major).root_name(), "C#");
         assert_eq!(Scale::Major.label(), "Major");
         assert_eq!(Scale::Chromatic.label(), "Aus");

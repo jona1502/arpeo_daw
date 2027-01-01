@@ -4,6 +4,7 @@
 //! Eine Art außerhalb der Tabelle `ChordQuality::ALL` (aus einem neueren Programm) wird nie
 //! verändert, sie zeigt sich als Grundton mit `(?<Nummer>)`.
 
+use crate::i18n::SongKey;
 use rustdaw_analysis::theory::{Chord, ChordQuality, PitchClass, Scale, ScaleKind};
 use rustdaw_model::{ChordSym, KeyMode, Project, Tick};
 
@@ -57,8 +58,8 @@ pub fn key_flats(tonic: u8, mode: KeyMode) -> bool {
 pub fn key_name(tonic: u8, mode: KeyMode) -> String {
     let root = PitchClass::new(tonic).name(key_flats(tonic, mode));
     let mode = match mode {
-        KeyMode::Major => "Major",
-        KeyMode::Minor => "Minor",
+        KeyMode::Major => SongKey::Major.t(),
+        KeyMode::Minor => SongKey::Minor.t(),
     };
     format!("{root} {mode}")
 }

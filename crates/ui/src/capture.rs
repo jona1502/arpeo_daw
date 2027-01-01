@@ -4,6 +4,8 @@
 //! Piano Roll), landet mit Wanduhrzeit und, solange die Wiedergabe läuft, mit der Songposition im
 //! Ring. Der Befehl "MIDI erfassen" macht aus der letzten Phrase einen MIDI Clip.
 
+use crate::i18n::SongKey;
+use crate::i18n::SongMsg;
 use rustdaw_model::{Clip, ClipContent, Note, PPQ, Project, Tick, TrackId, TrackKind};
 
 use crate::song::import::{ImportAudioEdit, ImportEntry};
@@ -353,7 +355,7 @@ pub fn plan_clip(
         start: phrase.start,
         length: phrase.length,
         offset: Tick::ZERO,
-        name: "Erfasst".to_owned(),
+        name: SongKey::Captured.t().to_owned(),
         color: None,
         content: ClipContent::Midi {
             notes: phrase.notes.clone(),
@@ -377,12 +379,27 @@ pub fn plan_clip(
 /// Statusmeldung nach dem Erfassen.
 pub fn status_text(phrase: Option<&Phrase>) -> String {
     let Some(phrase) = phrase else {
-        return "Nichts zu erfassen: keine Noten gespielt".to_owned();
+        return SongKey::NothingToCapture.t().to_owned();
     };
     let n = phrase.notes.len();
-    let mut text = format!("{n} {} erfasst", if n == 1 { "Note" } else { "Noten" });
+    let word = if n == 1 {
+        SongKey::Note
+    } else {
+        SongKey::Notes
+    }
+    .t();
+    let mut text = SongMsg::CapturedNotes {
+        n: &n.to_string(),
+        word,
+    }
+    .text();
     if let Some(bpm) = phrase.tempo {
-        text.push_str(&format!(", Tempo etwa {} BPM", bpm.round()));
+        text.push_str(
+            &SongMsg::CapturedTempo {
+                bpm: &bpm.round().to_string(),
+            }
+            .text(),
+        );
     }
     text
 }
@@ -694,6 +711,7 @@ mod tests {
 
     #[test]
     fn status_text_names_the_note_count_or_says_nothing_was_captured() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(
             status_text(None),
             "Nichts zu erfassen: keine Noten gespielt"

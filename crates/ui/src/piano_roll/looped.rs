@@ -1,6 +1,7 @@
 //! Ein geloopter Clip in der Piano Roll (ADR 0087): sie zeigt und bearbeitet einen Durchlauf,
 //! die Wiederholungen folgen. Ohne gpui.
 
+use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Clip, Tick};
 
 /// Lage eines geloopten Clips im Song.
@@ -60,8 +61,16 @@ impl PassView {
 
 /// Der Hinweis, wenn Noten hinter die Schleife reichen: sie wächst nicht mit.
 pub fn loop_hint(count: usize) -> String {
-    let notes = if count == 1 { "Note" } else { "Noten" };
-    format!("Außerhalb der Schleife: {count} {notes}")
+    let notes = if count == 1 {
+        SongKey::Note.t()
+    } else {
+        SongKey::Notes.t()
+    };
+    SongMsg::OutsideLoop {
+        count: &count.to_string(),
+        notes: &notes.to_string(),
+    }
+    .text()
 }
 
 #[cfg(test)]

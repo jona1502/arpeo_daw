@@ -42,7 +42,7 @@ impl Shell {
         if !self.song_page.read(cx).pad_playing() {
             return false;
         }
-        self.status = Some((READ_ONLY_NOTE.into(), Instant::now()));
+        self.status = Some((READ_ONLY_NOTE.t().into(), Instant::now()));
         cx.notify();
         true
     }

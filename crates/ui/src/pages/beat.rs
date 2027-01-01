@@ -10,6 +10,7 @@
 //! Engine mit 16 Steps) und die Piano Roll des gewählten MIDI Clips. Alles andere steht als
 //! [`Placeholder`] gedämpft und ohne Wirkung da, der Hinweis beim Überfahren nennt den Grund.
 
+use crate::i18n::SongKey;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, ElementId, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
@@ -256,7 +257,7 @@ impl BeatPage {
                         div()
                             .text_size(px(FONT_LABEL))
                             .text_color(Hsla::from(t.text))
-                            .child("Samples"),
+                            .child(SongKey::Samples.t()),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ui.toggle_samples();
@@ -289,7 +290,7 @@ impl BeatPage {
                     div()
                         .text_size(px(FONT_TRACK))
                         .text_color(Hsla::from(t.text))
-                        .child("Pattern Pool"),
+                        .child(SongKey::PatternPool.t()),
                 )
                 .child(
                     div()
@@ -402,13 +403,13 @@ impl BeatPage {
                     .w(px(130.0))
                     .mr_3(),
                 )
-                .child(label("Steps"))
+                .child(label(SongKey::Steps.t()))
                 .child(
                     placeholder_field("beat-steps-count", Placeholder::StepCount, "16", true, &t)
                         .w(px(64.0))
                         .mr_3(),
                 )
-                .child(label("Swing"))
+                .child(label(SongKey::Swing.t()))
                 .child(
                     placeholder_field("beat-swing", Placeholder::Swing, "0 %", true, &t)
                         .w(px(64.0))
@@ -418,7 +419,7 @@ impl BeatPage {
                     placeholder_field(
                         "beat-probability",
                         Placeholder::Probability,
-                        "Probability",
+                        SongKey::Probability.t(),
                         true,
                         &t,
                     )
@@ -475,7 +476,7 @@ impl BeatPage {
                 placeholder_field(
                     "beat-sample",
                     p,
-                    sample.unwrap_or_else(|| "Kein Sample".to_owned()),
+                    sample.unwrap_or_else(|| SongKey::NoSample.t().to_owned()),
                     true,
                     &t,
                 )
@@ -490,11 +491,11 @@ impl BeatPage {
                     .bg(Hsla::from(t.border))
                     .hint(placeholder_tip(p, t)),
             )
-            .child(label("Start"))
+            .child(label(SongKey::SampleStart.t()))
             .child(placeholder_field("beat-sample-start", p, "\u{2013} s", false, &t).w(px(80.0)))
-            .child(label("End"))
+            .child(label(SongKey::SampleEnd.t()))
             .child(placeholder_field("beat-sample-end", p, "\u{2013} s", false, &t).w(px(80.0)))
-            .child(label("Tune"))
+            .child(label(SongKey::Tune.t()))
             .child(placeholder_field("beat-sample-tune", p, "0 st", false, &t).w(px(64.0)))
     }
 }

@@ -1,6 +1,7 @@
 //! Kontextmenü eines Kanalzugs ohne gpui: Einträge je Art des Zugs, Beschriftung und die
 //! Ereignisse, die ein Eintrag auslöst.
 
+use crate::i18n::SongKey;
 use rustdaw_model::{Project, Rgb, Track, TrackId};
 
 use super::view::MixerEvent;
@@ -89,16 +90,16 @@ pub fn action_label(action: StripAction, track: &Track) -> String {
         }
     };
     match action {
-        StripAction::Rename => "Umbenennen".to_string(),
-        StripAction::Colors => "Farbe".to_string(),
-        StripAction::ToggleMute => checked(track.mute, "Stumm"),
-        StripAction::ToggleSolo => checked(track.solo, "Solo"),
-        StripAction::ResetFader => "Fader zurücksetzen".to_string(),
-        StripAction::ResetPan => "Pan zurücksetzen".to_string(),
-        StripAction::Settings => "Spur Einstellungen …".to_string(),
-        StripAction::Duplicate => "Duplizieren".to_string(),
-        StripAction::Delete => "Löschen".to_string(),
-        StripAction::Detach => "Zur eigenen Spur machen".to_string(),
+        StripAction::Rename => SongKey::Rename.t().to_string(),
+        StripAction::Colors => SongKey::Color.t().to_string(),
+        StripAction::ToggleMute => checked(track.mute, SongKey::MuteItem.t()),
+        StripAction::ToggleSolo => checked(track.solo, SongKey::SoloItem.t()),
+        StripAction::ResetFader => SongKey::ResetFader.t().to_string(),
+        StripAction::ResetPan => SongKey::ResetPan.t().to_string(),
+        StripAction::Settings => SongKey::TrackSettings.t().to_string(),
+        StripAction::Duplicate => SongKey::Duplicate.t().to_string(),
+        StripAction::Delete => SongKey::Delete.t().to_string(),
+        StripAction::Detach => SongKey::MakeOwnTrack.t().to_string(),
     }
 }
 
@@ -147,7 +148,7 @@ pub fn color_event(project: &Project, track: TrackId, color: Rgb) -> Option<Mixe
 /// Der Name im Kopf des Kanalzugs. Der Master heißt immer "Master".
 pub fn strip_title(kind: StripKind, track: Option<&Track>) -> String {
     match kind {
-        StripKind::Master => "Master".to_string(),
+        StripKind::Master => SongKey::Master.t().to_string(),
         StripKind::Track => track.map_or(String::new(), |t| t.name.clone()),
     }
 }
@@ -193,6 +194,7 @@ mod tests {
 
     #[test]
     fn duplicate_and_delete_are_labelled_and_emit_their_events() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let t = track();
         assert_eq!(action_label(StripAction::Duplicate, &t), "Duplizieren");
         assert_eq!(action_label(StripAction::Delete, &t), "Löschen");
@@ -227,6 +229,7 @@ mod tests {
 
     #[test]
     fn labels_are_german_and_flags_show_a_check() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut t = track();
         assert_eq!(action_label(StripAction::Rename, &t), "Umbenennen");
         assert_eq!(action_label(StripAction::Colors, &t), "Farbe");

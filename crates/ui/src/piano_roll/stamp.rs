@@ -2,6 +2,7 @@
 //! `rustdaw_analysis::theory` (ADR 0034): alle 30 Akkordarten und die leitereigenen Akkorde der
 //! Skala der Hervorhebung.
 
+use crate::i18n::SongKey;
 use rustdaw_analysis::theory::{ChordQuality, PitchClass, diatonic_chords};
 
 use super::lock::theory_scale;
@@ -33,9 +34,9 @@ impl Stamp {
     /// Name für den Knopf.
     pub fn label(self) -> &'static str {
         match self {
-            Stamp::Off => "Aus",
-            Stamp::Diatonic => "Leitereigen",
-            Stamp::DiatonicSeventh => "Leitereigen 7",
+            Stamp::Off => SongKey::Off.t(),
+            Stamp::Diatonic => SongKey::StampDiatonic.t(),
+            Stamp::DiatonicSeventh => SongKey::StampDiatonic7.t(),
             Stamp::Quality(q) => quality_label(q),
         }
     }
@@ -85,36 +86,36 @@ impl Stamp {
 /// Name einer Akkordart für den Knopf.
 fn quality_label(quality: ChordQuality) -> &'static str {
     match quality {
-        ChordQuality::Major => "Major",
-        ChordQuality::Minor => "Minor",
-        ChordQuality::Diminished => "Diminished",
-        ChordQuality::Augmented => "Augmented",
-        ChordQuality::Sus2 => "Sus2",
-        ChordQuality::Sus4 => "Sus4",
-        ChordQuality::Power => "Power 5",
-        ChordQuality::Dominant7 => "Dominant7",
-        ChordQuality::Major7 => "Major7",
-        ChordQuality::Minor7 => "Minor7",
-        ChordQuality::MinorMajor7 => "Minor Major7",
-        ChordQuality::Diminished7 => "Diminished7",
-        ChordQuality::HalfDiminished7 => "Half Diminished7",
-        ChordQuality::Augmented7 => "Augmented7",
+        ChordQuality::Major => SongKey::Major.t(),
+        ChordQuality::Minor => SongKey::Minor.t(),
+        ChordQuality::Diminished => SongKey::Diminished.t(),
+        ChordQuality::Augmented => SongKey::Augmented.t(),
+        ChordQuality::Sus2 => SongKey::Sus2.t(),
+        ChordQuality::Sus4 => SongKey::Sus4.t(),
+        ChordQuality::Power => SongKey::Power5.t(),
+        ChordQuality::Dominant7 => SongKey::Dominant7.t(),
+        ChordQuality::Major7 => SongKey::Major7.t(),
+        ChordQuality::Minor7 => SongKey::Minor7.t(),
+        ChordQuality::MinorMajor7 => SongKey::MinorMajor7.t(),
+        ChordQuality::Diminished7 => SongKey::Diminished7.t(),
+        ChordQuality::HalfDiminished7 => SongKey::HalfDiminished7.t(),
+        ChordQuality::Augmented7 => SongKey::Augmented7.t(),
         ChordQuality::Dominant7Sus4 => "7sus4",
-        ChordQuality::Major6 => "Major6",
-        ChordQuality::Minor6 => "Minor6",
+        ChordQuality::Major6 => SongKey::Major6.t(),
+        ChordQuality::Minor6 => SongKey::Minor6.t(),
         ChordQuality::Add9 => "add9",
-        ChordQuality::MinorAdd9 => "Minor add9",
+        ChordQuality::MinorAdd9 => SongKey::MinorAdd9.t(),
         ChordQuality::SixNine => "6/9",
         ChordQuality::Dominant9 => "9",
-        ChordQuality::Major9 => "Major9",
-        ChordQuality::Minor9 => "Minor9",
+        ChordQuality::Major9 => SongKey::Major9.t(),
+        ChordQuality::Minor9 => SongKey::Minor9.t(),
         ChordQuality::Dominant7Flat9 => "7b9",
         ChordQuality::Dominant7Sharp9 => "7#9",
         ChordQuality::Dominant11 => "11",
-        ChordQuality::Minor11 => "Minor11",
+        ChordQuality::Minor11 => SongKey::Minor11.t(),
         ChordQuality::Dominant13 => "13",
-        ChordQuality::Major13 => "Major13",
-        ChordQuality::Minor13 => "Minor13",
+        ChordQuality::Major13 => SongKey::Major13.t(),
+        ChordQuality::Minor13 => SongKey::Minor13.t(),
     }
 }
 
@@ -129,6 +130,7 @@ mod tests {
 
     #[test]
     fn off_is_the_default_and_has_no_intervals() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(Stamp::default(), Stamp::Off);
         assert!(Stamp::Off.intervals(60, ScaleSetting::default()).is_empty());
         assert_eq!(Stamp::Off.label(), "Aus");

@@ -2,6 +2,7 @@
 //! ein anderes Projekt die Seite übernimmt, und die Aufträge im Hintergrund, die dabei nie in
 //! das falsche Projekt laufen dürfen.
 
+use crate::i18n::SongKey;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::PathBuf;
@@ -94,7 +95,7 @@ impl SongPage {
                 if page.epoch == epoch {
                     done(page, result, cx);
                 } else {
-                    let why = "Aufnahme ohne Clip, ein anderes Projekt ist offen. Die Datei bleibt";
+                    let why = SongKey::RecordingOtherProject.t();
                     cx.emit(SongEvent::Status(recording_lost_status(why, &paths)));
                     cx.emit(SongEvent::LostTake {
                         why: why.to_owned(),

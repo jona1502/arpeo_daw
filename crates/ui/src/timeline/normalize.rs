@@ -12,6 +12,7 @@
 //!
 //! [`AudioProbe::peak`]: crate::song::import::AudioProbe::peak
 
+use crate::i18n::{SongKey, SongMsg};
 use std::path::PathBuf;
 
 use rustdaw_model::{Clip, ClipContent, ClipId, Project, Tick};
@@ -140,15 +141,15 @@ impl Outcome {
     /// Der Text für die Statusleiste.
     pub fn message(&self) -> String {
         let mut text = match self.changed {
-            0 => "Nichts normalisiert".to_owned(),
-            1 => "Clip auf -1 dBFS normalisiert".to_owned(),
-            n => format!("{n} Clips auf -1 dBFS normalisiert"),
+            0 => SongKey::NothingNormalized.t().to_owned(),
+            1 => SongKey::ClipNormalized.t().to_owned(),
+            n => SongMsg::ClipsNormalized { n: &n.to_string() }.text(),
         };
         let extras = [
-            (self.limited, "an der Grenze +12 dB"),
-            (self.silent, "still (unverändert)"),
-            (self.failed, "nicht lesbar"),
-            (self.skipped, "inzwischen geändert"),
+            (self.limited, SongKey::AtGainLimit.t()),
+            (self.silent, SongKey::Silent.t()),
+            (self.failed, SongKey::Unreadable.t()),
+            (self.skipped, SongKey::ChangedMeanwhile.t()),
         ];
         for (count, what) in extras {
             if count > 0 {
@@ -334,6 +335,7 @@ mod tests {
 
     #[test]
     fn the_message_names_silent_limited_and_unreadable_clips() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let message = |changed, silent, limited, failed| {
             Outcome {
                 edit: None,

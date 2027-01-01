@@ -111,7 +111,7 @@ fn blocked(events: &Events) -> usize {
     events
         .borrow()
         .iter()
-        .filter(|e| matches!(e, SongEvent::Status(s) if s == BLOCKED))
+        .filter(|e| matches!(e, SongEvent::Status(s) if s == BLOCKED.t()))
         .count()
 }
 
