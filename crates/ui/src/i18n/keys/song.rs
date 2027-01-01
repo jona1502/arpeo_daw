@@ -1172,6 +1172,15 @@ pub enum SongMsg<'a> {
         n: &'a str,
         what: &'a str,
     },
+    InsertsSwapped {
+        plugin: &'a str,
+        other: &'a str,
+        name: &'a str,
+    },
+    InsertShifted {
+        plugin: &'a str,
+        name: &'a str,
+    },
 }
 
 impl SongMsg<'_> {

@@ -819,5 +819,11 @@ pub(crate) fn msg(msg: SongMsg<'_>) -> String {
         SongMsg::ClipVerb { what } => format!("{what} clip"),
         SongMsg::NamedClipVerb { name, what } => format!("{what} clip {name}"),
         SongMsg::ClipsVerb { n, what } => format!("{what} {n} clips"),
+        SongMsg::InsertsSwapped {
+            plugin,
+            other,
+            name,
+        } => format!("Swap {plugin} with {other} in {name}"),
+        SongMsg::InsertShifted { plugin, name } => format!("Move {plugin} in {name}"),
     }
 }

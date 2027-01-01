@@ -5,6 +5,7 @@
 //! ziehen mit. Innerhalb einer Spur ordnet [`crate::mixer::full::insert_move`] um. Ein Oberflächen
 //! Edit über die vorhandenen Modelltypen, `model` bleibt unverändert.
 
+use crate::i18n::effect_label;
 use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{AutoLane, AutoTarget, LaneId, Project, Slot};
 
@@ -373,7 +374,7 @@ impl Edit for MoveEffectEdit {
 
     fn label(&self) -> String {
         let name = |slot: &Slot| match slot {
-            Slot::Plugin { name, .. } => name.clone(),
+            Slot::Plugin { name, .. } => effect_label(name).to_owned(),
             Slot::Empty => SongKey::Insert.t().to_owned(),
         };
         let (taken, other, at) = (name(&self.taken), name(&self.other), &self.name);

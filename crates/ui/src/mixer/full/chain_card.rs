@@ -7,6 +7,7 @@
 //! Insert Plätzen ([`crate::fxdrop`], ADR 0091).
 
 use crate::i18n::SongKey;
+use crate::i18n::effect_label;
 use gpui::{
     AnyElement, AppContext as _, Bounds, ClickEvent, Context, Div, Hsla, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, SharedString,
@@ -231,7 +232,7 @@ pub(super) fn card(
             },
             slot,
         },
-        label: name.clone(),
+        label: effect_label(name).to_owned(),
     };
     let bypass = *bypass;
     let ring = Hsla::from(if bypass { t.text_dim } else { t.accent });
@@ -257,7 +258,7 @@ pub(super) fn card(
                 .truncate()
                 .text_size(px(FONT_CHIP))
                 .text_color(Hsla::from(if bypass { t.text_dim } else { t.text }))
-                .child(SharedString::from(name.clone())),
+                .child(SharedString::from(effect_label(name).to_owned())),
         )
         .child(
             div()

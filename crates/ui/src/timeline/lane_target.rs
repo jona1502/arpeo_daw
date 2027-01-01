@@ -19,6 +19,7 @@
 //! Ein Ziel kann verschwinden (Send ohne Ziel, leerer Platz, anderer Effekt). Die Lane bleibt
 //! dann im Projekt und wird als "Ziel fehlt" gedimmt gezeigt ([`LaneInfo::missing`]).
 
+use crate::i18n::effect_label;
 use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{AutoLane, AutoPoint, AutoTarget, ParamId, PointCurve, Project, Slot, TrackId};
 
@@ -253,7 +254,11 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
             });
             match found {
                 Some((name, label, scale)) => LaneInfo {
-                    label: format!("{} {name} \u{b7} {label}", insert_name(slot)),
+                    label: format!(
+                        "{} {} \u{b7} {label}",
+                        insert_name(slot),
+                        effect_label(name)
+                    ),
                     scale,
                     missing: false,
                 },

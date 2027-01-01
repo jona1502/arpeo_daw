@@ -167,4 +167,17 @@ mod tests {
         add(&mut p, TrackKind::Audio);
         assert_eq!(names(&p), ["Spur 1"]);
     }
+
+    #[test]
+    fn new_names_follow_the_language_and_existing_ones_stay() {
+        use crate::i18n::{Lang, scoped};
+        let mut p = Project::new("t");
+        {
+            let _lang = scoped(Lang::De);
+            add(&mut p, TrackKind::Audio);
+        }
+        let _lang = scoped(Lang::En);
+        add(&mut p, TrackKind::Audio);
+        assert_eq!(names(&p), ["Spur 1", "Track 1"]);
+    }
 }

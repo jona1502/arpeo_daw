@@ -809,7 +809,7 @@ impl TuneView {
                             .bg(Hsla::from(fg)),
                     )
                 })
-                .child(NOTE_NAMES[note])
+                .child(choice_label(NOTE_NAMES[note]))
                 .when_some(index.filter(|_| !led), |d, index| {
                     with_menu(d, index, cx)
                         .cursor_pointer()

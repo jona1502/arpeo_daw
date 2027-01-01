@@ -4,6 +4,7 @@
 //! und Bypass sind Projekt Edits mit Undo, genau wie [`crate::song::inserts::SetSlotEdit`] für
 //! Spuren. Die Ansichten zeigen die Plätze über dieselben Zeilen und Menüs wie bei Spuren.
 
+use crate::i18n::effect_label;
 use crate::i18n::{SongKey, SongMsg};
 use rustdaw_model::{Project, Slot};
 
@@ -51,24 +52,24 @@ impl Edit for SetMasterSlotEdit {
         let name = MASTER_NAME.t();
         match (&self.old, &self.new) {
             (Slot::Empty, Slot::Plugin { name: plugin, .. }) => SongMsg::UndoPluginAdd {
-                plugin: &plugin.to_string(),
+                plugin: effect_label(plugin),
                 name,
             }
             .text(),
             (Slot::Plugin { name: plugin, .. }, Slot::Empty) => SongMsg::UndoPluginRemove {
-                plugin: &plugin.to_string(),
+                plugin: effect_label(plugin),
                 name,
             }
             .text(),
             (Slot::Plugin { name: plugin, .. }, Slot::Plugin { bypass: false, .. }) => {
                 SongMsg::UndoBypassOn {
-                    plugin: &plugin.to_string(),
+                    plugin: effect_label(plugin),
                     name: &name.to_string(),
                 }
                 .text()
             }
             (Slot::Plugin { name: plugin, .. }, Slot::Plugin { .. }) => SongMsg::UndoBypass {
-                plugin: &plugin.to_string(),
+                plugin: effect_label(plugin),
                 name,
             }
             .text(),

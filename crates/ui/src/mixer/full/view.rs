@@ -10,6 +10,7 @@
 //! [`FullMixerView::set_project`] zurück. Der Master Fader ist die Master Lautstärke der
 //! Transportleiste ([`FullMixerEvent::MasterVolume`]), kein Projekt Edit (Undo über die Shell).
 
+use crate::i18n::effect_label;
 use crate::i18n::{SongKey, SongMsg};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -1613,7 +1614,7 @@ impl FullMixerView {
                             },
                             slot,
                         },
-                        label: name.to_string(),
+                        label: effect_label(&name).to_owned(),
                     };
                     let item = base(format!("fm-ins-{key}-{slot}"))
                         .debug_selector({
@@ -1628,7 +1629,7 @@ impl FullMixerView {
                                 .min_w_0()
                                 .truncate()
                                 .text_color(Hsla::from(if bypass { t.text_dim } else { t.text }))
-                                .child(name),
+                                .child(effect_label(&name).to_owned()),
                         )
                         .child(
                             self.ring(!bypass, None)

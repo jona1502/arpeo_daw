@@ -4,6 +4,7 @@
 //! wie jeder andere: der Effekt zieht um, die übrigen bleiben stehen. Ein Oberflächen Edit über
 //! die vorhandenen Modelltypen, `model` bleibt unverändert.
 
+use crate::i18n::{SongMsg, effect_label};
 use rustdaw_model::{AutoTarget, INSERT_SLOTS, Project, Slot};
 
 use crate::history::{Commands, Edit};
@@ -163,8 +164,17 @@ impl Edit for ReorderSlotEdit {
 
     fn label(&self) -> String {
         match &self.other {
-            Some(other) => format!("{} und {other} in {} tauschen", self.plugin, self.name),
-            None => format!("{} in {} verschieben", self.plugin, self.name),
+            Some(other) => SongMsg::InsertsSwapped {
+                plugin: effect_label(&self.plugin),
+                other: effect_label(other),
+                name: &self.name,
+            }
+            .text(),
+            None => SongMsg::InsertShifted {
+                plugin: effect_label(&self.plugin),
+                name: &self.name,
+            }
+            .text(),
         }
     }
 }
@@ -246,6 +256,7 @@ mod tests {
 
     #[test]
     fn an_occupied_target_swaps_and_the_others_stay() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = lead();
         let edit = reorder_edit(&p, T, 0, 2).expect("edit");
         assert_eq!(edit.label(), "EQ und DeEss in Lead tauschen");
@@ -281,6 +292,7 @@ mod tests {
 
     #[test]
     fn the_master_moves_its_slots_and_lanes_and_nothing_else() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         use rustdaw_model::{AutoLane, ParamId};
         let mut p = lead();
         p.master_inserts[0] = plugin("EQ");

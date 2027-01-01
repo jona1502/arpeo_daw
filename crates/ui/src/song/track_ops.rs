@@ -1918,4 +1918,14 @@ mod tests {
         drag.update(&p, 100.0, 100.0, 54.0);
         assert_eq!(drag.finish(&p), None);
     }
+
+    #[test]
+    fn the_copy_suffix_is_recognized_in_both_languages() {
+        for lang in Lang::ALL {
+            let _lang = crate::i18n::scoped(lang);
+            for name in ["Bass Kopie", "Bass Copy", "Bass"] {
+                assert_eq!(strip_any(name, SongKey::CopySuffix), "Bass", "{name}");
+            }
+        }
+    }
 }

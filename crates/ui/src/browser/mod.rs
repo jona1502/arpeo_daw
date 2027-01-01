@@ -189,12 +189,12 @@ fn effect_row(
 ) -> gpui::Stateful<gpui::Div> {
     let drag = FxDrag {
         source: FxSource::Kind(index),
-        label: effect.short(),
+        label: effect.shown(),
     };
     let muted = Hsla::from(if selected { t.on_accent } else { t.text_muted });
     let row = effect_line(format!("browser-effect-{index}"), depth.max(1), selected, t)
         .cursor_grab()
-        .child(div().flex_none().child(effect.short()))
+        .child(div().flex_none().child(effect.shown()))
         .child(
             div()
                 .flex_1()

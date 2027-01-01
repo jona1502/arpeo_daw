@@ -2,6 +2,7 @@
 //! auch im Kopf der Plugin Reihe des Vollbild Mixers. Die Werte je Platz liefert die Engine so, wie sie sie
 //! ausgleicht: auch im Bypass, ohne Effekte in Ausblendung.
 
+use crate::i18n::effect_label;
 use crate::i18n::localize;
 use crate::i18n::{SongKey, SongMsg};
 use std::collections::{HashMap, HashSet};
@@ -66,7 +67,9 @@ pub fn read(
         .iter()
         .enumerate()
         .filter_map(|(slot, s)| match s {
-            Slot::Plugin { name, .. } => Some((name.clone().into(), ms((owner, slot)))),
+            Slot::Plugin { name, .. } => {
+                Some((effect_label(name).to_owned().into(), ms((owner, slot))))
+            }
             Slot::Empty => None,
         })
         .collect();
