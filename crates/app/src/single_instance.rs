@@ -5,6 +5,7 @@
 //! und ein absoluter Pfad. Wer ihn hält, sagt die Sperre auf `open.lock`: sie fällt auch nach
 //! einem Absturz, dann darf der liegen gebliebene Socket weg.
 
+use crate::i18n::CoreMsg;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
@@ -69,10 +70,12 @@ fn send(dir: &Path, file: &Path) -> io::Result<bool> {
 pub fn listen(dir: &Path, deliver: impl Fn(PathBuf) + Send + 'static) -> io::Result<()> {
     create_private_dir_all(dir)?;
     if !std::fs::symlink_metadata(dir)?.is_dir() {
-        return Err(io::Error::other(format!(
-            "{} ist kein Ordner",
-            dir.display()
-        )));
+        return Err(io::Error::other(
+            CoreMsg::IsNotAFolder {
+                path: &dir.display().to_string(),
+            }
+            .text(),
+        ));
     }
     // Scheitert, wenn der Ordner einem anderen gehört.
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;

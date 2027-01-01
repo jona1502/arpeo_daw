@@ -28,7 +28,15 @@ i18n/de/<bereich>.rs   match ohne `_`
 | `fx` | Effekte, Instrumente, Presets, dazu `effect_label`, `knob_label`, `choice_label` | P2 |
 | `song` | Song Seite, Zeitleiste, Mixer, Piano Roll | P3 |
 | `windows` | Fenster und Dialoge der Shell | P4 |
-| `core` | Fehler der unteren Schichten und der app | P5 |
+| `core` | Fehler der unteren Schichten und der app (`CoreMsg`) | P5 |
+
+## Untere Schichten und app
+
+* `model`, `io`, `engine`, `plugins` und `analysis` kennen `ui` nicht. Ihr `Display` ist Englisch für Logs. `dsp` bleibt unverändert, seine Namen sind Kennungen.
+* Was der Nutzer davon liest, entsteht in `app/src/error_text.rs` aus der Art des Fehlers, Gründe für gesperrte Ausgänge in `i18n::route_error`.
+* Plugin Prozess und Scanner schicken weiter Sätze, kein Protokollumbau. Feste Gründe stehen in `plugins::reason` und werden übersetzt. Gründe mit Werten, Angaben des Betriebssystems, Gründe des Scanners (sie stehen im Plugin Cache) und JSON Fehler bleiben Englisch.
+* `app` schreibt seine Texte als `CoreMsg`. Ohne `gui` bindet `app/src/i18n.rs` die Dateien `keys/core.rs` und `en/core.rs` direkt ein: die Crate baut ohne `ui`, Englisch steht nur einmal da. Beide Dateien dürfen deshalb von nichts sonst abhängen.
+* Reine Zeilen für Terminal und Log sind Englisch und stehen im Code, ebenso `daw` und `render`.
 
 ## Einen Text hinzufügen
 
@@ -48,4 +56,4 @@ Tests, die deutsche Texte prüfen, wählen die Sprache selbst: `let _lang = i18n
 
 ## Folgen
 
-Bis P2 bis P5 fertig sind, mischt die englische Oberfläche Deutsch in Effektfenstern, auf der Song Seite, in Dialogen und in Fehlertexten. Neue Texte gehören ab jetzt in die Tabellen.
+Bis P3 fertig ist, mischt die englische Oberfläche Deutsch auf der Song Seite. Meldungen, die als fertiger Satz im Zustand stehen (Plugin, Update, Clip laden), behalten die Sprache, in der sie entstanden sind. Neue Texte gehören ab jetzt in die Tabellen.

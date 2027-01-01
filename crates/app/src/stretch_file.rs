@@ -5,6 +5,7 @@
 //! Thread. Die Datei hat die Abtastrate der Engine (ist sie unbekannt, die der Quelle, zuletzt
 //! [`FALLBACK_RATE`]) und die Kanalzahl der Quelle: Mono bleibt Mono, sonst Stereo.
 
+use crate::i18n::CoreMsg;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -82,7 +83,7 @@ pub fn stretch_to_file(
     engine_rate: Option<u32>,
 ) -> Result<PathBuf, String> {
     if !ratio.is_finite() || ratio <= 0.0 {
-        return Err("ungültiges Dehnungsverhältnis".to_owned());
+        return Err(CoreMsg::InvalidStretchRatio.text());
     }
     let (src_rate, src_channels) = wav_format(source).unzip();
     let rate_hz = engine_rate
@@ -90,7 +91,7 @@ pub fn stretch_to_file(
         .or(src_rate)
         .unwrap_or(FALLBACK_RATE);
     let mono = src_channels == Some(1);
-    let audio = rustdaw_io::load_audio(source, rate_hz).map_err(|e| e.to_string())?;
+    let audio = rustdaw_io::load_audio(source, rate_hz).map_err(|e| crate::error_text::load(&e))?;
     let rate = rate_hz as f32;
     let ratio = ratio as f32;
     let run = |input: &[f32], channels: usize| match algo {
@@ -374,7 +375,7 @@ impl rustdaw_ui::song::stretch::ClipStretcher for FileStretcher {
             .dir
             .clone()
             .or_else(default_dir)
-            .ok_or("kein Ordner für gedehnte Dateien")?;
+            .ok_or_else(|| CoreMsg::NoStretchFolder.text())?;
         // Die Quelle ist oft selbst eine gedehnte Datei.
         let _held = stretch_refs::hold([source.to_path_buf()]);
         let path = stretch_to_file(source, ratio, algo, &dir, file_name, engine_rate())?;
@@ -391,7 +392,7 @@ impl rustdaw_ui::song::stretch::ClipStretcher for FileStretcher {
             .dir
             .clone()
             .or_else(default_dir)
-            .ok_or("kein Ordner für gerechnete Dateien")?;
+            .ok_or_else(|| CoreMsg::NoComputedFolder.text())?;
         let rate = crate::clip_variant::rate_for(source);
         crate::clip_variant::ensure(&dir, source, variant, rate)
     }

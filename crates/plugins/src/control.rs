@@ -367,7 +367,7 @@ pub fn read_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
             } else {
                 Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
-                    "Zeile ohne Ende",
+                    "line without end",
                 ))
             };
         }
@@ -376,7 +376,7 @@ pub fn read_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
             None => (available, None),
         };
         if buf.len() + chunk.len() > MAX_LINE {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Zeile zu lang"));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
         }
         buf.extend_from_slice(chunk);
         let used = found.unwrap_or(chunk.len());
@@ -384,7 +384,7 @@ pub fn read_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
         if found.is_some() {
             return String::from_utf8(buf)
                 .map(Some)
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "kein UTF-8"));
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
         }
     }
 }

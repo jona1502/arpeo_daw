@@ -8,6 +8,7 @@
 //! nur die, deren Ziel denselben Inhalt hat. Bricht etwas vorher ab, nimmt [`Transfer::undo`]
 //! die neu angelegten Ziele wieder weg und alles ist wie vorher. Läuft nie im Audio Thread.
 
+use crate::i18n::CoreMsg;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read};
@@ -49,14 +50,16 @@ impl Transfer {
     /// weiterbenutzt (Rest eines früheren Versuchs).
     pub fn place(&mut self, from: &Path, dir: &Path, mode: Mode) -> io::Result<PathBuf> {
         if !std::fs::symlink_metadata(from)?.is_file() {
-            return Err(io::Error::other(format!(
-                "{} ist keine Datei",
-                from.display()
-            )));
+            return Err(io::Error::other(
+                CoreMsg::IsNotAFile {
+                    path: &from.display().to_string(),
+                }
+                .text(),
+            ));
         }
         let name = from
             .file_name()
-            .ok_or_else(|| io::Error::other("Datei ohne Namen"))?;
+            .ok_or_else(|| io::Error::other(CoreMsg::FileWithoutName.text()))?;
         create_private_dir_all(dir)?;
         for n in 1u32..10_000 {
             let to = dir.join(numbered(name, n));
@@ -81,11 +84,13 @@ impl Transfer {
                 Err(e) => return Err(e),
             }
         }
-        Err(io::Error::other(format!(
-            "kein freier Name für {} in {}",
-            name.to_string_lossy(),
-            dir.display()
-        )))
+        Err(io::Error::other(
+            CoreMsg::NoFreeNameIn {
+                name: &name.to_string_lossy(),
+                folder: &dir.display().to_string(),
+            }
+            .text(),
+        ))
     }
 
     fn done(&mut self, from: &Path, to: &Path) {
@@ -157,10 +162,12 @@ fn copy_verified(from: &Path, to: &Path) -> io::Result<()> {
         io::copy(&mut source, &mut out)?;
         out.sync_all()?;
         if !same_content(from, &part)? {
-            return Err(io::Error::other(format!(
-                "Kopie von {} weicht ab",
-                from.display()
-            )));
+            return Err(io::Error::other(
+                CoreMsg::CopyDiffers {
+                    path: &from.display().to_string(),
+                }
+                .text(),
+            ));
         }
         // `hard_link` überschreibt nie, `rename` täte es.
         match std::fs::hard_link(&part, to) {

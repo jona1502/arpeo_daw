@@ -1,6 +1,7 @@
 //! Die Anbindung an die Oberfläche: lädt alle Dateien des Songs in den Speicher, rendert Mix und
 //! Stems in eigenen Engines und schreibt sie (ADR 0054).
 
+use crate::i18n::CoreMsg;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -49,7 +50,9 @@ const OVER: f32 = 1.0001;
 /// So laut ist die lauteste Spitze danach, in dB.
 const STEM_CEILING_DB: f32 = -0.1;
 /// Was fehlt, wenn es kein Programm für MP3 gibt.
-const NO_MP3: &str = "MP3 braucht das Paket lame: sudo pacman -S lame";
+fn no_mp3() -> String {
+    CoreMsg::Mp3NeedsLame.text()
+}
 /// Längste Grundnamen und Spurnamen in Bytes.
 const NAME_BYTES: usize = 120;
 const TRACK_BYTES: usize = 80;
@@ -147,7 +150,7 @@ impl Exporter for FileExporter {
 
     fn missing(&self, format: ExportFormat) -> Option<String> {
         let missing = format == ExportFormat::Mp3 && self.mp3_encoder().is_none();
-        missing.then(|| NO_MP3.to_owned())
+        missing.then(no_mp3)
     }
 
     fn stem_choices(&self, request: &ExportRequest) -> Vec<StemChoice> {
@@ -173,10 +176,10 @@ impl Exporter for FileExporter {
         let settings = &request.settings;
         // Die gewählte Rate selbst: `rate()` weicht für MP3 auf eine kleinere aus.
         if !SAMPLE_RATES.contains(&settings.sample_rate) {
-            return Err(format!(
-                "Abtastrate {} wird nicht angeboten",
-                settings.sample_rate
-            ));
+            return Err(CoreMsg::RateNotOffered {
+                rate: &settings.sample_rate.to_string(),
+            }
+            .text());
         }
         let rate = settings.rate();
         let depths = settings.format.depths();
@@ -189,11 +192,11 @@ impl Exporter for FileExporter {
         }
         // Vor dem Rendern: fehlt das Programm, soll niemand darauf warten.
         let mp3 = match settings.format {
-            ExportFormat::Mp3 => Some(self.mp3_encoder().ok_or(NO_MP3)?),
+            ExportFormat::Mp3 => Some(self.mp3_encoder().ok_or_else(no_mp3)?),
             ExportFormat::Wav | ExportFormat::Flac => None,
         };
         let check = || match progress.is_cancelled() {
-            true => Err("Abgebrochen".to_owned()),
+            true => Err(CoreMsg::Cancelled.text()),
             false => Ok(()),
         };
         // Reste eines abgebrochenen Laufs auf diesem Thread.
@@ -296,7 +299,7 @@ impl Exporter for FileExporter {
             }
             for (k, item) in items.iter().enumerate() {
                 check()?;
-                progress.set_step(format!("{} wird geschrieben", item.step));
+                progress.set_step(CoreMsg::WritingStep { step: &item.step }.text());
                 let path = parts.spool(k).map_err(failed)?;
                 let gain = if item.stem.is_some() { lower } else { 1.0 };
                 let buffer = take_back(&path, rate, longest, gain).map_err(failed)?;
@@ -433,7 +436,7 @@ impl FileExporter {
             return Err(blockers.join(", "));
         }
         if progress.is_cancelled() {
-            return Err("Abgebrochen".to_owned());
+            return Err(CoreMsg::Cancelled.text());
         }
         if let Some(rack) = &self.rack {
             rack.refresh(REFRESH);
@@ -468,7 +471,8 @@ fn measure_buffer(
 ) -> Result<Measured, String> {
     /// Frames je Stück, dazwischen Fortschritt und Abbruch.
     const PIECE: usize = 1 << 14;
-    let mut meter = LiveLoudness::new(mix.sample_rate).ok_or("Abtastrate nicht messbar")?;
+    let mut meter =
+        LiveLoudness::new(mix.sample_rate).ok_or_else(|| CoreMsg::RateUnmeasurable.text())?;
     let mut top = f64::NEG_INFINITY;
     let mut peak_frame = None;
     let mut frames = Vec::with_capacity(2 * PIECE);
@@ -484,7 +488,7 @@ fn measure_buffer(
         });
         done += left.len();
         if !progress(done as f32 / mix.left.len().max(1) as f32) {
-            return Err("Abgebrochen".to_owned());
+            return Err(CoreMsg::Cancelled.text());
         }
     }
     Ok(Measured {
@@ -536,7 +540,7 @@ fn items(job: &ExportJob, settings: &ExportSettings) -> Result<Vec<Item>, String
         .filter(|(_, c)| wanted.contains(&c.track) && c.possible(settings.dry))
         .collect();
     if chosen.is_empty() {
-        return Err("Keine Spur für die Stems gewählt".to_owned());
+        return Err(CoreMsg::NoStemTrack.text());
     }
     let count = chosen.len();
     let digits = count.to_string().len().max(2);
@@ -549,7 +553,12 @@ fn items(job: &ExportJob, settings: &ExportSettings) -> Result<Vec<Item>, String
         };
         items.push(Item {
             stem: Some((stem, format!("{number:0digits$} {name}"))),
-            step: format!("Stem {number} von {count}: {}", choice.name),
+            step: CoreMsg::StemStep {
+                number: &number.to_string(),
+                count: &count.to_string(),
+                name: &choice.name,
+            }
+            .text(),
         });
     }
     Ok(items)
@@ -626,7 +635,11 @@ fn take_back(path: &Path, rate: u32, frames: usize, gain: f32) -> std::io::Resul
 }
 
 fn folder_error(dir: &Path, e: &std::io::Error) -> String {
-    format!("{} nicht beschreibbar: {e}", dir.display())
+    CoreMsg::NotWritable {
+        path: &dir.display().to_string(),
+        why: &e.to_string(),
+    }
+    .text()
 }
 
 /// Alle Dateien der Audio Clips ganz im Speicher, auf die Rate des Exports. Ein Strom braucht
@@ -647,7 +660,7 @@ fn load(
     let begin = Instant::now();
     loop {
         if progress.is_cancelled() {
-            return Err("Abgebrochen".to_owned());
+            return Err(CoreMsg::Cancelled.text());
         }
         loader.wait_idle(LOAD_POLL);
         let mut waiting = false;
@@ -660,7 +673,7 @@ fn load(
                         .find(|a| a.id == asset)
                         .map(|a| a.path.display().to_string())
                         .unwrap_or_default();
-                    return Err(format!("Datei {path} nicht lesbar: {why}"));
+                    return Err(CoreMsg::FileUnreadable { path: &path, why }.text());
                 }
                 s if !s.is_ready() => waiting = true,
                 _ => {}
@@ -670,7 +683,7 @@ fn load(
             return Ok(loader);
         }
         if begin.elapsed() > LOAD_TIMEOUT {
-            return Err("Dateien laden zu lange".to_owned());
+            return Err(CoreMsg::FilesLoadTooLong.text());
         }
     }
 }
@@ -737,13 +750,13 @@ fn write(
         (ExportFormat::Flac, ExportDepth::Pcm16) => flac(FlacDepth::Bits16),
         (ExportFormat::Flac, ExportDepth::Pcm24) => flac(FlacDepth::Bits24),
         // Das schreibt ein Programm, siehe `super::mp3`.
-        (ExportFormat::Mp3, _) => return Err(NO_MP3.to_owned()),
+        (ExportFormat::Mp3, _) => return Err(no_mp3()),
         // Oben schon abgelehnt.
         (ExportFormat::Flac, ExportDepth::Float32) => {
-            return Err("FLAC kennt kein 32 Bit Fließkomma".to_owned());
+            return Err(CoreMsg::FlacNoFloat.text());
         }
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| crate::error_text::write(&e))
 }
 
 #[cfg(test)]

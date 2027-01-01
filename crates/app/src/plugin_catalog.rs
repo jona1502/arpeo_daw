@@ -202,10 +202,7 @@ impl ScannedCatalog {
         let _turn = self.save_turn.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = self.lock().clone();
         if let Err(e) = snapshot.save(path) {
-            eprintln!(
-                "arpeo: Plugin Cache {} nicht geschrieben: {e}",
-                path.display()
-            );
+            eprintln!("arpeo: plugin cache {} not written: {e}", path.display());
         }
     }
 }
@@ -248,7 +245,7 @@ impl PluginCatalog for ScannedCatalog {
             }
         }
         for (path, reason) in &report.not_scanned {
-            eprintln!("arpeo: Plugin {} nicht gescannt: {reason}", path.display());
+            eprintln!("arpeo: plugin {} not scanned: {reason}", path.display());
         }
         self.save();
         report
@@ -374,7 +371,7 @@ mod tests {
         let blocked = catalog.blocked();
         assert_eq!(blocked.len(), 1);
         assert_eq!(blocked[0].0, root.join("clap/bad.clap"));
-        assert!(blocked[0].1.contains("Signal 11"), "{}", blocked[0].1);
+        assert!(blocked[0].1.contains("signal 11"), "{}", blocked[0].1);
         assert!(
             catalog
                 .plugins()

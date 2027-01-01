@@ -5,6 +5,7 @@
 //! Platz A mit Kurzname, Bypass und den Werten nach Reglername. Was keine Kette ist oder einen
 //! unbekannten Effekt nennt, überspringt die Liste und sagt warum.
 
+use crate::i18n::CoreMsg;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -62,29 +63,30 @@ impl PresetStore<Chain> for FileChains {
 
 /// Die Effekte aus dem Inhalt einer Datei.
 fn decode(text: &str) -> Result<Vec<ChainEffect>, String> {
-    let doc = files::document(text, FORMAT, "Kette")?;
+    let doc = files::document(text, FORMAT, &CoreMsg::ChainNoun.text())?;
     let Some(Json::Array(items)) = doc.get("effekte") else {
-        return Err("Effekte fehlen".into());
+        return Err(CoreMsg::EffectsMissing.text());
     };
     if !(1..=INSERT_SLOTS).contains(&items.len()) {
-        return Err(format!(
-            "{} Effekte statt 1 bis {INSERT_SLOTS}",
-            items.len()
-        ));
+        return Err(CoreMsg::EffectCount {
+            count: &items.len().to_string(),
+            max: &INSERT_SLOTS.to_string(),
+        }
+        .text());
     }
     items.iter().map(effect).collect()
 }
 
 fn effect(item: &Json) -> Result<ChainEffect, String> {
     let name = item.get("effekt").and_then(Json::as_str);
-    let name = name.ok_or("Effekt ohne Namen")?;
+    let name = name.ok_or_else(|| CoreMsg::EffectWithoutName.text())?;
     if FxKind::from_name(name).is_none() {
-        return Err(format!("den Effekt {name} gibt es nicht"));
+        return Err(CoreMsg::UnknownEffect { name }.text());
     }
     let bypass = match item.get("bypass") {
         None => false,
         Some(Json::Bool(on)) => *on,
-        Some(_) => return Err(format!("{name}: Bypass ist kein Schalter")),
+        Some(_) => return Err(CoreMsg::BypassNotSwitch { name }.text()),
     };
     Ok(ChainEffect {
         effect: name.to_owned(),
@@ -193,26 +195,22 @@ mod tests {
         };
         let one = |fields: &str| file(&format!("[{{{fields}}}]"));
         let cases = [
-            ("a", "{".to_owned(), "beschädigt"),
+            ("a", "{".to_owned(), "damaged"),
             (
                 "b",
                 "{\"format\":\"arpeo-effekt-preset\"}".to_owned(),
-                "nicht als Kette",
+                "not saved as chain",
             ),
-            ("c", file("[]"), "0 Effekte"),
-            (
-                "d",
-                one("\"effekt\":\"Neu\",\"werte\":{}"),
-                "Neu gibt es nicht",
-            ),
-            ("e", one("\"effekt\":\"EQ\""), "EQ: Werte fehlen"),
+            ("c", file("[]"), "0 effects"),
+            ("d", one("\"effekt\":\"Neu\",\"werte\":{}"), "no effect Neu"),
+            ("e", one("\"effekt\":\"EQ\""), "EQ: values missing"),
             (
                 "f",
                 one("\"effekt\":\"EQ\",\"bypass\":1,\"werte\":{}"),
-                "EQ: Bypass",
+                "EQ: bypass",
             ),
-            ("g", one("\"werte\":{}"), "Effekt ohne Namen"),
-            ("h", file("3"), "Effekte fehlen"),
+            ("g", one("\"werte\":{}"), "effect without a name"),
+            ("h", file("3"), "effects missing"),
         ];
         for (name, text, _) in &cases {
             std::fs::write(t.0.join(format!("chains/{name}.json")), text).unwrap();

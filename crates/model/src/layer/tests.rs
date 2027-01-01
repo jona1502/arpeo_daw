@@ -182,7 +182,7 @@ fn every_parent_error_has_a_short_german_reason() {
     ] {
         assert!(!e.to_string().is_empty(), "{e:?}");
     }
-    assert_eq!(RouteError::SubTrack.to_string(), "Unterspur");
+    assert_eq!(RouteError::SubTrack.to_string(), "sub-track");
 }
 
 #[test]

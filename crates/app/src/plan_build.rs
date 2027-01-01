@@ -145,7 +145,7 @@ pub fn build_live_plan(
     let lanes = crate::plan_lanes::build(project, &plan.tempo);
     if lanes.dropped > 0 {
         eprintln!(
-            "arpeo: {} Automation Lanes über der Grenze von {} fehlen im Plan",
+            "arpeo: {} automation lanes above the limit of {} are missing from the plan",
             lanes.dropped,
             rustdaw_engine::PLAN_MAX_LANES
         );

@@ -10,6 +10,7 @@
 //! Adresse, Schlüssel und `curl` stehen fest, nichts davon kommt aus der Umgebung oder einer
 //! Datei.
 
+use crate::i18n::CoreMsg;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
@@ -141,7 +142,7 @@ impl AppUpdater {
     fn active(&self) -> Result<(), UpdateError> {
         match self.parts.mode {
             Mode::Active => Ok(()),
-            _ => Err(UpdateError::Other("Updates sind aus.".to_owned())),
+            _ => Err(UpdateError::Other(CoreMsg::UpdatesOff.text())),
         }
     }
 
@@ -170,18 +171,21 @@ impl AppUpdater {
             }
             .map_err(|e| file_error(&e))?;
             let why = if !found.is_dir() {
-                "er ist kein Ordner"
+                CoreMsg::FolderNotDirectory
             } else if found.uid() != me {
-                "er gehört einem anderen Nutzer"
+                CoreMsg::FolderOtherOwner
             } else if found.mode() & 0o022 != 0 {
-                "andere dürfen dort schreiben (abstellen mit chmod go-w)"
+                CoreMsg::FolderOthersWrite
             } else {
                 continue;
             };
-            return Err(UpdateError::Other(format!(
-                "Arpeo benutzt den Ordner {} nicht für Updates: {why}.",
-                folder.display()
-            )));
+            return Err(UpdateError::Other(
+                CoreMsg::UpdateFolderUnused {
+                    folder: &folder.display().to_string(),
+                    why: &why.text(),
+                }
+                .text(),
+            ));
         }
         Ok(())
     }
@@ -210,7 +214,7 @@ impl AppUpdater {
         self.parts
             .layout
             .as_ref()
-            .ok_or_else(|| UpdateError::Other("Updates sind aus.".to_owned()))
+            .ok_or_else(|| UpdateError::Other(CoreMsg::UpdatesOff.text()))
     }
 
     /// Das geladene oder gefundene Angebot zur Version `version`.
@@ -221,9 +225,7 @@ impl AppUpdater {
             .flatten()
             .find(|o| o.manifest.version.to_string() == version)
             .cloned()
-            .ok_or_else(|| {
-                UpdateError::Other("Das Angebot ist veraltet, bitte noch einmal suchen.".to_owned())
-            })
+            .ok_or_else(|| UpdateError::Other(CoreMsg::OfferOutdated.text()))
     }
 
     /// Merkt sich das Angebot für den nächsten Start, mit allem, was es erneut prüfen lässt.
@@ -339,9 +341,7 @@ impl AppUpdater {
                 Some(lock) => break lock,
                 None if tries < LOCK_TRIES => std::thread::sleep(PROGRESS_EVERY),
                 None => {
-                    return Err(UpdateError::Other(
-                        "Ein anderes Arpeo lädt das Update gerade.".to_owned(),
-                    ));
+                    return Err(UpdateError::Other(CoreMsg::OtherDownloading.text()));
                 }
             }
             tries += 1;
@@ -518,7 +518,7 @@ impl Updater for AppUpdater {
             Ok(Some(offer)) => {
                 // Ohne Merker fehlt nach einem Neustart nur die Marke.
                 if let Err(e) = self.store(&offer) {
-                    eprintln!("arpeo: Angebot nicht gemerkt: {e}");
+                    eprintln!("arpeo: offer not remembered: {e}");
                 }
                 let found = shown(&offer);
                 self.state().offer = Some(offer);
@@ -549,7 +549,7 @@ impl Updater for AppUpdater {
                 std::thread::sleep(PROGRESS_EVERY);
             }
             job.join()
-                .unwrap_or_else(|_| Err(UpdateError::Other("Laden abgebrochen.".to_owned())))
+                .unwrap_or_else(|_| Err(UpdateError::Other(CoreMsg::DownloadAborted.text())))
         })?;
         progress.set(size, size);
         Ok(Staged {
@@ -583,8 +583,7 @@ impl Updater for AppUpdater {
     fn restart(&self, project: Option<&Path>) -> Result<(), UpdateError> {
         self.active()?;
         let chosen = self.state().chosen.clone();
-        let offer = chosen
-            .ok_or_else(|| UpdateError::Other("Es ist kein Update vorbereitet.".to_owned()))?;
+        let offer = chosen.ok_or_else(|| UpdateError::Other(CoreMsg::NoUpdatePrepared.text()))?;
         install::activate(self.layout()?, &offer.manifest.version)
             .map_err(|e| install_error(&e))?;
         self.parts.restart.request(project);

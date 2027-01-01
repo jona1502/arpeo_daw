@@ -12,7 +12,7 @@ pub use crate::client_types::*;
 use crate::control::{Caps, ParamInfo, Status};
 
 /// Die Meldung an den Nutzer.
-pub(crate) const OFF: &str = "fremde Plugins laufen bisher nur unter Linux";
+pub(crate) const OFF: &str = crate::reason::LINUX_ONLY;
 
 /// Startet nichts und meldet [`HostError::Unsupported`].
 pub fn spawn(

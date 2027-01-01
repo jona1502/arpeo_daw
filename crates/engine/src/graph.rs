@@ -48,7 +48,7 @@ impl NodeId {
 
 impl std::fmt::Display for NodeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Knoten {}", self.0)
+        write!(f, "node {}", self.0)
     }
 }
 
@@ -146,25 +146,22 @@ pub enum GraphError {
 impl std::fmt::Display for GraphError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            GraphError::UnknownNode(n) => write!(f, "{n} gibt es nicht"),
+            GraphError::UnknownNode(n) => write!(f, "{n} does not exist"),
             GraphError::NoSuchPort { node, port } => {
-                write!(f, "{node} hat keinen Eingang {port:?}")
+                write!(f, "{node} has no input {port:?}")
             }
             GraphError::DuplicateEdge(e) => {
-                write!(f, "Kante von {} nach {} gibt es schon", e.from, e.to)
+                write!(f, "connection from {} to {} already exists", e.from, e.to)
             }
             GraphError::UnknownEdge(e) => {
-                write!(f, "Kante von {} nach {} gibt es nicht", e.from, e.to)
+                write!(f, "connection from {} to {} does not exist", e.from, e.to)
             }
             GraphError::Cycle { from, to } => {
-                write!(
-                    f,
-                    "Kante von {from} nach {to} wuerde einen Kreis schliessen"
-                )
+                write!(f, "connection from {from} to {to} would create a cycle")
             }
-            GraphError::NoOutput => f.write_str("Graph hat keinen Ausgangsknoten"),
-            GraphError::InvalidBlockSize => f.write_str("Blockgroesse muss mindestens 1 sein"),
-            GraphError::TooManyNodes => f.write_str("Alle Knoten Kennungen sind vergeben"),
+            GraphError::NoOutput => f.write_str("graph has no output node"),
+            GraphError::InvalidBlockSize => f.write_str("block size must be at least 1"),
+            GraphError::TooManyNodes => f.write_str("all node ids are taken"),
         }
     }
 }
@@ -1010,7 +1007,7 @@ mod tests {
         };
         assert_eq!(
             e.to_string(),
-            "Kante von Knoten 3 nach Knoten 1 wuerde einen Kreis schliessen"
+            "connection from node 3 to node 1 would create a cycle"
         );
         assert!(!GraphError::NoOutput.to_string().is_empty());
     }

@@ -24,6 +24,7 @@
 //! den Plugins spielen nur Instrumente. Ein weiterer Ausgang eines Instruments zählt zum Inhalt
 //! der Spur, auf der er spielt.
 
+use crate::i18n::CoreMsg;
 use std::fmt;
 
 use rustdaw_engine::{
@@ -106,7 +107,7 @@ pub enum RenderError {
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Cancelled => f.write_str("Abgebrochen"),
+            Self::Cancelled => f.write_str(&CoreMsg::Cancelled.text()),
             Self::Failed(why) => f.write_str(why),
         }
     }
@@ -127,12 +128,12 @@ pub fn span(job: &ExportJob, loop_only: bool) -> Result<(u64, u64), RenderError>
     if loop_only {
         plan.loop_range
             .filter(|(a, b)| a < b)
-            .ok_or_else(|| failed("Es ist kein Loop Bereich gesetzt"))
+            .ok_or_else(|| failed(&CoreMsg::NoLoopRange.text()))
     } else {
         plan.song_end
             .filter(|&end| end > 0)
             .map(|end| (0, end))
-            .ok_or_else(|| failed("Der Song ist leer"))
+            .ok_or_else(|| failed(&CoreMsg::SongEmpty.text()))
     }
 }
 
@@ -368,7 +369,7 @@ fn add_sink(plan: &mut Plan, feeds: &[bool]) -> Result<usize, RenderError> {
     } else {
         (0..PLAN_MIX_TRACKS)
             .find(|&i| !feeds[i])
-            .ok_or_else(|| RenderError::Failed("Zu viele Spuren für Stems".to_owned()))?
+            .ok_or_else(|| RenderError::Failed(CoreMsg::TooManyStemTracks.text()))?
     };
     plan.tracks[sink] = PlanTrack {
         gain: 0.0,
@@ -498,7 +499,7 @@ pub(crate) fn push(
     }
     engine.render(&mut []);
     tx.send(cmd)
-        .map_err(|_| RenderError::Failed("Befehlswarteschlange voll".to_owned()))
+        .map_err(|_| RenderError::Failed(CoreMsg::CommandQueueFull.text()))
 }
 
 fn push_inserts(
@@ -518,7 +519,7 @@ fn push_inserts(
             {
                 engine.render(&mut []);
                 tx.install_external(target, slot, fx)
-                    .map_err(|_| RenderError::Failed("Befehlswarteschlange voll".to_owned()))?;
+                    .map_err(|_| RenderError::Failed(CoreMsg::CommandQueueFull.text()))?;
             }
             continue;
         }
@@ -585,7 +586,7 @@ pub fn render(
     }
     match stem {
         Some(stem) if stem.track >= plan.tracks.len() => {
-            return Err(RenderError::Failed("Spur nicht gefunden".to_owned()));
+            return Err(RenderError::Failed(CoreMsg::TrackNotFound.text()));
         }
         Some(Stem { track, dry: true }) => isolate_dry(&mut plan, track, &|i, slot| {
             let mut chain = chains.iter().filter(|(c, _)| *c == i);
@@ -616,7 +617,7 @@ pub fn render(
     let (mut tx, rx) = command_queue(rate);
     let mut engine = Engine::new(rate, rx, Vec::new());
     tx.set_plan(Box::new(plan))
-        .map_err(|_| RenderError::Failed("Plan Warteschlange voll".to_owned()))?;
+        .map_err(|_| RenderError::Failed(CoreMsg::PlanQueueFull.text()))?;
     let mut plugins = OfflinePlugins::new(job.rack, job.sample_rate);
     for (i, set) in &chains {
         let i = *i;
@@ -650,7 +651,7 @@ pub fn render(
     engine.prepare();
 
     let body = usize::try_from(end.saturating_sub(start))
-        .map_err(|_| RenderError::Failed("Der Bereich ist zu lang".to_owned()))?;
+        .map_err(|_| RenderError::Failed(CoreMsg::RangeTooLong.text()))?;
     let skip = LEAD_IN + engine.latency_samples() + start as usize;
     let (least, most) = match length {
         Length::Exact(n) => (n, n),

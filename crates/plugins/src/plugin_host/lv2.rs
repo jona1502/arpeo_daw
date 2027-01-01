@@ -89,7 +89,12 @@ impl Knob {
         let text = if let Some((_, label)) = self.points.iter().find(near) {
             label.clone()
         } else if self.toggled {
-            if value > 0.0 { "An" } else { "Aus" }.to_owned()
+            if value > 0.0 {
+                crate::reason::ON
+            } else {
+                crate::reason::OFF
+            }
+            .to_owned()
         } else if self.info.stepped {
             format!("{value:.0}{}", self.unit)
         } else {
@@ -158,9 +163,9 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
     let world = open_bundle(&args.plugin).map_err(Reply::Error)?;
     let plugin = world
         .plugin_by_uri(&args.id)
-        .ok_or_else(|| Reply::Error(format!("Plugin {} nicht im Bündel", args.id)))?;
+        .ok_or_else(|| Reply::Error(format!("plugin {} not in the bundle", args.id)))?;
     if !has_sound_ports(&world, &plugin) {
-        return Err(Reply::Unsupported("Grenzen der Regler".into()));
+        return Err(Reply::Unsupported("control limits".into()));
     }
     let layout = read_layout(&world, &plugin)?;
     let features = FeaturesBuilder {
@@ -173,7 +178,7 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
     // SAFETY: Vertrag von `start`: das Plugin darf nur diesen Prozess treffen. Die Rate ist nach
     // `parse_args` endlich und positiv.
     let mut instance = unsafe { plugin.instantiate(features.clone(), args.sample_rate) }
-        .map_err(|e| Reply::Error(format!("Instanz nicht anlegbar: {e:?}")))?;
+        .map_err(|e| Reply::Error(format!("cannot create an instance: {e:?}")))?;
     let fixed: Vec<(PortIndex, f32)> = [("freeWheeling", args.offline), ("enabled", true)]
         .into_iter()
         .filter_map(|(name, on)| {
@@ -307,10 +312,10 @@ fn read_layout(world: &World, plugin: &livi::Plugin) -> Result<Layout, Reply> {
     }
     let outputs = of(PortType::AudioOutput).len();
     if outputs == 0 {
-        return Err(Reply::Unsupported("kein Audio Ausgang".into()));
+        return Err(Reply::Unsupported(crate::reason::NO_AUDIO_OUTPUT.into()));
     }
     if outputs > MAX_PORT_CHANNELS as usize || inputs.len() > MAX_PORT_CHANNELS as usize {
-        return Err(Reply::Unsupported("zu viele Kanäle".into()));
+        return Err(Reply::Unsupported("too many channels".into()));
     }
     let port = |channels, main| Port { channels, main };
     Ok(Layout {
@@ -497,16 +502,16 @@ impl Instance for Lv2 {
         let state = lock(&self.instance).state();
         let text = state
             .and_then(|s| s.to_string(STATE_URI))
-            .map_err(|e| format!("Zustand nicht lesbar: {e:?}"))?;
+            .map_err(|e| format!("state not readable: {e:?}"))?;
         if text.len() > MAX_STATE {
-            return Err("Zustand zu groß".into());
+            return Err(crate::reason::STATE_TOO_LARGE.into());
         }
         Ok(text.into_bytes())
     }
 
     fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
-        let text = std::str::from_utf8(data).map_err(|_| "Zustand ist kein Text")?;
-        let failed = |e| format!("Zustand nicht ladbar: {e:?}");
+        let text = std::str::from_utf8(data).map_err(|_| "state is not text")?;
+        let failed = |e| format!("cannot load the state: {e:?}");
         let state = self
             .world
             .state_from_string(&self.features, text)
@@ -523,7 +528,7 @@ impl Instance for Lv2 {
     }
 
     fn load_preset(&mut self, index: usize) -> Result<(), String> {
-        let presets = self.presets.as_ref().ok_or("Presets sind nicht gelesen")?;
+        let presets = self.presets.as_ref().ok_or("presets have not been read")?;
         let state = presets.read(index, &self.features)?;
         // Erst jetzt wartet der Audio Thread.
         let mut instance = lock(&self.instance);
@@ -575,11 +580,11 @@ impl Instance for Lv2 {
             }
             return Ok(());
         }
-        let found = Ui::find(&self.world, &self.plugin).ok_or("Plugin hat kein Fenster")?;
-        let mailbox = self.mailbox.clone().ok_or("Plugin läuft nicht")?;
+        let found = Ui::find(&self.world, &self.plugin).ok_or(crate::reason::NO_WINDOW)?;
+        let mailbox = self.mailbox.clone().ok_or("plugin is not running")?;
         let size = (DEFAULT_GUI.width, DEFAULT_GUI.height);
         let mut window = HostWindow::create(title, size, true)
-            .map_err(|e| format!("Fenster nicht anlegbar: {e}"))?;
+            .map_err(|e| format!("cannot create the window: {e}"))?;
         window.show().map_err(|e| e.to_string())?;
         let link = UiLink {
             shared: self.shared.clone(),
@@ -608,7 +613,7 @@ impl Instance for Lv2 {
                         .insert(GtkThread::start(self.core.signals.clone())?),
                 };
                 if !gtk.closed() {
-                    return Err("Im Plugin ist noch ein Dialog offen".into());
+                    return Err(crate::reason::DIALOG_OPEN.into());
                 }
                 self.parked = None;
                 self.core.signals.gui_closed.store(false, Ordering::Release);

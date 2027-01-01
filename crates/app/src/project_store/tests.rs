@@ -275,7 +275,7 @@ fn a_vanished_project_folder_is_not_recreated_silently() {
     store.save(&request(&file, None, &[&take])).unwrap();
     fs::rename(t.path("Song"), t.path("woanders")).unwrap();
     let error = store.save(&request(&file, Some(&file), &[])).unwrap_err();
-    assert!(error.contains("Speichern unter"), "{error}");
+    assert!(error.contains("Save as"), "{error}");
     assert!(!t.path("Song").exists());
 }
 

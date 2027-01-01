@@ -7,6 +7,7 @@
 //! Der Kern (`translate`, `meter_events`, `render_block`, [`BridgeCore`]) braucht weder cpal
 //! noch die Oberfläche und ist deshalb ohne Soundkarte testbar.
 
+use crate::i18n::CoreMsg;
 #[cfg(feature = "audio")]
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -337,8 +338,8 @@ impl StreamFault {
     /// Kurzer Text für die Meldung auf stderr.
     pub fn text(self) -> &'static str {
         match self {
-            Self::DeviceGone => "Gerät nicht mehr verfügbar",
-            Self::Driver => "Fehler des Treibers",
+            Self::DeviceGone => "device no longer available",
+            Self::Driver => "driver error",
         }
     }
 }
@@ -1202,10 +1203,7 @@ impl BridgeCore {
     pub fn take_latency_hint(&mut self) -> Option<String> {
         self.latency_hint.as_mut().filter(|due| **due)?;
         self.latency_hint = Some(false);
-        Some(
-            "Die Latenz schaltet erst nach der Aufnahme um, sonst läge die Aufnahme versetzt"
-                .to_owned(),
-        )
+        Some(CoreMsg::LatencyAfterRecording.text())
     }
 
     /// Meldet Beginn und Ende einer Aufnahme vom Eingang.
@@ -1426,7 +1424,7 @@ impl BridgeCore {
                 self.audio_log_pending.push_back((end_tick, playing));
             }
             None => self.audio_log_failed.push(AudioLog {
-                result: Err("kein Ordner für Aufnahmen (HOME fehlt)".to_owned()),
+                result: Err(CoreMsg::NoRecordFolder.text()),
                 end_tick,
                 playing,
             }),
@@ -1453,14 +1451,14 @@ impl BridgeCore {
             });
         };
         let Some(dir) = dir else {
-            return fail("kein Ordner für Aufnahmen (HOME fehlt)");
+            return fail(&CoreMsg::NoRecordFolder.text());
         };
         if self.capture_worker.is_none() {
             let tap = self.capture_tap.take();
             self.capture_worker = CaptureWorker::spawn(self.audio_log_minutes, tap).ok();
         }
         let Some(worker) = &self.capture_worker else {
-            return fail("Mitschnitt Thread startet nicht");
+            return fail(&CoreMsg::CaptureThreadFailed.text());
         };
         // Erst nach dem Start des Threads lesen: er hat dann die alten Frames des Abgriffs
         // verworfen. Tick und Frame stammen aus demselben Stand der Engine, die Datei beginnt
@@ -1907,8 +1905,8 @@ impl BridgeCore {
         let saturated = self.engine_latency.saturated();
         if saturated && !self.saturation_reported {
             eprintln!(
-                "arpeo: der Latenzausgleich reicht nur bis {} Frames, Spuren mit mehr Latenz \
-                 laufen versetzt",
+                "arpeo: latency compensation only reaches {} frames, tracks with more latency \
+                 run offset",
                 rustdaw_engine::MAX_COMPENSATION_FRAMES
             );
         }
@@ -2171,7 +2169,7 @@ impl EngineBridge {
         match Self::open(&StreamPlan::default()) {
             Ok(bridge) => bridge,
             Err(err) => {
-                eprintln!("arpeo: kein Audio ({err}), die Oberflaeche laeuft ohne Ton");
+                eprintln!("arpeo: no audio ({err}), the interface runs without sound");
                 Self::silent()
             }
         }
@@ -2192,7 +2190,7 @@ impl EngineBridge {
         conf: &AudioConf,
     ) -> Result<(Self, Vec<String>), Box<dyn std::error::Error>> {
         let mut notices = Vec::new();
-        let mut last = String::from("keine Versuche");
+        let mut last = CoreMsg::NoAttempts.text();
         for plan in fallback_plans(conf) {
             match Self::open(&plan) {
                 Ok(bridge) => {
@@ -2207,8 +2205,17 @@ impl EngineBridge {
                     return Ok((bridge, notices));
                 }
                 Err(err) => {
-                    let what = plan.output.as_deref().unwrap_or("Standardgerät");
-                    notices.push(format!("Ausgabe \"{what}\" nicht möglich ({err})"));
+                    let what = plan
+                        .output
+                        .clone()
+                        .unwrap_or_else(|| CoreMsg::DefaultDevice.text());
+                    notices.push(
+                        CoreMsg::OutputNotPossible {
+                            what: &what,
+                            why: &err,
+                        }
+                        .text(),
+                    );
                     last = err;
                 }
             }
@@ -2295,13 +2302,13 @@ impl EngineBridge {
         let started = start_output(&host, plan.clone(), &core, &health);
         let (opened, handle) = started
             .recv()
-            .map_err(|_| "der Audio Thread ist nicht erreichbar".to_owned())??;
+            .map_err(|_| CoreMsg::AudioThreadUnreachable.text())??;
         core.adopt(handle);
         core.set_midi_backend(Box::new(crate::midi_input::MidirBackend));
         core.set_output_buffer(opened.buffer);
         core.set_health(Arc::clone(&health));
         eprintln!(
-            "arpeo: Ausgabe {} mit {} Hz, {} Kanaele",
+            "arpeo: output {} at {} Hz, {} channels",
             opened.device, opened.sample_rate, opened.channels
         );
         let record = crate::record_port::RecordPort::with_monitor(core.monitor_slot());
@@ -2782,9 +2789,7 @@ impl rustdaw_ui::link::EngineLink for EngineBridge {
         if !self.error_reported && self.health.has_failed() {
             self.error_reported = true;
             let what = self.health.last_fault().map_or("", StreamFault::text);
-            eprintln!(
-                "arpeo: der Audio Stream hat einen Fehler gemeldet ({what}), der Ton kann fehlen"
-            );
+            eprintln!("arpeo: the audio stream reported an error ({what}), sound may be missing");
         }
         self.core.borrow_mut().poll(sink);
     }

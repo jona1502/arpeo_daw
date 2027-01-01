@@ -7,14 +7,14 @@ use std::io::{self, BufRead, Write};
 use std::sync::atomic::Ordering;
 
 const HELP: &str = "\
-Befehle
+Commands
   play | stop
   bpm 140
-  t kick 3        Step umschalten, Spur per Name oder Nummer, Step 0 bis 15
+  t kick 3        toggle a step, track by name or number, step 0 to 15
   mute hat | unmute hat
-  gain kick 0.9   Lautstaerke 0 bis 2
-  pan hat -0.5    Panorama links minus 1 bis rechts plus 1
-  show            Pattern anzeigen
+  gain kick 0.9   volume 0 to 2
+  pan hat -0.5    pan left minus 1 to right plus 1
+  show            show the pattern
   quit";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -22,11 +22,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
-        .ok_or("kein Ausgabegeraet gefunden")?;
+        .ok_or("no output device found")?;
     let supported = device.default_output_config()?;
     if supported.sample_format() != cpal::SampleFormat::F32 {
         return Err(
-            "das Geraet nutzt kein f32 Format, bitte PipeWire oder PulseAudio ALSA Plugin nutzen"
+            "the device does not use an f32 format, please use PipeWire or the PulseAudio ALSA plugin"
                 .into(),
         );
     }
@@ -69,13 +69,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         },
-        |err| eprintln!("Audio Fehler {err}"),
+        |err| eprintln!("audio error {err}"),
         None,
     )?;
     stream.play()?;
 
     println!(
-        "Ausgabe {} mit {} Hz, {} Kanaele",
+        "output {} at {} Hz, {} channels",
         device.id()?.id(),
         sr,
         channels
@@ -103,29 +103,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ["stop"] => tx.send(Command::Stop)?,
             ["bpm", v] => match v.parse() {
                 Ok(b) => tx.send(Command::SetBpm(b))?,
-                Err(_) => println!("keine Zahl"),
+                Err(_) => println!("not a number"),
             },
             ["t", tr, st] => match (find(tr), st.parse::<usize>()) {
                 (Some(track), Ok(step)) if step < STEPS => {
                     pattern[track][step] = !pattern[track][step];
                     tx.send(Command::ToggleStep { track, step })?;
                 }
-                _ => println!("Spur oder Step passt nicht"),
+                _ => println!("track or step does not fit"),
             },
             ["mute", tr] | ["unmute", tr] => match find(tr) {
                 Some(track) => tx.send(Command::SetMute {
                     track,
                     mute: w[0] == "mute",
                 })?,
-                None => println!("Spur unbekannt"),
+                None => println!("unknown track"),
             },
             ["gain", tr, v] => match (find(tr), v.parse()) {
                 (Some(track), Ok(gain)) => tx.send(Command::SetGain { track, gain })?,
-                _ => println!("Spur oder Wert passt nicht"),
+                _ => println!("track or value does not fit"),
             },
             ["pan", tr, v] => match (find(tr), v.parse()) {
                 (Some(track), Ok(pan)) => tx.send(Command::SetPan { track, pan })?,
-                _ => println!("Spur oder Wert passt nicht"),
+                _ => println!("track or value does not fit"),
             },
             ["show"] => {
                 let head = playhead.load(Ordering::Relaxed);

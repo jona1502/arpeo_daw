@@ -4,6 +4,7 @@
 //! für Kopf geprüft, erst dann packt `tar` aus. Danach wird nachgesehen, was wirklich da liegt.
 //! Maßstab ist jedes Mal die Liste der Dateien im signierten Manifest.
 
+use crate::i18n::CoreMsg;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, Permissions};
@@ -46,13 +47,13 @@ impl fmt::Display for UnpackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Verify(e) => write!(f, "{e}"),
-            Self::NotEmpty => f.write_str("Der Ordner zum Entpacken ist nicht leer"),
-            Self::MissingProgram(name) => write!(f, "Das Programm {name} fehlt"),
-            Self::Tool(why) => write!(f, "Entpacken ging nicht: {why}"),
-            Self::TooLarge => f.write_str("Das Update ist entpackt zu groß"),
-            Self::Unexpected(what) => write!(f, "Unerwarteter Inhalt im Update: {what}"),
-            Self::Missing(what) => write!(f, "Im Update fehlt {what}"),
-            Self::Mismatch(what) => write!(f, "{what} im Update passt nicht zum Manifest"),
+            Self::NotEmpty => f.write_str(&CoreMsg::UnpackFolderNotEmpty.text()),
+            Self::MissingProgram(name) => f.write_str(&CoreMsg::ProgramMissing { name }.text()),
+            Self::Tool(why) => f.write_str(&CoreMsg::UnpackFailed { why }.text()),
+            Self::TooLarge => f.write_str(&CoreMsg::UnpackedTooLarge.text()),
+            Self::Unexpected(what) => f.write_str(&CoreMsg::UnexpectedContent { what }.text()),
+            Self::Missing(what) => f.write_str(&CoreMsg::MissingInUpdate { what }.text()),
+            Self::Mismatch(what) => f.write_str(&CoreMsg::UpdateMismatch { what }.text()),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -191,7 +192,7 @@ fn decompress(archive: &Path, tar: &Path, limit: u64) -> Result<(), UnpackError>
     let mut copy = || -> Result<(), UnpackError> {
         let mut out = create_private_file(tar)?;
         let Some(mut from) = child.stdout.take() else {
-            return Err(UnpackError::Tool("zstd ohne Ausgabe".to_owned()));
+            return Err(UnpackError::Tool(CoreMsg::ZstdNoOutput.text()));
         };
         let mut buffer = vec![0; 64 * 1024];
         let mut total = 0;
@@ -216,9 +217,7 @@ fn decompress(archive: &Path, tar: &Path, limit: u64) -> Result<(), UnpackError>
     let status = child.wait()?;
     copied?;
     if !status.success() {
-        return Err(UnpackError::Tool(
-            "zstd meldet ein kaputtes Archiv".to_owned(),
-        ));
+        return Err(UnpackError::Tool(CoreMsg::ZstdBroken.text()));
     }
     Ok(())
 }
@@ -258,11 +257,11 @@ fn header(block: &[u8; 512]) -> Result<Header, UnpackError> {
         .map(|(i, &b)| u64::from(if (148..156).contains(&i) { b' ' } else { b }))
         .sum();
     if octal(&block[148..156]) != Some(sum) {
-        return Err(bad("falsche Prüfsumme im Kopf"));
+        return Err(bad(&CoreMsg::BadHeaderChecksum.text()));
     }
     let posix = &block[257..265] == b"ustar\x0000";
     if !posix && &block[257..265] != b"ustar  \0" {
-        return Err(bad("unbekanntes Format"));
+        return Err(bad(&CoreMsg::UnknownArchiveFormat.text()));
     }
     let mut name = field(&block[..100]).to_vec();
     if posix {
@@ -271,13 +270,17 @@ fn header(block: &[u8; 512]) -> Result<Header, UnpackError> {
             name = [prefix, b"/", &name].concat();
         }
     }
-    let name = String::from_utf8(name).map_err(|_| bad("Name ohne UTF-8"))?;
+    let name = String::from_utf8(name).map_err(|_| bad(&CoreMsg::NameNotUtf8.text()))?;
     let directory = match block[156] {
         b'0' | 0 => false,
         b'5' => true,
-        _ => return Err(UnpackError::Unexpected(format!("{name} ist keine Datei"))),
+        _ => {
+            return Err(UnpackError::Unexpected(
+                CoreMsg::EntryNotAFile { name: &name }.text(),
+            ));
+        }
     };
-    let size = octal(&block[124..136]).ok_or_else(|| bad("unlesbare Größe"))?;
+    let size = octal(&block[124..136]).ok_or_else(|| bad(&CoreMsg::UnreadableSize.text()))?;
     Ok(Header {
         name,
         directory,
@@ -326,9 +329,9 @@ fn check_tar(path: &Path, expected: &Expected) -> Result<(), UnpackError> {
             .checked_mul(BLOCK)
             .and_then(|data| at.checked_add(data))
             .filter(|&end| end <= length)
-            .ok_or_else(|| UnpackError::Unexpected("abgeschnittenes Archiv".to_owned()))?;
+            .ok_or_else(|| UnpackError::Unexpected(CoreMsg::TruncatedArchive.text()))?;
     }
-    Err(UnpackError::Unexpected("abgeschnittenes Archiv".to_owned()))
+    Err(UnpackError::Unexpected(CoreMsg::TruncatedArchive.text()))
 }
 
 /// Ob der Rest der Datei nur aus Nullen besteht.
@@ -338,7 +341,7 @@ fn zeros(tar: &mut File) -> Result<(), UnpackError> {
         match tar.read(&mut buffer)? {
             0 => return Ok(()),
             n if buffer[..n].iter().all(|&b| b == 0) => {}
-            _ => return Err(UnpackError::Unexpected("Daten nach dem Ende".to_owned())),
+            _ => return Err(UnpackError::Unexpected(CoreMsg::DataAfterEnd.text())),
         }
     }
 }
@@ -391,7 +394,7 @@ fn check_tree(into: &Path, expected: &Expected) -> Result<(), UnpackError> {
         }
     }
     if files != expected.files.len() {
-        return Err(UnpackError::Missing("eine Datei".to_owned()));
+        return Err(UnpackError::Missing(CoreMsg::AFile.text()));
     }
     Ok(())
 }

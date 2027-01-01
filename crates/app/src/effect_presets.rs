@@ -6,6 +6,7 @@
 //! Effekts ist, überspringt die Liste und sagt warum. Die Aufrufe warten auf die Platte, die
 //! Oberfläche macht sie im Hintergrund.
 
+use crate::i18n::CoreMsg;
 use std::path::PathBuf;
 
 use rustdaw_ui::fx_presets::{EffectPresets, Preset, PresetList, SaveError};
@@ -64,11 +65,11 @@ impl EffectPresets for FilePresets {
 
 /// Die Werte aus dem Inhalt einer Datei.
 fn decode(text: &str, effect: &str) -> Result<Vec<(String, f32)>, String> {
-    let doc = files::document(text, FORMAT, "Effekt Preset")?;
+    let doc = files::document(text, FORMAT, &CoreMsg::EffectPresetNoun.text())?;
     match doc.get("effekt").and_then(Json::as_str) {
         Some(found) if found == effect => files::values(&doc),
-        Some(found) => Err(format!("gehört zu {found}")),
-        None => Err("Effekt fehlt".into()),
+        Some(found) => Err(CoreMsg::BelongsTo { name: found }.text()),
+        None => Err(CoreMsg::EffectMissing.text()),
     }
 }
 
@@ -254,7 +255,7 @@ mod tests {
         assert_eq!(list.skipped.len(), 12);
         assert!(
             list.skipped
-                .contains(&"Fremd.json: gehört zu EQ".to_owned())
+                .contains(&"Fremd.json: belongs to EQ".to_owned())
         );
     }
 }

@@ -326,16 +326,16 @@ impl Layout {
     fn from_header(header: &Header, file_size: usize) -> Result<Self, String> {
         let get = |w: &AtomicU32| w.load(Ordering::Relaxed);
         if get(&header.magic) != MAGIC {
-            return Err("falsche Kennung im geteilten Speicher".into());
+            return Err("wrong magic in shared memory".into());
         }
         if get(&header.version) != VERSION {
             return Err(format!(
-                "Version {} im geteilten Speicher, erwartet {VERSION}",
+                "version {} in shared memory, expected {VERSION}",
                 get(&header.version)
             ));
         }
         let layout = Self::new(get(&header.channels), get(&header.max_frames))
-            .ok_or("ungültige Kanäle oder Blockgröße im geteilten Speicher")?;
+            .ok_or("invalid channels or block size in shared memory")?;
         let matches = get(&header.header_size) as usize == size_of::<Header>()
             && get(&header.notes_offset) as usize == layout.notes_offset
             && get(&header.params_offset) as usize == layout.params_offset
@@ -348,7 +348,7 @@ impl Layout {
         if matches {
             Ok(layout)
         } else {
-            Err("Größen im geteilten Speicher passen nicht zusammen".into())
+            Err("sizes in shared memory do not fit together".into())
         }
     }
 }
@@ -373,7 +373,7 @@ impl SharedBlock {
     /// `CLOEXEC`, wer ihn weitergibt, muss das für das Kind aufheben.
     pub fn create(channels: u32, max_frames: u32) -> Result<(Self, OwnedFd), String> {
         let layout = Layout::new(channels, max_frames)
-            .ok_or_else(|| format!("{channels} Kanäle mit {max_frames} Frames nicht möglich"))?;
+            .ok_or_else(|| format!("{channels} channels with {max_frames} frames not possible"))?;
         let fd = rustix::fs::memfd_create(
             "rustdaw-plugin",
             MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
@@ -382,7 +382,7 @@ impl SharedBlock {
         rustix::fs::ftruncate(&fd, layout.total_size as u64)
             .map_err(|e| format!("ftruncate: {e}"))?;
         rustix::fs::fcntl_add_seals(&fd, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)
-            .map_err(|e| format!("Siegel: {e}"))?;
+            .map_err(|e| format!("seals: {e}"))?;
         let block = Self::map(&fd, layout.total_size, layout)?;
         let h = block.header();
         let set = |w: &AtomicU32, v: usize| w.store(v as u32, Ordering::Relaxed);
@@ -404,9 +404,9 @@ impl SharedBlock {
     /// Bildet einen fremden Block ab (Host Seite) und prüft den Kopf gegen die Dateigröße.
     pub fn open(fd: impl AsFd) -> Result<Self, String> {
         let stat = rustix::fs::fstat(&fd).map_err(|e| format!("fstat: {e}"))?;
-        let file_size = usize::try_from(stat.st_size).map_err(|_| "negative Dateigröße")?;
+        let file_size = usize::try_from(stat.st_size).map_err(|_| "negative file size")?;
         if file_size < size_of::<Header>() {
-            return Err("geteilter Speicher kleiner als der Kopf".into());
+            return Err("shared memory smaller than its header".into());
         }
         // Erst nur so weit abbilden, wie die Datei groß ist, dann den Kopf prüfen.
         let probe = Layout {
@@ -441,7 +441,7 @@ impl SharedBlock {
             )
         }
         .map_err(|e| format!("mmap: {e}"))?;
-        let ptr = NonNull::new(ptr.cast::<u8>()).ok_or("mmap lieferte null")?;
+        let ptr = NonNull::new(ptr.cast::<u8>()).ok_or("mmap returned null")?;
         Ok(Self { ptr, len, layout })
     }
 

@@ -48,7 +48,14 @@ impl Presets {
         let text = |node: &Node| {
             let name = world.get(Some(node), Some(&label), None)?;
             let name = name.as_str()?.trim();
-            Some(if name.is_empty() { "Ohne Namen" } else { name }.to_owned())
+            Some(
+                if name.is_empty() {
+                    crate::reason::UNNAMED_PRESET
+                } else {
+                    name
+                }
+                .to_owned(),
+            )
         };
         let mut list: Vec<(String, Node)> = world
             .find_nodes(None, &applies, Some(&uri(plugin)))
@@ -81,19 +88,19 @@ impl Presets {
 
     /// Liest ein Preset. Das kann Dateien brauchen und läuft deshalb ohne die Instanz.
     pub(crate) fn read(&self, index: usize, features: &Features) -> Result<State, String> {
-        let (_, node) = self.list.get(index).ok_or("Preset gibt es nicht")?;
+        let (_, node) = self.list.get(index).ok_or(crate::reason::NO_SUCH_PRESET)?;
         let _ = self.world.load_resource(node);
         let none = no_feature();
         // SAFETY: Siehe `no_feature`.
         let none = unsafe { &*std::ptr::from_ref(&none).cast() };
         let map = features.iter_features(none).next();
-        let map = map.ok_or("Abbildung der Namen fehlt")?.data;
+        let map = map.ok_or("name mapping missing")?.data;
         // SAFETY: Zuerst nennt `livi` `urid#map`. Die Daten dazu sind nach LV2 eine `LV2_URID_Map`
         // aus Griff und Funktion, beide gelten so lange wie `features`. `lilv` bekommt eine Kopie,
         // denn das Plugin benutzt das Original vielleicht gerade.
         let mut map = unsafe { std::ptr::read(map.cast()) };
         let state = self.world.new_state(&mut map, node);
-        state.ok_or_else(|| "Preset nicht lesbar".to_owned())
+        state.ok_or_else(|| "preset not readable".to_owned())
     }
 }
 

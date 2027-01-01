@@ -440,7 +440,7 @@ fn newer_versions_and_foreign_files_are_named_clearly() {
         ),
         "{error:?}"
     );
-    assert!(error.to_string().contains("neueren Version"));
+    assert!(error.to_string().contains("newer version"));
     for foreign in [
         "",
         "kein json",

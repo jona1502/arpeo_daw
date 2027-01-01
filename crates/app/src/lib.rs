@@ -36,10 +36,12 @@ pub mod controller_file;
 pub mod decode_probe;
 #[cfg(feature = "gui")]
 pub mod effect_presets;
+pub mod error_text;
 pub mod export;
 #[cfg(feature = "gui")]
 pub mod file_search;
 pub mod freeze;
+pub mod i18n;
 pub mod input_buffer;
 pub mod input_channels;
 pub mod input_tap;

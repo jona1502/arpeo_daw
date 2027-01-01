@@ -34,13 +34,13 @@ fn library_path(bundle: &Path) -> Result<PathBuf, String> {
         return Ok(wanted);
     }
     let entries = std::fs::read_dir(&dir)
-        .map_err(|_| format!("keine Bibliothek für {}", std::env::consts::ARCH))?;
+        .map_err(|_| format!("no library for {}", std::env::consts::ARCH))?;
     let mut found = entries
         .filter_map(|e| Some(e.ok()?.path()))
         .filter(|p| p.extension() == Some(OsStr::new("so")));
     match (found.next(), found.next()) {
         (Some(only), None) => Ok(only),
-        _ => Err("Bibliothek im Bündel nicht eindeutig".to_owned()),
+        _ => Err("library in the bundle is ambiguous".to_owned()),
     }
 }
 
@@ -57,7 +57,7 @@ pub(crate) unsafe fn load_factory(bundle: &Path) -> Result<ComPtr<IPluginFactory
     // bekommt wie verlangt den Griff von `dlopen`. `GetPluginFactory` gibt eine Referenz ab.
     unsafe {
         let library = Library::open(Some(&path), RTLD_NOW | RTLD_LOCAL)
-            .map_err(|e| format!("{} ist nicht ladbar: {e}", path.display()))?;
+            .map_err(|e| format!("{} cannot be loaded: {e}", path.display()))?;
         let handle = library.into_raw();
         let library = std::mem::ManuallyDrop::new(Library::from_raw(handle));
         type Entry = unsafe extern "C" fn(*mut c_void) -> bool;
@@ -65,12 +65,12 @@ pub(crate) unsafe fn load_factory(bundle: &Path) -> Result<ComPtr<IPluginFactory
         if let Ok(entry) = library.get::<Entry>(b"ModuleEntry\0")
             && !entry(handle)
         {
-            return Err("Plugin lehnt das Laden ab".to_owned());
+            return Err("plugin refuses to load".to_owned());
         }
         let get = library
             .get::<Get>(b"GetPluginFactory\0")
-            .map_err(|_| "keine VST3 Fabrik".to_owned())?;
-        ComPtr::from_raw(get()).ok_or_else(|| "keine VST3 Fabrik".to_owned())
+            .map_err(|_| "no VST3 factory".to_owned())?;
+        ComPtr::from_raw(get()).ok_or_else(|| "no VST3 factory".to_owned())
     }
 }
 

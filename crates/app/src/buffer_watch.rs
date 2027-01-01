@@ -8,6 +8,7 @@
 //!
 //! Reine Logik mit Zeit und Zähler als Eingabe, ohne Gerät und ohne Uhr.
 
+use crate::i18n::CoreMsg;
 use std::time::{Duration, Instant};
 
 /// So lange hat ein kleiner Puffer, sich zu bewähren.
@@ -137,7 +138,11 @@ impl SpeedWatch {
 
 /// Der Text der Meldung, wenn `failed` nicht läuft und `next` geöffnet wird.
 pub fn fallback_notice(failed: u32, next: u32) -> String {
-    format!("Puffer {failed} läuft hier nicht, zurück auf {next}")
+    CoreMsg::BufferFallback {
+        failed: &failed.to_string(),
+        next: &next.to_string(),
+    }
+    .text()
 }
 
 #[cfg(test)]
@@ -242,11 +247,11 @@ mod tests {
     fn the_notice_names_the_failed_size() {
         assert_eq!(
             fallback_notice(32, 64),
-            "Puffer 32 läuft hier nicht, zurück auf 64"
+            "Buffer 32 does not work here, back to 64"
         );
         assert_eq!(
             fallback_notice(16, 32),
-            "Puffer 16 läuft hier nicht, zurück auf 32"
+            "Buffer 16 does not work here, back to 32"
         );
     }
 }

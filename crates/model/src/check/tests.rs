@@ -634,5 +634,5 @@ fn clip_fields_out_of_range_are_an_error() {
     track.clips = vec![clip];
     let mut doc = ProjectDocument::default();
     doc.project.tracks = vec![track];
-    assert_eq!(doc.check(), Err(ProjectError::OutOfRange("Clip Schleife")));
+    assert_eq!(doc.check(), Err(ProjectError::OutOfRange("clip loop")));
 }

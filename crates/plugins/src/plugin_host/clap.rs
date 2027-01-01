@@ -144,7 +144,7 @@ impl Instance for Loaded {
     }
 
     fn save_state(&mut self) -> Result<Vec<u8>, String> {
-        let ext = self.state_ext.ok_or("Plugin sichert keinen Zustand")?;
+        let ext = self.state_ext.ok_or(crate::reason::NO_STATE_SAVE)?;
         let mut out = Capped(Vec::new());
         ext.save(&self.instance.plugin_handle(), &mut out)
             .map_err(|e| e.to_string())?;
@@ -152,7 +152,7 @@ impl Instance for Loaded {
     }
 
     fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
-        let ext = self.state_ext.ok_or("Plugin lädt keinen Zustand")?;
+        let ext = self.state_ext.ok_or(crate::reason::NO_STATE_LOAD)?;
         ext.load(&self.instance.plugin_handle(), &mut &data[..])
             .map_err(|e| e.to_string())
     }
@@ -168,16 +168,19 @@ impl Instance for Loaded {
     }
 
     fn load_preset(&mut self, index: usize) -> Result<(), String> {
-        let preset = self.presets.get(index).ok_or("Preset gibt es nicht")?;
+        let preset = self
+            .presets
+            .get(index)
+            .ok_or(crate::reason::NO_SUCH_PRESET)?;
         let handle = self.instance.plugin_handle();
         let ext = handle.get_extension::<PluginPresetLoad>();
-        ext.ok_or("Plugin lädt keine Presets")?
+        ext.ok_or(crate::reason::NO_PRESET_LOAD)?
             .load_from_location(&handle, preset.location(), preset.key())
-            .map_err(|_| "Plugin lehnt das Preset ab".to_owned())
+            .map_err(|_| crate::reason::PRESET_REJECTED.to_owned())
     }
 
     fn start_audio(&mut self, link: &Link) -> Result<(), String> {
-        let stopped = self.processor.take().ok_or("Plugin ist nicht aktiv")?;
+        let stopped = self.processor.take().ok_or("plugin is not active")?;
         let processor = ClapProcessor::new(
             stopped,
             &self.ports,
@@ -252,7 +255,7 @@ impl Instance for Loaded {
     /// Öffnet die Oberfläche: eingebettet in ein eigenes X11 Fenster, sonst als freies Fenster
     /// des Plugins. Ist sie schon offen, kommt das Fenster nach vorn.
     fn open_gui(&mut self, title: &str) -> Result<(), String> {
-        let ext = self.gui_ext.ok_or("Plugin hat kein Fenster")?;
+        let ext = self.gui_ext.ok_or(crate::reason::NO_WINDOW)?;
         if self.gui.is_some() {
             if let Some(window) = &mut self.core.window {
                 window.show().map_err(|e| e.to_string())?;
@@ -264,7 +267,7 @@ impl Instance for Loaded {
         let handle = self.instance.plugin_handle();
         let config = gui_configs()
             .find(|c| ext.is_api_supported(&handle, *c))
-            .ok_or("Plugin Fenster brauchen X11 oder XWayland")?;
+            .ok_or(crate::reason::NEEDS_X11)?;
         ext.create(&handle, config).map_err(|e| e.to_string())?;
         let opened = if config.is_floating {
             if let Ok(title) = CString::new(title) {
@@ -328,7 +331,7 @@ fn embed(
     let size = ext.get_size(handle).unwrap_or(DEFAULT_GUI);
     let resizable = ext.can_resize(handle);
     let mut window = HostWindow::create(title, (size.width, size.height), resizable)
-        .map_err(|e| format!("Fenster nicht anlegbar: {e}"))?;
+        .map_err(|e| format!("cannot create the window: {e}"))?;
     window.show().map_err(|e| e.to_string())?;
     let parent = Window::from_x11_handle(window.id().into());
     // SAFETY: Das Fenster lebt, bis `close_gui` die Oberfläche zerstört hat, erst danach schließt
@@ -350,19 +353,19 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
     // `exit`), er lebt also länger als die Instanz.
     let entry = unsafe { PluginEntry::load(&args.plugin) }.map_err(|e| {
         error(format!(
-            "{} ist kein ladbares CLAP: {e}",
+            "{} is not a loadable CLAP: {e}",
             args.plugin.display()
         ))
     })?;
-    let id = CString::new(args.id.as_str()).map_err(|_| error("ID mit NUL".into()))?;
+    let id = CString::new(args.id.as_str()).map_err(|_| error("ID with NUL".into()))?;
     let factory = entry
         .get_plugin_factory()
-        .ok_or_else(|| error("keine Plugin Fabrik".into()))?;
+        .ok_or_else(|| error("no plugin factory".into()))?;
     let known = factory
         .plugin_descriptors()
         .any(|d| d.id() == Some(id.as_c_str()));
     if !known {
-        return Err(error(format!("Plugin {} nicht in der Datei", args.id)));
+        return Err(error(format!("plugin {} not in the file", args.id)));
     }
     let host_info = host_info().map_err(error)?;
     let signals = Signals::new().map_err(error)?;
@@ -374,7 +377,7 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
     let shared = HostShared(signals.clone());
     let mut instance =
         PluginInstance::<Host>::new(|_| shared, |_| main, &entry, id.as_c_str(), &host_info)
-            .map_err(|e| error(format!("Instanz nicht anlegbar: {e}")))?;
+            .map_err(|e| error(format!("cannot create an instance: {e}")))?;
     std::mem::forget(entry.clone());
 
     let handle = instance.plugin_handle();
@@ -398,7 +401,7 @@ pub(super) unsafe fn start(args: &HostArgs, max_frames: u32) -> Result<Box<dyn I
     };
     let processor = instance
         .activate(|_, _| HostAudio, config)
-        .map_err(|e| error(format!("Aktivieren fehlgeschlagen: {e}")))?;
+        .map_err(|e| error(format!("activation failed: {e}")))?;
     let mut loaded = Loaded {
         core: Core::new(signals, watches),
         instance,
@@ -433,20 +436,20 @@ fn read_ports(handle: &PluginMainThreadHandle) -> Result<Ports, Reply> {
     let unsupported = |text: String| Reply::Unsupported(text);
     let ext = handle
         .get_extension::<PluginAudioPorts>()
-        .ok_or_else(|| unsupported("keine Audio Anschlüsse".into()))?;
+        .ok_or_else(|| unsupported("no audio ports".into()))?;
     let mut buffer = AudioPortInfoBuffer::new();
     let mut read = |is_input: bool| -> Result<Vec<Port>, Reply> {
         let count = ext.count(handle, is_input);
         if count > MAX_PORTS {
-            return Err(unsupported(format!("{count} Audio Anschlüsse")));
+            return Err(unsupported(format!("{count} audio ports")));
         }
         let mut ports = Vec::new();
         for index in 0..count {
             let info = ext
                 .get(handle, index, is_input, &mut buffer)
-                .ok_or_else(|| unsupported("Audio Anschluss nicht lesbar".into()))?;
+                .ok_or_else(|| unsupported("audio port not readable".into()))?;
             if info.channel_count > MAX_PORT_CHANNELS {
-                return Err(unsupported(format!("{} Kanäle", info.channel_count)));
+                return Err(unsupported(format!("{} channels", info.channel_count)));
             }
             ports.push(Port {
                 channels: info.channel_count as usize,
@@ -465,7 +468,7 @@ fn read_ports(handle: &PluginMainThreadHandle) -> Result<Ports, Reply> {
         outputs: read(false)?,
     };
     if !ports.outputs.iter().any(|p| p.main && p.channels > 0) {
-        return Err(unsupported("kein Audio Ausgang".into()));
+        return Err(unsupported(crate::reason::NO_AUDIO_OUTPUT.into()));
     }
     Ok(ports)
 }

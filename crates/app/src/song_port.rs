@@ -400,7 +400,7 @@ fn run(owner: &mut SongOwner, rx: &Receiver<SongMessage>, plans: &PlanOutbox, st
             owner.receive(snapshot);
         }
         for line in owner.poll() {
-            eprintln!("arpeo: Audio Datei nicht geladen: {line}");
+            eprintln!("arpeo: audio file not loaded: {line}");
         }
         // Ist die Brücke weg, hört niemand mehr zu, der Thread endet mit dem Sender. Die Inserts
         // vor dem Plan, damit eine neue Spur ihre Effekte mit ihrem Plan bekommt.
