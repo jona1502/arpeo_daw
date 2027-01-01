@@ -57,9 +57,9 @@ pub enum TimeSigError {
 impl fmt::Display for TimeSigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = match self {
-            Self::ZeroNumerator => "Der Zähler einer Taktart muss größer als 0 sein",
+            Self::ZeroNumerator => "the numerator of a time signature must be greater than 0",
             Self::InvalidDenominator => {
-                "Der Nenner einer Taktart muss eine Zweierpotenz von 1 bis 128 sein"
+                "the denominator of a time signature must be a power of two from 1 to 128"
             }
         };
         f.write_str(text)

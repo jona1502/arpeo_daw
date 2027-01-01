@@ -31,16 +31,16 @@ pub enum RouteError {
 }
 
 impl fmt::Display for RouteError {
-    /// Kurzer Grund auf Deutsch, etwa für ein gesperrtes Ziel im Menü.
+    /// Kurzer Grund für Logs, die Oberfläche übersetzt die Art.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            RouteError::UnknownTrack => "Spur fehlt",
-            RouteError::UnknownTarget => "Ziel fehlt",
-            RouteError::SelfRoute => "eigene Spur",
-            RouteError::NotBus => "kein Bus",
-            RouteError::NoAudio => "nimmt kein Audio",
-            RouteError::Cycle => "Kreis",
-            RouteError::SubTrack => "Unterspur",
+            RouteError::UnknownTrack => "track missing",
+            RouteError::UnknownTarget => "target missing",
+            RouteError::SelfRoute => "own track",
+            RouteError::NotBus => "not a bus",
+            RouteError::NoAudio => "takes no audio",
+            RouteError::Cycle => "cycle",
+            RouteError::SubTrack => "sub-track",
         })
     }
 }
@@ -196,6 +196,6 @@ mod tests {
         ] {
             assert!(!e.to_string().is_empty(), "{e:?}");
         }
-        assert_eq!(RouteError::Cycle.to_string(), "Kreis");
+        assert_eq!(RouteError::Cycle.to_string(), "cycle");
     }
 }
