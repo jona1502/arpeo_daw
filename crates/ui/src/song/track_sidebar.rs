@@ -1,4 +1,4 @@
-//! Schalter der Ansicht über der Spurliste und die Seitenleiste mit Inserts und Sends einer Spur.
+//! Die Seitenleiste mit Inserts und Sends einer Spur.
 //!
 //! Die Logik steht ohne gpui in [`crate::song::track_view`], die Plätze zeichnen die Bausteine
 //! aus [`crate::song::slot_widgets`]. Hier steht auch, wie die Song Seite deren Klicks umsetzt
@@ -25,16 +25,9 @@ use crate::song::send_overlay::SendUi;
 use crate::song::sends::Rect;
 use crate::song::slot_widgets::{self, SlotHost};
 use crate::song::track_list::rgb_hsla;
-use crate::song::track_view::{SIDEBAR_W, TrackView, TrackViewMode, insert_rows, send_rows};
+use crate::song::track_view::{SIDEBAR_W, insert_rows, send_rows};
 use crate::theme::Theme;
-use crate::widgets::segmented::segmented_sized;
 
-/// Höhe einer Reihe der Schalter über der Spurliste.
-const CONTROL_ROW_H: f32 = 22.0;
-/// Innenabstand der Schalter vom Rand der Spurliste.
-const CONTROL_PAD: f32 = 8.0;
-/// Breiteste Segmentwahl "Spalten | Seitenleiste".
-const MODE_MAX_W: f32 = 180.0;
 /// Innenabstand der Seitenleiste.
 const SIDEBAR_PAD: f32 = 10.0;
 
@@ -140,129 +133,6 @@ impl SlotHost for SongPage {
     fn remove_send(&mut self, track: TrackId, slot: usize, cx: &mut Context<Self>) {
         self.remove_send_slot(track, slot, cx);
     }
-}
-
-/// Ein Schalter "Inserts" oder "Sends": im Akzent, solange die Spalte sichtbar ist, gedämpft
-/// und ohne Wirkung in der Seitenleiste.
-fn column_toggle(
-    id: &'static str,
-    label: &'static str,
-    on: bool,
-    enabled: bool,
-    t: &Theme,
-    cx: &mut Context<SongPage>,
-    toggle: fn(&mut SongPage, &mut Context<SongPage>),
-) -> impl IntoElement {
-    let t = *t;
-    let color = match (enabled, on) {
-        (false, _) => t.text_dim,
-        (true, true) => t.accent,
-        (true, false) => t.text_muted,
-    };
-    div()
-        .id(id)
-        .debug_selector(move || id.into())
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(5.0))
-        .h(px(CONTROL_ROW_H))
-        .px(px(6.0))
-        .rounded(px(CHIP_RADIUS))
-        .border_1()
-        .border_color(Hsla::from(if enabled && on { t.accent } else { t.border }))
-        .text_size(px(FONT_CHIP))
-        .text_color(Hsla::from(color))
-        .child(
-            div()
-                .size(px(7.0))
-                .rounded_full()
-                .border_1()
-                .border_color(Hsla::from(color))
-                .when(on, |d| d.bg(Hsla::from(color))),
-        )
-        .child(label)
-        .when(enabled, |d| {
-            d.cursor_pointer()
-                .hover(move |s| s.bg(Hsla::from(t.control)))
-                .on_click(cx.listener(move |page, _, _, cx| toggle(page, cx)))
-        })
-}
-
-/// Der Streifen über der Kopfzeile ohne Schalter, für die Beat Seite.
-pub fn empty_controls(t: &Theme) -> Div {
-    div()
-        .flex_none()
-        .h(px(RULER_H))
-        .bg(Hsla::from(t.ruler))
-        .border_b_1()
-        .border_color(Hsla::from(t.border))
-}
-
-/// Die Schalter im Streifen über der Kopfzeile der Spurliste (neben dem Lineal): oben
-/// "Inserts" und "Sends", darunter "Spalten | Seitenleiste". `width` ist die Breite der Liste.
-pub fn view_controls(
-    theme: &Theme,
-    view: TrackView,
-    width: f32,
-    cx: &mut Context<SongPage>,
-) -> Div {
-    let t = *theme;
-    let enabled = view.toggles_active();
-    let page = cx.entity().downgrade();
-    let active = TrackViewMode::ALL
-        .iter()
-        .position(|m| *m == view.mode)
-        .unwrap_or(0);
-    let labels = TrackViewMode::ALL.map(TrackViewMode::label);
-    let mode_w = (width - 2.0 * CONTROL_PAD).clamp(0.0, MODE_MAX_W);
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .justify_center()
-        .gap(px(6.0))
-        .h(px(RULER_H))
-        .px(px(CONTROL_PAD))
-        .overflow_hidden()
-        .bg(Hsla::from(t.ruler))
-        .border_b_1()
-        .border_color(Hsla::from(t.border))
-        .child(
-            div()
-                .flex()
-                .gap(px(6.0))
-                .child(column_toggle(
-                    "track-view-inserts",
-                    "Inserts",
-                    view.inserts,
-                    enabled,
-                    &t,
-                    cx,
-                    SongPage::toggle_inserts_column,
-                ))
-                .child(column_toggle(
-                    "track-view-sends",
-                    "Sends",
-                    view.sends,
-                    enabled,
-                    &t,
-                    cx,
-                    SongPage::toggle_sends_column,
-                )),
-        )
-        .child(segmented_sized(
-            "track-view-mode",
-            &labels,
-            active,
-            mode_w,
-            &t,
-            move |ix, _window, cx| {
-                if let Some(mode) = TrackViewMode::ALL.get(ix).copied() {
-                    let _ = page.update(cx, |page, cx| page.set_track_view_mode(mode, cx));
-                }
-            },
-        ))
 }
 
 /// Titel eines Abschnitts der Seitenleiste.

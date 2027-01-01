@@ -16,6 +16,7 @@
 //! * Der Abspielkopf folgt der Engine ([`SongPage::apply_engine_events`]).
 
 mod columns;
+mod view_menu;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -57,6 +58,7 @@ use crate::song::import::{
 use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
 use crate::song::layer_view::{layer_count, visible_order};
+use crate::song::list_header::{self, Header};
 use crate::song::master_row::list_header_h;
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
@@ -447,6 +449,7 @@ pub struct SongPage {
     overview: Entity<OverviewStrip>,
     /// Ob die Übersichtsleiste sichtbar ist.
     overview_on: bool,
+    view_menu: view_menu::ViewMenu,
     /// Zeitleiste rechts neben der Spurliste.
     timeline: Entity<TimelineView>,
     /// Die eine Quelle der senkrechten Scroll Position von Spurliste und Zeitleiste.
@@ -660,6 +663,7 @@ impl SongPage {
             toolstrip,
             overview,
             overview_on: true,
+            view_menu: Default::default(),
             timeline,
             scroll: SharedScroll::default(),
             selected: None,
@@ -2280,6 +2284,7 @@ impl SongPage {
         self.close_lane_menu(cx);
         self.commit_value(cx);
         self.close_row_menu(cx);
+        self.close_view_menu(cx);
         self.drag = None;
         self.col_drag = None;
         self.timeline
@@ -2565,14 +2570,16 @@ impl Render for SongPage {
         let header_h =
             list_header_h(self.chord_on, self.timeline.read(cx).tempo_lane_on()) + section_shift;
         let cols = self.column_widths();
-        let header = track_list::header(
+        let header = list_header::header(
             &t,
-            header_h,
-            section_shift > 0.0,
-            self.header_window(SlotColumn::Inserts),
-            self.header_window(SlotColumn::Sends),
-            cols,
-            self.pad_playing(),
+            Header {
+                height: RULER_H + header_h,
+                inserts: self.header_window(SlotColumn::Inserts),
+                sends: self.header_window(SlotColumn::Sends),
+                cols,
+                playing: self.pad_playing(),
+                view_button: (!self.compact).then(|| self.view_menu.button.clone()),
+            },
             cx,
         );
         let collapsed = &self.collapsed;
@@ -2757,6 +2764,7 @@ impl Render for SongPage {
             handles.push(
                 div()
                     .id(id)
+                    .debug_selector(move || id.into())
                     .absolute()
                     .top_0()
                     .bottom_0()
@@ -2800,12 +2808,6 @@ impl Render for SongPage {
             .on_scroll(
                 cx.listener(|page, event: &ScrollEvent, _window, cx| page.on_list_wheel(event, cx)),
             )
-            // Neben dem Lineal der Zeitleiste: die Schalter der Ansicht.
-            .child(if self.compact {
-                track_sidebar::empty_controls(&t)
-            } else {
-                track_sidebar::view_controls(&t, self.toggle_view(), cols.total(), cx)
-            })
             .child(header)
             .child(master_row)
             // Die Zeilen liegen in einem Rahmen, der sie abschneidet. Die Scroll Position kommt
@@ -2840,7 +2842,7 @@ impl Render for SongPage {
             .child(
                 div()
                     .absolute()
-                    .top(px(RULER_H))
+                    .top_0()
                     .bottom_0()
                     .left_0()
                     .w(px(cols.total()))
@@ -2900,6 +2902,7 @@ impl Render for SongPage {
             // Werkzeugleiste über die ganze Breite.
             .children(menu)
             .children(row_menu)
+            .children(self.view_menu_view(cx))
             .children(master_menu)
             .child(self.toolstrip.clone())
             .child(

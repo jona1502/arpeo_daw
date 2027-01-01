@@ -10,6 +10,7 @@ impl SongPage {
             || self.lane_menu.is_some()
             || self.master.menu.is_some()
             || self.master.auto_menu.is_some()
+            || self.view_menu_open()
     }
 
     /// Schließt diese Menüs und die Kontextmenüs der Zeitleiste. `true`, wenn eines offen war.
@@ -22,6 +23,7 @@ impl SongPage {
         self.close_lane_menu(cx);
         self.close_master_menu(cx);
         self.close_master_auto_menu(cx);
+        self.close_view_menu(cx);
         true
     }
 }

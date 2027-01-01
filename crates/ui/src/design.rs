@@ -324,15 +324,8 @@ pub const MENU_MAX_H: f32 = 420.0;
 pub const INSERT_MENU_ITEM_H: f32 = 26.0;
 /// Seitlicher Innenabstand einer Zeile im Insert Menü.
 pub const INSERT_MENU_PAD_X: f32 = 10.0;
-/// Höhe des Bereichs der Spaltenköpfe, in dem die Beschriftung mittig sitzt. Die Beschriftung
-/// liegt im Entwurf 23 Pixel unter der Oberkante der Kopfzeile.
-pub const HEADER_LABEL_H: f32 = 46.0;
-/// Abstand der Beschriftung TRACK vom linken Rand.
+/// Abstand der Titel und Knöpfe der Spurspalte vom linken Rand.
 pub const HEADER_TRACK_PAD_L: f32 = 23.0;
-/// Abstand des Umschalters 1-5 / 6-10 vom rechten Rand der Insert Spalte.
-pub const HEADER_INSERTS_TOGGLE_PAD_R: f32 = 21.0;
-/// Abstand des Umschalters A-E / F-J vom rechten Rand der Send Spalte.
-pub const HEADER_SENDS_TOGGLE_PAD_R: f32 = 14.0;
 
 /// Spalten im Raster der Farbauswahl einer Spur.
 pub const PICKER_COLUMNS: usize = 4;

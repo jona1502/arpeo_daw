@@ -39,14 +39,15 @@ pub mod lane_rows_view;
 pub mod latency;
 pub mod layer_row;
 pub mod layer_view;
+pub mod list_header;
+#[cfg(test)]
+mod list_header_tests;
 pub mod loop_takes;
 pub mod master_row;
 pub mod master_row_view;
 pub mod midi_files;
 pub mod midi_take;
 pub mod new_track;
-#[cfg(test)]
-mod list_header_tests;
 #[cfg(test)]
 mod overview_top_tests;
 pub mod pads;

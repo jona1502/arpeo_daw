@@ -57,7 +57,12 @@ fn assert_header_fits(cx: &mut VisualTestContext) {
     assert_inside(cx, "section-lane-label", tracks);
     assert_apart(
         cx,
-        &["header-title-tracks", "view-menu-button", "section-lane-label"].map(str::to_owned),
+        &[
+            "header-title-tracks",
+            "view-menu-button",
+            "section-lane-label",
+        ]
+        .map(str::to_owned),
     );
     for column in ["inserts", "sends"] {
         let toggle = format!("{column}-window");

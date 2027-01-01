@@ -224,7 +224,9 @@ impl Shell {
 
     /// Das offene Menü, ganz im Fenster.
     pub(super) fn insert_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        hide_hints(self.inserts.open.is_some(), cx);
+        // Auch über dem Ansichtsmenü der Spurliste liegt kein Hinweis.
+        let view_menu = self.song_page.read(cx).view_menu_open();
+        hide_hints(self.inserts.open.is_some() || view_menu, cx);
         let menu = self.inserts.open.as_ref()?;
         let (key, at, picking) = (menu.key, menu.at, menu.picking);
         if self.slot_at(key, cx).as_ref() != Some(&menu.seen) {
