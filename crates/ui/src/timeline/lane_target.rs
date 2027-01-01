@@ -867,6 +867,7 @@ mod tests {
 
     #[test]
     fn a_choice_shows_its_label() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project();
         let t = drums(&p);
         p.track_mut(t).unwrap().inserts[2] = fx("Comp");

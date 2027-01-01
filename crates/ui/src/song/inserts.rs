@@ -5,6 +5,7 @@
 //! (das DSP gehört zu Spur A). Jede Änderung ist ein Projekt Edit mit `apply_project` und
 //! `revert_project`, den die Seite anwendet und als Ereignis meldet.
 
+use crate::i18n::{FxMsg, effect_label};
 use rustdaw_model::{INSERT_SLOTS, Project, Slot, Track, TrackId};
 
 use crate::history::{Commands, Edit};
@@ -385,10 +386,16 @@ impl SetSlotEdit {
     }
 }
 
-fn plugin_name(slot: &Slot) -> &str {
+/// Name im Platz, wie die Oberfläche ihn zeigt. Fremde Plugins behalten ihren.
+fn shown_plugin(slot: &Slot) -> String {
     match slot {
-        Slot::Plugin { name, .. } => name,
-        Slot::Empty => "",
+        Slot::Plugin {
+            name,
+            external: Some(_),
+            ..
+        } => name.clone(),
+        Slot::Plugin { name, .. } => effect_label(name).to_owned(),
+        Slot::Empty => String::new(),
     }
 }
 
@@ -406,25 +413,31 @@ impl Edit for SetSlotEdit {
     }
 
     fn label(&self) -> String {
-        let name = &self.name;
-        match (&self.old, &self.new) {
-            (Slot::Empty, Slot::Plugin { name: plugin, .. }) => {
-                format!("{plugin} in {name} einsetzen")
+        let track = self.name.clone();
+        let msg = match (&self.old, &self.new) {
+            (Slot::Empty, new @ Slot::Plugin { .. }) => FxMsg::InsertPut {
+                plugin: shown_plugin(new),
+                track,
+            },
+            (old @ Slot::Plugin { .. }, Slot::Empty) => FxMsg::InsertRemove {
+                plugin: shown_plugin(old),
+                track,
+            },
+            (old, new) if old.cables() != new.cables() => FxMsg::InsertWire {
+                plugin: shown_plugin(new),
+                track,
+            },
+            (old @ Slot::Plugin { .. }, Slot::Plugin { bypass: false, .. }) => {
+                let plugin = shown_plugin(old);
+                FxMsg::InsertUnbypass { plugin, track }
             }
-            (Slot::Plugin { name: plugin, .. }, Slot::Empty) => {
-                format!("{plugin} aus {name} entfernen")
+            (old @ Slot::Plugin { .. }, Slot::Plugin { .. }) => {
+                let plugin = shown_plugin(old);
+                FxMsg::InsertBypass { plugin, track }
             }
-            (old, new) if old.cables() != new.cables() => {
-                format!("{} in {name} verkabeln", plugin_name(new))
-            }
-            (Slot::Plugin { name: plugin, .. }, Slot::Plugin { bypass: false, .. }) => {
-                format!("{plugin} in {name} nicht mehr umgehen")
-            }
-            (Slot::Plugin { name: plugin, .. }, Slot::Plugin { .. }) => {
-                format!("{plugin} in {name} umgehen")
-            }
-            (Slot::Empty, Slot::Empty) => format!("Insert in {name}"),
-        }
+            (Slot::Empty, Slot::Empty) => FxMsg::InsertOnly { track },
+        };
+        msg.text()
     }
 }
 
@@ -457,7 +470,11 @@ impl Edit for MoveSlotEdit {
     }
 
     fn label(&self) -> String {
-        format!("{} in {} verschieben", self.plugin, self.name)
+        FxMsg::InsertMove {
+            plugin: effect_label(&self.plugin).to_owned(),
+            track: self.name.clone(),
+        }
+        .text()
     }
 }
 
@@ -627,10 +644,18 @@ mod tests {
 
     #[test]
     fn name_and_description_fit_side_by_side_into_the_menu() {
-        for e in &EFFECTS {
-            let chars = e.short.chars().count() + e.long.chars().count();
-            let width = chars as f32 * 6.5 + 2.0 * crate::design::INSERT_MENU_PAD_X;
-            assert!(width <= crate::design::INSERT_MENU_W, "{}", e.short);
+        use crate::i18n::{effect_label_in, text_label_in};
+        for lang in crate::i18n::Lang::ALL {
+            for e in &EFFECTS {
+                let name = effect_label_in(e.short, lang).chars().count();
+                let chars = name + text_label_in(e.long, lang).chars().count();
+                let width = chars as f32 * 6.5 + 2.0 * crate::design::INSERT_MENU_PAD_X;
+                assert!(
+                    width <= crate::design::INSERT_MENU_W,
+                    "{lang:?} {}",
+                    e.short
+                );
+            }
         }
     }
 
@@ -854,6 +879,7 @@ mod tests {
 
     #[test]
     fn labels_name_plugin_and_track() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let p = project_with(TrackKind::Audio, &[(0, plugin("EQ", false))]);
         let Some(ins) = insert_edit(&p, T, 1, &EFFECTS[1]) else {
             panic!("kein Edit")
@@ -877,5 +903,11 @@ mod tests {
             panic!("kein Edit")
         };
         assert_eq!(mv.label(), "EQ in Drums verschieben");
+        crate::i18n::set(crate::i18n::Lang::En);
+        let msg = FxMsg::InsertPut {
+            plugin: effect_label("Kanal E").to_owned(),
+            track: "Drums".to_owned(),
+        };
+        assert_eq!(msg.text(), "Insert Channel E in Drums");
     }
 }

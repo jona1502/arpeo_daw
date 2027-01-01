@@ -4,6 +4,7 @@
 //! Ein Regler ist eine Zeile mit Balken: ziehen ändert den Wert relativ zum Griff, ein
 //! Doppelklick setzt den Standard. Die Werte gehören dem Plugin, sie gehen nicht ins Undo.
 
+use crate::i18n::{FxKey as K, FxMsg};
 use gpui::{
     AnyElement, Context, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, TextOverflow, div,
@@ -90,25 +91,22 @@ fn fraction(p: &PluginParam) -> f32 {
 /// Die Zeile über den Reglern und ob sie einen Fehler meldet.
 fn status(view: Option<&PluginView>) -> (String, bool) {
     let Some(view) = view else {
-        return ("Plugins sind nicht angebunden".to_owned(), true);
+        return (K::PluginsUnavailable.t().to_owned(), true);
     };
     match &view.health {
-        PluginHealth::Loading => ("Lädt …".to_owned(), false),
-        PluginHealth::Resting => ("Ruht, solange die Spur eingefroren ist".to_owned(), false),
-        PluginHealth::Failed(why) => (format!("Startet nicht: {why}"), true),
-        PluginHealth::Dead => (
-            "Abgestürzt, der Song läuft ohne das Plugin weiter. „Neu laden“ startet es mit dem \
-             letzten Zustand."
-                .to_owned(),
-            true,
-        ),
+        PluginHealth::Loading => (K::Loading.t().to_owned(), false),
+        PluginHealth::Resting => (K::PluginResting.t().to_owned(), false),
+        PluginHealth::Failed(why) => (FxMsg::PluginFailed { why: why.clone() }.text(), true),
+        PluginHealth::Dead => (K::PluginCrashed.t().to_owned(), true),
         PluginHealth::Ready => {
-            let mut text = "Bereit".to_owned();
+            let mut text = K::PluginReady.t().to_owned();
             if view.latency > 0 {
-                text.push_str(&format!(", Latenz {} Samples", view.latency));
+                let samples = view.latency;
+                text.push_str(&FxMsg::Latency { samples }.text());
             }
             if view.misses > 0 {
-                text.push_str(&format!(", {} Aussetzer", view.misses));
+                let count = view.misses;
+                text.push_str(&FxMsg::Misses { count }.text());
             }
             (text, false)
         }
@@ -149,9 +147,9 @@ pub fn plugin_body(
         let open = view.window_open;
         let title = title.to_owned();
         let label = if open {
-            "Fenster schließen".into()
+            K::CloseWindow.t().into()
         } else {
-            "Fenster öffnen".into()
+            K::OpenWindow.t().into()
         };
         buttons = buttons.child(button("window", label).on_mouse_down(
             MouseButton::Left,
@@ -199,7 +197,7 @@ pub fn plugin_body(
         )
     };
     if view.is_some_and(|v| restarts(&v.health)) {
-        buttons = buttons.child(button("reload", "Neu laden".into()).on_mouse_down(
+        buttons = buttons.child(button("reload", K::Reload.t().into()).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |shell, _: &MouseDownEvent, _, cx| {
                 shell.reload_plugin(instance, cx);
@@ -250,10 +248,7 @@ pub fn plugin_body(
         body = body.child(list);
         if params.len() > SHOWN {
             let more = params.len() - SHOWN;
-            body = body.child(small(
-                format!("{more} weitere Parameter im Fenster des Plugins"),
-                muted,
-            ));
+            body = body.child(small(FxMsg::MoreParams { count: more }.text(), muted));
         }
     }
     body.into_any_element()
@@ -440,6 +435,7 @@ mod tests {
 
     #[test]
     fn the_status_names_what_went_wrong() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut view = PluginView {
             health: PluginHealth::Ready,
             has_window: false,
@@ -463,5 +459,7 @@ mod tests {
             ("Startet nicht: fehlt".to_owned(), true)
         );
         assert!(status(None).1);
+        crate::i18n::set(crate::i18n::Lang::En);
+        assert_eq!(status(None).0, "Plugins are not connected");
     }
 }

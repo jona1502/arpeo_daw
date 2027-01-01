@@ -469,6 +469,7 @@ fn a_plugin_copy_gets_its_own_instance_and_state(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_instrument_pastes_only_onto_midi_tracks(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     plugin_choice::set_plugins(&[entry("Synth", EntryKind::Instrument)]);
     let choice = plugin_choice::choices(true).pop().expect("Plugin");

@@ -5,6 +5,7 @@
 //! nicht hineinpasst, weicht einem festen Kürzel. Der volle Name steht im Tooltip.
 
 use crate::design::{CHIP_GAP, CHIP_PAD_X, FONT_CHIP, INSERTS_PAD_L, PLUS_MIN_W};
+use crate::i18n::{Lang, current, effect_label};
 use crate::song::track_list::VISIBLE_SLOTS;
 
 /// Rand eines Chips, beide Seiten zusammen.
@@ -72,6 +73,23 @@ const CODES: [(&str, &str, &str); 52] = [
     ("Loudness", "LUFS", "LU"),
 ];
 
+/// Englische Kürzel der Effekte, deren Anzeige dort anders heißt.
+const CODES_EN: [(&str, &str, &str); 13] = [
+    ("Kanal E", "ChaE", "CE"),
+    ("NS Eins", "NS1", "NS"),
+    ("X Brumm", "Hum", "XH"),
+    ("X Klick", "Clik", "XC"),
+    ("S Breite", "Wdth", "SW"),
+    ("Band", "Tape", "Tp"),
+    ("Konsole", "Cons", "Cn"),
+    ("Bandecho", "TEch", "TE"),
+    ("Raum", "Room", "Rm"),
+    ("Frische", "Frsh", "Fr"),
+    ("Atem", "Brth", "Br"),
+    ("Telefon", "Phon", "Pn"),
+    ("Boxig", "Boxy", "Bx"),
+];
+
 /// Gleich breite Plätze: Maße der Insert Zelle, wenn die ganzen Namen nicht passen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fit {
@@ -90,7 +108,7 @@ pub fn fit(names: &[Option<&str>], column: f32) -> Option<Fit> {
     let natural: f32 = names
         .iter()
         .map(|name| match name {
-            Some(name) => text_w(name, FONT_CHIP) + 2.0 * CHIP_PAD_X + BORDERS,
+            Some(name) => text_w(effect_label(name), FONT_CHIP) + 2.0 * CHIP_PAD_X + BORDERS,
             None => PLUS_MIN_W,
         })
         .sum();
@@ -116,8 +134,9 @@ pub fn fit(names: &[Option<&str>], column: f32) -> Option<Fit> {
 pub fn label(name: &str, fit: Fit) -> (String, f32) {
     let inner = fit.cell - BORDERS - 2.0 * fit.chip_pad;
     let (code, narrow) = codes(name);
-    if text_w(name, FONT_CHIP) <= inner {
-        (name.to_string(), FONT_CHIP)
+    let full = effect_label(name);
+    if text_w(full, FONT_CHIP) <= inner {
+        (full.to_string(), FONT_CHIP)
     } else if text_w(&code, FONT_CHIP) <= inner {
         (code, FONT_CHIP)
     } else {
@@ -130,7 +149,11 @@ pub fn label(name: &str, fit: Fit) -> (String, f32) {
 /// Die eingebauten Effekte stehen in `CODES`. Ein Plugin mit mehreren Wörtern bekommt deren
 /// Anfangsbuchstaben, damit Namen eines Herstellers unterscheidbar bleiben.
 pub fn codes(name: &str) -> (String, String) {
-    if let Some((_, code, narrow)) = CODES.iter().find(|c| c.0 == name) {
+    let english = match current() {
+        Lang::En => CODES_EN.iter().find(|c| c.0 == name),
+        Lang::De => None,
+    };
+    if let Some((_, code, narrow)) = english.or_else(|| CODES.iter().find(|c| c.0 == name)) {
         return (code.to_string(), narrow.to_string());
     }
     let words: Vec<&str> = name

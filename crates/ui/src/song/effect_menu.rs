@@ -4,6 +4,7 @@
 //! Ordner, Suchtext und Markierung leben nur, solange das Menü gezeichnet wird. Beim Öffnen nimmt
 //! es den Fokus, man kann also gleich tippen, beim Schließen gibt es ihn zurück.
 
+use crate::i18n::FxKey as K;
 use std::rc::Rc;
 
 use gpui::{
@@ -271,7 +272,7 @@ impl RenderOnce for EffectMenu {
                         .px(px(INSERT_MENU_PAD_X))
                         .py(px(4.0))
                         .text_color(Hsla::from(t.text_muted))
-                        .child("Keine Treffer"),
+                        .child(K::NoMatches.t()),
                 )
             });
         let keys = {
@@ -326,11 +327,11 @@ impl RenderOnce for EffectMenu {
 /// Das Suchfeld. Den Fokus hat immer das ganze Menü, die Schreibmarke steht deshalb immer da.
 fn search_field(query: &str, t: &Theme) -> gpui::Div {
     let text = if query.is_empty() {
-        div()
-            .flex()
-            .items_center()
-            .child(Caret)
-            .child(div().text_color(Hsla::from(t.text_muted)).child("Suchen"))
+        div().flex().items_center().child(Caret).child(
+            div()
+                .text_color(Hsla::from(t.text_muted))
+                .child(K::Search.t()),
+        )
     } else {
         // Bei langem Text bleibt das Ende sichtbar.
         div()

@@ -515,3 +515,20 @@ fn a_failed_save_is_reported_after_the_list_was_closed(cx: &mut TestAppContext) 
     });
     assert_eq!(status.as_deref(), Some("Nicht gespeichert: Platte voll"));
 }
+
+#[gpui::test]
+fn an_open_effect_window_follows_the_language(cx: &mut TestAppContext) {
+    use crate::i18n::{Lang, scoped, set};
+
+    let _lang = scoped(Lang::En);
+    let s = setup(cx);
+    let lang = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        shell.update(cx, |shell, _| shell.effects.window_lang(s.key))
+    };
+    assert_eq!(lang(&s.shell, s.cx), Some(Lang::En));
+    set(Lang::De);
+    s.cx.update(|window, _| window.refresh());
+    s.shell.update(s.cx, |_, cx| cx.notify());
+    s.cx.run_until_parked();
+    assert_eq!(lang(&s.shell, s.cx), Some(Lang::De));
+}

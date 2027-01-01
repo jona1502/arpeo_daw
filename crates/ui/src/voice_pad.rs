@@ -3,6 +3,7 @@
 //!
 //! Oben ist der Formant +12, die Stimme klingt heller, wie aus einem kleineren Kopf.
 
+use crate::i18n::FxMsg;
 use crate::i18n::localize;
 use crate::widgets::knob::{FINE_FACTOR, KnobSpec, Mapping, Unit};
 
@@ -121,7 +122,7 @@ impl Point {
         let formant = (limit(self.formant) * 10.0).round() / 10.0 + 0.0;
         let sign = if formant > 0.0 { "+" } else { "" };
         let formant = localize(format!("{sign}{formant:.1}"));
-        format!("{semitones}, Formant {formant} HT")
+        FxMsg::VoiceValues { semitones, formant }.text()
     }
 }
 

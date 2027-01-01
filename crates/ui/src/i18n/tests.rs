@@ -131,11 +131,14 @@ fn messages_keep_their_values_in_both_languages() {
 }
 
 #[test]
-fn labels_for_effects_pass_their_ids_through() {
-    // P2 füllt sie, bis dahin ist die Anzeige die Kennung.
-    for id in ["Kanal E", "Schwelle", "minor"] {
-        assert_eq!(effect_label(id), id);
-        assert_eq!(knob_label(id), id);
-        assert_eq!(choice_label(id), id);
+fn unknown_ids_pass_through_the_labels() {
+    // Fremde Namen, etwa eigene Presets und Plugins, bleiben, wie sie sind.
+    for lang in Lang::ALL {
+        let _lang = scoped(lang);
+        for id in ["Irgendwas", "FabFilter Pro-Q 3"] {
+            assert_eq!(effect_label(id), id);
+            assert_eq!(knob_label(id), id);
+            assert_eq!(choice_label(id), id);
+        }
     }
 }
