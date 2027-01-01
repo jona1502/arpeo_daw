@@ -455,14 +455,22 @@ fn sync_slot(
     sent: &mut Sent,
 ) -> bool {
     let kind = want.and_then(|(k, _)| resolve(rack, k));
-    let fresh = sent.kind != kind || sent.stale;
+    if sent.stale {
+        // Bei gleicher Art behielte die Engine die laufende Instanz: erst leeren.
+        if !install(tx, rack, target, slot, None, None) {
+            return false;
+        }
+        sent.kind = None;
+        sent.params.clear();
+        sent.stale = false;
+    }
+    let fresh = sent.kind != kind;
     if fresh {
         if !install(tx, rack, target, slot, want.map(|(k, _)| k), kind) {
             return false;
         }
         sent.kind = kind;
         sent.params.clear();
-        sent.stale = false;
     }
     let (Some(kind), Some((_, bypass))) = (kind, want) else {
         return true;

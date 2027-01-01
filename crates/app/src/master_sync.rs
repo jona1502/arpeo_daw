@@ -227,8 +227,14 @@ impl MasterMirror {
         let mut out = Vec::new();
         for (slot, (want, sent)) in self.model.iter().zip(&self.engine).enumerate() {
             let kind = want.and_then(|(k, _)| resolve(rack, k));
-            let fresh = sent.kind != kind || sent.stale;
-            if fresh {
+            // Bei gleicher Art behielte die Engine die laufende Instanz: erst leeren.
+            let mut held = sent.kind;
+            if sent.stale {
+                out.push(MasterChange::Kind { slot, kind: None });
+                held = None;
+            }
+            let fresh = sent.stale || held != kind;
+            if held != kind {
                 out.push(MasterChange::Kind { slot, kind });
             }
             if let Some((_, bypass)) = *want
