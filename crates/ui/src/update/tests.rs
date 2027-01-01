@@ -313,3 +313,60 @@ fn an_install_by_hand_is_told_even_after_an_automatic_check() {
         Outcome::Failed(error)
     );
 }
+
+/// Die Suche läuft noch, während das gemerkte Angebot geladen wird oder schon da ist.
+fn searching_while_loading(manual: bool, ready: bool) -> UpdateFlow {
+    let port = MockUpdater::offering("0.2.0");
+    let mut flow = UpdateFlow::default();
+    flow.remembered(offer("0.2.0"), None);
+    assert!(flow.start_check(manual));
+    let (chosen, progress) = flow.start_download().expect("Angebot");
+    if ready {
+        flow.downloaded(port.download(&chosen, &progress));
+    }
+    flow
+}
+
+/// Eine Suche, die erst nach dem Klick auf "Herunterladen" antwortet, ändert nichts mehr.
+#[test]
+fn a_late_search_leaves_the_download_alone() {
+    let answers = [
+        Ok(Some(offer("0.3.0"))),
+        Ok(None),
+        Err(UpdateError::Offline),
+        Err(UpdateError::Signature),
+    ];
+    for ready in [false, true] {
+        for answer in &answers {
+            let mut flow = searching_while_loading(false, ready);
+            let phase = flow.phase().clone();
+            let outcome = flow.checked(answer.clone(), None);
+            if *answer == Err(UpdateError::Signature) {
+                // Die Warnung bleibt sichtbar.
+                assert_eq!(outcome, Outcome::Failed(UpdateError::Signature));
+            } else {
+                assert_eq!(outcome, Outcome::Silent, "{answer:?}");
+            }
+            assert_eq!(flow.phase(), &phase, "{answer:?}");
+            assert!(flow.start_download().is_none(), "kein zweiter Download");
+        }
+    }
+}
+
+/// Nach "Jetzt suchen" während einer laufenden Suche öffnet ein geladenes Update seinen Dialog.
+#[test]
+fn a_wanted_late_search_shows_what_is_ready() {
+    let mut flow = searching_while_loading(true, true);
+    assert_eq!(flow.checked(Ok(Some(offer("0.3.0"))), None), Outcome::Show);
+    assert!(matches!(flow.phase(), Phase::Ready { offer, .. } if offer.version == "0.2.0"));
+}
+
+#[test]
+fn a_failed_restart_prepares_again() {
+    let port = MockUpdater::offering("0.2.0");
+    let mut flow = ready(&port);
+    flow.installed(Ok(()));
+    assert_eq!(flow.to_install(), None);
+    flow.restart_failed();
+    assert!(flow.to_install().is_some());
+}

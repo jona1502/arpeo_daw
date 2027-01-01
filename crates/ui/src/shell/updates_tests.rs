@@ -459,3 +459,25 @@ fn a_failed_switch_keeps_arpeo_running_and_says_why(cx: &mut TestAppContext) {
     assert!(detail.contains("Programmordner"), "{detail}");
     assert!(cx.debug_bounds("update-mark").is_some(), "Fenster bleibt");
 }
+
+#[gpui::test]
+fn after_a_failed_restart_the_next_try_prepares_again(cx: &mut TestAppContext) {
+    let port = MockUpdater::offering("0.2.0");
+    *port.restart_error.lock().unwrap() = Some(UpdateError::ReadOnly);
+    let (shell, port, cx) = with(port, Some(false), cx);
+    shell.update(cx, |shell, cx| shell.reset_saved_state(cx));
+    ready(&shell, cx);
+    click(cx, "update-restart");
+    tick(&shell, cx);
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    click(cx, "update-mark");
+    click(cx, "update-restart");
+    tick(&shell, cx);
+    assert_eq!(
+        port.calls(),
+        [
+            "check", "download", "install", "restart ", "install", "restart "
+        ]
+    );
+}
