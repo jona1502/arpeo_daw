@@ -79,6 +79,9 @@ use crate::widgets::slider::{Scale, SliderState};
 
 mod inspector;
 
+/// Deckkraft eines leeren Felds ohne "+" in den Kanalzügen neben der Spurliste.
+const QUIET_SLOT: f32 = 0.35;
+
 /// Kennlinie des Pan Reglers: -1 links, 1 rechts, Mitte als Standard.
 const PAN_SPEC: KnobSpec = KnobSpec::new(-1.0, 1.0, PAN_RESET, Mapping::Linear, Unit::None);
 /// Beginn und Länge des Drehwegs in Grad (unten links, im Uhrzeigersinn, y nach unten).
@@ -1544,9 +1547,24 @@ impl FullMixerView {
         width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let items = insert_rows_of(slots, rows);
+        self.insert_column(owner, items, None, width, cx)
+            .h(px(list_height(rows, INSERT_ROW_H)))
+    }
+
+    /// Die Zeilen `items` einer Insert Liste. Mit `plus` zeigt nur dieser freie Platz ein "+",
+    /// die anderen sind leere Felder, auf die man ziehen und klicken kann.
+    fn insert_column(
+        &self,
+        owner: SlotOwner,
+        items: Vec<InsertRow>,
+        plus: Option<usize>,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let t = self.theme;
         let key = owner.key();
-        let items = insert_rows_of(slots, rows).into_iter().map(|row| {
+        let items = items.into_iter().map(|row| {
             let base = |key: String| {
                 div()
                     .id(SharedString::from(key.clone()))
@@ -1629,6 +1647,7 @@ impl FullMixerView {
                         .into_any_element()
                 }
                 InsertRow::Add { slot } => {
+                    let marked = plus.is_none_or(|p| p == slot);
                     let item = base(format!("fm-ins-{key}-{slot}"))
                         .debug_selector({
                             let id = format!("fm-ins-{key}-{slot}");
@@ -1637,7 +1656,13 @@ impl FullMixerView {
                         .justify_center()
                         .text_color(Hsla::from(t.text_muted))
                         .hover(|s| s.bg(Hsla::from(t.control)))
-                        .child("+")
+                        .map(|d| {
+                            if !marked {
+                                return d.bg(Hsla::from(t.control).opacity(QUIET_SLOT));
+                            }
+                            let id = format!("fm-ins-plus-{key}-{slot}");
+                            d.child(div().debug_selector(move || id).child("+"))
+                        })
                         .on_click(cx.listener(move |this, e: &gpui::ClickEvent, _, cx| {
                             this.open_menu(owner.menu(slot), e.position(), cx);
                         }))
@@ -1668,7 +1693,6 @@ impl FullMixerView {
             .flex_none()
             .items_center()
             .gap(px(ROW_GAP))
-            .h(px(list_height(rows, INSERT_ROW_H)))
             .children(items)
     }
 

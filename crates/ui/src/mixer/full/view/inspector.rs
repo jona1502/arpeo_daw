@@ -18,6 +18,8 @@ use crate::timeline::autolane::mode_label;
 
 /// Text statt der Sends einer Send Spur.
 const NO_SENDS: &str = "Send Spuren haben keine Sends";
+/// Überschrift der Insert Plätze.
+const INSERTS: &str = "Inserts";
 /// Feld für den Eingang des Masters.
 const MASTER_IN: &str = "Stereo";
 
@@ -26,7 +28,10 @@ const FADER: (f32, f32) = (48.0, 160.0);
 /// Höhe des Felds mit dem Automationsmodus.
 const MODE_H: f32 = 20.0;
 /// Höhe des festen Teils ohne Fader: Kopf, Modus, Pan, Wert, Knöpfe und Abstände.
-const FIXED_H: f32 = HEADER_H + MODE_H + PAN_BLOCK_H + READOUT_H + BUTTONS_H + 5.0 * ROW_GAP + 16.0;
+const FIXED_H: f32 =
+    HEADER_H + MODE_H + PAN_BLOCK_H + READOUT_H + BUTTONS_H + SCALE_ROOM + 5.0 * ROW_GAP + 16.0;
+/// Abstand unter dem Fader, dort steht die unterste Zahl der Skala.
+const SCALE_ROOM: f32 = 8.0;
 /// So viel bleibt den Listen, bevor der Fader wächst.
 const LISTS_H: f32 = 110.0;
 
@@ -195,7 +200,7 @@ impl FullMixerView {
                     );
                 }
                 let owner = SlotOwner::Track(id);
-                d.child(self.insert_list(owner, &track.inserts, Rows::All, FIELD_W, cx))
+                d.child(self.strip_inserts(owner, &track.inserts, cx))
                     .child(if can_have_sends(track) {
                         self.send_list(track, self.shown_all(), cx)
                             .into_any_element()
@@ -212,6 +217,7 @@ impl FullMixerView {
         let buttons = div()
             .flex()
             .flex_none()
+            .items_center()
             .gap(px(4.0))
             .h(px(BUTTONS_H))
             .child(self.flag_button(track, TrackFlag::Mute, cx))
@@ -242,10 +248,40 @@ impl FullMixerView {
             .child(self.mode_field(Some(id), mode, cx))
             .child(self.pan(track, cx))
             .child(self.value_box(db_label(track.volume_db)))
-            .child(self.fader_block(FaderKey::Track(id), meter, cx))
+            .child(
+                div()
+                    .mb(px(SCALE_ROOM))
+                    .child(self.fader_block(FaderKey::Track(id), meter, cx)),
+            )
             .children(self.inputs.meter(id).map(|m| div().w(px(FIELD_W)).child(m)))
             .child(buttons)
             .into_any_element()
+    }
+
+    /// Die Insert Plätze eines Kanalzugs: bis zum letzten belegten und ein "+" darunter, beim
+    /// Ziehen alle, damit man auf jeden Platz ablegen kann.
+    fn strip_inserts(&self, owner: SlotOwner, slots: &[Slot], cx: &mut Context<Self>) -> gpui::Div {
+        let mut items = insert_rows_of(slots, Rows::All);
+        let used = |row: &InsertRow| matches!(row, InsertRow::Plugin { .. });
+        let plus = items.iter().rposition(used).map_or(0, |last| last + 1);
+        if !cx.has_active_drag() {
+            items.truncate(plus + 1);
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .child(
+                div()
+                    .debug_selector(|| "inspector-inserts-title".into())
+                    .h(px(SECTION_LABEL_H))
+                    .px(px(10.0))
+                    .text_size(px(FONT_SMALL))
+                    .text_color(Hsla::from(self.theme.text_muted))
+                    .child(INSERTS),
+            )
+            .child(self.insert_column(owner, items, Some(plus), FIELD_W, cx))
     }
 
     /// Alle Zeilen, die Listen rollen selbst.
@@ -289,17 +325,12 @@ impl FullMixerView {
             .overflow_y_scroll()
             .child(field("", MASTER_IN.to_owned()))
             .child(field("Out", device))
-            .child(self.insert_list(
-                SlotOwner::Master,
-                &self.project.master_inserts,
-                Rows::All,
-                FIELD_W,
-                cx,
-            ));
+            .child(self.strip_inserts(SlotOwner::Master, &self.project.master_inserts, cx));
         let Listen { mono, dim } = listen::current(cx);
         let buttons = div()
             .flex()
             .flex_none()
+            .items_center()
             .gap(px(4.0))
             .w(px(FIELD_W))
             .h(px(BUTTONS_H))
@@ -309,10 +340,12 @@ impl FullMixerView {
                     "Mono",
                     mono.then_some("fm-master-mono-on"),
                 )
+                .h(px(FLAG_BUTTON))
                 .on_click(|_, _, cx| listen::change(cx, |l| l.mono = !l.mono)),
             )
             .child(
                 self.master_button("fm-master-dim", "Dim", dim.then_some("fm-master-dim-on"))
+                    .h(px(FLAG_BUTTON))
                     .on_click(|_, _, cx| listen::change(cx, |l| l.dim = !l.dim)),
             );
         let frame = self
@@ -337,7 +370,11 @@ impl FullMixerView {
             // Leer, damit Pegelwert und Fader neben denen der Spur stehen.
             .child(blank(PAN_BLOCK_H))
             .child(self.value_box(db_label(self.master_db)))
-            .child(self.fader_block(FaderKey::Master, self.meter_view(None), cx))
+            .child(div().mb(px(SCALE_ROOM)).child(self.fader_block(
+                FaderKey::Master,
+                self.meter_view(None),
+                cx,
+            )))
             .child(buttons)
             .into_any_element()
     }

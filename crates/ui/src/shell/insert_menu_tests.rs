@@ -260,7 +260,7 @@ fn the_strips_beside_the_list_open_the_menu(cx: &mut TestAppContext) {
     t.check(
         "Kanalzüge",
         &format!("fm-ins-{key}-0"),
-        &format!("fm-ins-{key}-3"),
+        &format!("fm-ins-{key}-2"),
         Some(id),
     );
 }
