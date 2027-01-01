@@ -8,8 +8,8 @@
 //! `accent` (`orange`, `green`),
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade`, `record_layers` (Unterspur beim Aufnehmen) und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
-//! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
-//! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen, das neueste
+//! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt alle zehn Plätze: Inserts 1 bis 10, Sends A bis J),
+//! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen oder eigener Wahl der Plätze, das neueste
 //! zuerst, höchstens 50, ADR 0094),
 //! sowie `audio_log`
 //! (Minuten des Audio Loggers, `0` oder leer ist aus), `advanced_effects` (`on`, `off`) für alle Regler in Effektfenstern und
@@ -438,12 +438,16 @@ fn parse_path_line(
 /// So viele Projekte behalten ihre Zeilenhöhen.
 pub const ROW_HEIGHT_PROJECTS: usize = 50;
 
-/// Ob `text` eine Höhenliste ist (`m:180,3:60`).
+/// Ob `text` eine Liste der Höhen und der Wahl der Plätze ist (`m:180,3:60,i3:aj,sm:fj`).
 fn is_heights(text: &str) -> bool {
     !text.is_empty()
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b':' | b',' | b'm'))
+        && text.bytes().all(|b| {
+            b.is_ascii_digit()
+                || matches!(
+                    b,
+                    b':' | b',' | b'm' | b'i' | b's' | b'a' | b'e' | b'f' | b'j'
+                )
+        })
 }
 
 /// Merkt die Höhen zum Projekt als neuesten Eintrag, leere vergessen es.
@@ -1637,6 +1641,24 @@ mod tests {
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
+    }
+
+    /// Die Wahl der Plätze je Spur (ADR 0092) steht in derselben Zeile wie die Höhen.
+    #[test]
+    fn row_heights_keep_the_slot_choice_per_track() {
+        // Absolut auf jedem System, Windows verlangt ein Laufwerk.
+        let root = if cfg!(windows) { "C:/p" } else { "/p" };
+        let project = PathBuf::from(format!("{root}/Lied.rustdaw"));
+        let heights = "m:180,3:60,i3:aj,s3:fj,im:ae";
+        let mut conf = UiConf::default();
+        remember_row_heights(&mut conf.row_heights, &project, heights);
+        let loaded = parse(&render(&conf));
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.conf.row_heights, [(project, heights.to_owned())]);
+        // Alte Dateien nur mit Höhen laden weiter.
+        let old = parse(&format!("row_heights=m:180|{root}/alt.rustdaw\n"));
+        assert!(old.warnings.is_empty(), "{:?}", old.warnings);
+        assert_eq!(old.conf.row_heights.len(), 1);
     }
 
     #[test]

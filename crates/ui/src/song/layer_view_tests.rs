@@ -8,9 +8,9 @@ use crate::mixer::full::filter::{OutputFilter, visible_strips};
 use crate::mixer::strip::{shown_strips, strip_order};
 use crate::song::lane_rows::LanesShown;
 use crate::song::track_layout::{
-    COLLAPSED_ROW_H, Collapsed, LAYER_ROW_H, row_layout, track_blocks,
+    COLLAPSED_ROW_H, Collapsed, LAYER_ROW_H, SlotBase, row_layout, track_blocks,
 };
-use crate::song::track_list::{ListRow, list_rows_with};
+use crate::song::track_list::{ListRow, SlotWindow, list_rows_with};
 use crate::song::track_ops::{TrackDrag, TrackMenuItem};
 use crate::song::wiring::ordered_project;
 use crate::timeline::rows::RowHeights;
@@ -91,9 +91,13 @@ fn layer_rows_are_lower_and_can_be_dragged_like_any_row() {
     assert!(collapsed.row_h(TWO) < collapsed.row_h(VOCAL));
     assert_eq!(collapsed.row_h(DRUMS), collapsed.big_row_h());
     // "A-J" macht nur die anderen Zeilen höher.
-    collapsed.set_tall(true);
+    let all = SlotWindow::All;
+    collapsed.set_base(SlotBase {
+        inserts: all,
+        ..SlotBase::default()
+    });
     assert_eq!(collapsed.row_h(TWO), LAYER_ROW_H);
-    collapsed.set_tall(false);
+    collapsed.set_base(SlotBase::default());
     let heights = row_layout(&p, &collapsed, &LanesShown::default());
     assert_eq!((&heights).height(1), LAYER_ROW_H);
     // Ziehen, die übliche Höhe als Ziel ist wieder keine eigene.

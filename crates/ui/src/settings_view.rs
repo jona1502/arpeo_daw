@@ -24,6 +24,7 @@ use crate::settings::{
     AUDIO_LOG_CHOICES, Change, Settings, accent_label, audio_log_label, bpm_answer_choices,
     slot_choice_label, theme_label,
 };
+use crate::song::slot_choice::SlotColumn;
 use crate::theme::{Accent, Color, Theme, ThemeMode};
 
 /// Breite des Fensters in Pixeln.
@@ -515,7 +516,7 @@ impl Render for SettingsWindow {
             .into_iter()
             .enumerate()
             .map(|(ix, all)| {
-                let label = slot_choice_label(all);
+                let label = slot_choice_label(SlotColumn::Inserts, all);
                 let on = s.insert_slots_all == all;
                 chip(("settings-insert-slots", ix), label, on, &t).on_click(
                     cx.listener(move |this, _, _, cx| this.change(Change::InsertSlotsAll(all), cx)),
@@ -526,7 +527,7 @@ impl Render for SettingsWindow {
             .into_iter()
             .enumerate()
             .map(|(ix, all)| {
-                let label = slot_choice_label(all);
+                let label = slot_choice_label(SlotColumn::Sends, all);
                 let on = s.send_slots_all == all;
                 chip(("settings-send-slots", ix), label, on, &t).on_click(
                     cx.listener(move |this, _, _, cx| this.change(Change::SendSlotsAll(all), cx)),

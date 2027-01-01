@@ -329,7 +329,7 @@ pub const INSERT_MENU_PAD_X: f32 = 10.0;
 pub const HEADER_LABEL_H: f32 = 46.0;
 /// Abstand der Beschriftung TRACK vom linken Rand.
 pub const HEADER_TRACK_PAD_L: f32 = 23.0;
-/// Abstand des Umschalters A-E / F-J vom rechten Rand der Insert Spalte.
+/// Abstand des Umschalters 1-5 / 6-10 vom rechten Rand der Insert Spalte.
 pub const HEADER_INSERTS_TOGGLE_PAD_R: f32 = 21.0;
 /// Abstand des Umschalters A-E / F-J vom rechten Rand der Send Spalte.
 pub const HEADER_SENDS_TOGGLE_PAD_R: f32 = 14.0;

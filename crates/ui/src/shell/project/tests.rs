@@ -940,7 +940,7 @@ fn a_plugin_parameter_can_be_automated_and_recorded(cx: &mut TestAppContext) {
         s.lane_params_of = None;
         s.plugin_tick(cx);
         let info = lanes(s, cx);
-        assert_eq!(info.label, "D EQ \u{b7} Drive");
+        assert_eq!(info.label, "4 EQ \u{b7} Drive");
         // Write beginnt mit dem Wert, den der Regler zeigt, und gibt ihn dem Plugin, denn bisher
         // führte die Lane. Danach folgt es dem Regler.
         // Eine Datei öffnet jede Lane im Modus Read, Write wählt der Nutzer danach.
