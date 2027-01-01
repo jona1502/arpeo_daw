@@ -268,7 +268,7 @@ pub fn default_registry() -> CommandRegistry {
         },
         CommandInfo {
             id: TRANSPORT_TOGGLE_PUNCH,
-            title: "Punch In und Out ein oder aus",
+            title: "Nur Loop Bereich aufnehmen (Punch)",
             category: "Transport",
             default_keys: &[],
         },
@@ -460,19 +460,19 @@ pub fn default_registry() -> CommandRegistry {
         },
         CommandInfo {
             id: EDIT_MODE_SLIP,
-            title: "Edit Modus Slip",
+            title: "Edit Modus Free",
             category: "Bearbeiten",
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SHUFFLE,
-            title: "Edit Modus Shuffle",
+            title: "Edit Modus Ripple",
             category: "Bearbeiten",
             default_keys: &[],
         },
         CommandInfo {
             id: EDIT_MODE_SPOT,
-            title: "Edit Modus Spot",
+            title: "Edit Modus Position",
             category: "Bearbeiten",
             default_keys: &[],
         },
@@ -717,6 +717,16 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<u32> {
     wanted.peek().is_none().then_some(score)
 }
 
+/// Früherer Titel eines umbenannten Befehls, damit die Suche ihn noch findet.
+fn former_title(id: CommandId) -> Option<&'static str> {
+    match id {
+        EDIT_MODE_SLIP => Some("Edit Modus Slip"),
+        EDIT_MODE_SHUFFLE => Some("Edit Modus Shuffle"),
+        EDIT_MODE_SPOT => Some("Edit Modus Spot"),
+        _ => None,
+    }
+}
+
 /// Befehle, die zur Anfrage passen, bester Treffer zuerst, bei Gleichstand nach Titel.
 pub fn search(registry: &CommandRegistry, query: &str) -> Vec<CommandId> {
     let mut hits: Vec<(u32, &CommandInfo)> = registry
@@ -725,7 +735,8 @@ pub fn search(registry: &CommandRegistry, query: &str) -> Vec<CommandId> {
         .filter_map(|c| {
             let by_title = fuzzy_score(query, c.title);
             let by_id = fuzzy_score(query, c.id.as_str());
-            by_title.max(by_id).map(|score| (score, c))
+            let by_old = former_title(c.id).and_then(|old| fuzzy_score(query, old));
+            by_title.max(by_id).max(by_old).map(|score| (score, c))
         })
         .collect();
     hits.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| a.title.cmp(b.title)));
@@ -1022,9 +1033,9 @@ mod tests {
         let r = default_registry();
         for (id, text, title) in [
             (EDIT_MODE_GRID, "edit.mode_grid", "Edit Modus Grid"),
-            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Slip"),
-            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Shuffle"),
-            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Spot"),
+            (EDIT_MODE_SLIP, "edit.mode_slip", "Edit Modus Free"),
+            (EDIT_MODE_SHUFFLE, "edit.mode_shuffle", "Edit Modus Ripple"),
+            (EDIT_MODE_SPOT, "edit.mode_spot", "Edit Modus Position"),
             (EDIT_SPOT_CLIP, "edit.spot_clip", "Clip an Position setzen"),
         ] {
             let info = r.get(id).expect("Befehl fehlt");
@@ -1035,6 +1046,15 @@ mod tests {
             assert!(info.default_keys.is_empty());
         }
         assert!(search(&r, "shuffle").contains(&EDIT_MODE_SHUFFLE));
+        // Die alten Namen finden die Modi weiter.
+        for (old, id) in [
+            ("modus slip", EDIT_MODE_SLIP),
+            ("modus shuffle", EDIT_MODE_SHUFFLE),
+            ("modus spot", EDIT_MODE_SPOT),
+            ("modus ripple", EDIT_MODE_SHUFFLE),
+        ] {
+            assert_eq!(search(&r, old).first(), Some(&id), "{old}");
+        }
     }
 
     #[test]
@@ -1122,6 +1142,7 @@ mod tests {
         assert_eq!(info.category, "Transport");
         assert!(info.default_keys.is_empty());
         assert!(search(&r, "punch").contains(&TRANSPORT_TOGGLE_PUNCH));
+        assert_eq!(info.title, "Nur Loop Bereich aufnehmen (Punch)");
     }
 
     #[test]

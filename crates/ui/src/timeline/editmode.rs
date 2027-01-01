@@ -1,4 +1,5 @@
 //! Edit Modi der Zeitleiste, ohne gpui: Grid, Slip, Shuffle und Spot (wie in Pro Tools).
+//! In der Oberfläche heißen sie Grid, Free, Ripple und Position.
 //!
 //! Der Modus gilt nur für Clips. Sektionen, Marker, Schleifenbereich und Lineal behalten ihre
 //! eigenen Regeln.
@@ -41,19 +42,19 @@ impl EditMode {
     pub fn label(self) -> &'static str {
         match self {
             EditMode::Grid => "Grid",
-            EditMode::Slip => "Slip",
-            EditMode::Shuffle => "Shuffle",
-            EditMode::Spot => "Spot",
+            EditMode::Slip => "Free",
+            EditMode::Shuffle => "Ripple",
+            EditMode::Spot => "Position",
         }
     }
 
     /// Kurze Erklärung für den Hinweis der Werkzeugleiste.
     pub fn hint(self) -> &'static str {
         match self {
-            EditMode::Grid => "Grid: Clips rasten auf das Snap Raster, Alt zieht frei",
-            EditMode::Slip => "Slip: Clips frei ablegen, ohne Raster",
-            EditMode::Shuffle => "Shuffle: spätere Clips der Spur rücken nach",
-            EditMode::Spot => "Spot: Klick auf einen Clip fragt nach der genauen Position",
+            EditMode::Grid => "Clips rasten am Raster ein, mit Alt frei",
+            EditMode::Slip => "Clips frei verschieben, ohne Raster",
+            EditMode::Shuffle => "Spätere Clips der Spur rücken nach, keine Lücken",
+            EditMode::Spot => "Klick auf einen Clip fragt nach der genauen Stelle",
         }
     }
 
@@ -98,10 +99,17 @@ mod tests {
     #[test]
     fn modes_have_distinct_labels_and_hints() {
         let labels: Vec<&str> = EditMode::ALL.iter().map(|m| m.label()).collect();
-        assert_eq!(labels, vec!["Grid", "Slip", "Shuffle", "Spot"]);
-        for m in EditMode::ALL {
-            assert!(!m.hint().is_empty(), "{m:?}");
-        }
+        assert_eq!(labels, vec!["Grid", "Free", "Ripple", "Position"]);
+        let hints: Vec<&str> = EditMode::ALL.iter().map(|m| m.hint()).collect();
+        assert_eq!(
+            hints,
+            vec![
+                "Clips rasten am Raster ein, mit Alt frei",
+                "Clips frei verschieben, ohne Raster",
+                "Spätere Clips der Spur rücken nach, keine Lücken",
+                "Klick auf einen Clip fragt nach der genauen Stelle",
+            ]
+        );
     }
 
     #[test]

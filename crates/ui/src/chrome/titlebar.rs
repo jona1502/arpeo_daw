@@ -70,6 +70,7 @@ pub fn view(
                     &registry,
                     &props.history,
                     &props.chrome.recent,
+                    props.chrome.punch,
                     &t,
                     cx,
                 ))

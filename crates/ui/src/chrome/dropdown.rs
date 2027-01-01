@@ -9,7 +9,9 @@ use gpui::{
 };
 
 use super::menu::{Menu, MenuItem, shortcut_text};
-use crate::commands::{CommandRegistry, EDIT_REDO, EDIT_UNDO, FILE_OPEN};
+use crate::commands::{
+    CommandId, CommandRegistry, EDIT_REDO, EDIT_UNDO, FILE_OPEN, TRANSPORT_TOGGLE_PUNCH,
+};
 use crate::design::{FIELD_RADIUS, FONT_STATUS, TITLEBAR_H};
 use crate::shell::{FileCommand, Shell};
 use crate::theme::Theme;
@@ -36,6 +38,7 @@ pub fn view(
     registry: &CommandRegistry,
     labels: &HistoryLabels,
     recent: &[PathBuf],
+    punch: bool,
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> gpui::Anchored {
@@ -70,7 +73,7 @@ pub fn view(
                         Some(what) => (format!("{title}: {what}"), true),
                         None => (title.to_owned(), false),
                     },
-                    _ => (title.to_owned(), true),
+                    _ => (checked_label(id, title, punch), true),
                 };
                 let item = row(ix, label, keys, enabled, &t);
                 if enabled {
@@ -129,6 +132,15 @@ pub fn view(
         .child(panel)
 }
 
+/// Beschriftung eines Befehls. Der Punch Schalter bekommt ein Häkchen, solange er an ist.
+fn checked_label(id: CommandId, title: &str, punch: bool) -> String {
+    if punch && id == TRANSPORT_TOGGLE_PUNCH {
+        format!("\u{2713} {title}")
+    } else {
+        title.to_owned()
+    }
+}
+
 /// Eine Zeile mit Beschriftung links und Kürzel rechts. Ohne `enabled` grau und ohne Hover.
 fn row(ix: usize, label: String, keys: String, enabled: bool, t: &Theme) -> gpui::Stateful<Div> {
     let (fg, hover_bg) = (
@@ -184,4 +196,18 @@ fn recent_row(ix: usize, file: &Path, t: &Theme, cx: &mut Context<Shell>) -> gpu
             shell.chrome.close_menu();
             shell.file_command(FileCommand::Open(Some(chosen.clone())), cx);
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::TRANSPORT_TOGGLE_PUNCH;
+
+    #[test]
+    fn the_punch_entry_carries_a_check_mark_only_while_on() {
+        let label = |on| checked_label(TRANSPORT_TOGGLE_PUNCH, "Punch", on);
+        assert_eq!(label(false), "Punch");
+        assert_eq!(label(true), "\u{2713} Punch");
+        assert_eq!(checked_label(EDIT_UNDO, "Undo", true), "Undo");
+    }
 }
