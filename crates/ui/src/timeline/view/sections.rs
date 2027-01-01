@@ -127,6 +127,7 @@ impl TimelineView {
         let t = self.theme;
         div()
             .id(("arrange-menu", ix))
+            .debug_selector(move || format!("arrange-menu-{ix}"))
             .flex()
             .items_center()
             .h(px(MENU_ROW_H))

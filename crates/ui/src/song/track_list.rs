@@ -18,7 +18,8 @@ use crate::design::{
     HEADER_LABEL_H, HEADER_SENDS_TOGGLE_PAD_R, HEADER_TRACK_PAD_L, ICON_S, INSERTS_PAD_L,
     LANE_ADD_ROW_H, LANE_ROW_H, PICKER_CELL, PICKER_COLUMNS, PICKER_DOT, PICKER_GAP, PICKER_OFFSET,
     PICKER_PAD, PICKER_RING, REC_RING, SENDS_PAD_L, TAKE_FOOT_H, TAKE_ROW_H, TRACK_BUTTON,
-    TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_NAME_GAP, TRACK_PAD_L, TRACK_ROW_H, TRACK_SWATCH,
+    TRACK_BUTTON_GAP, TRACK_BUTTON_PAD_R, TRACK_HEADER_H, TRACK_NAME_GAP, TRACK_PAD_L, TRACK_ROW_H,
+    TRACK_SWATCH,
 };
 use crate::dnd::DragPayload;
 use crate::history::{TrackFlag, TrackFlagEdit};
@@ -330,6 +331,8 @@ pub fn toggle_edit(project: &Project, track: TrackId, flag: TrackFlag) -> Option
 pub fn header(
     theme: &Theme,
     height: f32,
+    // Die Abschnitte haben eine eigene Zeile unter der Übersichtsleiste.
+    section_row: bool,
     inserts: Option<SlotWindow>,
     sends: Option<SlotWindow>,
     cols: ColumnWidths,
@@ -382,7 +385,7 @@ pub fn header(
         .child(
             column(cols.track)
                 .child(label("SPUR".to_string(), HEADER_TRACK_PAD_L))
-                .child(section_lane_label(&t, height, playing, cx)),
+                .child(section_lane_label(&t, height, section_row, playing, cx)),
         )
         // Ausgeblendete Spalten (0 breit) bekommen keinen Kopf.
         .when(cols.inserts > 0.0, |d| {
@@ -438,6 +441,7 @@ pub fn header(
 fn section_lane_label(
     theme: &Theme,
     height: f32,
+    section_row: bool,
     playing: bool,
     cx: &mut Context<SongPage>,
 ) -> impl IntoElement {
@@ -460,8 +464,9 @@ fn section_lane_label(
         );
     div()
         .id("section-lane-label")
+        .debug_selector(|| "section-lane-label".into())
         .absolute()
-        .top_0()
+        .top(px(if section_row { TRACK_HEADER_H } else { 0.0 }))
         .right(px(8.0))
         .h(px(HEADER_LABEL_H.min(height)))
         .flex()

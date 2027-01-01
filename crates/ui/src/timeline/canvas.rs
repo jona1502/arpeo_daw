@@ -134,6 +134,8 @@ pub struct TimelineInput {
     pub snap: Snap,
     /// Höhe des Kopfbereichs über den Zeilen, siehe `super::arrange::header_h`.
     pub header_h: f32,
+    /// Versatz der Sektionsleiste und der Spuren darunter, siehe `overview::section_shift`.
+    pub section_shift: f32,
     /// Höhe der leeren Master Spur am Ende des Kopfbereichs, 0 wenn aus.
     pub master_lane_h: f32,
     /// Sektionen während des Ziehens, sonst die des Projekts.
@@ -1308,16 +1310,18 @@ fn paint_header(
     paint_markers(input, viewport, frame, window, cx);
 
     // Sektionsleiste. Die Lücken zwischen den Blöcken zeigen den Hintergrund.
+    let shift = input.section_shift;
     window.paint_quad(fill(
-        frame.bounds(Rect::new(0.0, SECTION_TOP, w, SECTION_H)),
+        frame.bounds(Rect::new(0.0, SECTION_TOP + shift, w, SECTION_H)),
         hsla(t.background),
     ));
-    let cy = SECTION_TOP + SECTION_H / 2.0;
+    let cy = SECTION_TOP + shift + SECTION_H / 2.0;
     let sections = input
         .arrange
         .as_ref()
         .map_or(project.sections.as_slice(), |a| a.sections.as_slice());
-    for (section, rect) in visible_sections(sections, viewport) {
+    for (section, mut rect) in visible_sections(sections, viewport) {
+        rect.y += shift;
         let bounds = frame.bounds(rect);
         window.paint_quad(quad(
             bounds,
@@ -1524,7 +1528,7 @@ fn paint_chord_lane(
     cx: &mut App,
 ) {
     let t = &input.theme;
-    let top = HEADER_H;
+    let top = HEADER_H + input.section_shift;
     let row_top = top + KEY_STRIP_H;
     let row_h = CHORD_LANE_H - KEY_STRIP_H;
     let cy = row_top + row_h / 2.0;

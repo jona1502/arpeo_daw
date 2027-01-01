@@ -10,7 +10,7 @@ use gpui::{
 };
 use rustdaw_model::{Project, Rgb, Section, Tick, Track, TrackKind};
 
-use crate::design::{HEADER_H, MARKER_LANE_TOP, SECTION_H, SECTION_TOP};
+use crate::design::{HEADER_H, MARKER_LANE_TOP, RULER_H, SECTION_H, SECTION_TOP, TRACK_BIG_ROW_H};
 use crate::layout_tests::bounds;
 use crate::pages::song::{SongEvent, SongPage};
 use crate::theme::Theme;
@@ -56,8 +56,11 @@ fn open(
     (page, events, cx)
 }
 
+/// Höhe des Kopfs der Zeitleiste ohne die Master Zeile darunter.
 fn header_h(page: &Entity<SongPage>, cx: &mut VisualTestContext) -> f32 {
-    page.read_with(cx, |p, cx| p.timeline().read(cx).header_height())
+    page.read_with(cx, |p, cx| {
+        p.timeline().read(cx).header_height() - TRACK_BIG_ROW_H
+    })
 }
 
 fn set_overview(page: &Entity<SongPage>, cx: &mut VisualTestContext, on: bool) {
@@ -123,7 +126,8 @@ fn the_strip_sits_under_the_ruler_and_sections_get_their_own_row(cx: &mut TestAp
         assert_eq!(header_h(&page, cx), HEADER_H + extra);
         // Die Beschriftung der Abschnitte liegt auf der Höhe ihrer Zeile.
         let label = bounds(cx, "section-lane-label");
-        assert_eq!(label.top(), area.top() + px(HEADER_H - SECTION_H + extra));
+        let row = if with_sections { HEADER_H } else { RULER_H };
+        assert_eq!(label.top(), area.top() + px(row));
         set_overview(&page, cx, false);
         assert!(cx.debug_bounds("overview-strip").is_none());
         assert_eq!(header_h(&page, cx), HEADER_H);
@@ -170,8 +174,9 @@ fn without_sections_the_marker_lane_creates_one(cx: &mut TestAppContext) {
     let lane = at(cx, 100.0, MARKER_LANE_TOP + 7.0);
     right_click(cx, lane);
     assert!(cx.debug_bounds("arrange-menu-0").is_some());
-    cx.simulate_keystrokes("escape");
-    double_click(cx, lane);
+    // Neben dem offenen Menü.
+    let beside = at(cx, 700.0, MARKER_LANE_TOP + 7.0);
+    double_click(cx, beside);
     assert_eq!(sections(&page, cx), 1);
     assert_eq!(header_h(&page, cx), HEADER_H + SECTION_H);
 }

@@ -33,9 +33,7 @@ use gpui::{
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TrackId, TrackKind};
 use rustdaw_protocol::Event;
 
-use crate::design::{
-    CHORD_LANE_H, RULER_H, TEMPO_LANE_H, TRACK_BIG_ROW_H, TRACK_HEADER_H, TRACK_ROW_H,
-};
+use crate::design::{RULER_H, SECTION_TOP, TRACK_BIG_ROW_H, TRACK_ROW_H};
 use crate::dnd::{is_midi_path, is_song_file};
 use crate::history::{AddTrackEdit, Edit, SetTrackColorEdit, TrackFlag, TrackFlagEdit};
 use crate::midi_learn::ControlTarget;
@@ -59,6 +57,7 @@ use crate::song::import::{
 use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
 use crate::song::layer_view::{layer_count, visible_order};
+use crate::song::master_row::list_header_h;
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
@@ -606,6 +605,7 @@ impl SongPage {
             view.set_extra_rows(TRAILING_ROWS, cx);
             // Die Master Zeile der Spurliste ist immer da, die Zeitleiste hält Platz frei.
             view.set_master_lane(true, cx);
+            view.set_overview_strip(true, cx);
             view.set_master_lane_h(TRACK_BIG_ROW_H, cx);
             view.set_rows(
                 row_layout(&project, &Collapsed::default(), &LanesShown::default()),
@@ -2229,6 +2229,8 @@ impl SongPage {
     pub fn set_overview(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.overview_on != on {
             self.overview_on = on;
+            self.timeline
+                .update(cx, |tl, cx| tl.set_overview_strip(on, cx));
             cx.notify();
         }
     }
@@ -2559,17 +2561,14 @@ impl Render for SongPage {
         let border = Hsla::from(t.border);
         // Bei eingeschalteter Akkord Spur ist der Kopf der Zeitleiste um sie höher, die Zeilen der
         // Spurliste rücken mit.
-        let header_h = TRACK_HEADER_H
-            + if self.chord_on { CHORD_LANE_H } else { 0.0 }
-            + if self.timeline.read(cx).tempo_lane_on() {
-                TEMPO_LANE_H
-            } else {
-                0.0
-            };
+        let section_shift = self.timeline.read(cx).section_shift();
+        let header_h =
+            list_header_h(self.chord_on, self.timeline.read(cx).tempo_lane_on()) + section_shift;
         let cols = self.column_widths();
         let header = track_list::header(
             &t,
             header_h,
+            section_shift > 0.0,
             self.header_window(SlotColumn::Inserts),
             self.header_window(SlotColumn::Sends),
             cols,
@@ -2958,9 +2957,20 @@ impl Render for SongPage {
                                             .overflow_hidden()
                                             .children(timeline_grips),
                                     )
-                                    .children(timeline_master_grip),
-                            )
-                            .when(self.overview_on, |d| d.child(self.overview.clone())),
+                                    .children(timeline_master_grip)
+                                    // Über der Zeitleiste auf der Höhe der Kopfzeile, sie deckt
+                                    // auch ihren Abspielkopf ab.
+                                    .when(self.overview_on, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .top(px(SECTION_TOP))
+                                                .left_0()
+                                                .right_0()
+                                                .child(self.overview.clone()),
+                                        )
+                                    }),
+                            ),
                     ),
             )
             .children(self.bounce_overlay(cx))

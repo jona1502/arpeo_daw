@@ -88,6 +88,7 @@ use super::loading::load_phase;
 use super::looprange::LoopRange;
 use super::markers::{MarkerId, MarkersEdit};
 use super::new_clip::{create_clip_edit, free_span, is_midi_clip};
+use super::overview::section_shift;
 use super::peaks::{PeakCache, PeakSource, PlaceholderPeaks};
 use super::plugin_params::PluginParams;
 use super::rows::{RowHeights, RowLayout};
@@ -589,6 +590,8 @@ pub struct TimelineView {
     tempo_drag: Option<TempoDrag>,
     /// Die Akkord Spur ist an.
     chord_on: bool,
+    /// Ob die Übersichtsleiste über dem Band der Sektionsleiste liegt.
+    strip_on: bool,
     /// Gewählte Bezugsspur (Sitzungszustand), `None` heißt die erste Audio Spur.
     chord_choice: Option<TrackId>,
     /// Name der Bezugsspur für die Beschriftung.
@@ -745,6 +748,7 @@ impl TimelineView {
             tempo_on: false,
             tempo_drag: None,
             chord_on: false,
+            strip_on: false,
             chord_choice: None,
             chord_reference: None,
             chord_blocks: Arc::new(Vec::new()),
@@ -806,7 +810,26 @@ impl TimelineView {
     /// [`HEADER_H`]: crate::design::HEADER_H
     /// [`CHORD_LANE_H`]: crate::design::CHORD_LANE_H
     pub fn header_h(&self) -> f32 {
-        header_height(self.chord_on, self.tempo_on, self.master_lane_h)
+        header_height(self.chord_on, self.tempo_on, self.master_lane_h) + self.section_shift()
+    }
+
+    /// Sagt der Zeitleiste, ob die Übersichtsleiste über ihrem Kopf liegt.
+    pub fn set_overview_strip(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.strip_on != on {
+            self.strip_on = on;
+            cx.notify();
+        }
+    }
+
+    /// Um so viel liegt die Sektionsleiste unter ihrem Platz ohne Übersichtsleiste.
+    pub fn section_shift(&self) -> f32 {
+        section_shift(self.strip_on, self.project.sections.len())
+    }
+
+    /// Ob die Übersichtsleiste die Sektionsleiste verdeckt: ohne Abschnitte bekommt sie keine
+    /// eigene Zeile.
+    fn section_lane_covered(&self) -> bool {
+        self.strip_on && self.project.sections.is_empty()
     }
 
     /// Setzt die Kurven in Spurzeilen. Sie gelten ab dem nächsten [`TimelineView::set_project`].
@@ -1886,6 +1909,11 @@ impl TimelineView {
             Hit::Ruler => {
                 let tick = self.ruler_tick(x, event.modifiers.alt);
                 cx.emit(TimelineEvent::Seek(tick));
+                // Verdeckt die Übersichtsleiste die leere Sektionsleiste, legt der
+                // Doppelklick in der Markerspur darüber den Abschnitt an.
+                if event.click_count >= 2 && self.section_lane_covered() && self.is_marker_lane(y) {
+                    self.add_section_at(self.viewport.x_to_tick(f64::from(x)), cx);
+                }
             }
             Hit::Clip { .. } | Hit::Row(_) | Hit::Empty if self.tool == Tool::Eraser => {
                 self.eraser_down(x, y);
@@ -2052,21 +2080,28 @@ impl TimelineView {
                 });
             }
             HeaderHit::SectionEmpty => {
-                if double && let Some((start, length)) = plan_section(&self.project, tick) {
-                    let name = next_section_name(&self.project.sections).to_string();
-                    cx.emit(TimelineEvent::Arrange(ArrangeRequest::AddSection {
-                        start,
-                        length,
-                        name,
-                    }));
+                if double {
+                    self.add_section_at(tick, cx);
                 }
             }
             HeaderHit::None => {}
         }
     }
 
+    /// Legt bei `tick` einen Abschnitt an, wenn dort Platz ist.
+    fn add_section_at(&mut self, tick: Tick, cx: &mut Context<Self>) {
+        if let Some((start, length)) = plan_section(&self.project, tick) {
+            let name = next_section_name(&self.project.sections).to_string();
+            cx.emit(TimelineEvent::Arrange(ArrangeRequest::AddSection {
+                start,
+                length,
+                name,
+            }));
+        }
+    }
+
     fn header_hit(&self, x: f32, y: f32) -> HeaderHit {
-        header_hit(&self.project, &self.viewport, x, y)
+        header_hit(&self.project, &self.viewport, x, y - self.section_shift())
     }
 
     /// Rechtsklick: Kontextmenü für den Clip oder die Sektion unter dem Zeiger. Ein Clip wird
@@ -2161,6 +2196,12 @@ impl TimelineView {
                 }
                 HeaderHit::None => None,
             },
+            // Wie die leere Sektionsleiste, solange die Übersichtsleiste sie verdeckt.
+            Hit::Ruler if self.section_lane_covered() => {
+                let tick = self.viewport.x_to_tick(f64::from(x));
+                (!self.section_lane_entries(tick).is_empty())
+                    .then_some(MenuTarget::SectionLane(tick))
+            }
             _ => None,
         };
         self.menu = target.map(|target| Menu {
@@ -2477,7 +2518,8 @@ impl TimelineView {
             EditSubject::Arrange(EditTarget::Section(id)) => {
                 let s = self.project.sections.iter().find(|s| s.id == id)?;
                 let r = section_rect(s, &self.viewport);
-                Some((r.x, r.y, r.w.max(MIN_INPUT_W), r.h))
+                let y = r.y + self.section_shift();
+                Some((r.x, y, r.w.max(MIN_INPUT_W), r.h))
             }
             EditSubject::Marker(id) => self.marker_input_rect(id),
             EditSubject::Tempo(tick) => Some(self.tempo_input_rect(tick)),
@@ -2534,6 +2576,7 @@ impl Render for TimelineView {
             rows: self.rows.clone(),
             snap: self.snap,
             header_h: self.header_h(),
+            section_shift: self.section_shift(),
             master_lane_h: self.master_lane_h,
             arrange: self.arrange_drag.as_ref().and_then(|d| d.preview.clone()),
             // Beim Schieben gewarpter Clips zeigt das Projekt die Vorschau schon selbst.
