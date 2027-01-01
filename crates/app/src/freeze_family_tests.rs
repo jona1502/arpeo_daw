@@ -20,6 +20,9 @@ use crate::plan_build::tests::{add_clip, project};
 use crate::plan_build::{AssetTiming, build_plan};
 
 const SR: u32 = 48_000;
+/// Die Datei endet hinter dem letzten Sample über 1e-5, was danach ausklingt, fehlt ihr. Durch
+/// Fader, Pan und Sends bleibt davon höchstens so viel übrig.
+const TOLERANCE: f32 = 2e-5;
 const MAIN: TrackId = TrackId(0);
 const LOW: TrackId = TrackId(1);
 const HIGH: TrackId = TrackId(2);
@@ -59,16 +62,17 @@ fn add_track(p: &mut Project, name: &str, kind: TrackKind, parent: Option<TrackI
 }
 
 /// Hauptspur mit zwei Unterspuren, dahinter eine fremde Audio Spur und ein Bus, in den die
-/// Hauptspur vor und hinter dem Fader sendet.
+/// Hauptspur vor und hinter dem Fader sendet. Kein Clip beginnt bei Tick 0: dort läge die
+/// Anti Knack Rampe der Engine eingefroren doppelt an, auch bei einer Spur ohne Unterspuren.
 fn song() -> Project {
     let mut p = project(120.0);
     add_track(&mut p, "tief", TrackKind::Audio, Some(MAIN));
     add_track(&mut p, "hoch", TrackKind::Audio, Some(MAIN));
     add_track(&mut p, "fremd", TrackKind::Audio, None);
     add_track(&mut p, "bus", TrackKind::Bus, None);
-    add_clip(&mut p, 0, 1, (0, 1_920, 0), -9.0);
+    add_clip(&mut p, 0, 1, (480, 1_920, 0), -9.0);
     add_clip(&mut p, 1, 2, (960, 1_920, 0), -6.0);
-    add_clip(&mut p, 2, 3, (0, 3_840, 0), -6.0);
+    add_clip(&mut p, 2, 3, (1_440, 3_360, 0), -6.0);
     add_clip(&mut p, 3, 2, (1_920, 1_920, 0), -12.0);
     let main = &mut p.tracks[0];
     main.volume_db = -5.0;
@@ -109,6 +113,8 @@ fn play(
 ) -> (Vec<f32>, Vec<f32>) {
     let mut plan = build_plan(1, SR, project, assets, audio);
     plan.tracks[0].inserts = Some(0);
+    // Sonst spränge die Wiedergabe am Songende zurück, live früher als eingefroren.
+    plan.song_end = Some(8 * u64::from(SR));
     let (mut tx, rx) = command_queue(SR as f32);
     let mut engine = Engine::new(SR as f32, rx, Vec::new());
     tx.set_plan(Box::new(plan)).unwrap();
@@ -254,7 +260,7 @@ fn a_frozen_family_sounds_like_the_live_one() {
         change(&mut p);
         let (diff, peak) = compare(&p, &delay_and_chorus());
         assert!(peak > 0.01, "{name}: der Test braucht Signal");
-        assert!(diff < 1e-5, "{name}: eingefroren weicht um {diff} ab");
+        assert!(diff < TOLERANCE, "{name}: eingefroren weicht um {diff} ab");
     }
 }
 
@@ -263,17 +269,20 @@ fn a_frozen_family_sounds_like_the_live_one() {
 fn a_latent_insert_of_a_frozen_family_adds_no_offset() {
     let mut p = song();
     p.tracks[0].inserts = std::array::from_fn(|_| Slot::Empty);
-    p.tracks[0].inserts[0] = Slot::built_in("Denoise");
-    let latent = [InsertSetting {
-        slot: 0,
+    p.tracks[0].inserts[0] = Slot::built_in("Delay");
+    p.tracks[0].inserts[1] = Slot::built_in("Denoise");
+    let mut latent = delay_and_chorus();
+    latent.truncate(1);
+    latent.push(InsertSetting {
+        slot: 1,
         kind: InsertKind::Denoise,
         bypass: false,
         values: vec![0.0, 0.0],
         plugin: None,
-    }];
+    });
     let (diff, peak) = compare(&p, &latent);
     assert!(peak > 0.01, "der Test braucht Signal");
-    assert!(diff < 1e-5, "eingefroren weicht um {diff} ab");
+    assert!(diff < TOLERANCE, "eingefroren weicht um {diff} ab");
 }
 
 /// Solo auf einer Unterspur kann eine Datei der ganzen Familie nicht nachbilden: die Spur läuft
