@@ -6,7 +6,6 @@
 
 use super::Tuner;
 use super::probe::{cents_off, note_hz, run, voice};
-use super::track::Tracker;
 use crate::effect::Effect;
 use crate::rack::RackEffect;
 use crate::testutil::{SR, noise};
@@ -205,24 +204,6 @@ fn creak_in_the_middle_of_a_tone_stays_whole() {
 #[test]
 fn a_raspy_voice_stays_whole() {
     stays_whole(&raspy(), 1);
-}
-
-/// Nach dem Knarren ist der Ton klar, die Erkennung darf nicht bei der doppelten Periode bleiben.
-#[test]
-fn the_clear_tone_after_creak_is_heard_at_its_own_pitch() {
-    let x = creaky_onset();
-    let mut t = Tracker::new(SR, SR);
-    let mut late = Vec::new();
-    for (i, &v) in x.iter().enumerate() {
-        // Ab 0.45 s ist der Ton 100 ms lang klar.
-        if t.push(v) && i > (0.45 * RATE) as usize {
-            let period = t.period().map_or(0.0, f64::from);
-            if (period - PERIOD).abs() > 0.05 * PERIOD {
-                late.push((i * 1_000 / 48_000, period.round()));
-            }
-        }
-    }
-    assert!(late.is_empty(), "{late:?}");
 }
 
 /// Springt die Stimme oder die Erkennung um eine Oktave, ist die Note dieselbe: nie darf die

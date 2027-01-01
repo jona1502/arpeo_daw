@@ -6,35 +6,43 @@ Umgesetzt. Ergänzt ADR 0070.
 
 ## Kontext
 
-Tune machte aus rauen und knarrenden Stimmen ein zerhacktes, kratziges Geräusch. Drei Ursachen:
+Tune machte aus rauen und knarrenden Stimmen ein zerhacktes, kratziges Geräusch.
 
-* War beim knarrenden Einsatz die doppelte Periode erkannt, blieb sie bis zu 400 ms an einem längst
-  klaren Ton hängen. Die Nachsicht für Knarren erließ auch den Zuschlag für tiefere Perioden.
-* Die Marken folgen der Phase des Grundtons. Ist dieser schwach (Knarren, doppelte Periode),
-  sprangen sie, und die Stücke löschten sich teilweise aus.
+* Die Marken folgen der Phase des Grundtons. Ist dieser schwach (Knarren, gehaltene doppelte
+  Periode), springen sie, und die Stücke löschen sich teilweise aus.
 * Bei einem Oktavsprung blieb in "Hart" die alte Note kurz stehen. Die Korrektur war dann zwölf
   Halbtöne groß.
 
 ## Entscheidung
 
-* Passt die halbe Periode selbst fast sauber, erlässt die Nachsicht nur die zusätzliche Rauheit,
-  nicht den Zuschlag für tiefe Töne. Allgemein gestrichen wurde der Zuschlag nicht: er schützt
-  gehaltene Töne auch vor Sprüngen nach oben, die Melodie Messung fiel sonst um bis zu 8 Punkte.
-* Passt eine Marke deutlich schlechter zur Wellenform der vorigen als ein anderer Abstand in der
-  Nähe, wird dieser genommen. Der Versatz bleibt, bis die Schätzung wieder genau passt. Er kehrt
-  nicht in kleinen Schritten zurück, denn das verstimmt. Bei klaren Tönen entfällt die Suche.
+* Die Erkennung bleibt, wie sie war.
+* Neu gesucht wird eine Marke nur, solange die Schätzung unsicher ist: sie springt von Marke zu
+  Marke um mehr als 0,15 Perioden, oder jeder zweite Impuls ist anders (die doppelte Periode passt
+  deutlich besser), und noch 16 Marken danach. Dann sucht Tune um die Schätzung den Abstand, bei
+  dem sich die Wellenform am besten wiederholt.
+* Der gefundene Versatz zur Schätzung bleibt auch danach, bis die Schätzung wieder nahtlos passt
+  oder der Ton endet. Auf einmal losgelassen ist er ein Phasensprung, in kleinen Schritten
+  zurückgenommen verstimmt er.
+* An klaren Stimmen, auch mit weitem Vibrato, gilt die Schätzung unverändert. Eine Suche führt
+  dort in die Irre: sie vergleicht Vergangenes, und dort hat das Vibrato eine andere Periode. Der
+  Pegel brach damit um mehrere dB ein.
 * Bei einem Oktavsprung geht die Note sofort mit.
 
 Verworfen:
 
-* Doppelt so lange Stücke, wo sich die Welle erst nach zwei Impulsen wiederholt: wenig Gewinn, der
-  raue Testton flatterte.
+* Die Nachsicht für Knarren einschränken, damit die Erkennung nach einem knarrenden Einsatz früher
+  von der doppelten Periode zurückkehrt: tiefe Töne mit kurz schwachen ungeraden Teiltönen sprangen
+  dann bis zu 800 ms eine Oktave hoch. Am Signal ist das vom Knarren nicht zu unterscheiden.
+* Doppelt oder halb so lange Stücke, wo halbe und ganze Periode verschieden gut passen: wenig
+  Gewinn oder schlechter.
 * Bei Unsicherheit unverändert durchlassen (Schwelle auf die Unperiodizität): half nur an sehr
   rauen Stellen, riss dafür beim Ein- und Ausblenden und korrigierte weniger.
 
 ## Folgen
 
-Latenz, Rechenlast und Korrekturstärke bleiben. Nur "Live" mit Melodie liegt in der Messung im
-Mittel 0,4 Punkte tiefer. Ein Wechsel um zwei Halbtöne macht die Wellenform für einige
-Millisekunden unperiodisch; das gehört zur Korrektur, besonders in "Hart". Die Tests in
-`tuner/rough.rs` bauen die Fehler mit künstlichen Stimmimpulsen nach.
+Latenz, Rechenlast und Korrekturstärke bleiben. Nach einem knarrenden Einsatz kann die Erkennung
+wie bisher etwa eine halbe Sekunde bei der doppelten Periode bleiben. Die Korrektur in Cent ist
+dieselbe, nur die Anzeige steht so lange eine Oktave tiefer. Ein Wechsel um zwei Halbtöne macht
+die Wellenform für einige Millisekunden unperiodisch; das gehört zur Korrektur, besonders in
+"Hart". `tuner/rough.rs` baut die rauen Stimmen mit künstlichen Stimmimpulsen nach,
+`tuner/clean.rs` hält fest, dass klare Stimmen unberührt bleiben.
