@@ -12,6 +12,18 @@ use std::time::{Duration, Instant};
 const ARPEO: &str = env!("CARGO_BIN_EXE_arpeo");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Solange ein anderer Test startet, kann ein eben geschriebenes Skript noch als offen gelten.
+fn spawn(command: &mut Command) -> std::process::Child {
+    loop {
+        match command.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
+}
+
 struct Tmp(PathBuf);
 
 impl Tmp {
@@ -48,12 +60,11 @@ impl Tmp {
     }
 
     fn run(&self, command: &mut Command) -> Output {
-        let mut child = command
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        let mut child = spawn(command);
         let start = Instant::now();
         while child.try_wait().unwrap().is_none() {
             if start.elapsed() > Duration::from_secs(60) {
@@ -291,17 +302,11 @@ fn remove_refuses_while_arpeo_runs() {
     // Ein Programm aus dem Versionsordner, das auf seine Eingabe wartet.
     let running = prefix.join(format!("lib/arpeo/versions/{VERSION}/bin/wartet"));
     std::fs::copy("/bin/sh", &running).unwrap();
-    let mut child = loop {
-        let spawned = Command::new(&running)
+    let mut child = spawn(
+        Command::new(&running)
             .args(["-c", "read line"])
-            .stdin(Stdio::piped())
-            .spawn();
-        match spawned {
-            Ok(child) => break child,
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
-            Err(e) => panic!("{e}"),
-        }
-    };
+            .stdin(Stdio::piped()),
+    );
 
     let mut command = tmp.command("sh");
     command

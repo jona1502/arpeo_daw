@@ -123,12 +123,18 @@ fn flat(tmp: &Tmp) {
     write(&prefix.join("share/arpeo/projects/a.arpeo"), "meins", 0o600);
 }
 
+/// Wie `Command::output`, für eben geschriebene Skripte.
+pub(crate) fn output(command: &mut Command) -> std::process::Output {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    spawn_written(command)
+        .unwrap_or_else(|e| panic!("nicht startbar: {e}"))
+        .wait_with_output()
+        .unwrap()
+}
+
 /// Die Version, die der feste Pfad startet, samt Helfern neben dem Programm.
 fn starts(layout: &Layout) -> String {
-    let out = Command::new(layout.bin_link())
-        .arg("--version")
-        .output()
-        .unwrap_or_else(|e| panic!("nicht startbar: {e}"));
+    let out = output(Command::new(layout.bin_link()).arg("--version"));
     assert!(out.status.success(), "{out:?}");
     let real = layout.bin_link().canonicalize().unwrap();
     for name in HELPERS {
@@ -240,17 +246,9 @@ fn a_running_flat_instance_keeps_its_helpers() {
     flat(&t);
     // Eine Shell, die auf ihre Eingabe wartet: läuft so lange, bis sie beendet wird.
     std::fs::copy("/bin/sh", layout.bin_link()).unwrap();
-    let mut running = loop {
-        let spawned = Command::new(layout.bin_link())
-            .args(["-c", "read line"])
-            .stdin(Stdio::piped())
-            .spawn();
-        match spawned {
-            Ok(child) => break child,
-            Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => {}
-            Err(e) => panic!("{e}"),
-        }
-    };
+    let mut command = Command::new(layout.bin_link());
+    command.args(["-c", "read line"]).stdin(Stdio::piped());
+    let mut running = spawn_written(&mut command).unwrap();
 
     installed(&t, "0.2.0");
     let kept: Vec<_> = HELPERS

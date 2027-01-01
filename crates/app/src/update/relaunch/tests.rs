@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::super::install::tests::{Tmp, bundle, installed, v, write};
+use super::super::install::tests::{Tmp, bundle, installed, output, v, write};
 use super::super::install::{Layout, install};
 use super::*;
 
@@ -58,7 +58,7 @@ fn a_new_version_that_ends_first_is_rolled_back() {
         assert_eq!(outcome, Outcome::Failed(v("0.3.0")), "{start}");
         assert_eq!(layout.current(), Some(v("0.2.0")), "{start}");
         assert_eq!(layout.previous(), None, "{start}");
-        let out = Command::new(layout.bin_link()).output().unwrap();
+        let out = output(&mut Command::new(layout.bin_link()));
         assert_eq!(out.stdout, b"Arpeo 0.2.0\n", "{start}");
     }
 }

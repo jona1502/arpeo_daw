@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::update::install::tests::output;
 use crate::update::install::{self, InstallKind, Layout};
 use crate::update::manifest::{archive_name, manifest_name, root_name, signature_name};
 use crate::update::relaunch::{self, Outcome};
@@ -210,10 +211,7 @@ impl World {
 
     /// Die Version hinter dem festen Pfad.
     fn starts(&self) -> String {
-        let out = Command::new(self.layout().bin_link())
-            .arg("--version")
-            .output()
-            .unwrap();
+        let out = output(Command::new(self.layout().bin_link()).arg("--version"));
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 
