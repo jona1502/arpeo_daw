@@ -19,6 +19,7 @@ use crate::mixer::{InsertChoice, clamp_db, clamp_pan};
 use crate::popup::effect_logic::clamp_position_for;
 use crate::song::colors::set_color_edit;
 use crate::song::sends::{can_have_sends, send_targets};
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::song::track_list::has_rec_button;
 
 /// Breite eines Fensters in Pixeln.
@@ -35,8 +36,8 @@ const DEFAULT_Y: f32 = 60.0;
 pub struct InsertRow {
     /// Platz, 0 (A) bis 9 (J).
     pub slot: usize,
-    /// Buchstabe des Platzes.
-    pub letter: char,
+    /// Name des Platzes, 1 bis 10.
+    pub label: &'static str,
     /// Kurzname des Effekts, `None` bei freiem Platz.
     pub name: Option<String>,
     /// Bypass ist an.
@@ -48,8 +49,8 @@ pub struct InsertRow {
 pub struct SendRow {
     /// Platz, 0 (A) bis 9 (J).
     pub slot: usize,
-    /// Buchstabe des Platzes.
-    pub letter: char,
+    /// Name des Platzes, A bis J.
+    pub label: &'static str,
     /// Name der Zielspur, "?" wenn sie fehlt.
     pub target: String,
     /// Pegel in dB.
@@ -110,14 +111,6 @@ pub struct TrackSettingsInfo {
     pub layer_of: Option<String>,
 }
 
-/// Buchstabe eines Platzes, A bis J, darüber "?".
-pub fn slot_letter(slot: usize) -> char {
-    u8::try_from(slot)
-        .ok()
-        .filter(|&i| i < 10)
-        .map_or('?', |i| char::from(b'A' + i))
-}
-
 /// Die Angaben für das Fenster der Spur, `None`, wenn es die Spur nicht (mehr) gibt.
 /// `frozen` und `monitor` kennt nicht das Projekt, die Shell reicht sie herein.
 pub fn info(
@@ -155,7 +148,7 @@ pub fn info(
             };
             InsertRow {
                 slot,
-                letter: slot_letter(slot),
+                label: slot_label(SlotColumn::Inserts, slot),
                 name,
                 bypass,
             }
@@ -168,7 +161,7 @@ pub fn info(
                 let target = s.target?;
                 Some(SendRow {
                     slot,
-                    letter: slot_letter(slot),
+                    label: slot_label(SlotColumn::Sends, slot),
                     target: project
                         .track(target)
                         .map_or_else(|| "?".to_string(), |x| x.name.clone()),
@@ -516,13 +509,13 @@ mod tests {
         assert!(i.has_monitor && i.monitor && i.frozen);
         assert_eq!(i.output_label, "Main");
         assert_eq!(i.inserts.len(), 10);
-        assert_eq!(i.inserts[2].letter, 'C');
+        assert_eq!(i.inserts[2].label, "3");
         assert_eq!(i.inserts[2].name.as_deref(), Some("EQ"));
         assert!(i.inserts[2].bypass);
         assert_eq!(i.inserts[0].name, None);
         assert_eq!(i.sends.len(), 1);
         assert_eq!(i.sends[0].slot, 1);
-        assert_eq!(i.sends[0].letter, 'B');
+        assert_eq!(i.sends[0].label, "B");
         assert_eq!(i.sends[0].target, "Hall");
         assert!(i.sends[0].pre_fader && i.sends[0].mute);
         assert_eq!(info(&p, TrackId(99), false, false), None);
@@ -620,12 +613,5 @@ mod tests {
         assert_eq!(p.track(A).expect("Spur").color, Rgb(4, 5, 6));
         assert_eq!(p.track(B).expect("Spur").color, Rgb(1, 2, 3));
         assert_eq!(color_event(&p, A, Rgb(4, 5, 6)), None);
-    }
-
-    #[test]
-    fn slot_letters_run_a_to_j() {
-        assert_eq!(slot_letter(0), 'A');
-        assert_eq!(slot_letter(9), 'J');
-        assert_eq!(slot_letter(10), '?');
     }
 }

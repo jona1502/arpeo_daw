@@ -8,7 +8,7 @@
 //! `accent` (`orange`, `green`),
 //! `auto_bpm`, `warp_import` (Loops beim Import ans Projekt Tempo anpassen), `auto_crossfade`, `record_layers` (Unterspur beim Aufnehmen) und `snap_on` (`on`, `off`) und `default_grid` (`bar`, `beat`, `1/16`, `1/8t`), dazu
 //! die Ansicht der Spurliste mit `track_inserts` und `track_sends` (`on`, `off`) und `track_view`
-//! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt Plätze A bis J),
+//! (`columns`, `sidebar`), `track_inserts_all` und `track_sends_all` (`on` heißt alle zehn Plätze: Inserts 1 bis 10, Sends A bis J),
 //! `row_heights=<Höhen>|<Projekt>` (eine Zeile je Projekt mit gezogenen Zeilenhöhen oder eigener Wahl der Plätze, das neueste
 //! zuerst, höchstens 50, ADR 0094),
 //! sowie `audio_log`

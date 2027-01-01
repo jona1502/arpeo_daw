@@ -27,3 +27,12 @@ Die Wahl galt für alle Spuren zugleich. Jede Spur und der Master wählen jetzt 
 * Das "+N" am letzten Platz zählt jetzt alle belegten Plätze, die nicht zu sehen sind, auch die außerhalb des Fensters.
 * Neue Spuren folgen dem Kopf, Kopien übernehmen die Wahl ihrer Vorlage.
 * Die Wahl ist Ansicht: kein Undo Schritt. Sie steht je Projekt in `ui.conf` in derselben Zeile wie die Höhen (`row_heights`), etwa `i3:aj,s3:fj,im:aj`. Eine ältere Version übergeht eine Zeile mit solchen Einträgen samt ihren Höhen.
+
+## Ergänzung: Insert Plätze heißen 1 bis 10
+
+Inserts und Sends trugen beide die Buchstaben A bis J und ließen sich in Titeln, Menüs und Automation leicht verwechseln.
+
+* Insert Plätze heißen überall 1 bis 10, Send Plätze weiter A bis J. Die Wahl heißt damit bei den Inserts "1-5", "6-10" und "1-10".
+* Nur die Beschriftung ändert sich. Gespeichert ist die Nummer des Platzes, Projekte, `ui.conf` und Kennungen bleiben, wie sie sind.
+* Eine Funktion (`slot_label` in `rustdaw-ui`) benennt jeden Platz.
+* Insert Nummern stehen rechtsbündig in fester Breite, damit die Namen untereinander stehen.

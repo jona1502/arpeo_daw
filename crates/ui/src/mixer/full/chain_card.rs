@@ -31,11 +31,12 @@ use crate::mixer::view::MixerEvent;
 use crate::popup::effect_fx::{
     CLIP_TOP, clip_curve_view, comp_curve_view, paint_line, plot_colors, saturation_curve,
 };
-use crate::popup::effect_logic::{InsertOwner, slot_letter};
+use crate::popup::effect_logic::InsertOwner;
 use crate::popup::gr_meter::GrMeter;
 use crate::popup::tone_view::tone_curve_view;
 use crate::shell::midi_learn::midi_click;
 use crate::song::plugin_choice::vendor_of;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::theme::Theme;
 use crate::widgets::knob::{KNOB_H, KNOB_TEXT_H, Knob, KnobEvent};
 
@@ -141,7 +142,7 @@ pub(super) fn gap(
         .text_size(px(FONT_SMALL))
         .text_color(Hsla::from(t.text_dim))
         .hover(move |s| s.bg(Hsla::from(t.control)))
-        .child(slot_letter(slot).to_string())
+        .child(slot_label(SlotColumn::Inserts, slot))
         .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             this.open_slot_menu(owner, slot, e.position(), cx);
         }))
@@ -246,7 +247,7 @@ pub(super) fn card(
                 .flex_none()
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_muted))
-                .child(slot_letter(slot).to_string()),
+                .child(slot_label(SlotColumn::Inserts, slot)),
         )
         .child(
             div()

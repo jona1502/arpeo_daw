@@ -68,7 +68,7 @@ pub fn attach(
                 .text_size(px(FONT_CHOICE))
                 .line_height(px(FONT_CHOICE))
                 .text_color(Hsla::from(t.text_muted))
-                .child(choice.active.label()),
+                .child(choice.active.text(choice.column)),
         )
     });
     // Beim Ziehen läge sie über dem obersten Platz, auf den man ablegen will.
@@ -126,7 +126,7 @@ fn items(
             .cursor_pointer()
             .whitespace_nowrap()
             .border_b_1()
-            .child(window.label());
+            .child(window.text(column));
         let item = if window == active {
             item.text_color(Hsla::from(t.accent))
                 .border_color(Hsla::from(t.accent))

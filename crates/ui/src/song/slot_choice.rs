@@ -38,6 +38,22 @@ impl SlotColumn {
     }
 }
 
+/// Namen der Insert Plätze.
+const INSERT_LABELS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+/// Namen der Send Plätze.
+const SEND_LABELS: [&str; 10] = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+
+/// Wie der Platz `slot` (ab 0) heißt: Inserts 1 bis 10, Sends A bis J, darüber hinaus "?".
+/// Jede Stelle, die einen Platz benennt, nimmt diese Funktion. Gespeichert wird nur die Nummer
+/// des Platzes, nie der Name.
+pub fn slot_label(column: SlotColumn, slot: usize) -> &'static str {
+    let labels = match column {
+        SlotColumn::Inserts => &INSERT_LABELS,
+        SlotColumn::Sends => &SEND_LABELS,
+    };
+    labels.get(slot).copied().unwrap_or("?")
+}
+
 /// Ob die Zeile (`None` ist der Master) in der Spalte Plätze hat. Unterspuren haben keine,
 /// Send Spuren und der Master keine Sends.
 pub fn has_slots(project: &Project, column: SlotColumn, owner: Option<TrackId>) -> bool {

@@ -49,6 +49,7 @@ use crate::shell::{Redo, ShowMixer, ToggleMixerFull, TogglePage, Undo};
 use crate::song::colors::swatches;
 use crate::song::effect_menu::EffectMenu;
 use crate::song::layer_view::over_hint;
+use crate::song::slot_choice::SlotColumn;
 use crate::song::track_list::{SlotWindow, rgb_hsla};
 use crate::song::track_manage_view::RenameTrack;
 use crate::song::track_ops::NameInput;
@@ -60,6 +61,8 @@ use crate::widgets::input_meter::InputShow;
 use crate::widgets::slider::{Scale, Slider, SliderEvent, SliderState};
 
 /// Breite der Zeile mit Clip Anzeige und Zahl, so breit wie Fader und Meter zusammen.
+/// Breite der Nummer eines Insert Platzes, "10" passt hinein.
+const SLOT_NUMBER_W: f32 = 13.0;
 const READOUT_W: f32 = FADER_THUMB_W + 8.0 + 2.0 * MINI_METER_BAR_W + MINI_METER_GAP;
 /// Größe der Clip Anzeige.
 const CLIP_LED_W: f32 = 12.0;
@@ -662,12 +665,12 @@ impl MixerView {
         cx.notify();
     }
 
-    /// Schaltet die Insert Spalte aller Kanalzüge zwischen A bis E und F bis J um.
+    /// Schaltet die Insert Spalte aller Kanalzüge zwischen 1 bis 5 und 6 bis 10 um.
     fn toggle_slot_window(&mut self, cx: &mut Context<Self>) {
         self.slot_window = match self.slot_window {
             SlotWindow::AE => SlotWindow::FJ,
             SlotWindow::FJ => SlotWindow::AE,
-            // Der Mixer bietet "A-J" nicht an.
+            // Der Mixer bietet alle zehn nicht an.
             SlotWindow::All => SlotWindow::AE,
         };
         self.menu = None;
@@ -1580,8 +1583,12 @@ impl MixerView {
                     .hover(|s| s.bg(Hsla::from(t.border)))
                     .child(
                         div()
+                            .flex()
+                            .flex_none()
+                            .justify_end()
+                            .w(px(SLOT_NUMBER_W))
                             .text_color(Hsla::from(t.text_dim))
-                            .child(row.letter.to_string()),
+                            .child(row.label),
                     )
                     .child(
                         div()
@@ -1631,7 +1638,10 @@ impl MixerView {
             .text_size(px(FONT_SMALL))
             .text_color(Hsla::from(t.text_muted))
             .hover(|s| s.text_color(Hsla::from(t.text)))
-            .child(format!("INSERTS {}", self.slot_window.label()))
+            .child(format!(
+                "INSERTS {}",
+                self.slot_window.text(SlotColumn::Inserts)
+            ))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_slot_window(cx)));
         (
             window_toggle.into_any_element(),

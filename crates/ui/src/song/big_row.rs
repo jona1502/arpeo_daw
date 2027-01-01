@@ -35,7 +35,7 @@ use crate::song::row_size::{HeadTier, head_tier, io_parts, slot_below, slot_view
 use crate::song::row_view::{mode_of, view_label};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::can_have_sends;
-use crate::song::slot_choice::SlotColumn;
+use crate::song::slot_choice::{SlotColumn, slot_label};
 use crate::song::slot_choice_view::{self, RowChoice};
 use crate::song::slot_widgets;
 use crate::song::track_layout::ColumnWidths;
@@ -72,8 +72,10 @@ const SLOT_GAP: f32 = 3.0;
 const CELL_PAD_X: f32 = 5.0;
 const CELL_PAD_Y: f32 = 6.0;
 const CELL_PAD_Y_LOW: f32 = 2.0;
-/// Breite des Buchstabens eines Platzes.
+/// Breite des Namens eines Send Platzes (Buchstabe) und eines Insert Platzes (Nummer, "10"
+/// passt hinein).
 const LETTER_W: f32 = 8.0;
+const NUMBER_W: f32 = 13.0;
 /// Abstand des Eingangspegels vom unteren Rand der Zeile.
 const INPUT_METER_GAP: f32 = 1.0;
 /// Breite der Knöpfe und Abstand im Spurkopf einer ganz niedrigen Zeile.
@@ -559,8 +561,9 @@ fn slot_column(width: f32, below: f32, t: &Theme) -> Div {
         .border_color(Hsla::from(t.row_separator))
 }
 
-/// Ein Platz mit seinem Buchstaben, `used` heißt belegt.
-fn slot_face(slot: usize, used: bool, t: &Theme) -> Div {
+/// Ein Platz mit seinem Namen, `used` heißt belegt. Nummern stehen rechtsbündig, damit die
+/// Namen untereinander stehen.
+fn slot_face(column: SlotColumn, slot: usize, used: bool, t: &Theme) -> Div {
     let face = div()
         .flex()
         .flex_none()
@@ -583,13 +586,12 @@ fn slot_face(slot: usize, used: bool, t: &Theme) -> Div {
             .border_color(gpui::transparent_black())
             .text_color(Hsla::from(t.text_muted))
     };
-    face.child(
-        div()
-            .flex_none()
-            .w(px(LETTER_W))
-            .text_color(Hsla::from(t.text_dim))
-            .child(slot_widgets::letter(slot)),
-    )
+    let name = div().flex_none().text_color(Hsla::from(t.text_dim));
+    let name = match column {
+        SlotColumn::Inserts => name.flex().justify_end().w(px(NUMBER_W)),
+        SlotColumn::Sends => name.w(px(LETTER_W)),
+    };
+    face.child(name.child(slot_label(column, slot)))
 }
 
 /// Der Name eines belegten Platzes, er nimmt den Rest der Breite.
@@ -638,7 +640,7 @@ fn insert_column(
         let hidden = if i + 1 == view.slots.len() { unseen } else { 0 };
         let chip = match track.inserts.get(slot) {
             Some(Slot::Plugin { name, bypass, .. }) => {
-                let mut face = slot_face(slot, true, t).child(slot_name(name));
+                let mut face = slot_face(SlotColumn::Inserts, slot, true, t).child(slot_name(name));
                 if *bypass {
                     face = face
                         .text_color(Hsla::from(t.text_dim))
@@ -648,7 +650,13 @@ fn insert_column(
                     // Eingefroren wirken die Inserts nicht (ADR 0043).
                     .when(frozen, |c| c.opacity(FROZEN_CHIP_OPACITY))
             }
-            _ => slot_widgets::wire_insert_plus(slot_face(slot, false, t), id, slot, t, cx),
+            _ => slot_widgets::wire_insert_plus(
+                slot_face(SlotColumn::Inserts, slot, false, t),
+                id,
+                slot,
+                t,
+                cx,
+            ),
         };
         column = column.child(with_hidden(chip, hidden, "inserts", id, t));
     }
@@ -738,7 +746,7 @@ fn send_column(
         let chip = match (send, target) {
             (Some(send), Some(target)) => {
                 let name = project.track(target).map_or("?", |t| t.name.as_str());
-                let mut face = slot_face(slot, true, t)
+                let mut face = slot_face(SlotColumn::Sends, slot, true, t)
                     .child(slot_name(name))
                     .child(
                         div()
@@ -756,7 +764,7 @@ fn send_column(
                 slot_widgets::wire_send_chip(face, id, slot, &send_ui.bounds, cx).into_any_element()
             }
             _ => slot_widgets::wire_send_plus(
-                slot_face(slot, false, t),
+                slot_face(SlotColumn::Sends, slot, false, t),
                 id,
                 slot,
                 &send_ui.bounds,
@@ -1127,7 +1135,8 @@ pub fn master_row(
             let hidden = if i + 1 == view.slots.len() { unseen } else { 0 };
             let chip = match cell.name {
                 Some(name) => {
-                    let mut face = slot_face(slot, true, &t).child(slot_name(name));
+                    let mut face =
+                        slot_face(SlotColumn::Inserts, slot, true, &t).child(slot_name(name));
                     if cell.bypassed {
                         face = face
                             .text_color(Hsla::from(t.text_dim))
@@ -1147,7 +1156,7 @@ pub fn master_row(
                     master_row_view::wire_insert_chip(chip, slot, &t, cx).into_any_element()
                 }
                 None => {
-                    let face = slot_face(slot, false, &t)
+                    let face = slot_face(SlotColumn::Inserts, slot, false, &t)
                         .id(format!("master-insert-plus-{slot}"))
                         .debug_selector(move || format!("master-insert-plus-{slot}"));
                     master_row_view::wire_insert_plus(face, slot, &t, cx).into_any_element()

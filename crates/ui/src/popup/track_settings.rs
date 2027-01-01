@@ -754,18 +754,20 @@ fn insert_rows(
     let mut out = Vec::new();
     for InsertRow {
         slot,
-        letter,
+        label,
         name,
         bypass,
     } in info.inserts.clone()
     {
         let tc = *t;
-        let letter_el = div()
+        let number_el = div()
+            .flex()
             .flex_none()
+            .justify_end()
             .w(px(16.0))
             .text_size(px(FONT_SMALL))
             .text_color(Hsla::from(t.text_dim))
-            .child(letter.to_string());
+            .child(label);
         let line = match name {
             Some(name) => div()
                 .flex()
@@ -773,7 +775,7 @@ fn insert_rows(
                 .items_center()
                 .gap(px(6.0))
                 .h(px(24.0))
-                .child(letter_el)
+                .child(number_el)
                 .child(
                     div()
                         .id(format!("ts-insert-{}-{slot}", track.0))
@@ -838,7 +840,7 @@ fn insert_rows(
                 .items_center()
                 .gap(px(6.0))
                 .h(px(24.0))
-                .child(letter_el)
+                .child(number_el)
                 .child(
                     div()
                         .id(format!("ts-insert-{}-{slot}", track.0))
@@ -923,7 +925,7 @@ fn send_row(
                 .w(px(16.0))
                 .text_size(px(FONT_SMALL))
                 .text_color(Hsla::from(t.text_dim))
-                .child(send.letter.to_string()),
+                .child(send.label),
         )
         .child(
             div()
