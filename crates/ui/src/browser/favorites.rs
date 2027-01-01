@@ -4,6 +4,7 @@
 //! vormerkt. Sie bleiben über `Preferences` erhalten (siehe ADR 0015, Nachtrag). Hier steht nur
 //! die Logik, das Dateisystem wird nur über eine übergebene Funktion befragt.
 
+use crate::i18n::{WindowsKey, WindowsMsg};
 use std::path::{Path, PathBuf};
 
 use super::tree::RowKind;
@@ -32,8 +33,8 @@ impl FavAction {
     /// Text des Menüeintrags.
     pub fn label(self) -> &'static str {
         match self {
-            FavAction::Add => "Zu Favoriten hinzufügen",
-            FavAction::Remove => "Aus Favoriten entfernen",
+            FavAction::Add => WindowsKey::AddFavorite.t(),
+            FavAction::Remove => WindowsKey::RemoveFavorite.t(),
         }
     }
 }
@@ -90,7 +91,7 @@ pub fn missing(favorites: &[PathBuf], exists: impl Fn(&Path) -> bool) -> Vec<Pat
 /// Anzeigename eines Orts: bei einem fehlenden Ordner mit dem Zusatz „(fehlt)“.
 pub fn place_label(name: &str, missing: bool) -> String {
     if missing {
-        format!("{name} (fehlt)")
+        WindowsMsg::PlaceMissing { name }.text()
     } else {
         name.to_string()
     }

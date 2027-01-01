@@ -8,6 +8,7 @@ pub mod document;
 mod open_requests;
 pub mod recent;
 
+use crate::i18n::WindowsKey;
 use std::path::{Path, PathBuf};
 
 use crate::midi_learn::MidiMap;
@@ -165,7 +166,7 @@ pub trait ProjectStore: Send + Sync {
 
     /// Liest die Sicherung, ohne etwas zu ändern.
     fn restore(&self, _recovery: &Recovery) -> Result<Opened, String> {
-        Err("Wiederherstellen ist nicht angebunden".to_owned())
+        Err(WindowsKey::RestoreUnavailable.t().to_owned())
     }
 
     /// Die Sicherung ist jetzt das laufende Projekt.
@@ -183,7 +184,9 @@ pub trait ProjectStore: Send + Sync {
 pub struct NoStore;
 
 /// Meldung von [`NoStore`].
-const NO_STORE: &str = "Speichern und Öffnen ist nicht angebunden";
+fn no_store() -> String {
+    WindowsKey::StoreUnavailable.t().to_owned()
+}
 
 impl ProjectStore for NoStore {
     fn folder(&self) -> PathBuf {
@@ -191,17 +194,17 @@ impl ProjectStore for NoStore {
     }
 
     fn target(&self, _chosen: &Path, _current: Option<&Path>) -> Result<Target, String> {
-        Err(NO_STORE.to_owned())
+        Err(no_store())
     }
 
     fn save(&self, _request: &SaveRequest) -> Result<Saved, String> {
-        Err(NO_STORE.to_owned())
+        Err(no_store())
     }
 
     fn release(&self, _release: &Release) {}
 
     fn load(&self, _chosen: &Path) -> Result<Opened, String> {
-        Err(NO_STORE.to_owned())
+        Err(no_store())
     }
 
     fn adopt(&self, _file: &Path) {}

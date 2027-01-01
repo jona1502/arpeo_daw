@@ -1,6 +1,7 @@
 //! Bedienung der Menüs in der Titelleiste: Auswahl, Untermenüs, Tastatur und die Prüfung, ob die
 //! zuletzt benutzten Projekte noch da sind.
 
+use crate::i18n::{CommonKey, WindowsKey};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -264,11 +265,11 @@ pub(super) async fn offer_removal(
     let answer = cx
         .prompt(
             PromptLevel::Warning,
-            "File not found",
+            WindowsKey::FileNotFound.t(),
             Some(&file.display().to_string()),
             &[
-                PromptButton::ok("Remove from list"),
-                PromptButton::cancel("Cancel"),
+                PromptButton::ok(WindowsKey::RemoveFromList.t()),
+                PromptButton::cancel(CommonKey::Cancel.t()),
             ],
         )
         .await;

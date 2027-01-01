@@ -5,6 +5,7 @@
 //! es um). Die Erkennung selbst steht im Trait [`crate::tempo_detect::TempoDetector`].
 
 use crate::i18n::ShellKey;
+use crate::i18n::WindowsMsg;
 
 /// Die Antwort auf "BPM automatisch erkennen?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,11 +39,10 @@ pub fn decide(auto_bpm: bool, remembered: Option<BpmAnswer>) -> Decision {
 
 /// Text des Fensters: der Dateiname in Anführungszeichen bei einer Datei, sonst die Anzahl.
 pub fn question_text(names: &[String]) -> String {
-    let what = match names {
-        [one] => format!("„{one}“"),
-        many => format!("{} Dateien", many.len()),
-    };
-    format!("Für {what} das Tempo erkennen und den Song daran anpassen?")
+    match names {
+        [one] => WindowsMsg::BpmOne { name: one }.text(),
+        many => WindowsMsg::BpmMany { count: many.len() }.text(),
+    }
 }
 
 /// Was beim Antworten gemerkt wird: die Antwort bei gesetztem Haken "Antwort merken", sonst nichts.

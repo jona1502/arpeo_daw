@@ -1,6 +1,8 @@
 //! "Fehlende Dateien" in der Shell (ADR 0083): Fenster öffnen, im Hintergrund suchen und lesen,
 //! und das Gefundene als einen Undo Schritt übernehmen.
 
+use crate::i18n::{WindowsKey, WindowsMsg};
+use crate::missing_files::Note;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -69,7 +71,7 @@ impl Shell {
     pub(super) fn request_missing_files(&mut self, cx: &mut Context<Self>) {
         let page = self.song_page.read(cx);
         if page.missing_files(&self.relink.missing).is_empty() {
-            self.say("Keine Dateien fehlen", cx);
+            self.say(WindowsKey::NoFilesMissing.t(), cx);
             return;
         }
         self.relink.requested = true;
@@ -236,8 +238,7 @@ impl Shell {
             return;
         };
         if self.capturing || self.is_file_command_running() {
-            let text = "Erst die Aufnahme oder den Dateivorgang abschließen";
-            dialog.update(cx, |d, cx| d.set_note(text, cx));
+            dialog.update(cx, |d, cx| d.set_note(Note::Busy, cx));
             return;
         }
         let found = dialog.read(cx).chosen();
@@ -246,8 +247,7 @@ impl Shell {
         let edit = self.song_page.update(cx, |page, cx| page.relink(found, cx));
         if let Some(edit) = edit {
             self.state.record(edit);
-            let noun = if count == 1 { "Datei" } else { "Dateien" };
-            self.say(format!("{count} {noun} neu verbunden"), cx);
+            self.say(WindowsMsg::Relinked { count }.text(), cx);
         }
     }
 }
@@ -282,7 +282,14 @@ fn ask_path(
         files,
         directories: !files,
         multiple: false,
-        prompt: Some(if files { "Verwenden" } else { "Durchsuchen" }.into()),
+        prompt: Some(
+            if files {
+                WindowsKey::Use.t()
+            } else {
+                WindowsKey::Browse.t()
+            }
+            .into(),
+        ),
     });
     cx.spawn(async move |this, cx| {
         let Ok(Ok(Some(paths))) = paths.await else {

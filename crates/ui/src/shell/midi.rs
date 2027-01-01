@@ -1,6 +1,7 @@
 //! "MIDI importieren …" und "MIDI exportieren …" in der Shell (ADR 0069): die Dialoge des Systems
 //! und das Schreiben im Hintergrund. Den Import macht die Song Seite.
 
+use crate::i18n::{WindowsKey, WindowsMsg};
 use gpui::PathPromptOptions;
 
 use super::*;
@@ -35,7 +36,7 @@ impl Shell {
     /// Beginnt einen Dialog, `false` wenn gerade ein anderer Dateivorgang läuft.
     fn begin_midi(&mut self, cx: &mut Context<Self>) -> bool {
         if self.midi.busy || self.is_file_command_running() {
-            self.say_midi("Bitte warten, ein Dateivorgang läuft noch".into(), cx);
+            self.say_midi(WindowsKey::FileBusy.t().into(), cx);
             return false;
         }
         self.midi.busy = true;
@@ -56,7 +57,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("MIDI Dateien importieren".into()),
+            prompt: Some(WindowsKey::ImportMidi.t().into()),
         });
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
@@ -70,7 +71,13 @@ impl Shell {
                             page.import_midi(paths, Vec::new(), target, cx)
                         });
                     }
-                    Ok(Err(e)) => shell.say_midi(format!("Keine Dateiauswahl: {e}"), cx),
+                    Ok(Err(e)) => shell.say_midi(
+                        WindowsMsg::NoFilePicker {
+                            error: &e.to_string(),
+                        }
+                        .text(),
+                        cx,
+                    ),
                     _ => {}
                 }
             })
@@ -100,15 +107,28 @@ impl Shell {
                     let write = cx.background_spawn(async move {
                         let (path, unasked) = export_path(chosen);
                         if unasked && path.symlink_metadata().is_ok() {
-                            return Err(format!("{} gibt es schon", path.display()));
+                            return Err(WindowsMsg::AlreadyExists {
+                                path: &path.display().to_string(),
+                            }
+                            .text());
                         }
                         let written = port.write(&path, &project)?;
                         Ok(written_message(&path, written))
                     });
                     let result: Result<String, String> = write.await;
-                    Some(result.unwrap_or_else(|e| format!("MIDI Export fehlgeschlagen: {e}")))
+                    Some(result.unwrap_or_else(|e| {
+                        WindowsMsg::MidiExportFailed {
+                            error: &e.to_string(),
+                        }
+                        .text()
+                    }))
                 }
-                Ok(Err(e)) => Some(format!("Keine Dateiauswahl: {e}")),
+                Ok(Err(e)) => Some(
+                    WindowsMsg::NoFilePicker {
+                        error: &e.to_string(),
+                    }
+                    .text(),
+                ),
                 _ => None,
             };
             // Schlägt das fehl, ist das Fenster zu.

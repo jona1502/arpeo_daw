@@ -4,6 +4,7 @@
 //! exportieren lässt, und während des Exports den Fortschritt. Rendern und Ordnerwahl erledigt
 //! die Shell. Escape bricht ab, Enter startet.
 
+use crate::i18n::{CommonKey, WindowsKey, WindowsMsg};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -25,9 +26,9 @@ use crate::song::export::{
 use crate::theme::Theme;
 
 const WINDOW_W: f32 = 520.0;
-const LABEL_W: f32 = 90.0;
+pub(crate) const LABEL_W: f32 = 100.0;
 const BUTTON_H: f32 = 30.0;
-const BUTTON_W: f32 = 120.0;
+pub(crate) const BUTTON_W: f32 = 120.0;
 /// Höhe der Liste der Spuren, danach rollt sie.
 const TRACKS_H: f32 = 132.0;
 /// Platz um das Formular in einem niedrigen Fenster: Titel, Hinweise, Knöpfe und Ränder.
@@ -153,13 +154,13 @@ impl ExportDialog {
     pub fn blockers(&self) -> Vec<String> {
         let mut found = export_blockers(&self.project, self.settings.range);
         if self.settings.dir.as_os_str().is_empty() {
-            found.push("Bitte einen Zielordner wählen".to_owned());
+            found.push(WindowsKey::NeedFolder.t().to_owned());
         }
         if self.settings.name.trim().is_empty() {
-            found.push("Bitte einen Namen eingeben".to_owned());
+            found.push(WindowsKey::NeedName.t().to_owned());
         }
         if self.settings.content.stems() && self.chosen().is_empty() {
-            found.push("Bitte mindestens eine Spur für die Stems wählen".to_owned());
+            found.push(WindowsKey::NeedStems.t().to_owned());
         }
         found
     }
@@ -386,7 +387,7 @@ impl ExportDialog {
     fn form(&self, cx: &mut Context<Self>) -> gpui::Div {
         let t = self.theme;
         let s = &self.settings;
-        let mut content = labelled("Was");
+        let mut content = labelled(WindowsKey::What.t());
         for (i, value) in ExportContent::ALL.into_iter().enumerate() {
             content = content.child(chip(
                 ("export-content", i),
@@ -397,10 +398,10 @@ impl ExportDialog {
                 move |s| s.content = value,
             ));
         }
-        let mut range = labelled("Bereich");
+        let mut range = labelled(WindowsKey::Range.t());
         for (i, (value, label)) in [
-            (ExportRange::Song, "Ganzer Song"),
-            (ExportRange::Loop, "Loop Bereich"),
+            (ExportRange::Song, WindowsKey::WholeSong.t()),
+            (ExportRange::Loop, WindowsKey::LoopRange.t()),
         ]
         .into_iter()
         .enumerate()
@@ -414,7 +415,7 @@ impl ExportDialog {
                 move |s| s.range = value,
             ));
         }
-        let mut rate = labelled("Abtastrate");
+        let mut rate = labelled(WindowsKey::SampleRate.t());
         for (i, &value) in s.format.rates().iter().enumerate() {
             rate = rate.child(chip(
                 ("export-rate", i),
@@ -425,7 +426,7 @@ impl ExportDialog {
                 move |s| s.sample_rate = value,
             ));
         }
-        let mut format = labelled("Format");
+        let mut format = labelled(WindowsKey::Format.t());
         for (i, value) in ExportFormat::ALL.into_iter().enumerate() {
             let id = ("export-format", i);
             let label = value.label().to_owned();
@@ -447,7 +448,7 @@ impl ExportDialog {
                 .child(why.clone())
         });
         let hints: Vec<_> = hints.collect();
-        let mut depth = labelled("Auflösung");
+        let mut depth = labelled(WindowsKey::Depth.t());
         for (i, &value) in s.format.depths().iter().enumerate() {
             depth = depth.child(chip(
                 ("export-depth", i),
@@ -459,7 +460,7 @@ impl ExportDialog {
             ));
         }
         if s.format == ExportFormat::Mp3 {
-            depth = labelled("Bitrate");
+            depth = labelled(WindowsKey::Bitrate.t());
             for (i, value) in ExportBitrate::ALL.into_iter().enumerate() {
                 depth = depth.child(chip(
                     ("export-bitrate", i),
@@ -474,16 +475,16 @@ impl ExportDialog {
         let mut options = div().flex().flex_col().text_size(px(FONT_CHIP));
         if s.depth == ExportDepth::Pcm16 && s.format != ExportFormat::Mp3 {
             options = options.child(
-                check_row("export-dither", "Dither (TPDF)", s.dither, &t).on_click(
+                check_row("export-dither", WindowsKey::Dither.t(), s.dither, &t).on_click(
                     cx.listener(|this, _, _, cx| this.change(|s| s.dither = !s.dither, cx)),
                 ),
             );
         }
         let options = options.child(
-            check_row("export-tail", "Ausklang der Effekte", s.tail, &t)
+            check_row("export-tail", WindowsKey::EffectTails.t(), s.tail, &t)
                 .on_click(cx.listener(|this, _, _, cx| this.change(|s| s.tail = !s.tail, cx))),
         );
-        let dir = labelled("Ordner")
+        let dir = labelled(WindowsKey::Folder.t())
             .child(
                 div()
                     .flex_1()
@@ -493,11 +494,13 @@ impl ExportDialog {
                     .text_size(px(FONT_CHIP))
                     .child(s.dir.display().to_string()),
             )
-            .child(button("export-dir", "Wählen …", false, &t).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|_, _, _, cx| cx.emit(ExportDialogEvent::ChooseDir)),
-            ));
-        let name = labelled("Name").child(
+            .child(
+                button("export-dir", WindowsKey::Choose.t(), false, &t).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|_, _, _, cx| cx.emit(ExportDialogEvent::ChooseDir)),
+                ),
+            );
+        let name = labelled(WindowsKey::Name.t()).child(
             div()
                 .flex_1()
                 .flex()
@@ -514,8 +517,20 @@ impl ExportDialog {
                 .child(format!("{}|", s.name)),
         );
         let files = [
-            (s.content.song(), format!("Datei: {}", s.file_name())),
-            (s.content.stems(), format!("Ordner: {}", s.stem_folder())),
+            (
+                s.content.song(),
+                WindowsMsg::FileLine {
+                    name: &s.file_name(),
+                }
+                .text(),
+            ),
+            (
+                s.content.stems(),
+                WindowsMsg::FolderLine {
+                    name: &s.stem_folder(),
+                }
+                .text(),
+            ),
         ];
         let files = files.into_iter().filter(|(on, _)| *on);
         let files = files.map(|(_, text)| div().text_size(px(FONT_CHIP)).child(text));
@@ -551,20 +566,31 @@ impl ExportDialog {
                 .text_color(Hsla::from(t.accent))
                 .child(label.to_owned())
         };
-        let head = labelled("Spuren")
+        let head = labelled(WindowsKey::Tracks.t())
             .text_size(px(FONT_CHIP))
-            .child(div().child(format!("{} gewählt", chosen.len())))
+            .child(
+                div().child(
+                    WindowsMsg::TracksChosen {
+                        count: chosen.len(),
+                    }
+                    .text(),
+                ),
+            )
             .child(div().flex_1())
             .child(
-                small("export-tracks-all", "Alle").on_click(cx.listener(|this, _, _, cx| {
-                    let all = this.tracks.iter().map(|t| t.track).collect();
-                    this.pick(|t| *t = all, cx);
-                })),
+                small("export-tracks-all", WindowsKey::All.t()).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        let all = this.tracks.iter().map(|t| t.track).collect();
+                        this.pick(|t| *t = all, cx);
+                    },
+                )),
             )
             .child(
-                small("export-tracks-none", "Keine").on_click(cx.listener(|this, _, _, cx| {
-                    this.pick(Vec::clear, cx);
-                })),
+                small("export-tracks-none", WindowsKey::None.t()).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.pick(Vec::clear, cx);
+                    },
+                )),
             );
         let rows = self.tracks.iter().enumerate().map(|(i, choice)| {
             let track = choice.track;
@@ -590,10 +616,13 @@ impl ExportDialog {
             .border_color(Hsla::from(t.border_strong))
             .bg(Hsla::from(t.control))
             .children(rows);
-        let mut effects = labelled("Klang");
-        for (i, (dry, label)) in [(false, "Mit Effekten"), (true, "Ohne Effekte")]
-            .into_iter()
-            .enumerate()
+        let mut effects = labelled(WindowsKey::Sound.t());
+        for (i, (dry, label)) in [
+            (false, WindowsKey::WithEffects.t()),
+            (true, WindowsKey::WithoutEffects.t()),
+        ]
+        .into_iter()
+        .enumerate()
         {
             effects = effects.child(chip(
                 ("export-dry", i),
@@ -605,14 +634,14 @@ impl ExportDialog {
             ));
         }
         let note = if s.dry {
-            "Trocken, vor Inserts und Fader. Instrumente bleiben."
+            WindowsKey::DryNote.t()
         } else {
-            "Nach Effekten und Fader, ohne die Effekte des Masters."
+            WindowsKey::WetNote.t()
         };
-        let mp3 = "Zum Weiterarbeiten besser WAV: MP3 fügt vorn etwas Stille an.";
+        let mp3 = WindowsKey::Mp3Note.t();
         let notes = [
             Some(note),
-            Some("Alle Dateien sind gleich lang und beginnen an derselben Stelle."),
+            Some(WindowsKey::SameLengthNote.t()),
             (s.format == ExportFormat::Mp3).then_some(mp3),
         ];
         let notes = notes.into_iter().flatten().map(|text| {
@@ -642,9 +671,12 @@ impl ExportDialog {
                 div()
                     .text_size(px(FONT_LABEL))
                     .child(if self.phase == ExportPhase::Aborting {
-                        "Wird abgebrochen …".to_owned()
+                        WindowsKey::Aborting.t().to_owned()
                     } else {
-                        format!("Exportiert … {} %", (fraction * 100.0).round() as u32)
+                        WindowsMsg::Exporting {
+                            percent: (fraction * 100.0).round() as u32,
+                        }
+                        .text()
                     }),
             )
             .child(
@@ -702,14 +734,14 @@ impl Render for ExportDialog {
             }
         }
         let mut buttons = div().flex().justify_end().gap(px(10.0)).child(
-            button("export-cancel", "Abbrechen", false, &t).on_mouse_down(
+            button("export-cancel", CommonKey::Cancel.t(), false, &t).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.cancel(cx)),
             ),
         );
         if form {
             let ready = self.blockers().is_empty();
-            let ok = button("export-ok", "Exportieren", ready, &t).on_mouse_down(
+            let ok = button("export-ok", WindowsKey::Export.t(), ready, &t).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.start(cx)),
             );
@@ -736,7 +768,7 @@ impl Render for ExportDialog {
                 div()
                     .text_size(px(FONT_POPUP_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Exportieren"),
+                    .child(WindowsKey::Export.t()),
             )
             .child(body)
             .child(notes)

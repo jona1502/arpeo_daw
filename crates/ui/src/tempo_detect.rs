@@ -5,6 +5,7 @@
 //! Hintergrund Task und setzt das Ergebnis als Tempo Edit.
 
 use crate::i18n::ShellMsg;
+use crate::i18n::WindowsKey;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -40,13 +41,13 @@ pub trait TempoDetector: Send + Sync {
     /// Der Grundton eines einzelnen Klangs als MIDI Note mit Nachkommastellen (ADR 0077), oder der
     /// Grund, warum es keinen gibt. Vorgabe: keine Erkennung angeschlossen.
     fn root_note(&self, _path: &Path) -> Result<f32, String> {
-        Err("keine Tonhöhen Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoPitchDetection.t().to_string())
     }
 
     /// Die Schläge der Datei bei `bpm` mit `beats_per_bar` Schlägen im Takt. Vorgabe: keine
     /// Takt Erkennung angeschlossen.
     fn beats(&self, _path: &Path, _bpm: f64, _beats_per_bar: u32) -> Result<BeatInfo, String> {
-        Err("keine Takt Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoBarDetection.t().to_string())
     }
 }
 
@@ -56,7 +57,7 @@ pub struct NoDetector;
 
 impl TempoDetector for NoDetector {
     fn detect(&self, _path: &Path) -> Result<f64, String> {
-        Err("keine Tempo Erkennung angeschlossen".to_string())
+        Err(WindowsKey::NoTempoDetection.t().to_string())
     }
 }
 

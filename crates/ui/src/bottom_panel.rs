@@ -5,6 +5,7 @@
 //! DAWs Mixer und Piano Roll umschalten.
 
 use crate::dock::DockLayout;
+use crate::i18n::{CommonKey, WindowsKey};
 
 /// Ein Reiter im unteren Dock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,11 +36,11 @@ impl BottomTab {
     /// Beschriftung in der Reiterleiste.
     pub fn title(self) -> &'static str {
         match self {
-            BottomTab::Mixer => "Mixer",
-            BottomTab::PianoRoll => "Piano Roll",
-            BottomTab::History => "Verlauf",
-            BottomTab::Metering => "Metering",
-            BottomTab::Chords => "Akkorde",
+            BottomTab::Mixer => CommonKey::Mixer.t(),
+            BottomTab::PianoRoll => WindowsKey::TabPianoRoll.t(),
+            BottomTab::History => WindowsKey::TabHistory.t(),
+            BottomTab::Metering => WindowsKey::TabMetering.t(),
+            BottomTab::Chords => WindowsKey::TabChords.t(),
         }
     }
 }

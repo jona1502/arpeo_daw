@@ -1,13 +1,14 @@
 //! Die Piano Roll in der Shell: ihre Befehle und Ereignisse neben den Notenänderungen.
 
 use super::*;
+use crate::i18n::WindowsKey;
 use crate::piano_roll::tools::dialog::ToolKind;
 
 impl Shell {
     /// "Noten zerteilen …": holt die Piano Roll nach vorn und öffnet ihren Dialog.
     pub(super) fn split_notes(&mut self, cx: &mut Context<Self>) {
         if self.piano.read(cx).open_track().is_none() {
-            return self.say_piano("Erst einen MIDI Clip wählen".into(), cx);
+            return self.say_piano(WindowsKey::PickMidiClip.t().into(), cx);
         }
         self.close_full_mixer(cx);
         if self.page == Page::Beat && self.beat_page.read(cx).shows_piano() {

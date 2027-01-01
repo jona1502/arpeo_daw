@@ -280,7 +280,8 @@ impl TreeState {
             None => {}
             Some(Listing::Unreadable) => rows.push(Row {
                 path: path.to_path_buf(),
-                name: "nicht lesbar".to_string(),
+                // Der Text entsteht beim Zeichnen.
+                name: String::new(),
                 depth: child_depth,
                 kind: RowKind::Unreadable,
                 expanded: false,
@@ -303,7 +304,7 @@ impl TreeState {
                 if *more > 0 {
                     rows.push(Row {
                         path: path.to_path_buf(),
-                        name: format!("… {more} weitere"),
+                        name: String::new(),
                         depth: child_depth,
                         kind: RowKind::More(*more),
                         expanded: false,

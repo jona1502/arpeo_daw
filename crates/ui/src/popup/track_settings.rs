@@ -9,6 +9,7 @@
 //! demselben Edit mit Undo wie im Mixer. Die Regler sind Ansichten, die vor dem Zeichnen auf den
 //! Stand des Projekts gestellt werden (ihre Ereignisse sind nur Bedienung, nie Quelle).
 
+use crate::i18n::WindowsKey;
 use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder;
@@ -56,7 +57,7 @@ use crate::widgets::value_field::{format_db, format_pan};
 /// Innenabstand des Rumpfes in Pixeln.
 const PAD: f32 = 12.0;
 /// Breite der Beschriftung links der Regler.
-const LABEL_W: f32 = 84.0;
+pub(crate) const LABEL_W: f32 = 84.0;
 /// Länge der Bahn der Regler.
 const SLIDER_W: f32 = 150.0;
 /// Höhe einer Zeile.
@@ -811,7 +812,7 @@ fn insert_rows(
                 )
                 .child(button(
                     format!("ts-bypass-{}-{slot}", track.0),
-                    "Bypass",
+                    WindowsKey::Bypass.t(),
                     bypass,
                     t,
                     cx,
@@ -874,7 +875,7 @@ fn insert_rows(
                                 shell.open_insert_context(key, e.position, cx);
                             }),
                         )
-                        .child("+ Effekt"),
+                        .child(WindowsKey::AddEffect.t()),
                 ),
         };
         out.push(line.into_any_element());
@@ -1070,14 +1071,14 @@ fn settings_window(
         .overflow_y_scroll()
         .p(px(PAD))
         .child(row(
-            "Name",
+            WindowsKey::Name.t(),
             name_field(info, layout.renaming.as_deref(), &t, cx),
             &t,
         ))
-        .child(row("Farbe", div(), &t))
+        .child(row(WindowsKey::Color.t(), div(), &t))
         .child(color_grid(info, project, &t, cx))
         .child(row(
-            "Lautstärke",
+            WindowsKey::Volume.t(),
             div()
                 .flex()
                 .items_center()
@@ -1091,7 +1092,7 @@ fn settings_window(
             &t,
         ))
         .child(row(
-            "Pan",
+            WindowsKey::Pan.t(),
             div()
                 .flex()
                 .items_center()
@@ -1108,7 +1109,7 @@ fn settings_window(
     flags = flags
         .child(button(
             format!("ts-mute-{}", track.0),
-            "Mute",
+            WindowsKey::Mute.t(),
             info.mute,
             &t,
             cx,
@@ -1118,7 +1119,7 @@ fn settings_window(
         ))
         .child(button(
             format!("ts-solo-{}", track.0),
-            "Solo",
+            WindowsKey::Solo.t(),
             info.solo,
             &t,
             cx,
@@ -1129,7 +1130,7 @@ fn settings_window(
     if info.has_rec {
         flags = flags.child(button(
             format!("ts-rec-{}", track.0),
-            "Rec",
+            WindowsKey::Rec.t(),
             info.rec_arm,
             &t,
             cx,
@@ -1141,7 +1142,7 @@ fn settings_window(
     if info.has_monitor {
         flags = flags.child(button(
             format!("ts-monitor-{}", track.0),
-            "Monitor",
+            WindowsKey::Monitor.t(),
             info.monitor,
             &t,
             cx,
@@ -1149,17 +1150,21 @@ fn settings_window(
         ));
     }
     body = body
-        .child(row("Schalter", flags, &t))
+        .child(row(WindowsKey::Switches.t(), flags, &t))
         .children(info.has_monitor.then(|| {
             row(
-                "Eingang",
+                WindowsKey::Input.t(),
                 input_field(info, layout.ports.as_deref(), &t, cx),
                 &t,
             )
         }))
         .child(match &info.layer_of {
-            Some(_) => row("Ausgang", note(info.output_label.clone(), &t), &t),
-            None => row("Ausgang", panel.output.clone(), &t),
+            Some(_) => row(
+                WindowsKey::Output.t(),
+                note(info.output_label.clone(), &t),
+                &t,
+            ),
+            None => row(WindowsKey::Output.t(), panel.output.clone(), &t),
         })
         .children(info.instrument.clone().map(|name| {
             let open = button(
@@ -1170,9 +1175,9 @@ fn settings_window(
                 cx,
                 move |shell, _, cx| shell.open_instrument(track, cx),
             );
-            row("Instrument", open, &t)
+            row(WindowsKey::Instrument.t(), open, &t)
         }))
-        .child(section("Inserts", &t))
+        .child(section(WindowsKey::Inserts.t(), &t))
         .children(
             info.layer_of
                 .as_ref()
@@ -1180,30 +1185,27 @@ fn settings_window(
         )
         .children(insert_rows(info, layout.menu, &t, cx));
     if info.can_send {
-        body = body.child(section("Sends", &t));
+        body = body.child(section(WindowsKey::Sends.t(), &t));
         for send in &info.sends {
             if let Some(slider) = panel.sends.get(send.slot) {
                 body = body.child(send_row(info, send, slider, &t, cx));
             }
         }
         if info.sends.len() < SEND_SLOTS {
-            body = body.child(row("Send hinzufügen", panel.add_send.clone(), &t));
+            body = body.child(row(WindowsKey::AddSend.t(), panel.add_send.clone(), &t));
         }
     }
     let frozen = info.frozen;
-    body = body.child(section("Freeze", &t));
+    body = body.child(section(WindowsKey::Freeze.t(), &t));
     body = if info.layer_of.is_some() {
-        body.child(note(
-            "Unterspuren lassen sich noch nicht einfrieren".to_owned(),
-            &t,
-        ))
+        body.child(note(WindowsKey::LayerNoFreeze.t().to_owned(), &t))
     } else {
         body.child(div().flex().child(button(
             format!("ts-freeze-{}", track.0),
             if frozen {
-                "Auftauen"
+                WindowsKey::Unfreeze.t()
             } else {
-                "Spur einfrieren"
+                WindowsKey::FreezeTrack.t()
             },
             frozen,
             &t,

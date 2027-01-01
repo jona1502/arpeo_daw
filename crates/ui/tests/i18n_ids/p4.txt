@@ -1,0 +1,12 @@
+# Kennungen Paket P4: Namen der Mock Geräte sind zugleich ihr Schlüssel.
+ui/src/audio_settings/mock.rs	Mock
+ui/src/audio_settings/mock.rs	Mock Lautsprecher
+ui/src/audio_settings/mock.rs	Mock Kopfhörer
+ui/src/audio_settings/mock.rs	Mock HDMI
+ui/src/audio_settings/mock.rs	hw:CARD=Mock,DEV=0
+ui/src/audio_settings/mock.rs	Mock Mikrofon
+ui/src/audio_settings/mock.rs	Mock Line In
+ui/src/audio_settings/mock.rs	front:CARD=Mock,DEV=0
+ui/src/browser/tree.rs	Musik
+ui/src/browser/tree.rs	Music
+ui/src/popup/send.rs	{track_name} \u{b7} Send {letter}
