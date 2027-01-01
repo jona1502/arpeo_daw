@@ -62,8 +62,8 @@ fn add_track(p: &mut Project, name: &str, kind: TrackKind, parent: Option<TrackI
 }
 
 /// Hauptspur mit zwei Unterspuren, dahinter eine fremde Audio Spur und ein Bus, in den die
-/// Hauptspur vor und hinter dem Fader sendet. Kein Clip beginnt bei Tick 0: dort läge die
-/// Anti Knack Rampe der Engine eingefroren doppelt an, auch bei einer Spur ohne Unterspuren.
+/// Hauptspur vor und hinter dem Fader sendet. Kein Clip beginnt bei Tick 0: ohne PR #507 blendet
+/// `Play` dort ein, eingefroren also doppelt, auch bei einer Spur ohne Unterspuren.
 fn song() -> Project {
     let mut p = project(120.0);
     add_track(&mut p, "tief", TrackKind::Audio, Some(MAIN));

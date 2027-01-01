@@ -504,6 +504,7 @@ pub(crate) fn compact_head(
         .child(track_list::chevron(id, false, t, cx))
         .child(track_manage_view::name(track, ui, t, cx))
         .when(ui.is_frozen(id), |d| d.child(track_list::freeze_mark(t)))
+        .children(layer_row::frozen_mark(track, t, ui))
         .children(chip);
     if track_list::has_rec_button(track) {
         row = row.child(sized(track_list::flag_button(
