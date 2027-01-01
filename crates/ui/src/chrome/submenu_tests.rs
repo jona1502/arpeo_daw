@@ -26,9 +26,15 @@ fn the_submenu_goes_right_and_flips_left_without_room() {
 #[test]
 fn a_diagonal_move_towards_the_submenu_is_recognised_on_both_sides() {
     assert!(heading_to((200.0, 120.0), (220.0, 140.0), SUB));
-    assert!(!heading_to((200.0, 120.0), (200.0, 150.0), SUB), "senkrecht");
+    assert!(
+        !heading_to((200.0, 120.0), (200.0, 150.0), SUB),
+        "senkrecht"
+    );
     assert!(!heading_to((200.0, 120.0), (180.0, 130.0), SUB), "weg");
-    assert!(heading_to((700.0, 120.0), (660.0, 150.0), SUB), "links aufgeklappt");
+    assert!(
+        heading_to((700.0, 120.0), (660.0, 150.0), SUB),
+        "links aufgeklappt"
+    );
 }
 
 #[test]
@@ -38,7 +44,10 @@ fn a_submenu_row_opens_after_the_delay_and_at_once_on_click() {
     assert_eq!(delay, OPEN_DELAY);
     assert_eq!(nav.open, None);
     assert_eq!(nav.selected, Some(3));
-    assert!(nav.pointer(3, true, (101.0, 100.0), None).is_none(), "ein Wecker reicht");
+    assert!(
+        nav.pointer(3, true, (101.0, 100.0), None).is_none(),
+        "ein Wecker reicht"
+    );
     assert!(nav.expire(token));
     assert_eq!(nav.open, Some(3));
 
@@ -71,7 +80,9 @@ fn crossing_other_rows_towards_the_submenu_keeps_it_open() {
     let mut nav = MenuNav::default();
     nav.click_submenu(3);
     nav.pointer(3, true, (150.0, 110.0), Some(SUB));
-    let (token, delay) = nav.pointer(4, false, (180.0, 130.0), Some(SUB)).expect("Gnadenfrist");
+    let (token, delay) = nav
+        .pointer(4, false, (180.0, 130.0), Some(SUB))
+        .expect("Gnadenfrist");
     assert_eq!(delay, AIM_GRACE);
     assert_eq!(nav.open, Some(3));
     nav.enter_submenu(Some(0));
@@ -109,5 +120,8 @@ fn left_closes_only_an_open_submenu() {
     nav.open_by_key(3, Some(0));
     assert_eq!((nav.open, nav.sub_selected), (Some(3), Some(0)));
     assert!(nav.close_sub());
-    assert_eq!((nav.open, nav.sub_selected, nav.selected), (None, None, Some(3)));
+    assert_eq!(
+        (nav.open, nav.sub_selected, nav.selected),
+        (None, None, Some(3))
+    );
 }

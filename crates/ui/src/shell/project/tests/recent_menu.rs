@@ -10,10 +10,10 @@ use crate::layout_tests::{assert_inside, bounds, window};
 const A: &str = "/projects/A/A.arpeo";
 const B: &str = "/projects/B/B.arpeo";
 
-fn setup(
-    cx: &mut TestAppContext,
+fn setup<'a>(
+    cx: &'a mut TestAppContext,
     recent: &[&str],
-) -> (Entity<Shell>, &mut VisualTestContext, Arc<FakeStore>) {
+) -> (Entity<Shell>, &'a mut VisualTestContext, Arc<FakeStore>) {
     let (shell, cx, store) = shell(cx);
     cx.simulate_resize(size(px(1280.0), px(720.0)));
     let list: Vec<PathBuf> = recent.iter().map(PathBuf::from).collect();
@@ -80,7 +80,10 @@ fn the_projects_are_only_in_the_submenu_which_opens_on_click(cx: &mut TestAppCon
     click(cx, "menu-open-recent");
     let panel = bounds(cx, "menu-dropdown");
     let sub = bounds(cx, "menu-submenu");
-    assert!(sub.left() >= panel.right() - px(8.0), "rechts daneben: {sub:?}");
+    assert!(
+        sub.left() >= panel.right() - px(8.0),
+        "rechts daneben: {sub:?}"
+    );
     let all = window(cx);
     assert_inside(cx, "menu-submenu", all);
     assert!(bounds(cx, "submenu-row-0").top() < bounds(cx, "submenu-row-1").top());
@@ -190,7 +193,7 @@ fn another_row_closes_the_submenu_but_a_diagonal_move_does_not(cx: &mut TestAppC
     let from = point(row.left() + px(100.0), row.center().y);
     cx.simulate_mouse_move(from, None, Modifiers::default());
     // Schräg nach unten rechts über die nächste Zeile.
-    let over = point(from.x + px(60.0), row.bottom() + px(20.0));
+    let over = point(from.x + px(80.0), row.bottom() + px(10.0));
     assert!(over.x < sub.left());
     cx.simulate_mouse_move(over, None, Modifiers::default());
     cx.run_until_parked();
@@ -207,4 +210,14 @@ fn another_row_closes_the_submenu_but_a_diagonal_move_does_not(cx: &mut TestAppC
     cx.simulate_mouse_move(other, None, Modifiers::default());
     cx.run_until_parked();
     assert!(shown(cx, "menu-submenu").is_none());
+}
+
+#[gpui::test]
+fn right_enters_a_submenu_the_mouse_has_opened(cx: &mut TestAppContext) {
+    let (shell, cx, store) = setup(cx, &[A, B]);
+    open_file_menu(cx);
+    click(cx, "menu-open-recent");
+    keys(cx, "right down enter");
+    assert_eq!(menu(&shell, cx), None);
+    assert_eq!(store.state().adopted, vec![PathBuf::from(B)]);
 }

@@ -19,7 +19,7 @@ mod tests {
 
     #[test]
     fn at_least_ten_projects_are_kept() {
-        assert!(MAX_RECENT >= 10);
+        const { assert!(MAX_RECENT >= 10) };
     }
 
     #[test]
