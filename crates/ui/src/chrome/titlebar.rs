@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::audio_info::AudioInfo;
-use super::dropdown::{self, HistoryLabels};
+use super::dropdown::{self, HistoryLabels, MenuView};
 use super::menu::Menu;
 use super::parts::divider;
 use super::state::{ChromeState, LevelZone, level_zone};
@@ -42,6 +42,8 @@ pub struct TitleBarProps<'a> {
     pub load: LoadView,
     /// Beschriftungen für Undo und Redo im Menü Edit.
     pub history: HistoryLabels,
+    /// Auswahl und Flächen der Menüs.
+    pub menu: MenuView<'a>,
 }
 
 /// Ob das Fenster seine Dekoration selbst zeichnet. Nur dann gibt es eigene Fensterknöpfe und
@@ -60,17 +62,19 @@ pub fn view(
     let csd = client_decorated(window);
     let open = props.chrome.open_menu;
     let registry = default_registry();
+    // Nur ein Menü ist offen, es bekommt die Ansicht.
+    let mut menu_view = Some(props.menu);
     let menus = Menu::ALL.map(|menu| {
         let is_open = open == Some(menu);
         // Der Rahmen setzt das Menü unter die Leiste, so bleiben die anderen Titel frei.
-        let dropdown = is_open.then(|| {
+        let dropdown = menu_view.take_if(|_| is_open).map(|state| {
             div().absolute().top_full().left(px(0.0)).child(
                 deferred(dropdown::view(
                     menu,
                     &registry,
                     &props.history,
-                    &props.chrome.recent,
                     &t,
+                    state,
                     cx,
                 ))
                 .with_priority(4),

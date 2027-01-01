@@ -184,6 +184,11 @@ impl Shell {
         self.files.store = store;
     }
 
+    /// Der angebundene Store, für Hintergrund Tasks.
+    pub(super) fn project_store(&self) -> Arc<dyn ProjectStore> {
+        self.files.store.clone()
+    }
+
     /// Der Stand der Oberfläche gilt als gespeichert.
     pub(super) fn reset_saved_state(&mut self, cx: &App) {
         self.files.saved = self.current_document(cx);
@@ -890,6 +895,8 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
     }) else {
         return;
     };
+    let listed = this.read_with(cx, |shell, _| shell.chrome.recent.contains(&chosen));
+    let (probing, asked) = (store.clone(), chosen.clone());
     let reading = cx.background_spawn(async move {
         let opened = store.load(&chosen)?;
         let paths: Vec<PathBuf> = opened
@@ -905,7 +912,17 @@ async fn open(this: &WeakEntity<Shell>, path: Option<PathBuf>, cx: &mut AsyncWin
     let (opened, probed, controllers) = match reading.await {
         Ok(read) => read,
         Err(e) => {
-            alert(cx, PromptLevel::Critical, "Öffnen fehlgeschlagen", &e).await;
+            // Ein gemerktes Projekt, das es nicht mehr gibt, darf aus der Liste.
+            let file = asked.clone();
+            let gone = matches!(listed, Ok(true))
+                && !cx
+                    .background_spawn(async move { probing.exists(&file) })
+                    .await;
+            if gone {
+                super::title_menu::offer_removal(this, &asked, cx).await;
+            } else {
+                alert(cx, PromptLevel::Critical, "Öffnen fehlgeschlagen", &e).await;
+            }
             return;
         }
     };

@@ -491,6 +491,11 @@ impl ProjectStore for FileStore {
         controller_file::load(file)
     }
 
+    fn exists(&self, file: &Path) -> bool {
+        // Ein Fehler, etwa fehlende Rechte, ist kein Beweis, dass sie fehlt.
+        !matches!(file.try_exists(), Ok(false))
+    }
+
     fn release(&self, release: &Release) {
         let moved: Vec<project_move::Moved> = release
             .moved

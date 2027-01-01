@@ -44,6 +44,24 @@ pub enum MenuItem {
     Disabled(&'static str),
     /// Trennlinie zwischen Gruppen.
     Separator,
+    /// Klappt rechts daneben ein zweites Menü auf.
+    Submenu(Submenu),
+}
+
+/// Die Untermenüs, ihren Inhalt liefert die Shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submenu {
+    /// Die zuletzt benutzten Projekte.
+    OpenRecent,
+}
+
+impl Submenu {
+    /// Beschriftung der Zeile, die es aufklappt.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Submenu::OpenRecent => "Open Recent",
+        }
+    }
 }
 
 impl Menu {
@@ -70,6 +88,7 @@ impl Menu {
                 Command(FILE_LOAD_DEMO),
                 Separator,
                 Command(FILE_OPEN),
+                MenuItem::Submenu(Submenu::OpenRecent),
                 Command(FILE_MISSING),
                 Separator,
                 Command(FILE_SAVE),

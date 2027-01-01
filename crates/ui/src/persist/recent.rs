@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 /// Wie viele das Menü File zeigt.
-pub const MAX_RECENT: usize = 8;
+pub const MAX_RECENT: usize = 10;
 
 /// `list` mit `file` vorn, ohne Doppelte, höchstens [`MAX_RECENT`].
 pub fn with_recent(list: &[PathBuf], file: &Path) -> Vec<PathBuf> {
