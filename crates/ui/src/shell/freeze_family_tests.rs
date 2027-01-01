@@ -9,6 +9,7 @@ use rustdaw_model::{
 
 use super::*;
 use crate::history::TrackFlag;
+use crate::layout_tests::bounds;
 use crate::mock::{MockEngine, demo_rows};
 
 const VOCAL: TrackId = TrackId(0);
@@ -146,4 +147,26 @@ fn the_song_for_the_engine_plays_one_file_for_the_family(cx: &mut TestAppContext
             .project
     });
     assert_eq!(clips(&song), [1, 1]);
+}
+
+#[gpui::test]
+fn the_head_of_a_frozen_layer_shows_the_snowflake(cx: &mut TestAppContext) {
+    let (shell, cx) = open(cx);
+    for low in [false, true] {
+        if low {
+            page(&shell, cx, |page, cx| page.toggle_collapsed(TWO, cx));
+        }
+        let row = bounds(cx, "track-row-1");
+        let mark = bounds(cx, "layer-frozen-1");
+        assert!(
+            mark.size.width > px(0.0) && mark.left() >= row.left() && mark.right() <= row.right(),
+            "niedrig {low}: {mark:?} in {row:?}"
+        );
+        assert!(
+            cx.debug_bounds("layer-frozen-0").is_none(),
+            "nur Unterspuren"
+        );
+    }
+    page(&shell, cx, |page, cx| page.unfreeze(VOCAL, cx));
+    assert!(cx.debug_bounds("layer-frozen-1").is_none());
 }
