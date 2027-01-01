@@ -129,6 +129,9 @@ pub(crate) struct Playback {
     /// vorab auf die neue Position (ADR 0031). Wartet das Ende der Ueberblendung ab, denn der
     /// Schweif liest noch vom alten Platz.
     preseek_due: bool,
+    /// Ein neuer Plan bringt Samples mit, die die Sampler erst nach dem Umlegen der Spuren
+    /// uebernehmen (`update_latency`).
+    samples_due: bool,
     /// Rate der Engine in Hz, ein Plan fuer eine andere Rate spielt Stille.
     rate: u32,
     /// Instrumente der Plan Spuren fuer die Noten.
@@ -164,6 +167,7 @@ impl Playback {
             count_in_done: 0,
             tail: None,
             preseek_due: false,
+            samples_due: false,
             rate: sample_rate.round() as u32,
             notes: NoteBank::new(sample_rate),
             mixer: PlanMixer::new(sample_rate),
@@ -323,7 +327,7 @@ impl Playback {
         self.notes.release_all(&mut self.mixer);
         let mut new = new;
         hand_over_streams(self.plan.as_deref_mut(), &mut new, playing);
-        self.notes.take_samples(&mut new);
+        self.samples_due = true;
         let old = self.plan.replace(new);
         self.notes.instruments_changed();
         // Andere Lanes im Feld: alle Effekt Werte neu senden.
@@ -453,10 +457,19 @@ impl Playback {
     /// Rechnet den Latenzausgleich des aktuellen Plans, siehe `PlanMixer::update_latency`.
     /// Ohne Plan ist nichts verzoegert.
     pub(crate) fn update_latency(&mut self) -> (usize, bool) {
-        match self.plan.as_deref() {
-            Some(plan) => self.mixer.update_latency(plan),
-            None => (0, false),
+        let Some(plan) = self.plan.as_deref_mut() else {
+            return (0, false);
+        };
+        let latency = self.mixer.update_latency(plan);
+        // Die Instrumente folgen ihren Spuren wie der Mixer, erst danach passen die Indizes der
+        // Samples aus dem neuen Plan.
+        if let Some(from) = self.mixer.take_moves() {
+            self.notes.follow(from);
         }
+        if std::mem::take(&mut self.samples_due) {
+            self.notes.take_samples(plan);
+        }
+        latency
     }
 
     /// Leitmelodien fuer die Summe der letzten `frames` Frames, um den laengsten Weg verzoegert.
@@ -524,11 +537,16 @@ impl Playback {
                 0.0
             }
         });
+        // Wird der gerade abgeloeste Plan zum Schweif, folgen dessen Indizes dem naechsten Umlegen.
+        let swapped = plan.is_some();
         self.tail = match old {
             // Der bisherige Strom ist lauter als der alte Schweif: er wird der neue Schweif.
             old if gain > 0.0 && gain >= old_gain => {
                 if let Some(p) = old.and_then(|t| t.plan) {
                     rx.give_back_plan(p);
+                }
+                if swapped {
+                    self.mixer.expect_tail();
                 }
                 Some(Tail { plan, pos, gain })
             }
@@ -537,7 +555,10 @@ impl Playback {
                 t.gain = old_gain;
                 match (&t.plan, plan) {
                     // Der Schweif spielte den aktuellen Plan, und der wird gerade ersetzt.
-                    (None, Some(p)) => t.plan = Some(p),
+                    (None, Some(p)) => {
+                        self.mixer.expect_tail();
+                        t.plan = Some(p);
+                    }
                     (_, Some(p)) => rx.give_back_plan(p),
                     (_, None) => {}
                 }

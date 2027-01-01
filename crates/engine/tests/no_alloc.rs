@@ -3050,3 +3050,77 @@ fn turning_every_multiband_knob_neither_allocates_nor_frees() {
 fn turning_every_multi6_knob_neither_allocates_nor_frees() {
     turn_every_knob_of(rustdaw_dsp::rack::RackKind::Multi6);
 }
+
+/// Der volle Mixer mit Noten, um `shift` Stellen gedreht, ohne die letzten `gone` Spuren. Jede
+/// Spur behaelt Kette und Inhalt.
+fn rotated_plan(id: u32, shift: usize, gone: usize) -> Box<rustdaw_engine::Plan> {
+    use rustdaw_engine::{NoteEvent, PLAN_MIX_TRACKS};
+    let n = PLAN_MIX_TRACKS - gone;
+    let mut p = full_mixer_plan(id, PLAN_MIX_TRACKS);
+    p.tracks.truncate(n);
+    p.tracks.rotate_left(shift % n);
+    for t in &mut p.tracks {
+        t.output = None;
+        t.sends[0] = None;
+    }
+    let at = |i: usize| (i + n - shift % n) % n;
+    p.regions.retain(|r| r.track < n);
+    for r in &mut p.regions {
+        r.track = at(r.track);
+    }
+    for i in 0..8 {
+        for (sample, on) in [(10, true), (80_000, false)] {
+            p.notes.push(NoteEvent {
+                sample,
+                track: at(i),
+                pitch: 60,
+                velocity: 0.5,
+                on,
+            });
+        }
+    }
+    p
+}
+
+#[test]
+fn reordering_and_deleting_tracks_neither_allocates_nor_frees() {
+    use rustdaw_engine::{InsertKind, InsertTarget};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    unmeasured(|| {
+        tx.set_plan(rotated_plan(1, 0, 0)).unwrap();
+        // Effekte auf Spuren, die verschwinden: ihr Ausklang laeuft durch die Kette.
+        for (chain, kind) in [(125, InsertKind::Delay), (126, InsertKind::Denoise)] {
+            tx.send(Command::SetInsertKind {
+                target: InsertTarget::Plan(chain),
+                slot: 0,
+                kind: Some(kind),
+            })
+            .unwrap();
+        }
+    });
+    tx.send(Command::Play).unwrap();
+    let mut small = vec![0.0f32; 2 * 37];
+    let mut large = vec![0.0f32; 2 * 700];
+    engine.render(&mut small);
+    let (mut allocated, mut freed, mut sum) = (0, 0, 0.0f32);
+    for i in 0..300usize {
+        unmeasured(|| {
+            let gone = [0, 1, 5, 90][i / 3 % 4];
+            tx.set_plan(rotated_plan(i as u32 + 2, i * 7, gone))
+                .unwrap();
+        });
+        let (a, f) = (allocs(), frees());
+        engine.render(&mut small);
+        if i % 2 == 0 {
+            engine.render(&mut large);
+        }
+        allocated += allocs() - a;
+        freed += frees() - f;
+        sum += small.iter().map(|s| s.abs()).sum::<f32>();
+        unmeasured(|| tx.reclaim());
+    }
+    assert_eq!((allocated, freed), (0, 0));
+    assert!(sum > 0.0 && sum.is_finite(), "es klingt: {sum}");
+    unmeasured(|| tx.reclaim());
+}
