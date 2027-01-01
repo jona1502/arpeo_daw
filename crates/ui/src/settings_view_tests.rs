@@ -1,6 +1,6 @@
 //! Die Anordnung im Einstellungsfenster: eine Spalte Beschriftung, eine Spalte Bedienung.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::{
     Entity, Focusable, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
@@ -172,11 +172,13 @@ fn labels_share_one_column_and_controls_another(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_general_tab_without_favorites_and_updates_still_shows_something(cx: &mut TestAppContext) {
     let prefs = Rc::new(MemoryPreferences::default());
-    let (_, cx) = cx.add_window_view(|_, cx| {
-        SettingsWindow::new(prefs, Rc::new(NoPlugins), Theme::dark(), cx)
-    });
+    let (_, cx) = cx
+        .add_window_view(|_, cx| SettingsWindow::new(prefs, Rc::new(NoPlugins), Theme::dark(), cx));
     cx.run_until_parked();
-    for id in ["settings-row-general-version", "settings-row-general-favorites"] {
+    for id in [
+        "settings-row-general-version",
+        "settings-row-general-favorites",
+    ] {
         assert!(cx.debug_bounds(id).is_some(), "{id}");
     }
 }

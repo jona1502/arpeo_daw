@@ -242,6 +242,7 @@ fn audio_status(
     };
     let mut row = div()
         .id("audio-status")
+        .debug_selector(|| "audio-status".into())
         .flex()
         .flex_none()
         .items_center()

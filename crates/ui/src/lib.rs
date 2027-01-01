@@ -64,6 +64,7 @@ pub mod rack_fx;
 pub mod relink;
 pub mod sat_curve;
 pub mod settings;
+pub mod settings_tabs;
 pub mod settings_view;
 pub mod shell;
 pub mod shortcuts;
@@ -287,7 +288,7 @@ pub struct Ports {
     pub store: Arc<dyn persist::ProjectStore>,
     /// Liest abgelegte Audio Dateien (siehe [`song::import::AudioProbe`]).
     pub probe: Arc<dyn song::import::AudioProbe>,
-    /// Audio System für das Fenster Audio Einstellungen (siehe [`audio_settings::AudioDevices`]).
+    /// Audio System für die Audio Einstellungen (siehe [`audio_settings::AudioDevices`]).
     pub devices: Rc<dyn audio_settings::AudioDevices>,
     /// Speicher für Einstellungen der Oberfläche (siehe [`prefs::Preferences`]).
     pub prefs: Rc<dyn prefs::Preferences>,

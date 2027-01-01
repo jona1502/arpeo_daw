@@ -11,6 +11,7 @@ use crate::commands::{
     SETTINGS_OPEN, TRACK_ADD_AUDIO, TRANSPORT_PLAY, TRANSPORT_STOP, UPDATE_CHECK,
 };
 use crate::layout_tests::{SMALLEST, assert_inside, bounds, window};
+use crate::settings_view::SettingsEvent;
 use crate::update::mock::MockUpdater;
 use crate::update::{Mode, Phase, UpdateError};
 

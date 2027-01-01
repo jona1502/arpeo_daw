@@ -16,7 +16,7 @@ pub const POPUP: usize = 2;
 pub const EFFECT_DRAG: usize = 3;
 /// Menüs und aufklappende Listen.
 pub const MENU: usize = 4;
-/// Modale Fenster wie Palette, Einstellungen und Audio Einstellungen.
+/// Modale Fenster wie Palette und Einstellungen.
 pub const MODAL: usize = 5;
 
 /// Priorität einer aufklappenden Liste, deren Feld auf der Ebene `host` liegt.

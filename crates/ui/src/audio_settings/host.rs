@@ -1,12 +1,12 @@
-//! Die Verbindung des Fensters zur Shell: öffnen, schließen, Antworten der app verteilen.
+//! Die Verbindung der Audio Ansicht zur Shell: öffnen, schließen, Antworten der app verteilen.
 //!
 //! Die Shell hält einen [`AudioHost`] und tut sonst fast nichts: sie fragt ihn bei jedem Takt
-//! ([`AudioHost::poll`]), übernimmt, was er an Titelleiste und Statusleiste zu melden hat, und
-//! zeichnet das Fenster, solange es offen ist.
+//! ([`AudioHost::poll`]) und übernimmt, was er an Titelleiste und Statusleiste zu melden hat. Die
+//! Ansicht zeigt das Einstellungsfenster, solange es offen ist.
 
 use std::rc::Rc;
 
-use gpui::{AppContext, Context, Entity, Focusable, Subscription, Window};
+use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::devices::{AudioDevices, AudioEvent, NoDevices};
 use super::view::{AudioSettings, AudioSettingsEvent};
@@ -23,11 +23,10 @@ pub struct HostUpdate {
     pub notices: Vec<String>,
 }
 
-/// Besitzt die Verbindung zum Audio System und das Fenster, solange es offen ist.
+/// Besitzt die Verbindung zum Audio System und die Ansicht, solange das Fenster offen ist.
 pub struct AudioHost {
     devices: Rc<dyn AudioDevices>,
     window: Option<(Entity<AudioSettings>, Subscription)>,
-    open_requested: bool,
 }
 
 impl Default for AudioHost {
@@ -42,7 +41,6 @@ impl AudioHost {
         Self {
             devices,
             window: None,
-            open_requested: false,
         }
     }
 
@@ -56,26 +54,20 @@ impl AudioHost {
         self.devices.current().output
     }
 
-    /// Bittet darum, das Fenster zu öffnen. Geöffnet wird beim nächsten Zeichnen, dort gibt es
-    /// das Fenster, das der Fokus braucht.
-    pub fn request_open(&mut self) {
-        self.open_requested = true;
-    }
-
-    /// Ob eine Bitte zum Öffnen aussteht. Liefert sie und löscht sie.
-    pub fn take_open_request(&mut self) -> bool {
-        std::mem::take(&mut self.open_requested)
-    }
-
-    /// Das offene Fenster, `None` wenn zu.
+    /// Die offene Ansicht, `None` wenn das Fenster zu ist oder noch keine braucht.
     pub fn view(&self) -> Option<Entity<AudioSettings>> {
         self.window.as_ref().map(|(view, _)| view.clone())
     }
 
-    /// Öffnet das Fenster mit Fokus und fragt die Geräte ab. Ist es schon offen, passiert nichts.
-    pub fn open(&mut self, theme: Theme, window: &mut Window, cx: &mut Context<Shell>) {
-        if self.window.is_some() {
-            return;
+    /// Legt die Ansicht an und fragt die Geräte ab. Gibt es sie schon, bleibt sie.
+    pub fn open(
+        &mut self,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Entity<AudioSettings> {
+        if let Some(view) = self.view() {
+            return view;
         }
         let current = self.devices.current();
         let dropouts = self.devices.dropouts();
@@ -88,33 +80,27 @@ impl AudioHost {
         let sub = cx.subscribe_in(
             &view,
             window,
-            |shell, _view, event: &AudioSettingsEvent, window, cx| match event {
-                AudioSettingsEvent::Close => {
-                    if shell.audio_settings.close(cx) {
-                        shell.restore_focus(window, cx);
-                    }
-                }
+            |shell, _view, event: &AudioSettingsEvent, _window, cx| match event {
+                // Die Ansicht sperrt den Knopf selbst, das Gerät wechselt trotzdem nie
+                // während einer Aufnahme.
                 AudioSettingsEvent::Apply(selection) => {
-                    shell.audio_settings.devices.apply(selection)
+                    if !shell.audio_locked() {
+                        shell.audio_settings.devices.apply(selection);
+                    }
+                    cx.notify();
                 }
                 AudioSettingsEvent::Refresh => shell.audio_settings.devices.request_devices(),
             },
         );
-        let focus = view.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        self.window = Some((view, sub));
+        self.window = Some((view.clone(), sub));
         self.devices.request_devices();
         cx.notify();
+        view
     }
 
-    /// Schließt das Fenster. `true`, wenn es offen war: dann gibt die Shell den Fokus zurück
-    /// wie nach den anderen Fenstern.
-    pub fn close(&mut self, cx: &mut Context<Shell>) -> bool {
-        let was_open = self.window.take().is_some();
-        if was_open {
-            cx.notify();
-        }
-        was_open
+    /// Verwirft die Ansicht mit dem Schließen des Fensters.
+    pub fn close(&mut self) {
+        self.window = None;
     }
 
     /// Wechselt das Theme des offenen Fensters.

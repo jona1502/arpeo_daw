@@ -183,9 +183,21 @@ pub const MARKER_ADD: CommandId = CommandId("marker.add");
 pub const MARKER_PREV: CommandId = CommandId("marker.prev");
 /// Kennung: zum nächsten Marker springen.
 pub const MARKER_NEXT: CommandId = CommandId("marker.next");
-/// Kennung: Fenster Audio Einstellungen öffnen.
+/// Kennung: Einstellungsfenster auf dem Reiter Audio.
 pub const AUDIO_SETTINGS: CommandId = CommandId("audio.settings");
-/// Kennung: Fenster Einstellungen öffnen (Theme, Auto BPM, Raster, Browser).
+/// Kennung: Einstellungsfenster auf dem Reiter General.
+pub const SETTINGS_GENERAL: CommandId = CommandId("settings.general");
+/// Kennung: Einstellungsfenster auf dem Reiter Appearance.
+pub const SETTINGS_APPEARANCE: CommandId = CommandId("settings.appearance");
+/// Kennung: Einstellungsfenster auf dem Reiter MIDI.
+pub const SETTINGS_MIDI: CommandId = CommandId("settings.midi");
+/// Kennung: Einstellungsfenster auf dem Reiter Editing.
+pub const SETTINGS_EDITING: CommandId = CommandId("settings.editing");
+/// Kennung: Einstellungsfenster auf dem Reiter Recording.
+pub const SETTINGS_RECORDING: CommandId = CommandId("settings.recording");
+/// Kennung: Einstellungsfenster auf dem Reiter Plugins.
+pub const SETTINGS_PLUGINS: CommandId = CommandId("settings.plugins");
+/// Kennung: Einstellungsfenster auf dem zuletzt benutzten Reiter.
 pub const SETTINGS_OPEN: CommandId = CommandId("settings.open");
 /// Kennung: Send Spur (Bus) hinzufügen.
 pub const TRACK_ADD_SEND: CommandId = CommandId("track.add_send");
@@ -244,7 +256,7 @@ pub const UPDATE_CHECK: CommandId = CommandId("tools.check_updates");
 
 /// Das Register mit allen Befehlen, die es heute gibt. Ein neuer Befehl ist eine Zeile.
 pub fn default_registry() -> CommandRegistry {
-    const DEFAULTS: [CommandInfo; 75] = [
+    const DEFAULTS: [CommandInfo; 81] = [
         CommandInfo {
             id: TRANSPORT_TOGGLE_PLAY,
             title: "Wiedergabe starten oder stoppen",
@@ -550,6 +562,42 @@ pub fn default_registry() -> CommandRegistry {
             title: "Einstellungen",
             category: "Einstellungen",
             default_keys: &["ctrl-,"],
+        },
+        CommandInfo {
+            id: SETTINGS_GENERAL,
+            title: "Settings: General",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_APPEARANCE,
+            title: "Settings: Appearance",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_MIDI,
+            title: "Settings: MIDI",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_EDITING,
+            title: "Settings: Editing",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_RECORDING,
+            title: "Settings: Recording",
+            category: "Einstellungen",
+            default_keys: &[],
+        },
+        CommandInfo {
+            id: SETTINGS_PLUGINS,
+            title: "Settings: Plugins",
+            category: "Einstellungen",
+            default_keys: &[],
         },
         CommandInfo {
             id: TOOLS_DETECT_TEMPO,

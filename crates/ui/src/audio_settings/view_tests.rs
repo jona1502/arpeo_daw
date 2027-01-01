@@ -38,15 +38,20 @@ fn no_rows_overlap_and_the_buttons_follow_them(cx: &mut TestAppContext) {
     for row in AUDIO_ROWS {
         let label = bounds(cx, &format!("audio-label-{row}"));
         let field = bounds(cx, &format!("audio-field-{row}"));
-        assert!(field.left() - label.right() >= px(8.0), "{row}: kein Abstand");
-        assert_inside(cx, &format!("audio-field-{row}"), bounds(cx, "audio-settings"));
+        assert!(
+            field.left() - label.right() >= px(8.0),
+            "{row}: kein Abstand"
+        );
+        let all = bounds(cx, "audio-settings");
+        assert_inside(cx, &format!("audio-field-{row}"), all);
     }
     let buttons = ["audio-settings-refresh", "audio-settings-apply"];
     assert_apart(cx, &buttons.map(String::from));
     let last = bounds(cx, "audio-field-Aussetzer");
     for button in buttons {
         assert!(bounds(cx, button).top() >= last.bottom(), "{button}");
-        assert_inside(cx, button, bounds(cx, "audio-settings"));
+        let all = bounds(cx, "audio-settings");
+        assert_inside(cx, button, all);
     }
     assert!(cx.debug_bounds("audio-label-MIDI Eingang").is_none());
 }

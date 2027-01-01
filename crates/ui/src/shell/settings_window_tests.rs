@@ -4,7 +4,10 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, size};
+use gpui::{
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point, size,
+};
 
 use super::*;
 use crate::audio_settings::{AudioDevices, mock::MockDevices};
@@ -15,17 +18,13 @@ use crate::link::RecordingLink;
 use crate::mock::demo_rows;
 use crate::settings_tabs::{ENTRIES, Tab};
 use crate::settings_view::SettingsWindow;
-use crate::song::publish::CountIn;
+use crate::song::publish::{ClickSettings, CountIn};
 use crate::song::track_view::TrackViewMode;
 use crate::theme::{Accent, ThemeMode};
 use crate::timeline::viewport::Snap;
 use crate::update::mock::MockUpdater;
 
-fn open_at(
-    w: f32,
-    h: f32,
-    cx: &mut TestAppContext,
-) -> (Entity<Shell>, &mut VisualTestContext) {
+fn open_at(w: f32, h: f32, cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
     cx.update(|cx| cx.bind_keys(crate::global_key_bindings()));
     let link = Box::new(RecordingLink::new());
     let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(link, demo_rows(), cx));
@@ -69,6 +68,18 @@ fn keys(cx: &mut VisualTestContext, keys: &str) {
     cx.run_until_parked();
 }
 
+/// Drückt und lässt die Taste los, `on_click` reagiert erst beim Loslassen.
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
 /// Öffnet das Fenster auf dem Reiter.
 fn show(shell: &Entity<Shell>, cx: &mut VisualTestContext, want: Tab) {
     run(shell, cx, want.command());
@@ -79,10 +90,11 @@ fn show(shell: &Entity<Shell>, cx: &mut VisualTestContext, want: Tab) {
 fn set(shell: &Entity<Shell>, cx: &mut VisualTestContext, on: Tab, id: &str) {
     show(shell, cx, on);
     let content = bounds(cx, "settings-content");
-    if bounds(cx, id).bottom() > content.bottom() {
+    let below = bounds(cx, id).bottom() - content.bottom();
+    if below > px(0.0) {
         cx.simulate_event(ScrollEvent {
             position: content.center(),
-            delta: ScrollDelta::Pixels(point(px(0.0), content.bottom() - bounds(cx, id).bottom())),
+            delta: ScrollDelta::Pixels(point(px(0.0), -below)),
             ..Default::default()
         });
         cx.run_until_parked();
@@ -109,8 +121,9 @@ fn the_settings_menu_sits_right_of_tools_and_the_bar_still_fits(cx: &mut TestApp
     let tools = bounds(cx, "menu-Tools");
     let settings = bounds(cx, "menu-Settings");
     assert!(settings.left() >= tools.right());
-    assert_inside(cx, "menu-Settings", window(cx));
-    assert_inside(cx, "audio-status", window(cx));
+    let all = window(cx);
+    assert_inside(cx, "menu-Settings", all);
+    assert_inside(cx, "audio-status", all);
     assert_eq!(Menu::ALL.last(), Some(&Menu::Settings));
 }
 
@@ -201,7 +214,10 @@ fn the_search_finds_settings_on_all_tabs_and_jumps_there(cx: &mut TestAppContext
     keys(cx, "ctrl-,");
     cx.simulate_input("vorzähl");
     cx.run_until_parked();
-    assert!(cx.debug_bounds("settings-result-recording-count-in").is_some());
+    assert!(
+        cx.debug_bounds("settings-result-recording-count-in")
+            .is_some()
+    );
     keys(cx, "enter");
     assert_eq!(tab(&shell, cx), Some(Tab::Recording));
     let settings = view(&shell, cx).unwrap();
@@ -209,13 +225,17 @@ fn the_search_finds_settings_on_all_tabs_and_jumps_there(cx: &mut TestAppContext
         assert_eq!(v.query(), "", "die Suche ist wieder leer");
         assert_eq!(v.highlighted(), Some("recording-count-in"));
     });
-    assert_inside(cx, "settings-row-recording-count-in", bounds(cx, "settings-content"));
+    let content = bounds(cx, "settings-content");
+    assert_inside(cx, "settings-row-recording-count-in", content);
 
     click(cx, "settings-search");
     cx.simulate_input("akzent");
     cx.run_until_parked();
     // Zwei Treffer auf zwei Reitern, der zweite per Klick.
-    assert!(cx.debug_bounds("settings-result-appearance-accent").is_some());
+    assert!(
+        cx.debug_bounds("settings-result-appearance-accent")
+            .is_some()
+    );
     click(cx, "settings-result-recording-click-accent");
     assert_eq!(tab(&shell, cx), Some(Tab::Recording));
 
@@ -250,14 +270,14 @@ fn tabs_and_fields_are_reachable_with_the_keyboard(cx: &mut TestAppContext) {
     keys(cx, "ctrl-,");
     // Suche, dann die Reiter: der zweite ist Appearance.
     keys(cx, "tab tab");
-    keys(cx, "enter");
+    press(cx, "enter");
     assert_eq!(tab(&shell, cx), Some(Tab::Appearance));
     // Nach den Reitern folgen die Felder: Thema dunkel, Thema hell.
     for _ in Tab::ALL.iter().skip(1) {
         keys(cx, "tab");
     }
     keys(cx, "tab");
-    keys(cx, "space");
+    press(cx, "space");
     assert_eq!(shell.read_with(cx, |s, _| s.mode), ThemeMode::Light);
 }
 
@@ -272,7 +292,10 @@ fn the_window_has_a_fixed_size_that_fits_and_only_the_content_scrolls(cx: &mut T
             assert_inside(cx, "settings-window", all);
             let panel = bounds(cx, "settings-window");
             assert_eq!(panel.size.width, px(860.0), "{}", want.label());
-            assert_eq!(panel.size.height, px(if h < 664.0 { h - 24.0 } else { 640.0 }));
+            assert_eq!(
+                panel.size.height,
+                px(if h < 664.0 { h - 24.0 } else { 640.0 })
+            );
             let fixed = ["settings-title", "settings-sidebar", "settings-content"];
             for id in fixed {
                 assert_inside(cx, id, panel);
@@ -368,7 +391,9 @@ fn general_and_audio_settings_work_at_once(cx: &mut TestAppContext) {
 }
 
 /// Fenster mit Mock Geräten auf dem Audio Reiter, die Liste ist schon da.
-fn with_devices(cx: &mut TestAppContext) -> (Entity<Shell>, Rc<MockDevices>, &mut VisualTestContext) {
+fn with_devices(
+    cx: &mut TestAppContext,
+) -> (Entity<Shell>, Rc<MockDevices>, &mut VisualTestContext) {
     let (shell, cx) = open(cx);
     let devices = Rc::new(MockDevices::new());
     shell.update(cx, |s, _| s.set_audio_devices(devices.clone()));
@@ -391,12 +416,32 @@ fn apply_second_output(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn apply_is_in_sight_without_scrolling_at_720(cx: &mut TestAppContext) {
+    let (shell, _, cx) = with_devices(cx);
+    for want in [Tab::Audio, Tab::Midi] {
+        show(&shell, cx, want);
+        let content = bounds(cx, "settings-content");
+        assert_inside(cx, "audio-settings-apply", content);
+    }
+}
+
+#[gpui::test]
 fn the_device_changes_after_apply(cx: &mut TestAppContext) {
     let (shell, devices, cx) = with_devices(cx);
-    assert_eq!(devices.current().output.as_deref(), Some(MockDevices::SYSTEM));
+    assert_eq!(
+        devices.current().output.as_deref(),
+        Some(MockDevices::SYSTEM)
+    );
     apply_second_output(&shell, cx);
-    assert_eq!(devices.current().output.as_deref(), Some("Mock Lautsprecher"));
-    assert_eq!(tab(&shell, cx), Some(Tab::Audio), "das Fenster bleibt offen");
+    assert_eq!(
+        devices.current().output.as_deref(),
+        Some("Mock Lautsprecher")
+    );
+    assert_eq!(
+        tab(&shell, cx),
+        Some(Tab::Audio),
+        "das Fenster bleibt offen"
+    );
 }
 
 #[gpui::test]
@@ -408,14 +453,20 @@ fn the_device_cannot_change_while_recording(cx: &mut TestAppContext) {
     shell.update(cx, |s, cx| s.tick(cx));
     cx.run_until_parked();
     apply_second_output(&shell, cx);
-    assert_eq!(devices.current().output.as_deref(), Some(MockDevices::SYSTEM));
+    assert_eq!(
+        devices.current().output.as_deref(),
+        Some(MockDevices::SYSTEM)
+    );
     assert!(cx.debug_bounds("audio-settings-locked").is_some());
     shell.update(cx, |s, cx| s.toggle_recording(cx));
     shell.update(cx, |s, cx| s.tick(cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("audio-settings-locked").is_none());
     click(cx, "audio-settings-apply");
-    assert_eq!(devices.current().output.as_deref(), Some("Mock Lautsprecher"));
+    assert_eq!(
+        devices.current().output.as_deref(),
+        Some("Mock Lautsprecher")
+    );
 }
 
 #[gpui::test]

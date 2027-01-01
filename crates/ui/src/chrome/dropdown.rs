@@ -59,7 +59,7 @@ pub fn view(
             }
             MenuItem::Command(id) => {
                 let info = registry.get(id);
-                let title = info.map_or(id.as_str(), |i| i.title);
+                let title = menu.entry_label(id, info.map_or(id.as_str(), |i| i.title));
                 let keys = match (id, update_version) {
                     // Die laufende Version steht daneben.
                     (UPDATE_CHECK, Some(version)) => version.to_owned(),
@@ -144,6 +144,7 @@ fn row(ix: usize, label: String, keys: String, enabled: bool, t: &Theme) -> gpui
     );
     div()
         .id(("menu-item", ix))
+        .debug_selector(|| format!("menu-entry-{label}"))
         .flex()
         .items_center()
         .justify_between()

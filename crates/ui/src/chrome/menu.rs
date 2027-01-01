@@ -1,4 +1,4 @@
-//! Menüs der Titelleiste (File, Edit, View, Track, Tools) ohne gpui.
+//! Menüs der Titelleiste (File, Edit, View, Track, Tools, Settings) ohne gpui.
 //!
 //! Ein Eintrag verweist auf einen Befehl aus [`crate::commands::default_registry`] oder ist ein
 //! deaktivierter Platzhalter für Funktionen, die es noch nicht gibt. Die Shell führt Befehle
@@ -10,15 +10,17 @@ use crate::commands::{
     EDIT_QUANTIZE_AUDIO, EDIT_REDO, EDIT_SNAP_TO_SCALE, EDIT_SPLIT_NOTES, EDIT_SPLIT_TRANSIENTS,
     EDIT_SPOT_CLIP, EDIT_TOGGLE_SCALE_LOCK, EDIT_UNDO, FILE_EXPORT, FILE_EXPORT_MIDI,
     FILE_EXPORT_STEMS, FILE_IMPORT_MIDI, FILE_LOAD_DEMO, FILE_MISSING, FILE_NEW_PROJECT, FILE_OPEN,
-    FILE_SAVE, FILE_SAVE_AS, HELP_SHORTCUTS, RECORD_MASTER_TOGGLE, SETTINGS_OPEN,
+    FILE_SAVE, FILE_SAVE_AS, HELP_SHORTCUTS, RECORD_MASTER_TOGGLE, SETTINGS_APPEARANCE,
+    SETTINGS_EDITING, SETTINGS_GENERAL, SETTINGS_MIDI, SETTINGS_PLUGINS, SETTINGS_RECORDING,
     TOOLS_DETECT_TEMPO, TOOLS_SAVE_AUDIO_LOG, TRACK_ADD_AUDIO, TRACK_ADD_MIDI, TRACK_ADD_SEND,
     TRACK_COLLAPSE_ALL, TRACK_DELETE, TRACK_DUPLICATE, TRACK_EXPAND_ALL, TRACK_RENAME,
     TRACK_SETTINGS, UPDATE_CHECK, VIEW_CHORDS, VIEW_FIT_ALL, VIEW_FIT_SELECTION, VIEW_HISTORY,
     VIEW_METERING, VIEW_MIXER, VIEW_MIXER_FULL, VIEW_PAGE_BEAT, VIEW_PAGE_SONG,
     VIEW_TOGGLE_BOTTOM_DOCK, VIEW_TOGGLE_CHORD_TRACK, VIEW_TOGGLE_FOLLOW, VIEW_TOGGLE_GHOSTS,
     VIEW_TOGGLE_LEFT_DOCK, VIEW_TOGGLE_OVERVIEW, VIEW_TOGGLE_PAGE, VIEW_TOGGLE_RIGHT_DOCK,
-    VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_THEME, VIEW_TOGGLE_TRANSIENTS,
+    VIEW_TOGGLE_TEMPO_TRACK, VIEW_TOGGLE_TRANSIENTS,
 };
+use crate::settings_tabs::Tab;
 
 /// Ein Menü der Titelleiste.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,6 +35,8 @@ pub enum Menu {
     Track,
     /// Werkzeuge.
     Tools,
+    /// Einstellungen, je Reiter ein Eintrag.
+    Settings,
 }
 
 /// Ein Eintrag im Aufklappmenü.
@@ -48,7 +52,14 @@ pub enum MenuItem {
 
 impl Menu {
     /// Alle Menüs in der Reihenfolge der Titelleiste.
-    pub const ALL: [Menu; 5] = [Menu::File, Menu::Edit, Menu::View, Menu::Track, Menu::Tools];
+    pub const ALL: [Menu; 6] = [
+        Menu::File,
+        Menu::Edit,
+        Menu::View,
+        Menu::Track,
+        Menu::Tools,
+        Menu::Settings,
+    ];
 
     /// Name in der Titelleiste, wie im Entwurf englisch.
     pub const fn label(self) -> &'static str {
@@ -58,6 +69,16 @@ impl Menu {
             Menu::View => "View",
             Menu::Track => "Track",
             Menu::Tools => "Tools",
+            Menu::Settings => "Settings",
+        }
+    }
+
+    /// Beschriftung eines Befehls in diesem Menü: im Menü Settings der Name des Reiters, sonst
+    /// der Titel aus dem Befehlsregister.
+    pub fn entry_label(self, id: CommandId, title: &'static str) -> &'static str {
+        match (self, Tab::from_command(id)) {
+            (Menu::Settings, Some(tab)) => tab.label(),
+            _ => title,
         }
     }
 
@@ -106,8 +127,6 @@ impl Menu {
                 Command(EDIT_SPLIT_NOTES),
             ],
             Menu::View => &[
-                Command(VIEW_TOGGLE_THEME),
-                Separator,
                 Command(VIEW_TOGGLE_LEFT_DOCK),
                 Command(VIEW_TOGGLE_RIGHT_DOCK),
                 Command(VIEW_TOGGLE_BOTTOM_DOCK),
@@ -148,11 +167,17 @@ impl Menu {
                 Command(VIEW_CHORDS),
                 Command(TOOLS_SAVE_AUDIO_LOG),
                 Command(RECORD_MASTER_TOGGLE),
-                Command(AUDIO_SETTINGS),
-                Command(SETTINGS_OPEN),
-                Separator,
-                Command(HELP_SHORTCUTS),
                 Command(UPDATE_CHECK),
+            ],
+            Menu::Settings => &[
+                Command(SETTINGS_GENERAL),
+                Command(SETTINGS_APPEARANCE),
+                Command(AUDIO_SETTINGS),
+                Command(SETTINGS_MIDI),
+                Command(SETTINGS_EDITING),
+                Command(SETTINGS_RECORDING),
+                Command(SETTINGS_PLUGINS),
+                Command(HELP_SHORTCUTS),
             ],
         }
     }
@@ -190,7 +215,10 @@ mod tests {
     #[test]
     fn menus_are_named_like_the_design() {
         let labels: Vec<&str> = Menu::ALL.iter().map(|m| m.label()).collect();
-        assert_eq!(labels, ["File", "Edit", "View", "Track", "Tools", "Settings"]);
+        assert_eq!(
+            labels,
+            ["File", "Edit", "View", "Track", "Tools", "Settings"]
+        );
     }
 
     #[test]
@@ -421,10 +449,9 @@ mod tests {
             .items()
             .iter()
             .filter_map(|item| match item {
-                MenuItem::Command(id) => Some(Menu::Settings.entry_label(
-                    *id,
-                    registry.get(*id).expect("Befehl").title,
-                )),
+                MenuItem::Command(id) => {
+                    Some(Menu::Settings.entry_label(*id, registry.get(*id).expect("Befehl").title))
+                }
                 _ => None,
             })
             .collect();
@@ -445,9 +472,14 @@ mod tests {
 
     #[test]
     fn what_is_only_a_setting_lives_in_the_settings_menu_alone() {
-        use crate::commands::{AUDIO_SETTINGS, HELP_SHORTCUTS, SETTINGS_OPEN};
+        use crate::commands::{SETTINGS_OPEN, VIEW_TOGGLE_THEME};
         for menu in [Menu::File, Menu::Edit, Menu::View, Menu::Track, Menu::Tools] {
-            for id in [AUDIO_SETTINGS, SETTINGS_OPEN, HELP_SHORTCUTS, VIEW_TOGGLE_THEME] {
+            for id in [
+                AUDIO_SETTINGS,
+                SETTINGS_OPEN,
+                HELP_SHORTCUTS,
+                VIEW_TOGGLE_THEME,
+            ] {
                 assert!(
                     !menu.items().contains(&MenuItem::Command(id)),
                     "{menu:?} {}",
