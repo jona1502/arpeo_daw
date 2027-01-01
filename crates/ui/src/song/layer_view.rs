@@ -26,12 +26,7 @@ pub fn main_name(project: &Project, track: TrackId) -> Option<&str> {
 /// Der ruhige Hinweis statt der Plätze: "über Vocal".
 #[must_use]
 pub fn over_hint(project: &Project, track: TrackId) -> Option<String> {
-    main_name(project, track).map(|name| {
-        SongMsg::Via {
-            name: &name.to_string(),
-        }
-        .text()
-    })
+    main_name(project, track).map(|name| SongMsg::Via { name }.text())
 }
 
 /// Ob die Unterspur die letzte ihrer Familie ist: dort endet die Verbindungslinie.

@@ -94,7 +94,7 @@ pub fn room_hint(count: usize) -> String {
     // Das Wichtigste zuerst, in einem schmalen Fenster ist die Meldung gekürzt.
     SongMsg::NoRoomBeforeNextClip {
         count: &count.to_string(),
-        what: &what.to_string(),
+        what,
     }
     .text()
 }

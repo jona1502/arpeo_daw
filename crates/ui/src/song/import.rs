@@ -542,7 +542,7 @@ impl ImportReport {
             parts.push(
                 SongMsg::FilesUnsupported {
                     n: &n.to_string(),
-                    a1: &(files(n)).to_string(),
+                    a1: (files(n)),
                 }
                 .text(),
             );
@@ -552,7 +552,7 @@ impl ImportReport {
             parts.push(
                 SongMsg::FilesUnreadable {
                     n: &n.to_string(),
-                    a1: &(files(n)).to_string(),
+                    a1: (files(n)),
                 }
                 .text(),
             );

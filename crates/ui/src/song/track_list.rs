@@ -1135,12 +1135,7 @@ pub(crate) fn instrument_button(
     let t = *t;
     let id = track.id;
     let own = track.instrument.is_some();
-    let tip = gpui::SharedString::from(
-        SongMsg::InstrumentTip {
-            name: &name.to_string(),
-        }
-        .text(),
-    );
+    let tip = gpui::SharedString::from(SongMsg::InstrumentTip { name }.text());
     div()
         .id(format!("track-instrument-{}", id.0))
         .debug_selector(move || format!("track-instrument-{}", id.0))

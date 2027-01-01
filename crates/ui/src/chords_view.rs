@@ -163,7 +163,7 @@ impl ChordsView {
                     &t,
                     "chord-grid",
                     SongMsg::GridIs {
-                        a0: &self.grid.label().to_string(),
+                        a0: self.grid.label(),
                     }
                     .text(),
                 )

@@ -225,12 +225,12 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
             LaneInfo {
                 label: match name {
                     Some(name) => SongMsg::SendTo {
-                        a0: &(send_name(slot)).to_string(),
-                        name: &name.to_string(),
+                        a0: (send_name(slot)),
+                        name,
                     }
                     .text(),
                     None => SongMsg::SendNumber {
-                        a0: &(send_name(slot)).to_string(),
+                        a0: (send_name(slot)),
                     }
                     .text(),
                 },
@@ -264,7 +264,7 @@ pub fn describe(project: &Project, params: &PluginParams, target: AutoTarget) ->
                 },
                 None => LaneInfo {
                     label: SongMsg::InsertParameter {
-                        a0: &(insert_name(slot)).to_string(),
+                        a0: (insert_name(slot)),
                         a1: &param.0.to_string(),
                     }
                     .text(),
@@ -429,8 +429,8 @@ pub fn add_menu(project: &Project, params: &PluginParams, owner: LaneOwner) -> V
                     let slot = u8::try_from(slot).ok()?;
                     let name = project.track(send.target?)?.name.as_str();
                     let label = SongMsg::SendTo {
-                        a0: &(send_name(slot)).to_string(),
-                        name: &name.to_string(),
+                        a0: (send_name(slot)),
+                        name,
                     }
                     .text();
                     Some(leaf(&label, AutoTarget::Send { track: id, slot }))

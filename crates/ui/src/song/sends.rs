@@ -169,18 +169,9 @@ impl Edit for SetSendEdit {
     fn label(&self) -> String {
         let letter = slot_label(SlotColumn::Sends, self.slot);
         match (self.old.target, self.new.target) {
-            (None, Some(_)) => SongMsg::UndoAddSend {
-                letter: &letter.to_string(),
-            }
-            .text(),
-            (Some(_), None) => SongMsg::UndoRemoveSend {
-                letter: &letter.to_string(),
-            }
-            .text(),
-            _ => SongMsg::UndoChangeSend {
-                letter: &letter.to_string(),
-            }
-            .text(),
+            (None, Some(_)) => SongMsg::UndoAddSend { letter }.text(),
+            (Some(_), None) => SongMsg::UndoRemoveSend { letter }.text(),
+            _ => SongMsg::UndoChangeSend { letter }.text(),
         }
     }
 
@@ -255,7 +246,7 @@ impl Edit for AddSendTrackEdit {
     fn label(&self) -> String {
         SongMsg::UndoSendAndTrack {
             track: &self.add.track.name,
-            letter: &slot_label(SlotColumn::Sends, self.send.slot),
+            letter: slot_label(SlotColumn::Sends, self.send.slot),
         }
         .text()
     }

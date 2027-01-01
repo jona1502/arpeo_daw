@@ -134,8 +134,8 @@ pub fn one_sided_text(found: &[OneSided]) -> String {
             };
             SongMsg::OnlyOnOneSide {
                 a0: &one.name.to_string(),
-                here: &here.to_string(),
-                there: &there.to_string(),
+                here,
+                there,
             }
             .text()
         }

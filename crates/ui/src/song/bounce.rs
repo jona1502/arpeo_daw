@@ -421,10 +421,7 @@ impl Edit for BounceTrackEdit {
     fn label(&self) -> String {
         let name = &self.track.name;
         let original = crate::song::track_ops::strip_any(name, SongKey::BounceSuffix);
-        SongMsg::BounceToNewTrack {
-            original: &original.to_string(),
-        }
-        .text()
+        SongMsg::BounceToNewTrack { original }.text()
     }
 }
 

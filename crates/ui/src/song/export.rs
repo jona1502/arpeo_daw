@@ -313,7 +313,7 @@ impl ExportSettings {
     /// Der Ordner der Stems im Zielordner.
     pub fn stem_folder(&self) -> String {
         SongMsg::StemsCount {
-            a0: &self.name.trim().to_string(),
+            a0: self.name.trim(),
         }
         .text()
     }
@@ -454,7 +454,7 @@ pub fn export_blockers(project: &Project, range: ExportRange) -> Vec<String> {
             {
                 found.push(
                     SongMsg::PluginNotRendered {
-                        place: &place.to_string(),
+                        place,
                         name: &name.to_string(),
                     }
                     .text(),

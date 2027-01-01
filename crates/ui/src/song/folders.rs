@@ -63,7 +63,7 @@ pub fn expand_folders(paths: Vec<PathBuf>) -> Expanded {
         notes.push(
             SongMsg::FolderSkipped {
                 skipped: &skipped.to_string(),
-                noun: &noun.to_string(),
+                noun,
                 max_folder_files: &MAX_FOLDER_FILES.to_string(),
             }
             .text(),

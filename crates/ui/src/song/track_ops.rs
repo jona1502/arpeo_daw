@@ -355,10 +355,7 @@ impl Edit for DuplicateTrackEdit {
     fn label(&self) -> String {
         let name = &self.track.name;
         let original = strip_any(name, SongKey::CopySuffix);
-        SongMsg::UndoDuplicateTrack {
-            original: &original.to_string(),
-        }
-        .text()
+        SongMsg::UndoDuplicateTrack { original }.text()
     }
 }
 
@@ -822,12 +819,9 @@ impl TrackMenuItem {
     /// Die Beschriftung bei einer Spur mit `layers` Unterspuren: "Löschen" nennt sie mit.
     pub fn text(self, layers: usize) -> String {
         match (self, layers) {
-            (Self::Delete, 1) => SongMsg::WithOneSubTrack {
-                a0: &self.label().to_string(),
-            }
-            .text(),
+            (Self::Delete, 1) => SongMsg::WithOneSubTrack { a0: self.label() }.text(),
             (Self::Delete, 2..) => SongMsg::WithSubTracks {
-                a0: &self.label().to_string(),
+                a0: self.label(),
                 layers: &layers.to_string(),
             }
             .text(),

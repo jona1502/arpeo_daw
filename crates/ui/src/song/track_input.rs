@@ -100,7 +100,7 @@ pub fn input_options(
 #[must_use]
 pub fn monitor_tip(input: Option<InputChannels>, ports: Option<&InputPorts>) -> String {
     SongMsg::InputTip {
-        a0: &(crate::monitor::MONITOR_TIP.t()).to_string(),
+        a0: (crate::monitor::MONITOR_TIP.t()),
         a1: &(input_label(input, ports)).to_string(),
     }
     .text()

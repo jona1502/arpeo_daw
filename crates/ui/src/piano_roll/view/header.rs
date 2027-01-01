@@ -48,11 +48,11 @@ impl PianoRollView {
         }
         .text();
         let scale = SongMsg::ScaleIs {
-            a0: &self.scale.scale.label().to_string(),
+            a0: self.scale.scale.label(),
         }
         .text();
         let chord = SongMsg::ChordIs {
-            a0: &self.stamp.label().to_string(),
+            a0: self.stamp.label(),
         }
         .text();
         div()

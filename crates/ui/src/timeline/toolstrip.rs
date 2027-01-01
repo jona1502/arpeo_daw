@@ -379,7 +379,7 @@ impl Render for Toolstrip {
                     .hover(|s| s.bg(Hsla::from(t.control)))
             };
             let tip: SharedString = SongMsg::ToolTip {
-                a0: &mode.hint().to_string(),
+                a0: mode.hint(),
                 a1: &(i + 1).to_string(),
             }
             .text()

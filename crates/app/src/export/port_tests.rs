@@ -588,6 +588,7 @@ fn a_stem_hears_its_sidechain_source_without_exporting_it() {
 
 #[test]
 fn the_choices_name_every_track_with_its_state() {
+    let _lang = rustdaw_ui::i18n::scoped(rustdaw_ui::i18n::Lang::De);
     let dir = tmp("choices");
     let mut r = request(&dir, tone);
     let mut p = (*r.project).clone();
@@ -861,6 +862,7 @@ fn the_display_at_the_master_the_whole_song_and_the_file_agree() {
 
 #[test]
 fn measuring_the_song_writes_nothing_and_stops_when_asked() {
+    let _lang = rustdaw_ui::i18n::scoped(rustdaw_ui::i18n::Lang::De);
     let dir = tmp("measure");
     let mut r = request(&dir, tone);
     let exporter = FileExporter::new(None);

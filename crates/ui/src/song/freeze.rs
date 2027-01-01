@@ -663,7 +663,7 @@ pub fn frozen_file_name(track: TrackId, hash: u64) -> String {
 /// Text der Statuszeile während des Rendern, in Prozent.
 pub fn progress_text(name: &str, fraction: f32) -> String {
     SongMsg::Freezing {
-        name: &name.to_string(),
+        name,
         a1: &((fraction.clamp(0.0, 1.0) * 100.0).round() as u32).to_string(),
     }
     .text()

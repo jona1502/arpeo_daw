@@ -1047,10 +1047,7 @@ impl SongPage {
             Some(edit) => {
                 edit.apply_project(&mut self.project);
                 cx.emit(SongEvent::ImportAudio(Box::new(edit)));
-                SongMsg::ClipOnNewTrack {
-                    name: &name.to_string(),
-                }
-                .text()
+                SongMsg::ClipOnNewTrack { name }.text()
             }
             None => {
                 let why = SongKey::FileUnreadableNoClip.t();

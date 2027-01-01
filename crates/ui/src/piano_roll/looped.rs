@@ -68,7 +68,7 @@ pub fn loop_hint(count: usize) -> String {
     };
     SongMsg::OutsideLoop {
         count: &count.to_string(),
-        notes: &notes.to_string(),
+        notes,
     }
     .text()
 }

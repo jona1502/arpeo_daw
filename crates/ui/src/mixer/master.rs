@@ -64,7 +64,7 @@ impl Edit for SetMasterSlotEdit {
             (Slot::Plugin { name: plugin, .. }, Slot::Plugin { bypass: false, .. }) => {
                 SongMsg::UndoBypassOn {
                     plugin: effect_label(plugin),
-                    name: &name.to_string(),
+                    name,
                 }
                 .text()
             }
@@ -73,10 +73,7 @@ impl Edit for SetMasterSlotEdit {
                 name,
             }
             .text(),
-            (Slot::Empty, Slot::Empty) => SongMsg::UndoInsert {
-                name: &name.to_string(),
-            }
-            .text(),
+            (Slot::Empty, Slot::Empty) => SongMsg::UndoInsert { name }.text(),
         }
     }
 }

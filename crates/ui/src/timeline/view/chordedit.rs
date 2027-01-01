@@ -364,7 +364,7 @@ impl TimelineView {
             let mark = if Some(id) == current { "\u{2713} " } else { "" };
             entries.push((
                 SongMsg::DetectionFrom {
-                    mark: &mark.to_string(),
+                    mark,
                     name: &name.to_string(),
                 }
                 .text(),

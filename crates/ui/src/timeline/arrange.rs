@@ -264,7 +264,7 @@ impl ArrangeRequest {
                     change,
                     SongMsg::UndoDeleteSectionGap {
                         name: &name.to_string(),
-                        gap: &gap.to_string(),
+                        gap,
                     }
                     .text(),
                 )
