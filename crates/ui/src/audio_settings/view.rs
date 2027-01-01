@@ -187,6 +187,11 @@ impl AudioSettings {
 
     /// Wählt ein Ausgabegerät wie über das Auswahlfeld.
     #[cfg(test)]
+    pub(crate) fn buffer_items(&self, cx: &App) -> Vec<String> {
+        self.buffer.read(cx).state().items().to_vec()
+    }
+
+    #[cfg(test)]
     pub(crate) fn pick_output(&mut self, ix: usize, cx: &mut Context<Self>) {
         if self.model.choose_output(ix) {
             self.sync(cx);

@@ -950,6 +950,8 @@ mod insert_menu_tests;
 mod insert_move;
 mod insert_open;
 mod instrument;
+#[cfg(test)]
+mod language_tests;
 mod latency;
 #[cfg(test)]
 mod latency_tests;
