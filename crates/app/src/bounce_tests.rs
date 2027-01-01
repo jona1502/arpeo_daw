@@ -265,7 +265,7 @@ fn cancelling_returns_no_audio() {
         (Tick(1_234), true),
         &|_| false,
     );
-    assert_eq!(result.map(|_| ()), Err(CANCELLED.to_owned()));
+    assert_eq!(result.map(|_| ()), Err(cancelled_message()));
 }
 
 /// Die Anbindung an die Oberfläche: Dateien, Abbruch und Verwerfen.
@@ -348,7 +348,7 @@ mod port {
         let progress = FreezeProgress::new();
         progress.cancel();
         let result = freezer.bounce(&request(&dir), &progress);
-        assert_eq!(result.map(|_| ()), Err(CANCELLED.to_owned()));
+        assert_eq!(result.map(|_| ()), Err(cancelled_message()));
         assert_eq!(files(&out), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -226,7 +226,7 @@ fn a_flat_install_becomes_versioned_and_rollback_works() {
     let exe = prefix.join("bin/arpeo");
     let out = tmp.run(tmp.command(&exe).arg("--rollback"));
     assert!(!out.status.success(), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("keine Vorversion"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no previous version"));
     assert_eq!(tmp.version(), format!("Arpeo {VERSION}"));
 
     // Zweiter Anlauf mit einer Vorversion darunter.
@@ -282,7 +282,7 @@ fn the_installed_program_does_not_take_its_prefix_for_an_archive() {
 
     assert!(!out.status.success(), "{out:?}");
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("wird nicht installiert"), "{said}");
+    assert!(said.contains("will not be installed"), "{said}");
     assert!(!prefix.join("lib").exists());
     assert!(
         prefix
@@ -318,7 +318,7 @@ fn remove_refuses_while_arpeo_runs() {
     child.wait().unwrap();
 
     assert!(!out.status.success(), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("läuft noch"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("still running"));
     assert_eq!(tmp.version(), format!("Arpeo {VERSION}"));
     tmp.install_sh(&bundle, &["--remove"]);
     assert!(!prefix.join("lib/arpeo").exists());
