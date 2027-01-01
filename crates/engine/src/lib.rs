@@ -27,6 +27,7 @@ pub mod position;
 pub mod reduction;
 mod stream;
 pub mod tap;
+mod transition;
 
 pub use analysis::{ANALYSIS_FRAMES, AnalysisTap};
 pub use delay_comp::{LatencyReader, MAX_COMPENSATION_FRAMES};

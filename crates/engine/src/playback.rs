@@ -17,8 +17,9 @@
 //! **Ueberblendung.** Seek, Schleifen und Songende, Plan Tausch, Play und Stop springen nicht
 //! hart: der bisherige Strom (Plan und Position) laeuft als "Schweif" weiter und blendet in
 //! [`PLAN_FADE_FRAMES`] Frames linear aus, waehrend der neue linear einblendet. Kommt waehrend
-//! einer Ueberblendung das naechste Ereignis, bleibt von den beiden auslaufenden Stroemen nur der
-//! lautere, der andere bricht ab (hoechstens mit dem Pegel, auf den er schon gesunken war).
+//! einer Ueberblendung das naechste Ereignis, laufen alle Schweife zu Ende, jeder von seinem
+//! Pegel aus (siehe `transition`). Ein neuer Plan wartet, bis kein Schweif mehr den Plan davor
+//! spielt, hoechstens eine Ueberblendung lang; die Befehle der Engine warten mit ihm.
 //!
 //! **Noten** (Schritt 6) spielen die eingebauten Instrumente in [`NoteBank`], sample genau in
 //! dieselbe Summe. Seek, Schleifenende, Songende, Stop und Plan Tausch lassen alle Stimmen kurz
@@ -38,6 +39,7 @@ use crate::notes::{NOTE_BLOCK, NoteBank};
 use crate::plan::{AudioRegion, MAX_CLICK_FRAMES, Plan, stream_cell};
 use crate::plan_mix::{self, PLAN_MIX_TRACKS, PlanMixer, PlanTrackValue};
 use crate::position::{Run, SongPosition};
+use crate::transition::Transition;
 use std::f32::consts::FRAC_PI_4;
 
 /// Kleinster Abstand zwischen zwei Teilungen des Stuecks an Stufen von Lanes (Mute, `Hold`) in
@@ -62,16 +64,6 @@ fn step_cut(pos: u64, limit: u64, step: u64, hold: &mut u64) -> Option<u64> {
     }
     *hold = cut.saturating_add(LANE_MIN_STEP_FRAMES);
     Some(cut)
-}
-
-/// Ein auslaufender Strom.
-struct Tail {
-    /// Der Plan des Schweifs, `None` heisst: der aktuelle Plan (Seek, Schleife, Stop).
-    plan: Option<Box<Plan>>,
-    /// Position des Schweifs, laeuft mit.
-    pos: u64,
-    /// Pegel zu Beginn der Ausblendung, faellt linear auf 0.
-    gain: f32,
 }
 
 /// So viele Spruenge je Stueck werden gemerkt. Bei kurzen Schleifen reicht das nicht: um 33 Frames
@@ -118,13 +110,16 @@ pub(crate) struct Playback {
     plan: Option<Box<Plan>>,
     pos: u64,
     loop_on: bool,
-    /// Frames, die die laufende Ueberblendung noch dauert, 0 ohne Ueberblendung.
-    fade_left: u32,
+    /// Die laufenden Ueberblendungen.
+    transition: Transition,
+    /// Der Plan vor dem letzten Wechsel, solange ein Schweif ihn spielt.
+    old: Option<Box<Plan>>,
+    /// Ein neuer Plan, der wartet, bis `old` ausgeklungen ist.
+    pending: Option<Box<Plan>>,
     /// Frames, die der Vorzaehler noch dauert, 0 ohne Vorzaehler (`Plan::count_in`).
     count_in_left: u64,
     /// Frames des Vorzaehlers, die schon gespielt sind.
     count_in_done: u64,
-    tail: Option<Tail>,
     /// Seek, Schleife oder Sprung an den Anfang: die Stroeme der gestreamten Bereiche sollen
     /// vorab auf die neue Position (ADR 0031). Wartet das Ende der Ueberblendung ab, denn der
     /// Schweif liest noch vom alten Platz.
@@ -162,10 +157,11 @@ impl Playback {
             plan: None,
             pos: 0,
             loop_on: false,
-            fade_left: 0,
+            transition: Transition::default(),
+            old: None,
+            pending: None,
             count_in_left: 0,
             count_in_done: 0,
-            tail: None,
             preseek_due: false,
             samples_due: false,
             rate: sample_rate.round() as u32,
@@ -294,13 +290,14 @@ impl Playback {
             })
     }
 
-    /// Uebernimmt den neuesten Plan aus dem Ring, aeltere gehen ungespielt zurueck.
+    /// Uebernimmt den neuesten Plan aus dem Ring, aeltere gehen ungespielt zurueck. Klingt noch
+    /// der Plan vor dem letzten Wechsel aus, wartet er (siehe [`Playback::plan_waits`]).
     ///
     /// Aendert sich die Tempo Tabelle, bleibt der Tick stehen und die Sample Position folgt, sonst
     /// bleibt die Sample Position. Liefert `true`, wenn damit Inhalt dazukommt, wo vorher keiner
     /// war (dann blendet die Engine die Stimmen des Testmusters aus).
     pub(crate) fn take_plans(&mut self, rx: &mut CommandReceiver, playing: bool) -> bool {
-        let mut newest = None;
+        let mut newest = self.pending.take();
         while let Some(plan) = rx.take_plan() {
             if let Some(older) = newest.replace(plan) {
                 rx.give_back_plan(older);
@@ -309,6 +306,12 @@ impl Playback {
         let Some(new) = newest else {
             return false;
         };
+        // Zwei alte Plaene auf einmal kann der Mixer nicht mischen, und ein abgebrochener
+        // Schweif waere ein Sprung.
+        if self.old.is_some() {
+            self.pending = Some(new);
+            return false;
+        }
         let had_content = self.has_content();
         let old_pos = self.pos;
         // Ein neuer Plan ohne Vorzaehler beendet ihn, sonst gilt der Rest weiter.
@@ -321,7 +324,6 @@ impl Playback {
             self.clock.retune(&old.tempo, &new.tempo);
             self.pos = new.tempo.tick_to_sample(old.tempo.sample_to_tick(old_pos));
         }
-        let gain = self.stream_gain(playing);
         // Klingende Noten des alten Plans enden, die Fader folgen ab dem naechsten Stueck den
         // Spuren des neuen (seine Startwerte ersetzen alle Live Werte, siehe `plan_mix`).
         self.notes.release_all(&mut self.mixer);
@@ -332,14 +334,26 @@ impl Playback {
         self.notes.instruments_changed();
         // Andere Lanes im Feld: alle Effekt Werte neu senden.
         self.mixer.invalidate_lanes();
-        self.begin_fade(gain, old, old_pos, rx);
+        self.step_hold = 0;
+        self.transition.swap(old_pos);
+        if self.transition.plays_old_plan() {
+            self.mixer.expect_tail();
+            self.old = old;
+        } else if let Some(old) = old {
+            rx.give_back_plan(old);
+        }
         // Uebergebene Stroeme stehen, wo ihr Bereich vorher war.
         self.preseek_due = true;
         !had_content && self.has_content()
     }
 
+    /// Ob ein neuer Plan wartet. Befehle hinter ihm meinen seine Spuren und warten mit.
+    pub(crate) fn plan_waits(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// `Play`: blendet ab der stehenden Position ein, mit `count_in` erst nach dem Vorzaehler.
-    pub(crate) fn play(&mut self, was_playing: bool, count_in: bool, rx: &mut CommandReceiver) {
+    pub(crate) fn play(&mut self, was_playing: bool, count_in: bool) {
         if !was_playing {
             // Ein neuer Lauf, auch wenn Stop und Play im selben Block kamen.
             self.moving = false;
@@ -347,29 +361,27 @@ impl Playback {
             let plan = self.plan.as_ref().filter(|_| count_in);
             self.count_in_left = plan.map_or(0, |p| p.count_in_frames);
             self.count_in_done = 0;
-            self.begin_fade(0.0, None, self.pos, rx);
+            self.begin_fade();
         }
     }
 
     /// `Stop`: blendet aus, die Position bleibt stehen.
-    pub(crate) fn stop(&mut self, was_playing: bool, rx: &mut CommandReceiver) {
+    pub(crate) fn stop(&mut self, was_playing: bool) {
         self.count_in_left = 0;
         if was_playing {
-            let gain = self.stream_gain(true);
-            self.begin_fade(gain, None, self.pos, rx);
+            self.begin_fade();
             self.notes.release_all(&mut self.mixer);
         }
     }
 
     /// `Seek`: springt mit der Tempo Tabelle des Plans an `tick`. Ohne Plan wirkungslos.
-    pub(crate) fn seek(&mut self, tick: u64, playing: bool, rx: &mut CommandReceiver) {
+    pub(crate) fn seek(&mut self, tick: u64) {
         let Some(target) = self.plan.as_ref().map(|p| p.tempo.tick_to_sample(tick)) else {
             return;
         };
         // Ein Sprung bricht den Vorzaehler ab, die Wiedergabe laeuft ab dem Ziel.
         self.count_in_left = 0;
-        let gain = self.stream_gain(playing);
-        self.begin_fade(gain, None, self.pos, rx);
+        self.begin_fade();
         self.notes.release_all(&mut self.mixer);
         self.pos = target;
         self.preseek_due = true;
@@ -447,9 +459,8 @@ impl Playback {
     }
 
     /// Springt mit Ueberblendung an `start` (Schleifenende und Songende), klingende Noten enden.
-    fn wrap_to(&mut self, start: u64, playing: bool, rx: &mut CommandReceiver) {
-        let gain = self.stream_gain(playing);
-        self.begin_fade(gain, None, self.pos, rx);
+    fn wrap_to(&mut self, start: u64) {
+        self.begin_fade();
         self.notes.release_all(&mut self.mixer);
         self.pos = start;
         self.preseek_due = true;
@@ -482,7 +493,7 @@ impl Playback {
     /// Schaltet wartende Latenzen um, siehe `PlanMixer::commit_switches`. Nicht waehrend einer
     /// Ueberblendung: deren alter Plan haengt an der Rechnung des Ausgleichs von davor.
     pub(crate) fn commit_switches(&mut self) -> bool {
-        self.fade_left == 0 && self.mixer.commit_switches()
+        self.transition.quiet() && self.mixer.commit_switches()
     }
 
     /// Insert Kette der Plan Spuren mit der Nummer `chain` (siehe `plan_mix`).
@@ -505,75 +516,53 @@ impl Playback {
         self.mixer.chain_mut(chain)
     }
 
-    /// Pegel des aktuellen Stroms im zuletzt gerenderten Frame.
-    fn stream_gain(&self, playing: bool) -> f32 {
-        if !playing || self.plan.is_none() {
-            0.0
-        } else if self.fade_left > 0 {
-            (PLAN_FADE_FRAMES - self.fade_left) as f32 / PLAN_FADE_FRAMES as f32
-        } else {
-            1.0
-        }
-    }
-
-    /// Startet eine Ueberblendung. Der bisherige Strom (`plan`, `pos`, Pegel `gain`) wird zum
-    /// Schweif, der aktuelle blendet von 0 ein. Laeuft schon ein Schweif, bleibt der lautere.
-    fn begin_fade(
-        &mut self,
-        gain: f32,
-        plan: Option<Box<Plan>>,
-        pos: u64,
-        rx: &mut CommandReceiver,
-    ) {
+    /// Der bisherige Strom an der aktuellen Position laeuft aus, der naechste blendet ein.
+    fn begin_fade(&mut self) {
         // Jeder Sprung der Wiedergabe (Seek, Schleife, Songende, Plan Tausch, Play, Stop) macht
         // die Sperrzeit der Stufen ungueltig: am neuen Ort beginnt eine einzelne Stufe wieder
         // auf ihrem Sample.
         self.step_hold = 0;
-        let left = self.fade_left.min(PLAN_FADE_FRAMES);
-        let old = self.tail.take();
-        let old_gain = old.as_ref().map_or(0.0, |t| {
-            if left > 0 {
-                t.gain * left as f32 / PLAN_FADE_FRAMES as f32
+        self.transition.begin(self.pos);
+    }
+
+    /// Mischt die Schweife fuer `out_l.len()` Frames (additiv), die Klicks nach `cl` und `cr`.
+    /// Gibt den alten Plan zurueck, sobald ihn keiner mehr spielt.
+    fn mix_tails(
+        &mut self,
+        (out_l, out_r): (&mut [f32], &mut [f32]),
+        (cl, cr): (&mut [f32], &mut [f32]),
+        rx: &mut CommandReceiver,
+    ) {
+        for tail in self.transition.tails().iter().flatten() {
+            let (g0, dg) = tail.ramp();
+            let plan = if tail.old {
+                self.old.as_deref_mut()
             } else {
-                0.0
+                self.plan.as_deref_mut()
+            };
+            // Ein alter Plan zaehlt seine Spuren anders.
+            self.mixer.mix_old_plan(tail.old);
+            if let Some(plan) = plan {
+                mix(
+                    plan,
+                    self.rate,
+                    tail.pos,
+                    out_l,
+                    out_r,
+                    &mut self.mixer,
+                    (g0, dg),
+                    false,
+                );
+                mix_clicks(plan, self.rate, tail.pos, cl, cr, g0, dg);
             }
-        });
-        // Wird der gerade abgeloeste Plan zum Schweif, folgen dessen Indizes dem naechsten Umlegen.
-        let swapped = plan.is_some();
-        self.tail = match old {
-            // Der bisherige Strom ist lauter als der alte Schweif: er wird der neue Schweif.
-            old if gain > 0.0 && gain >= old_gain => {
-                if let Some(p) = old.and_then(|t| t.plan) {
-                    rx.give_back_plan(p);
-                }
-                if swapped {
-                    self.mixer.expect_tail();
-                }
-                Some(Tail { plan, pos, gain })
-            }
-            // Der alte Schweif ist lauter und laeuft mit seinem Pegel neu aus.
-            Some(mut t) if old_gain > 0.0 => {
-                t.gain = old_gain;
-                match (&t.plan, plan) {
-                    // Der Schweif spielte den aktuellen Plan, und der wird gerade ersetzt.
-                    (None, Some(p)) => {
-                        self.mixer.expect_tail();
-                        t.plan = Some(p);
-                    }
-                    (_, Some(p)) => rx.give_back_plan(p),
-                    (_, None) => {}
-                }
-                Some(t)
-            }
-            // Beide sind still.
-            old => {
-                for p in [plan, old.and_then(|t| t.plan)].into_iter().flatten() {
-                    rx.give_back_plan(p);
-                }
-                None
-            }
-        };
-        self.fade_left = PLAN_FADE_FRAMES;
+        }
+        self.mixer.mix_old_plan(false);
+        self.transition.advance_out(out_l.len());
+        if !self.transition.plays_old_plan()
+            && let Some(old) = self.old.take()
+        {
+            rx.give_back_plan(old);
+        }
     }
 
     /// Mischt den Plan fuer `l.len()` Frames in `l` und `r` (additiv) und schiebt die Position.
@@ -599,7 +588,6 @@ impl Playback {
         }
         let n = l.len().min(r.len());
         let rate = self.rate;
-        let fade = PLAN_FADE_FRAMES as f32;
         // Live Noten wirken am Anfang des Stuecks, auch bei stehendem Transport (ADR 0045).
         if let Some(plan) = self.plan.as_deref() {
             for e in monitor.live {
@@ -609,12 +597,16 @@ impl Playback {
         let mut off = 0;
         while off < n {
             let mut len = n - off;
-            if self.preseek_due && self.fade_left == 0 {
+            if self.preseek_due && self.transition.quiet() {
                 self.preseek_streams();
             }
             // Vorzaehler: nur seine Klicks, die Position steht, Bereiche und Noten schweigen.
             if self.count_in_left > 0 {
                 len = len.min(usize::try_from(self.count_in_left).unwrap_or(usize::MAX));
+                // Was beim Start noch ausklingt, klingt im Vorzaehler zu Ende.
+                if self.transition.fading_out() {
+                    len = self.transition.piece(len).min(NOTE_BLOCK);
+                }
                 let (Some(sl), Some(sr), Some(kl), Some(kr)) = (
                     l.get_mut(off..off + len),
                     r.get_mut(off..off + len),
@@ -641,6 +633,7 @@ impl Playback {
                     );
                     self.master_lane = self.mixer.master_gain_end();
                 }
+                self.mix_tails((&mut *sl, &mut *sr), (&mut *kl, &mut *kr), rx);
                 self.jumps.add(off, self.pos, false);
                 // Der erste Ton nach dem Vorzaehler steht schon fest.
                 self.clock
@@ -659,7 +652,7 @@ impl Playback {
             // Anfang (Seek dorthin, kuerzerer Plan, Schleife ausgeschaltet).
             let song_end = self.song_end(playing);
             if song_end.is_some_and(|end| self.pos >= end) {
-                self.wrap_to(0, playing, rx);
+                self.wrap_to(0);
             }
             // Die Schleife greift nur beim Ueberqueren ihres Endes, nicht dahinter.
             let loop_range = self
@@ -671,10 +664,7 @@ impl Playback {
             if let Some((_, end)) = seam {
                 len = len.min(usize::try_from(end - self.pos).unwrap_or(usize::MAX));
             }
-            if self.fade_left > 0 {
-                len = len.min(self.fade_left as usize);
-            }
-            len = len.min(NOTE_BLOCK);
+            len = self.transition.piece(len).min(NOTE_BLOCK);
             // Eine Stufe einer Lane (Mute, `Hold`) beginnt genau auf ihrem Sample: das Stueck
             // endet davor (ADR 0040). Stufen dichter als `LANE_MIN_STEP_FRAMES` fasst
             // `step_cut` zusammen.
@@ -725,16 +715,9 @@ impl Playback {
                 self.moving = false;
             }
             if playing {
-                let (g0, dg) = if self.fade_left > 0 {
-                    (
-                        (PLAN_FADE_FRAMES - self.fade_left + 1) as f32 / fade,
-                        1.0 / fade,
-                    )
-                } else {
-                    (1.0, 0.0)
-                };
+                let (g0, dg) = self.transition.fade_in();
+                let may_seek = self.transition.quiet();
                 if let Some(plan) = self.plan.as_deref_mut() {
-                    let may_seek = self.fade_left == 0;
                     mix(
                         plan,
                         self.rate,
@@ -749,35 +732,8 @@ impl Playback {
                 }
                 self.pos = self.pos.saturating_add(len as u64);
             }
-            if self.fade_left > 0 {
-                if let Some(t) = &mut self.tail {
-                    let g0 = t.gain * (self.fade_left - 1) as f32 / fade;
-                    let dg = -t.gain / fade;
-                    // Ein alter Plan zaehlt seine Spuren anders.
-                    self.mixer.mix_old_plan(t.plan.is_some());
-                    if let Some(plan) = t.plan.as_deref_mut().or(self.plan.as_deref_mut()) {
-                        mix(
-                            plan,
-                            self.rate,
-                            t.pos,
-                            sl,
-                            sr,
-                            &mut self.mixer,
-                            (g0, dg),
-                            false,
-                        );
-                        mix_clicks(plan, self.rate, t.pos, kl, kr, g0, dg);
-                    }
-                    self.mixer.mix_old_plan(false);
-                    t.pos = t.pos.saturating_add(len as u64);
-                }
-                self.fade_left -= len as u32;
-                if self.fade_left == 0
-                    && let Some(p) = self.tail.take().and_then(|t| t.plan)
-                {
-                    rx.give_back_plan(p);
-                }
-            }
+            self.transition.advance_in(len, playing);
+            self.mix_tails((&mut *sl, &mut *sr), (kl, kr), rx);
             // Noten nach den Bereichen, ausserhalb der Ueberblendung: sie blenden ueber ihre
             // Huellkurven. Bei fremder Rate schweigen sie wie die Bereiche.
             if let Some(plan) = self.plan.as_deref() {
@@ -798,7 +754,7 @@ impl Playback {
             if let Some((start, end)) = seam
                 && self.pos >= end
             {
-                self.wrap_to(start, playing, rx);
+                self.wrap_to(start);
             }
         }
     }
@@ -1113,16 +1069,16 @@ mod tests {
         p.plan = Some(Box::new(plan));
         let held = |p: &mut Playback| p.step_hold = 532;
         held(&mut p);
-        p.seek(510, true, &mut rx);
+        p.seek(510);
         assert_eq!((p.pos, p.step_hold), (510, 0), "Seek");
         held(&mut p);
-        p.wrap_to(0, true, &mut rx);
+        p.wrap_to(0);
         assert_eq!(p.step_hold, 0, "Schleife und Songende");
         held(&mut p);
-        p.play(false, true, &mut rx);
+        p.play(false, true);
         assert_eq!(p.step_hold, 0, "Play aus dem Stand");
         held(&mut p);
-        p.stop(true, &mut rx);
+        p.stop(true);
         assert_eq!(p.step_hold, 0, "Stop");
         held(&mut p);
         let mut next = Plan::new(2, 48_000);
