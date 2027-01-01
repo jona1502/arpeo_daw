@@ -10,6 +10,7 @@
 //! hält keine eigene Wahrheit: jede Änderung geht als [`EqPlotEvent`] an die Shell, die Werte,
 //! Regler und Engine nachzieht, und kommt als [`EqPlot::set_value`] zurück.
 
+use crate::i18n::FxKey as K;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -647,7 +648,7 @@ impl Render for EqPlot {
             .flex_row()
             .items_center()
             .gap(px(14.0))
-            .child(checkbox("eq-before", "Vorher", before_on, &t, {
+            .child(checkbox("eq-before", K::Before.t(), before_on, &t, {
                 let entity = entity.clone();
                 move |on, _, cx| {
                     entity.update(cx, |p, cx| {
@@ -657,7 +658,7 @@ impl Render for EqPlot {
                     });
                 }
             }))
-            .child(checkbox("eq-peaks", "Spitzen", hold_on, &t, {
+            .child(checkbox("eq-peaks", K::Peaks.t(), hold_on, &t, {
                 move |on, _, cx| {
                     entity.update(cx, |p, cx| {
                         p.hold_peaks = on;
@@ -671,7 +672,7 @@ impl Render for EqPlot {
                     .text_size(px(FONT_SMALL))
                     .text_color(muted)
                     .whitespace_nowrap()
-                    .child("Ziehen: Frequenz und Gain · Rad oder Alt+Ziehen: Güte · Doppelklick: 0 dB · Rechtsklick: an/aus"),
+                    .child(K::EqHint.t()),
             );
         div()
             .flex()

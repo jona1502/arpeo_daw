@@ -185,6 +185,7 @@ fn a_chain_on_a_free_track_loads_at_once_and_reaches_the_engine(cx: &mut TestApp
 
 #[gpui::test]
 fn occupied_slots_ask_first_and_undo_restores_effects_and_knobs(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &["Comp", "EQ"].map(Slot::built_in));
     let owner = t.owner;
     t.act(|s, cx| {
@@ -335,6 +336,7 @@ fn the_controller_of_a_replaced_effect_rests_until_undo(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn an_external_plugin_is_named_before_it_goes_and_comes_back(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &[external("Vital")]);
     t.open();
     t.click("preset-factory-4");
@@ -397,6 +399,7 @@ fn an_own_chain_is_saved_loaded_overwritten_and_deleted(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn saving_only_foreign_plugins_or_nothing_says_why(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &[external("Vital")]);
     t.open();
     t.cx.simulate_input("A");

@@ -8,6 +8,7 @@
 //! Die Reglertabellen stehen auch in `rustdaw_dsp::synth_table` und `player_table`, von denen die Oberfläche nichts
 //! wissen darf. Ein Test in `app` vergleicht sie.
 
+use crate::i18n::{FxKey as K, FxMsg, knob_label, preset_label};
 use std::any::Any;
 use std::collections::BTreeSet;
 
@@ -348,14 +349,27 @@ impl Edit for InstrumentEdit {
         let (kind, name) = kind(&self.to);
         match &self.change {
             SoundChange::Knob(index) => {
-                let knob = kind.param(*index).map_or("Regler", |p| p.name);
-                format!("{name}: {knob} ändern")
+                let knob = kind.param(*index).map(|p| knob_label(p.name));
+                FxMsg::KnobChange {
+                    name: name.to_owned(),
+                    knob: knob.unwrap_or(K::Control.t()).to_owned(),
+                }
+                .text()
             }
-            SoundChange::Kind => format!("{name} als Instrument"),
-            SoundChange::Sample(file) => format!("\u{201e}{file}\u{201c} in den Sampler laden"),
-            SoundChange::Root => "Grundton erkennen".to_owned(),
-            SoundChange::Preset(preset) => format!("Preset \u{201e}{preset}\u{201c} laden"),
-            SoundChange::Reset => format!("{name} zurücksetzen"),
+            SoundChange::Kind => FxMsg::AsInstrument {
+                name: name.to_owned(),
+            }
+            .text(),
+            SoundChange::Sample(file) => FxMsg::SampleLoad { file: file.clone() }.text(),
+            SoundChange::Root => K::DetectRoot.t().to_owned(),
+            SoundChange::Preset(preset) => FxMsg::PresetLoad {
+                name: preset_label(preset).to_owned(),
+            }
+            .text(),
+            SoundChange::Reset => FxMsg::ResetInstrument {
+                name: name.to_owned(),
+            }
+            .text(),
         }
     }
 
@@ -451,6 +465,7 @@ mod tests {
 
     #[test]
     fn a_sampler_keeps_its_file_while_turning_and_names_it_for_undo() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let mut p = project(TrackKind::Midi);
         let to = sound(
             FxKind::Sampler,

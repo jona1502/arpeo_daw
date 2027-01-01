@@ -5,6 +5,7 @@
 //! ganzen Songs. Werte ohne Messung sind `None`.
 
 use crate::i18n::localize;
+use crate::i18n::{FxKey as K, FxMsg};
 use std::sync::Arc;
 
 use rustdaw_model::{PPQ, TempoMap, Tick};
@@ -147,30 +148,36 @@ impl Target {
     /// Was bis zum Ziel fehlt oder zu viel ist.
     pub fn loudness_text(&self, integrated: Option<f32>) -> String {
         let Some(i) = integrated else {
-            return format!("Ziel {} LUFS", number(self.lufs));
+            let value = number(self.lufs);
+            return FxMsg::LoudTarget { value }.text();
         };
         let missing = tenth(self.lufs) - tenth(i);
         if missing.abs() < 0.05 {
-            "genau am Ziel".to_owned()
+            K::OnTarget.t().to_owned()
         } else if missing > 0.0 {
-            format!("{} dB bis zum Ziel", number(missing))
+            let value = number(missing);
+            FxMsg::LoudToTarget { value }.text()
         } else {
-            format!("{} dB über dem Ziel", number(-missing))
+            let value = number(-missing);
+            FxMsg::LoudOverTarget { value }.text()
         }
     }
 
     /// Wie viel Platz bis zur Grenze bleibt oder wie weit die Spitze darüber liegt.
     pub fn peak_text(&self, peak: Option<f32>) -> String {
         let Some(p) = peak else {
-            return format!("Grenze {} dBTP", number(self.limit));
+            let value = number(self.limit);
+            return FxMsg::LoudLimit { value }.text();
         };
         let room = tenth(self.limit) - tenth(p);
         if room < -0.05 {
-            format!("{} dB über der Grenze", number(-room))
+            let value = number(-room);
+            FxMsg::LoudOverLimit { value }.text()
         } else if room < 0.05 {
-            "genau an der Grenze".to_owned()
+            K::OnLimit.t().to_owned()
         } else {
-            format!("{} dB Platz bis zur Grenze", number(room))
+            let value = number(room);
+            FxMsg::LoudHeadroom { value }.text()
         }
     }
 }
@@ -205,7 +212,8 @@ pub fn reading(v: Option<f32>) -> String {
 
 /// Stelle im Song als "Takt 12.3".
 pub fn place(map: &TempoMap, tick: Tick) -> String {
-    format!("Takt {}", position_label(map, tick))
+    let position = position_label(map, tick).to_string();
+    FxMsg::LoudBar { position }.text()
 }
 
 /// Höhe eines Werts im Graphen, 0 unten bis 1 oben.
@@ -390,8 +398,18 @@ mod tests {
 
     #[test]
     fn a_place_is_named_by_bar_and_beat() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let map = rustdaw_model::Project::new("t").tempo_map;
         assert_eq!(place(&map, Tick(0)), "Takt 1.1");
         assert_eq!(place(&map, Tick(PPQ * 6)), "Takt 2.3");
+        crate::i18n::set(crate::i18n::Lang::En);
+        assert_eq!(
+            FxMsg::LoudBar {
+                position: "1.1".into()
+            }
+            .text(),
+            "Bar 1.1"
+        );
+        assert_eq!(K::OnTarget.t(), "right on target");
     }
 }

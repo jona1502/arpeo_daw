@@ -5,6 +5,7 @@
 //! [`VoicePadEvent`] an die Shell, die Regler, Engine und Aufnahme nachzieht, und kommt als
 //! [`VoicePad::set_value`] zurück. Cent gehört nicht zum Feld.
 
+use crate::i18n::{FxKey as K, text_label};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -182,7 +183,7 @@ fn corner_label(corner: Corner, t: &Theme) -> gpui::Div {
     };
     let label = div()
         .absolute()
-        .child(small(corner.text, t).text_color(Hsla::from(color)));
+        .child(small(text_label(corner.text), t).text_color(Hsla::from(color)));
     let label = if corner.right {
         label.right(px(CORNER_PAD))
     } else {
@@ -323,13 +324,7 @@ impl Render for VoicePad {
             .items_center()
             .justify_between()
             .h(px(ROW_H))
-            .child(
-                small(
-                    "Ziehen: Tonhöhe und Formant · Umschalt: fein · Doppelklick: 0",
-                    &t,
-                )
-                .text_color(Hsla::from(t.text_dim)),
-            )
+            .child(small(K::PadHint.t(), &t).text_color(Hsla::from(t.text_dim)))
             .child(
                 div()
                     .debug_selector(|| "voice-readout".into())

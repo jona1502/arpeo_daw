@@ -395,6 +395,7 @@ fn shift_on_a_free_slot_copies_within_the_chain(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_preview_names_the_action_and_follows_shift(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &["Comp", "Limiter"], &[]);
     let a = t.a;
     t.lift(&chip(a, 0), &chip(a, 1), Modifiers::default());
@@ -491,6 +492,7 @@ fn a_moved_plugin_keeps_its_instance_and_a_copy_gets_its_state(cx: &mut TestAppC
 
 #[gpui::test]
 fn what_cannot_move_says_so_and_changes_nothing(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx, &["Comp"], &["Limiter"]);
     let (a, b) = (t.a, t.b);
     // Eine volle Spur nimmt über ihren Kopf nichts mehr an.

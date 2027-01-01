@@ -11,6 +11,7 @@
 
 use crate::design::DROPDOWN_H;
 use crate::fx_params::{Control, FxKind, FxParam};
+use crate::i18n::{choice_label, knob_label};
 use crate::instrument::{SAMPLER, SYNTH};
 use crate::popup::effect_logic::EFFECT_TITLE_H;
 use crate::popup::loudness_view;
@@ -829,7 +830,8 @@ pub enum Field {
 impl Field {
     /// Das Feld für die Beschriftungen.
     pub fn of(labels: &[&str]) -> Self {
-        let text = labels.iter().map(|l| text_w(l)).fold(CHAR_W, f32::max);
+        let shown = labels.iter().map(|l| text_w(choice_label(l)));
+        let text = shown.fold(CHAR_W, f32::max);
         let width = (text + SEGMENT_PAD) * labels.len() as f32;
         if width <= SEGMENTS_MAX {
             Self::Segments(width)
@@ -943,7 +945,7 @@ impl SimplePlan {
         let knobs: Vec<_> = simple
             .knobs
             .iter()
-            .filter_map(|(name, label)| Some((find(name)?, *label)))
+            .filter_map(|(name, label)| Some((find(name)?, knob_label(label))))
             .collect();
         let second = simple.second.and_then(find);
         let shown =
@@ -1116,6 +1118,7 @@ impl Plan {
     /// Die Beschriftung des Reglers für eine Ansicht ohne Karten: heißt auch ein anderer Regler so
     /// ("Gain" je Band), dann `name`, sein voller Name.
     pub fn lone_label(&self, index: usize, name: &'static str) -> &'static str {
+        let name = knob_label(name);
         let Some(item) = self.item(index) else {
             return name;
         };
@@ -1243,7 +1246,7 @@ fn items(look: &Look, params: &[FxParam], title: &str, members: &[usize]) -> Vec
         .iter()
         .filter_map(|&index| {
             let param = params.get(index)?;
-            let label = short_name(title, param.name);
+            let label = knob_label(short_name(title, param.name));
             let (shape, size) = match param.control {
                 Control::Knob(_) if look.main.contains(&param.name) => (Shape::Main, MAIN_CELL),
                 Control::Knob(_) => (Shape::Knob, KNOB_CELL),
@@ -1252,9 +1255,10 @@ fn items(look: &Look, params: &[FxParam], title: &str, members: &[usize]) -> Vec
                     let width = field.width().max(text_w(label));
                     (Shape::Choice(field), (width, FIELD_CELL_H))
                 }
-                Control::Toggle { .. } => {
-                    (Shape::Switch, (text_w(param.name) + SWITCH_PAD, SWITCH_H))
-                }
+                Control::Toggle { .. } => (
+                    Shape::Switch,
+                    (text_w(knob_label(param.name)) + SWITCH_PAD, SWITCH_H),
+                ),
             };
             Some(Item {
                 index,
@@ -1399,6 +1403,7 @@ mod tests {
 
     #[test]
     fn a_label_used_twice_becomes_the_full_name_outside_the_cards() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let kind = FxKind::from_name("Pre 73").unwrap();
         let plan = Plan::of(kind);
         let label = |name: &str| {
@@ -1706,6 +1711,7 @@ mod tests {
 
     #[test]
     fn pitch_has_the_pad_above_two_large_knobs_and_cent() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let plan = Plan::of(FxKind::from_name("Pitch").unwrap());
         assert_eq!(plan.display, Display::Voice);
         assert_eq!(plan.width, Width::Medium);
@@ -1754,6 +1760,7 @@ mod tests {
 
     #[test]
     fn choices_that_do_not_fit_become_a_list_that_shows_its_labels() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         assert_eq!(Field::of(&["An", "Aus"]), Field::Segments(70.0));
         assert_eq!(
             Field::of(&["Chromatic", "Major", "Minor"]),

@@ -1,0 +1,1308 @@
+# Kennungen und Texte aus Tabellen (ADR 0102), Paket P2: Datei<TAB>Literal.
+# Gespeichert oder verglichen wird die Kennung, angezeigt wird sie über die Label Funktionen in
+# i18n/keys/fx.rs.
+ui/src/band_view.rs	Ratio
+ui/src/band_view.rs	Tempo
+ui/src/band_view.rs	Mix
+ui/src/band_view.rs	Output
+ui/src/band_view.rs	Multi 4
+ui/src/band_view.rs	Multi 6
+ui/src/band_view.rs	Schwelle
+ui/src/band_view.rs	Bereich
+ui/src/band_view.rs	Gain
+ui/src/band_view.rs	Attack
+ui/src/band_view.rs	Release
+ui/src/band_view.rs	Knie
+ui/src/band_view.rs	Trenn {i}
+ui/src/band_view.rs	Freq
+ui/src/band_view.rs	Solo
+ui/src/band_view.rs	Bypass
+ui/src/band_view.rs	Extern
+ui/src/fx_chains/factory.rs	Tune
+ui/src/fx_chains/factory.rs	Modus
+ui/src/fx_chains/factory.rs	Tempo
+ui/src/fx_chains/factory.rs	Natürlich
+ui/src/fx_chains/factory.rs	Flex
+ui/src/fx_chains/factory.rs	Vibrato
+ui/src/fx_chains/factory.rs	Denoise
+ui/src/fx_chains/factory.rs	Stärke
+ui/src/fx_chains/factory.rs	Höhen schonen
+ui/src/fx_chains/factory.rs	Gesang natürlich
+ui/src/fx_chains/factory.rs	Low Shelf Freq
+ui/src/fx_chains/factory.rs	Low Shelf Gain
+ui/src/fx_chains/factory.rs	Peak 1 Gain
+ui/src/fx_chains/factory.rs	Peak 1 Q
+ui/src/fx_chains/factory.rs	Peak 3 Freq
+ui/src/fx_chains/factory.rs	Peak 3 Q
+ui/src/fx_chains/factory.rs	Peak 3 Gain
+ui/src/fx_chains/factory.rs	High Shelf Freq
+ui/src/fx_chains/factory.rs	High Shelf Gain
+ui/src/fx_chains/factory.rs	Vintage
+ui/src/fx_chains/factory.rs	Bauart
+ui/src/fx_chains/factory.rs	Schwelle
+ui/src/fx_chains/factory.rs	Attack
+ui/src/fx_chains/factory.rs	Release
+ui/src/fx_chains/factory.rs	Farbe
+ui/src/fx_chains/factory.rs	Ausgleich
+ui/src/fx_chains/factory.rs	DeEss
+ui/src/fx_chains/factory.rs	Ratio
+ui/src/fx_chains/factory.rs	Plate
+ui/src/fx_chains/factory.rs	Abklingen
+ui/src/fx_chains/factory.rs	Vorverz.
+ui/src/fx_chains/factory.rs	Hochpass
+ui/src/fx_chains/factory.rs	Mix
+ui/src/fx_chains/factory.rs	Gesang Pop
+ui/src/fx_chains/factory.rs	Pre 73
+ui/src/fx_chains/factory.rs	Tiefen Freq
+ui/src/fx_chains/factory.rs	Tiefen
+ui/src/fx_chains/factory.rs	Mitten Freq
+ui/src/fx_chains/factory.rs	Mitten
+ui/src/fx_chains/factory.rs	Höhen
+ui/src/fx_chains/factory.rs	Drive
+ui/src/fx_chains/factory.rs	Ausgang
+ui/src/fx_chains/factory.rs	V Comp
+ui/src/fx_chains/factory.rs	Exciter
+ui/src/fx_chains/factory.rs	Frequenz
+ui/src/fx_chains/factory.rs	Delay
+ui/src/fx_chains/factory.rs	Zeit
+ui/src/fx_chains/factory.rs	Feedback
+ui/src/fx_chains/factory.rs	Ping Pong
+ui/src/fx_chains/factory.rs	Dämpfung
+ui/src/fx_chains/factory.rs	Gesang hart
+ui/src/fx_chains/factory.rs	Frische
+ui/src/fx_chains/factory.rs	Bass
+ui/src/fx_chains/factory.rs	Tiefmitten
+ui/src/fx_chains/factory.rs	Präsenz
+ui/src/fx_chains/factory.rs	Luft
+ui/src/fx_chains/factory.rs	Breite
+ui/src/fx_chains/factory.rs	Rap
+ui/src/fx_chains/factory.rs	Raum
+ui/src/fx_chains/factory.rs	Sprache
+ui/src/fx_chains/factory.rs	Peak 1 Freq
+ui/src/fx_chains/factory.rs	Gate
+ui/src/fx_chains/factory.rs	Limiter
+ui/src/fx_chains/factory.rs	Ceiling
+ui/src/fx_chains/factory.rs	Drum Bus
+ui/src/fx_chains/factory.rs	Trans
+ui/src/fx_chains/factory.rs	Anschlag
+ui/src/fx_chains/factory.rs	Band
+ui/src/fx_chains/factory.rs	Wow
+ui/src/fx_chains/factory.rs	Flutter
+ui/src/fx_chains/factory.rs	Peak 2 Freq
+ui/src/fx_chains/factory.rs	Peak 2 Gain
+ui/src/fx_chains/factory.rs	R Bass
+ui/src/fx_chains/factory.rs	Obertöne
+ui/src/fx_chains/factory.rs	Akustikgitarre
+ui/src/fx_chains/factory.rs	Konsole
+ui/src/fx_chains/factory.rs	Übersprechen
+ui/src/fx_chains/factory.rs	Mastering
+ui/src/fx_chains/factory.rs	Tiefen +
+ui/src/fx_chains/factory.rs	Tiefen -
+ui/src/fx_chains/factory.rs	Höhen +
+ui/src/fx_chains/factory.rs	Röhre
+ui/src/fx_chains/factory.rs	S Breite
+ui/src/fx_chains/factory.rs	Breite hoch
+ui/src/fx_chains/factory.rs	Mono unter
+ui/src/fx_chains/factory.rs	Maxi
+ui/src/fx_chains/factory.rs	Adlibs weit
+ui/src/fx_chains/factory.rs	Output
+ui/src/fx_chains/factory.rs	Doubler
+ui/src/fx_chains/factory.rs	Verstimmung
+ui/src/fx_chains/factory.rs	Verzögerung
+ui/src/fx_chains/factory.rs	Pegel
+ui/src/fx_chains/factory.rs	Bandecho
+ui/src/fx_chains/factory.rs	Adlibs Telefon
+ui/src/fx_chains/factory.rs	Telefon
+ui/src/fx_chains/factory.rs	Gerät
+ui/src/fx_chains/factory.rs	Tiefpass
+ui/src/fx_chains/factory.rs	Adlibs tief
+ui/src/fx_chains/factory.rs	Pitch
+ui/src/fx_chains/factory.rs	Halbtöne
+ui/src/fx_chains/factory.rs	Formant
+ui/src/fx_chains/factory.rs	Sat
+ui/src/fx_chains/factory.rs	Kennlinie
+ui/src/fx_chains/factory.rs	Adlibs hoch
+ui/src/fx_chains/factory.rs	Adlibs Karton
+ui/src/fx_chains/factory.rs	Boxig
+ui/src/fx_chains/factory.rs	Wände
+ui/src/fx_chains/factory.rs	Größe
+ui/src/fx_look.rs	Delay
+ui/src/fx_look.rs	Bandecho
+ui/src/fx_look.rs	Ausgang
+ui/src/fx_look.rs	Weitere
+ui/src/fx_look.rs	Regler
+ui/src/fx_look.rs	Output
+ui/src/fx_look.rs	Ausgleich
+ui/src/fx_look.rs	Makeup
+ui/src/fx_look.rs	Pegel
+ui/src/fx_look.rs	Mix
+ui/src/fx_look.rs	Abspielen
+ui/src/fx_look.rs	One Shot
+ui/src/fx_look.rs	Spielt immer bis zum Ende
+ui/src/fx_look.rs	Gehalten
+ui/src/fx_look.rs	Klingt, solange die Note dauert
+ui/src/fx_look.rs	Loop
+ui/src/fx_look.rs	Wiederholt den Bereich, solange die Note dauert
+ui/src/fx_look.rs	Release
+ui/src/fx_look.rs	Loop Anfang
+ui/src/fx_look.rs	Loop Blende
+ui/src/fx_look.rs	Grundton
+ui/src/fx_look.rs	Sample
+ui/src/fx_look.rs	Feinstimmung
+ui/src/fx_look.rs	Anfang
+ui/src/fx_look.rs	Ende
+ui/src/fx_look.rs	Hüllkurve
+ui/src/fx_look.rs	Attack
+ui/src/fx_look.rs	Decay
+ui/src/fx_look.rs	Sustain
+ui/src/fx_look.rs	Filter
+ui/src/fx_look.rs	Filtertyp
+ui/src/fx_look.rs	Cutoff
+ui/src/fx_look.rs	Resonanz
+ui/src/fx_look.rs	Spielweise
+ui/src/fx_look.rs	Stimmen
+ui/src/fx_look.rs	Gleiten
+ui/src/fx_look.rs	Dynamik
+ui/src/fx_look.rs	Drive
+ui/src/fx_look.rs	Lautstärke
+ui/src/fx_look.rs	Helligkeit
+ui/src/fx_look.rs	Ausklang
+ui/src/fx_look.rs	Osz 1
+ui/src/fx_look.rs	Oszillator 2
+ui/src/fx_look.rs	Osz 2
+ui/src/fx_look.rs	Mischung
+ui/src/fx_look.rs	Halbtöne
+ui/src/fx_look.rs	Verstimmung
+ui/src/fx_look.rs	Pulsbreite
+ui/src/fx_look.rs	Hüllkurve Lautstärke
+ui/src/fx_look.rs	Hüllkurve Filter
+ui/src/fx_look.rs	F Attack
+ui/src/fx_look.rs	F Decay
+ui/src/fx_look.rs	F Sustain
+ui/src/fx_look.rs	F Release
+ui/src/fx_look.rs	LFO Form
+ui/src/fx_look.rs	LFO Tempo
+ui/src/fx_look.rs	LFO Tonhöhe
+ui/src/fx_look.rs	LFO Filter
+ui/src/fx_look.rs	Charakter
+ui/src/fx_look.rs	Punch
+ui/src/fx_look.rs	Punch Zeit
+ui/src/fx_look.rs	Breite
+ui/src/fx_look.rs	Anschlag
+ui/src/fx_look.rs	Abklingen
+ui/src/fx_look.rs	Tune
+ui/src/fx_look.rs	Modus
+ui/src/fx_look.rs	Natürlich
+ui/src/fx_look.rs	Sanft, Vibrato und Ausdruck bleiben
+ui/src/fx_look.rs	Hart
+ui/src/fx_look.rs	Jede Note rastet sofort ein
+ui/src/fx_look.rs	Tempo
+ui/src/fx_look.rs	Flex
+ui/src/fx_look.rs	Übergang
+ui/src/fx_look.rs	Toleranz
+ui/src/fx_look.rs	Vibrato
+ui/src/fx_look.rs	Korrektur
+ui/src/fx_look.rs	Vib. Tiefe
+ui/src/fx_look.rs	Vib. Rate
+ui/src/fx_look.rs	Vib. Start
+ui/src/fx_look.rs	Stimme
+ui/src/fx_look.rs	Formant
+ui/src/fx_look.rs	Transponieren
+ui/src/fx_look.rs	Stimmlage
+ui/src/fx_look.rs	Humanize
+ui/src/fx_look.rs	Comp
+ui/src/fx_look.rs	Schwelle
+ui/src/fx_look.rs	Ratio
+ui/src/fx_look.rs	Kompressor
+ui/src/fx_look.rs	Knie
+ui/src/fx_look.rs	Zeit
+ui/src/fx_look.rs	Auto Release
+ui/src/fx_look.rs	Erkennung
+ui/src/fx_look.rs	Hochpass
+ui/src/fx_look.rs	Link
+ui/src/fx_look.rs	Detektor
+ui/src/fx_look.rs	Auto Makeup
+ui/src/fx_look.rs	Sat
+ui/src/fx_look.rs	Kennlinie
+ui/src/fx_look.rs	Soft Clip
+ui/src/fx_look.rs	Eingang
+ui/src/fx_look.rs	Clipper
+ui/src/fx_look.rs	Loudness
+ui/src/fx_look.rs	Vorgabe
+ui/src/fx_look.rs	Streaming
+ui/src/fx_look.rs	Streaming laut
+ui/src/fx_look.rs	Rundfunk
+ui/src/fx_look.rs	Eigene
+ui/src/fx_look.rs	Ziel und Grenze selbst stellen
+ui/src/fx_look.rs	Lautheit
+ui/src/fx_look.rs	Grenze
+ui/src/fx_look.rs	Eigene Vorgabe
+ui/src/fx_look.rs	Vintage
+ui/src/fx_look.rs	Bauart
+ui/src/fx_look.rs	Farbe
+ui/src/fx_look.rs	Pre 73
+ui/src/fx_look.rs	Tiefen
+ui/src/fx_look.rs	Tiefen Freq
+ui/src/fx_look.rs	Mitten
+ui/src/fx_look.rs	Mitten Freq
+ui/src/fx_look.rs	Höhen
+ui/src/fx_look.rs	Vorverstärker
+ui/src/fx_look.rs	Kanal E
+ui/src/fx_look.rs	Mitten 1
+ui/src/fx_look.rs	Mitten 2
+ui/src/fx_look.rs	Tiefpass
+ui/src/fx_look.rs	Gate und Kompressor
+ui/src/fx_look.rs	Gate
+ui/src/fx_look.rs	Höhen +
+ui/src/fx_look.rs	Höhen Freq
+ui/src/fx_look.rs	Höhen senken
+ui/src/fx_look.rs	Höhen -
+ui/src/fx_look.rs	Senk. Freq
+ui/src/fx_look.rs	Röhre
+ui/src/fx_look.rs	Tiefen +
+ui/src/fx_look.rs	Dyn EQ
+ui/src/fx_look.rs	Band 1
+ui/src/fx_look.rs	Band 2
+ui/src/fx_look.rs	Band 3
+ui/src/fx_look.rs	Band 4
+ui/src/fx_look.rs	1 Bereich
+ui/src/fx_look.rs	2 Bereich
+ui/src/fx_look.rs	3 Bereich
+ui/src/fx_look.rs	4 Bereich
+ui/src/fx_look.rs	Multi 4
+ui/src/fx_look.rs	Trennung
+ui/src/fx_look.rs	Trenn 1
+ui/src/fx_look.rs	Trenn 2
+ui/src/fx_look.rs	Trenn 3
+ui/src/fx_look.rs	1 Schwelle
+ui/src/fx_look.rs	2 Schwelle
+ui/src/fx_look.rs	3 Schwelle
+ui/src/fx_look.rs	4 Schwelle
+ui/src/fx_look.rs	Multi 6
+ui/src/fx_look.rs	Lin EQ
+ui/src/fx_look.rs	Mitten 3
+ui/src/fx_look.rs	Tiefmitten
+ui/src/fx_look.rs	Hochmitten
+ui/src/fx_look.rs	Tiefe
+ui/src/fx_look.rs	Hold
+ui/src/fx_look.rs	DeEss
+ui/src/fx_look.rs	Freq
+ui/src/fx_look.rs	Frequenz
+ui/src/fx_look.rs	Chorus
+ui/src/fx_look.rs	Rate
+ui/src/fx_look.rs	Phaser
+ui/src/fx_look.rs	Feedback
+ui/src/fx_look.rs	Doubler
+ui/src/fx_look.rs	Verzögerung
+ui/src/fx_look.rs	Vocoder
+ui/src/fx_look.rs	Zischlaute
+ui/src/fx_look.rs	Band
+ui/src/fx_look.rs	Vormagn.
+ui/src/fx_look.rs	Vormagnetisierung
+ui/src/fx_look.rs	Wow
+ui/src/fx_look.rs	Amp
+ui/src/fx_look.rs	Gain
+ui/src/fx_look.rs	Bass
+ui/src/fx_look.rs	LFO Tiefe
+ui/src/fx_look.rs	Sättigung
+ui/src/fx_look.rs	Raum
+ui/src/fx_look.rs	Größe
+ui/src/fx_look.rs	Länge
+ui/src/fx_look.rs	Dämpfung
+ui/src/fx_look.rs	Frische
+ui/src/fx_look.rs	Präsenz
+ui/src/fx_look.rs	Luft
+ui/src/fx_look.rs	Pitch
+ui/src/fx_look.rs	Cent
+ui/src/fx_look.rs	Telefon
+ui/src/fx_look.rs	Gerät
+ui/src/fx_look.rs	Nasal
+ui/src/fx_look.rs	Zerre
+ui/src/fx_look.rs	Klang
+ui/src/fx_look.rs	Störung
+ui/src/fx_look.rs	Körnung
+ui/src/fx_look.rs	Rauschen
+ui/src/fx_look.rs	Boxig
+ui/src/fx_look.rs	Kiste
+ui/src/fx_look.rs	Wände
+ui/src/fx_look.rs	Band 
+ui/src/fx_look.rs	Absenken
+ui/src/fx_look.rs	Anheben
+ui/src/fx_look.rs	Fq
+ui/src/fx_params.rs	Denoise
+ui/src/fx_params.rs	Delay
+ui/src/fx_params.rs	Reverb
+ui/src/fx_params.rs	Limiter
+ui/src/fx_params.rs	Comp
+ui/src/fx_params.rs	Chorus
+ui/src/fx_params.rs	Flanger
+ui/src/fx_params.rs	Phaser
+ui/src/fx_params.rs	Sat
+ui/src/fx_params.rs	Bitcrusher
+ui/src/fx_params.rs	Gate
+ui/src/fx_params.rs	DeEss
+ui/src/fx_params.rs	Vintage
+ui/src/fx_params.rs	Multi 6
+ui/src/fx_params.rs	Kanal E
+ui/src/fx_params.rs	Dyn EQ
+ui/src/fx_params.rs	V Comp
+ui/src/fx_params.rs	Rider
+ui/src/fx_params.rs	Multi 4
+ui/src/fx_params.rs	MV Lift
+ui/src/fx_params.rs	Maxi
+ui/src/fx_params.rs	Soft Clip
+ui/src/fx_params.rs	NS Eins
+ui/src/fx_params.rs	Low Shelf
+ui/src/fx_params.rs	Peak 1
+ui/src/fx_params.rs	Peak 2
+ui/src/fx_params.rs	Peak 3
+ui/src/fx_params.rs	High Shelf
+ui/src/fx_params.rs	Band an
+ui/src/fx_params.rs	Freq
+ui/src/fx_params.rs	Gain
+ui/src/fx_params.rs	Zeit
+ui/src/fx_params.rs	Feedback
+ui/src/fx_params.rs	Mix
+ui/src/fx_params.rs	Ping Pong
+ui/src/fx_params.rs	Dämpfung
+ui/src/fx_params.rs	Raum
+ui/src/fx_params.rs	Breite
+ui/src/fx_params.rs	Pre-Delay
+ui/src/fx_params.rs	Ceiling
+ui/src/fx_params.rs	Release
+ui/src/fx_params.rs	Schwelle
+ui/src/fx_params.rs	Ratio
+ui/src/fx_params.rs	Knie
+ui/src/fx_params.rs	Attack
+ui/src/fx_params.rs	Makeup
+ui/src/fx_params.rs	Auto Release
+ui/src/fx_params.rs	Auto Makeup
+ui/src/fx_params.rs	Detektor
+ui/src/fx_params.rs	Spitze
+ui/src/fx_params.rs	Hochpass
+ui/src/fx_params.rs	Link
+ui/src/fx_params.rs	Rate
+ui/src/fx_params.rs	Tiefe
+ui/src/fx_params.rs	Stimmen
+ui/src/fx_params.rs	Versatz
+ui/src/fx_params.rs	Mitte
+ui/src/fx_params.rs	Stufen
+ui/src/fx_params.rs	Kennlinie
+ui/src/fx_params.rs	Weich
+ui/src/fx_params.rs	Hart
+ui/src/fx_params.rs	Röhre
+ui/src/fx_params.rs	Faltung
+ui/src/fx_params.rs	Drive
+ui/src/fx_params.rs	Output
+ui/src/fx_params.rs	Klang
+ui/src/fx_params.rs	2x Oversampling
+ui/src/fx_params.rs	Bits
+ui/src/fx_params.rs	Stärke
+ui/src/fx_params.rs	Höhen schonen
+ui/src/fx_params.rs	Hold
+ui/src/fx_params.rs	Hysterese
+ui/src/fx_params.rs	Tiefpass
+ui/src/fx_params.rs	Band
+ui/src/fx_params.rs	Hoch
+ui/src/fx_params.rs	Modus
+ui/src/fx_params.rs	Wide
+ui/src/fx_params.rs	Split
+ui/src/fx_params.rs	Hörmodus
+ui/src/fx_presets/factory.rs	Anfang
+ui/src/fx_presets/factory.rs	Ende
+ui/src/fx_presets/factory.rs	Loop Anfang
+ui/src/fx_presets/factory.rs	Tonart
+ui/src/fx_presets/factory.rs	Grundton
+ui/src/fx_presets/factory.rs	Tonleiter
+ui/src/fx_presets/factory.rs	Feinstimmung
+ui/src/fx_presets/factory.rs	Stimmlage
+ui/src/fx_presets/factory.rs	Live
+ui/src/fx_presets/factory.rs	Ziel
+ui/src/fx_presets/factory.rs	Oktave
+ui/src/fx_presets/factory.rs	Quelle
+ui/src/fx_presets/factory.rs	Pre 73
+ui/src/fx_presets/factory.rs	Vintage
+ui/src/fx_presets/factory.rs	Tune
+ui/src/fx_presets/factory.rs	Soft Clip
+ui/src/fx_presets/factory.rs	Pitch
+ui/src/fx_presets/factory.rs	Telefon
+ui/src/fx_presets/factory.rs	Boxig
+ui/src/fx_presets/factory.rs	Bandecho
+ui/src/fx_presets/factory.rs	Multi 6
+ui/src/fx_presets/factory.rs	Summe sanft zusammenhalten
+ui/src/fx_presets/factory.rs	Ratio
+ui/src/fx_presets/factory.rs	1 Schwelle
+ui/src/fx_presets/factory.rs	2 Schwelle
+ui/src/fx_presets/factory.rs	3 Schwelle
+ui/src/fx_presets/factory.rs	4 Schwelle
+ui/src/fx_presets/factory.rs	1 Knie
+ui/src/fx_presets/factory.rs	2 Knie
+ui/src/fx_presets/factory.rs	3 Knie
+ui/src/fx_presets/factory.rs	4 Knie
+ui/src/fx_presets/factory.rs	Tempo
+ui/src/fx_presets/factory.rs	Stimme ohne Wummern und Zischen
+ui/src/fx_presets/factory.rs	1 Gain
+ui/src/fx_presets/factory.rs	2 Gain
+ui/src/fx_presets/factory.rs	3 Gain
+ui/src/fx_presets/factory.rs	4 Gain
+ui/src/fx_presets/factory.rs	5 Freq
+ui/src/fx_presets/factory.rs	5 Schwelle
+ui/src/fx_presets/factory.rs	5 Bereich
+ui/src/fx_presets/factory.rs	6 Freq
+ui/src/fx_presets/factory.rs	6 Schwelle
+ui/src/fx_presets/factory.rs	6 Bereich
+ui/src/fx_presets/factory.rs	6 Attack
+ui/src/fx_presets/factory.rs	6 Release
+ui/src/fx_presets/factory.rs	6 Ratio
+ui/src/fx_presets/factory.rs	Bass straffen
+ui/src/fx_presets/factory.rs	1 Ratio
+ui/src/fx_presets/factory.rs	1 Attack
+ui/src/fx_presets/factory.rs	1 Release
+ui/src/fx_presets/factory.rs	5 Gain
+ui/src/fx_presets/factory.rs	Härte weg, Luft dazu
+ui/src/fx_presets/factory.rs	6 Gain
+ui/src/fx_presets/factory.rs	808 mit Slides
+ui/src/fx_presets/factory.rs	Abspielen
+ui/src/fx_presets/factory.rs	Stimmen
+ui/src/fx_presets/factory.rs	Gleiten
+ui/src/fx_presets/factory.rs	Release
+ui/src/fx_presets/factory.rs	Dynamik
+ui/src/fx_presets/factory.rs	Cutoff
+ui/src/fx_presets/factory.rs	Drive
+ui/src/fx_presets/factory.rs	Lautstärke
+ui/src/fx_presets/factory.rs	Trommel
+ui/src/fx_presets/factory.rs	Kurz gezupft
+ui/src/fx_presets/factory.rs	Decay
+ui/src/fx_presets/factory.rs	Sustain
+ui/src/fx_presets/factory.rs	Fläche
+ui/src/fx_presets/factory.rs	Loop Blende
+ui/src/fx_presets/factory.rs	Attack
+ui/src/fx_presets/factory.rs	Dumpf und warm
+ui/src/fx_presets/factory.rs	Resonanz
+ui/src/fx_presets/factory.rs	808 Sub
+ui/src/fx_presets/factory.rs	Osz 1
+ui/src/fx_presets/factory.rs	Mischung
+ui/src/fx_presets/factory.rs	Halbtöne
+ui/src/fx_presets/factory.rs	Punch
+ui/src/fx_presets/factory.rs	Punch Zeit
+ui/src/fx_presets/factory.rs	Sub Bass
+ui/src/fx_presets/factory.rs	Schwebender Bass
+ui/src/fx_presets/factory.rs	Osz 2
+ui/src/fx_presets/factory.rs	Verstimmung
+ui/src/fx_presets/factory.rs	LFO Tempo
+ui/src/fx_presets/factory.rs	LFO Filter
+ui/src/fx_presets/factory.rs	Breite
+ui/src/fx_presets/factory.rs	Zupf Bass
+ui/src/fx_presets/factory.rs	Hüllkurve
+ui/src/fx_presets/factory.rs	F Attack
+ui/src/fx_presets/factory.rs	F Decay
+ui/src/fx_presets/factory.rs	F Sustain
+ui/src/fx_presets/factory.rs	Pluck
+ui/src/fx_presets/factory.rs	Glocke
+ui/src/fx_presets/factory.rs	Warmes Pad
+ui/src/fx_presets/factory.rs	Helles Pad
+ui/src/fx_presets/factory.rs	Pulsbreite
+ui/src/fx_presets/factory.rs	Lead
+ui/src/fx_presets/factory.rs	LFO Tonhöhe
+ui/src/fx_presets/factory.rs	Weiches Lead
+ui/src/fx_presets/factory.rs	E Piano
+ui/src/fx_presets/factory.rs	Orgel
+ui/src/fx_presets/factory.rs	Synth Bläser
+ui/src/fx_presets/factory.rs	Stimme gleichmäßig
+ui/src/fx_presets/factory.rs	Schwelle
+ui/src/fx_presets/factory.rs	Knie
+ui/src/fx_presets/factory.rs	Makeup
+ui/src/fx_presets/factory.rs	Detektor
+ui/src/fx_presets/factory.rs	Hochpass
+ui/src/fx_presets/factory.rs	Drums mit Druck
+ui/src/fx_presets/factory.rs	Drums parallel
+ui/src/fx_presets/factory.rs	Mix
+ui/src/fx_presets/factory.rs	Bass stabil
+ui/src/fx_presets/factory.rs	Summe sanft
+ui/src/fx_presets/factory.rs	Auto Release
+ui/src/fx_presets/factory.rs	Pumpen zur Kick
+ui/src/fx_presets/factory.rs	Stimme klar
+ui/src/fx_presets/factory.rs	Low Shelf Freq
+ui/src/fx_presets/factory.rs	Low Shelf Gain
+ui/src/fx_presets/factory.rs	Peak 1 Gain
+ui/src/fx_presets/factory.rs	Peak 1 Q
+ui/src/fx_presets/factory.rs	Peak 3 Freq
+ui/src/fx_presets/factory.rs	Peak 3 Q
+ui/src/fx_presets/factory.rs	Peak 3 Gain
+ui/src/fx_presets/factory.rs	High Shelf Freq
+ui/src/fx_presets/factory.rs	High Shelf Gain
+ui/src/fx_presets/factory.rs	Kick fest
+ui/src/fx_presets/factory.rs	Peak 1 Freq
+ui/src/fx_presets/factory.rs	Bass aufgeräumt
+ui/src/fx_presets/factory.rs	Peak 2 Freq
+ui/src/fx_presets/factory.rs	Peak 2 Gain
+ui/src/fx_presets/factory.rs	Tiefen weg
+ui/src/fx_presets/factory.rs	Summe offen
+ui/src/fx_presets/factory.rs	Stimme warm
+ui/src/fx_presets/factory.rs	Tiefen Freq
+ui/src/fx_presets/factory.rs	Tiefen
+ui/src/fx_presets/factory.rs	Mitten Freq
+ui/src/fx_presets/factory.rs	Mitten
+ui/src/fx_presets/factory.rs	Höhen
+ui/src/fx_presets/factory.rs	Bass rund
+ui/src/fx_presets/factory.rs	Ausgang
+ui/src/fx_presets/factory.rs	Gitarre mit Biss
+ui/src/fx_presets/factory.rs	Nur Färbung
+ui/src/fx_presets/factory.rs	Stimme weich
+ui/src/fx_presets/factory.rs	Bauart
+ui/src/fx_presets/factory.rs	Ausgleich
+ui/src/fx_presets/factory.rs	Drums hart
+ui/src/fx_presets/factory.rs	Farbe
+ui/src/fx_presets/factory.rs	Bass dicht
+ui/src/fx_presets/factory.rs	Summe verbunden
+ui/src/fx_presets/factory.rs	Unauffällig
+ui/src/fx_presets/factory.rs	Natürlich
+ui/src/fx_presets/factory.rs	Straff
+ui/src/fx_presets/factory.rs	Harter Effekt
+ui/src/fx_presets/factory.rs	Beat Master
+ui/src/fx_presets/factory.rs	Eingang
+ui/src/fx_presets/factory.rs	Drums
+ui/src/fx_presets/factory.rs	Sehr laut
+ui/src/fx_presets/factory.rs	Stimme tiefer
+ui/src/fx_presets/factory.rs	Formant
+ui/src/fx_presets/factory.rs	Riese
+ui/src/fx_presets/factory.rs	Dämon
+ui/src/fx_presets/factory.rs	Stimme heller
+ui/src/fx_presets/factory.rs	Kleine Stimme
+ui/src/fx_presets/factory.rs	Chipmunk
+ui/src/fx_presets/factory.rs	Nur Klangfarbe dunkel
+ui/src/fx_presets/factory.rs	Nur Klangfarbe hell
+ui/src/fx_presets/factory.rs	Oktave darunter
+ui/src/fx_presets/factory.rs	Quinte darüber
+ui/src/fx_presets/factory.rs	Festnetz
+ui/src/fx_presets/factory.rs	Körnung
+ui/src/fx_presets/factory.rs	Rauschen
+ui/src/fx_presets/factory.rs	Zerre
+ui/src/fx_presets/factory.rs	Handy schlechter Empfang
+ui/src/fx_presets/factory.rs	Gerät
+ui/src/fx_presets/factory.rs	Tiefpass
+ui/src/fx_presets/factory.rs	Funkgerät
+ui/src/fx_presets/factory.rs	Nasal
+ui/src/fx_presets/factory.rs	Megafon
+ui/src/fx_presets/factory.rs	Altes Radio
+ui/src/fx_presets/factory.rs	Adlib im Hintergrund
+ui/src/fx_presets/factory.rs	Karton
+ui/src/fx_presets/factory.rs	Frequenz
+ui/src/fx_presets/factory.rs	Wände
+ui/src/fx_presets/factory.rs	Größe
+ui/src/fx_presets/factory.rs	Dämpfung
+ui/src/fx_presets/factory.rs	Kleiner Schrank
+ui/src/fx_presets/factory.rs	Badezimmer eng
+ui/src/fx_presets/factory.rs	Boxig entfernen
+ui/src/fx_presets/factory.rs	Nasal dämpfen
+ui/src/fx_presets/factory.rs	Adlib Wurf
+ui/src/fx_presets/factory.rs	Feedback
+ui/src/fx_presets/factory.rs	Ping Pong
+ui/src/fx_presets/factory.rs	Slapback
+ui/src/fx_presets/factory.rs	Zeit
+ui/src/fx_presets/factory.rs	Dub Fahne
+ui/src/fx_presets/factory.rs	Sättigung
+ui/src/instrument.rs	Synth
+ui/src/instrument.rs	Sampler
+ui/src/instrument.rs	Sinus
+ui/src/instrument.rs	Dreieck
+ui/src/instrument.rs	Säge
+ui/src/instrument.rs	Rechteck
+ui/src/instrument.rs	Osz 1
+ui/src/instrument.rs	Osz 2
+ui/src/instrument.rs	Mischung
+ui/src/instrument.rs	Halbtöne
+ui/src/instrument.rs	Verstimmung
+ui/src/instrument.rs	Pulsbreite
+ui/src/instrument.rs	Breite
+ui/src/instrument.rs	Filtertyp
+ui/src/instrument.rs	Tief
+ui/src/instrument.rs	Hoch
+ui/src/instrument.rs	Band
+ui/src/instrument.rs	Cutoff
+ui/src/instrument.rs	Resonanz
+ui/src/instrument.rs	Hüllkurve
+ui/src/instrument.rs	F Attack
+ui/src/instrument.rs	F Decay
+ui/src/instrument.rs	F Sustain
+ui/src/instrument.rs	F Release
+ui/src/instrument.rs	Attack
+ui/src/instrument.rs	Decay
+ui/src/instrument.rs	Sustain
+ui/src/instrument.rs	Release
+ui/src/instrument.rs	LFO Form
+ui/src/instrument.rs	Zufall
+ui/src/instrument.rs	LFO Tempo
+ui/src/instrument.rs	LFO Tonhöhe
+ui/src/instrument.rs	LFO Filter
+ui/src/instrument.rs	Stimmen
+ui/src/instrument.rs	Poly
+ui/src/instrument.rs	Mono
+ui/src/instrument.rs	Legato
+ui/src/instrument.rs	Gleiten
+ui/src/instrument.rs	Punch
+ui/src/instrument.rs	Punch Zeit
+ui/src/instrument.rs	Drive
+ui/src/instrument.rs	Dynamik
+ui/src/instrument.rs	Lautstärke
+ui/src/instrument.rs	Abspielen
+ui/src/instrument.rs	One Shot
+ui/src/instrument.rs	Gehalten
+ui/src/instrument.rs	Loop
+ui/src/instrument.rs	Grundton
+ui/src/instrument.rs	Feinstimmung
+ui/src/instrument.rs	Anfang
+ui/src/instrument.rs	Ende
+ui/src/instrument.rs	Loop Anfang
+ui/src/instrument.rs	Loop Blende
+ui/src/loudness.rs	Loudness
+ui/src/metering_view.rs	Master
+ui/src/metering_view.rs	Peak {}
+ui/src/metering_view.rs	LUFS M
+ui/src/metering_view.rs	LUFS S
+ui/src/metering_view.rs	LUFS I
+ui/src/metering_view.rs	True Peak
+ui/src/popup/band_window.rs	Schwelle
+ui/src/popup/band_window.rs	Gain
+ui/src/popup/band_window.rs	Band {name} \u{b7} {}
+ui/src/popup/band_window.rs	{}  Gain {}
+ui/src/popup/band_window.rs	Band {name}
+ui/src/popup/echo_row.rs	Zeit
+ui/src/popup/effect.rs	Bypass
+ui/src/popup/effect.rs	Presets
+ui/src/popup/effect_cables.rs	Sidechain: {}
+ui/src/popup/effect_cables.rs	Sidechain
+ui/src/popup/effect_fx.rs	Flex
+ui/src/popup/effect_logic.rs	{track_name} \u{b7} Insert {label}
+ui/src/popup/effect_logic.rs	Low
+ui/src/popup/effect_logic.rs	Mid
+ui/src/popup/effect_logic.rs	High
+ui/src/popup/effect_logic.rs	Comp
+ui/src/popup/effect_logic.rs	Threshold
+ui/src/popup/effect_logic.rs	Ratio
+ui/src/popup/effect_logic.rs	Attack
+ui/src/popup/effect_logic.rs	Release
+ui/src/popup/effect_logic.rs	Sat
+ui/src/popup/effect_logic.rs	Drive
+ui/src/popup/effect_logic.rs	Tone
+ui/src/popup/effect_logic.rs	Mix
+ui/src/popup/effect_logic.rs	DeEss
+ui/src/popup/effect_logic.rs	Freq
+ui/src/popup/effect_logic.rs	Amount
+ui/src/popup/effect_logic.rs	Reverb
+ui/src/popup/effect_logic.rs	Size
+ui/src/popup/effect_logic.rs	Decay
+ui/src/popup/effect_logic.rs	Delay
+ui/src/popup/effect_logic.rs	Time
+ui/src/popup/effect_logic.rs	Feedback
+ui/src/popup/effect_logic.rs	Gate
+ui/src/popup/effect_logic.rs	Hold
+ui/src/popup/effect_logic.rs	Limiter
+ui/src/popup/effect_logic.rs	Ceiling
+ui/src/popup/effect_logic.rs	Regler 1
+ui/src/popup/effect_logic.rs	Regler 2
+ui/src/popup/effect_logic.rs	Regler 3
+ui/src/popup/effect_logic.rs	Master
+ui/src/popup/effect_logic.rs	{} \u{b7} Instrument \u{b7} {effect}
+ui/src/popup/effect_plugin.rs	Presets
+ui/src/popup/loudness_view.rs	MAX TRUE PEAK
+ui/src/popup/loudness_view.rs	True Peak L / R
+ui/src/popup/loudness_view.rs	Sample Peak L / R
+ui/src/popup/loudness_view.rs	dBFS
+ui/src/popup/preset_panel.rs	Werkseinstellung
+ui/src/popup/tune_view.rs	Ziel
+ui/src/rack_fx.rs	Pre 73
+ui/src/rack_fx.rs	Hochpass
+ui/src/rack_fx.rs	Aus
+ui/src/rack_fx.rs	Tiefen Freq
+ui/src/rack_fx.rs	Tiefen
+ui/src/rack_fx.rs	Mitten Freq
+ui/src/rack_fx.rs	Mitten
+ui/src/rack_fx.rs	Höhen
+ui/src/rack_fx.rs	Drive
+ui/src/rack_fx.rs	Ausgang
+ui/src/rack_fx.rs	Kanal E
+ui/src/rack_fx.rs	Tiefpass
+ui/src/rack_fx.rs	Gate
+ui/src/rack_fx.rs	Mitten 1
+ui/src/rack_fx.rs	Mitten 1 Fq
+ui/src/rack_fx.rs	Mitten 2
+ui/src/rack_fx.rs	Mitten 2 Fq
+ui/src/rack_fx.rs	Höhen Freq
+ui/src/rack_fx.rs	Schwelle
+ui/src/rack_fx.rs	Ratio
+ui/src/rack_fx.rs	Release
+ui/src/rack_fx.rs	Tiefen +
+ui/src/rack_fx.rs	Tiefen -
+ui/src/rack_fx.rs	Höhen +
+ui/src/rack_fx.rs	Breite
+ui/src/rack_fx.rs	Senk. Freq
+ui/src/rack_fx.rs	Höhen -
+ui/src/rack_fx.rs	Röhre
+ui/src/rack_fx.rs	Dyn EQ
+ui/src/rack_fx.rs	1 Freq
+ui/src/rack_fx.rs	1 Gain
+ui/src/rack_fx.rs	1 Schwelle
+ui/src/rack_fx.rs	1 Bereich
+ui/src/rack_fx.rs	2 Freq
+ui/src/rack_fx.rs	2 Gain
+ui/src/rack_fx.rs	2 Schwelle
+ui/src/rack_fx.rs	2 Bereich
+ui/src/rack_fx.rs	3 Freq
+ui/src/rack_fx.rs	3 Gain
+ui/src/rack_fx.rs	3 Schwelle
+ui/src/rack_fx.rs	3 Bereich
+ui/src/rack_fx.rs	4 Freq
+ui/src/rack_fx.rs	4 Gain
+ui/src/rack_fx.rs	4 Schwelle
+ui/src/rack_fx.rs	4 Bereich
+ui/src/rack_fx.rs	Attack
+ui/src/rack_fx.rs	Output
+ui/src/rack_fx.rs	Vintage
+ui/src/rack_fx.rs	Bauart
+ui/src/rack_fx.rs	Opto
+ui/src/rack_fx.rs	Bus
+ui/src/rack_fx.rs	Alle
+ui/src/rack_fx.rs	Farbe
+ui/src/rack_fx.rs	Ausgleich
+ui/src/rack_fx.rs	Mix
+ui/src/rack_fx.rs	V Comp
+ui/src/rack_fx.rs	Stärke
+ui/src/rack_fx.rs	Rider
+ui/src/rack_fx.rs	Ziel
+ui/src/rack_fx.rs	Hoch
+ui/src/rack_fx.rs	Runter
+ui/src/rack_fx.rs	Tempo
+ui/src/rack_fx.rs	Ruhe
+ui/src/rack_fx.rs	Multi 4
+ui/src/rack_fx.rs	Multi 6
+ui/src/rack_fx.rs	MV Lift
+ui/src/rack_fx.rs	Leise
+ui/src/rack_fx.rs	Laut
+ui/src/rack_fx.rs	Maxi
+ui/src/rack_fx.rs	Obergrenze
+ui/src/rack_fx.rs	Automatik
+ui/src/rack_fx.rs	Dither
+ui/src/rack_fx.rs	16 Bit
+ui/src/rack_fx.rs	24 Bit
+ui/src/rack_fx.rs	Trans
+ui/src/rack_fx.rs	Anschlag
+ui/src/rack_fx.rs	Ausklang
+ui/src/rack_fx.rs	Schutz
+ui/src/rack_fx.rs	NS Eins
+ui/src/rack_fx.rs	X Brumm
+ui/src/rack_fx.rs	Netz
+ui/src/rack_fx.rs	Fein
+ui/src/rack_fx.rs	Obertöne
+ui/src/rack_fx.rs	Tiefe
+ui/src/rack_fx.rs	Güte
+ui/src/rack_fx.rs	X Klick
+ui/src/rack_fx.rs	Empfindl.
+ui/src/rack_fx.rs	Länge
+ui/src/rack_fx.rs	Tune
+ui/src/rack_fx.rs	Grundton
+ui/src/rack_fx.rs	Tonleiter
+ui/src/rack_fx.rs	Chromatic
+ui/src/rack_fx.rs	Major
+ui/src/rack_fx.rs	Minor
+ui/src/rack_fx.rs	Major Pentatonic
+ui/src/rack_fx.rs	Harmonic Minor
+ui/src/rack_fx.rs	Minor Pentatonic
+ui/src/rack_fx.rs	Blues
+ui/src/rack_fx.rs	Dorian
+ui/src/rack_fx.rs	Mixolydian
+ui/src/rack_fx.rs	Eigene
+ui/src/rack_fx.rs	Natürlich
+ui/src/rack_fx.rs	Feinstimmung
+ui/src/rack_fx.rs	Stimmlage
+ui/src/rack_fx.rs	Bass
+ui/src/rack_fx.rs	Auto
+ui/src/rack_fx.rs	Sopran
+ui/src/rack_fx.rs	Tenor
+ui/src/rack_fx.rs	Alt
+ui/src/rack_fx.rs	Modus
+ui/src/rack_fx.rs	Hart
+ui/src/rack_fx.rs	Tonart
+ui/src/rack_fx.rs	Fest
+ui/src/rack_fx.rs	Übergang
+ui/src/rack_fx.rs	Toleranz
+ui/src/rack_fx.rs	Vib. Tiefe
+ui/src/rack_fx.rs	Vib. Rate
+ui/src/rack_fx.rs	Vib. Start
+ui/src/rack_fx.rs	Formant
+ui/src/rack_fx.rs	Transponieren
+ui/src/rack_fx.rs	Flex
+ui/src/rack_fx.rs	Vibrato
+ui/src/rack_fx.rs	Live
+ui/src/rack_fx.rs	An
+ui/src/rack_fx.rs	Melodie
+ui/src/rack_fx.rs	Oktave
+ui/src/rack_fx.rs	Nächste
+ui/src/rack_fx.rs	Genau
+ui/src/rack_fx.rs	Quelle
+ui/src/rack_fx.rs	Pitch
+ui/src/rack_fx.rs	Halbtöne
+ui/src/rack_fx.rs	Cent
+ui/src/rack_fx.rs	Doubler
+ui/src/rack_fx.rs	Stimmen
+ui/src/rack_fx.rs	Verstimmung
+ui/src/rack_fx.rs	Verzögerung
+ui/src/rack_fx.rs	Bewegung
+ui/src/rack_fx.rs	Pegel
+ui/src/rack_fx.rs	Direkt
+ui/src/rack_fx.rs	Vocoder
+ui/src/rack_fx.rs	Akkord
+ui/src/rack_fx.rs	Einklang
+ui/src/rack_fx.rs	Quinte
+ui/src/rack_fx.rs	Bänder
+ui/src/rack_fx.rs	Zischlaute
+ui/src/rack_fx.rs	Band
+ui/src/rack_fx.rs	Eingang
+ui/src/rack_fx.rs	Vormagn.
+ui/src/rack_fx.rs	Wow
+ui/src/rack_fx.rs	Flutter
+ui/src/rack_fx.rs	Konsole
+ui/src/rack_fx.rs	Charakter
+ui/src/rack_fx.rs	Klar
+ui/src/rack_fx.rs	Warm
+ui/src/rack_fx.rs	Dicht
+ui/src/rack_fx.rs	Übersprechen
+ui/src/rack_fx.rs	Rauschfrei
+ui/src/rack_fx.rs	Amp
+ui/src/rack_fx.rs	Kanal
+ui/src/rack_fx.rs	Crunch
+ui/src/rack_fx.rs	Lead
+ui/src/rack_fx.rs	Gain
+ui/src/rack_fx.rs	Präsenz
+ui/src/rack_fx.rs	Box
+ui/src/rack_fx.rs	Exciter
+ui/src/rack_fx.rs	Frequenz
+ui/src/rack_fx.rs	R Bass
+ui/src/rack_fx.rs	Original
+ui/src/rack_fx.rs	Subbass
+ui/src/rack_fx.rs	S Breite
+ui/src/rack_fx.rs	Breite tief
+ui/src/rack_fx.rs	Breite hoch
+ui/src/rack_fx.rs	Trennung
+ui/src/rack_fx.rs	Drehung
+ui/src/rack_fx.rs	Mono unter
+ui/src/rack_fx.rs	Tremolo
+ui/src/rack_fx.rs	Art
+ui/src/rack_fx.rs	Lautstärke
+ui/src/rack_fx.rs	Panorama
+ui/src/rack_fx.rs	Rate
+ui/src/rack_fx.rs	Form
+ui/src/rack_fx.rs	Sinus
+ui/src/rack_fx.rs	Dreieck
+ui/src/rack_fx.rs	Rechteck
+ui/src/rack_fx.rs	Sägezahn
+ui/src/rack_fx.rs	Versatz
+ui/src/rack_fx.rs	Filter
+ui/src/rack_fx.rs	Bandpass
+ui/src/rack_fx.rs	Resonanz
+ui/src/rack_fx.rs	LFO Rate
+ui/src/rack_fx.rs	LFO Tiefe
+ui/src/rack_fx.rs	Hüllkurve
+ui/src/rack_fx.rs	Bandecho
+ui/src/rack_fx.rs	Zeit
+ui/src/rack_fx.rs	Feedback
+ui/src/rack_fx.rs	Gleichlauf
+ui/src/rack_fx.rs	Sättigung
+ui/src/rack_fx.rs	Ping Pong
+ui/src/rack_fx.rs	Plate
+ui/src/rack_fx.rs	Abklingen
+ui/src/rack_fx.rs	Vorverz.
+ui/src/rack_fx.rs	Dämpfung
+ui/src/rack_fx.rs	Lin EQ
+ui/src/rack_fx.rs	Mitten 1 Q
+ui/src/rack_fx.rs	Mitten 2 Q
+ui/src/rack_fx.rs	Mitten 3
+ui/src/rack_fx.rs	Mitten 3 Fq
+ui/src/rack_fx.rs	Mitten 3 Q
+ui/src/rack_fx.rs	Raum
+ui/src/rack_fx.rs	Kammer
+ui/src/rack_fx.rs	Studio
+ui/src/rack_fx.rs	Saal
+ui/src/rack_fx.rs	Kirche
+ui/src/rack_fx.rs	Größe
+ui/src/rack_fx.rs	Stereo M
+ui/src/rack_fx.rs	Weich
+ui/src/rack_fx.rs	Kamm
+ui/src/rack_fx.rs	Pedal
+ui/src/rack_fx.rs	Overdrive
+ui/src/rack_fx.rs	Distortion
+ui/src/rack_fx.rs	Fuzz
+ui/src/rack_fx.rs	Boost
+ui/src/rack_fx.rs	Ton
+ui/src/rack_fx.rs	Frische
+ui/src/rack_fx.rs	Tiefmitten
+ui/src/rack_fx.rs	Luft
+ui/src/rack_fx.rs	Atem
+ui/src/rack_fx.rs	Absenkung
+ui/src/rack_fx.rs	Fade
+ui/src/rack_fx.rs	Nur Atem
+ui/src/rack_fx.rs	Soft Clip
+ui/src/rack_fx.rs	Telefon
+ui/src/rack_fx.rs	Gerät
+ui/src/rack_fx.rs	Handy
+ui/src/rack_fx.rs	Funk
+ui/src/rack_fx.rs	Megafon
+ui/src/rack_fx.rs	Nasal
+ui/src/rack_fx.rs	Zerre
+ui/src/rack_fx.rs	Körnung
+ui/src/rack_fx.rs	Rauschen
+ui/src/rack_fx.rs	Boxig
+ui/src/rack_fx.rs	Wände
+ui/src/rack_fx.rs	Loudness
+ui/src/rack_fx.rs	Vorgabe
+ui/src/rack_fx.rs	Streaming
+ui/src/rack_fx.rs	Streaming laut
+ui/src/rack_fx.rs	Rundfunk
+ui/src/rack_fx.rs	Lautheit
+ui/src/rack_fx.rs	Grenze
+ui/src/rack_fx.rs	Werte behalten
+ui/src/rack_fx/multiband.rs	Trenn 1
+ui/src/rack_fx/multiband.rs	Trenn 2
+ui/src/rack_fx/multiband.rs	Trenn 3
+ui/src/rack_fx/multiband.rs	1 Schwelle
+ui/src/rack_fx/multiband.rs	2 Schwelle
+ui/src/rack_fx/multiband.rs	3 Schwelle
+ui/src/rack_fx/multiband.rs	4 Schwelle
+ui/src/rack_fx/multiband.rs	1 Gain
+ui/src/rack_fx/multiband.rs	2 Gain
+ui/src/rack_fx/multiband.rs	3 Gain
+ui/src/rack_fx/multiband.rs	4 Gain
+ui/src/rack_fx/multiband.rs	Ratio
+ui/src/rack_fx/multiband.rs	Tempo
+ui/src/rack_fx/multiband.rs	Mix
+ui/src/rack_fx/multiband.rs	1 Bereich
+ui/src/rack_fx/multiband.rs	1 Attack
+ui/src/rack_fx/multiband.rs	1 Release
+ui/src/rack_fx/multiband.rs	1 Ratio
+ui/src/rack_fx/multiband.rs	1 Knie
+ui/src/rack_fx/multiband.rs	1 Solo
+ui/src/rack_fx/multiband.rs	1 Bypass
+ui/src/rack_fx/multiband.rs	2 Bereich
+ui/src/rack_fx/multiband.rs	2 Attack
+ui/src/rack_fx/multiband.rs	2 Release
+ui/src/rack_fx/multiband.rs	2 Ratio
+ui/src/rack_fx/multiband.rs	2 Knie
+ui/src/rack_fx/multiband.rs	2 Solo
+ui/src/rack_fx/multiband.rs	2 Bypass
+ui/src/rack_fx/multiband.rs	3 Bereich
+ui/src/rack_fx/multiband.rs	3 Attack
+ui/src/rack_fx/multiband.rs	3 Release
+ui/src/rack_fx/multiband.rs	3 Ratio
+ui/src/rack_fx/multiband.rs	3 Knie
+ui/src/rack_fx/multiband.rs	3 Solo
+ui/src/rack_fx/multiband.rs	3 Bypass
+ui/src/rack_fx/multiband.rs	4 Bereich
+ui/src/rack_fx/multiband.rs	4 Attack
+ui/src/rack_fx/multiband.rs	4 Release
+ui/src/rack_fx/multiband.rs	4 Ratio
+ui/src/rack_fx/multiband.rs	4 Knie
+ui/src/rack_fx/multiband.rs	4 Solo
+ui/src/rack_fx/multiband.rs	4 Bypass
+ui/src/rack_fx/multiband.rs	Output
+ui/src/rack_fx/multiband.rs	5 Freq
+ui/src/rack_fx/multiband.rs	5 Schwelle
+ui/src/rack_fx/multiband.rs	5 Bereich
+ui/src/rack_fx/multiband.rs	5 Gain
+ui/src/rack_fx/multiband.rs	5 Attack
+ui/src/rack_fx/multiband.rs	5 Release
+ui/src/rack_fx/multiband.rs	5 Ratio
+ui/src/rack_fx/multiband.rs	5 Knie
+ui/src/rack_fx/multiband.rs	5 Solo
+ui/src/rack_fx/multiband.rs	5 Bypass
+ui/src/rack_fx/multiband.rs	6 Freq
+ui/src/rack_fx/multiband.rs	6 Schwelle
+ui/src/rack_fx/multiband.rs	6 Bereich
+ui/src/rack_fx/multiband.rs	6 Gain
+ui/src/rack_fx/multiband.rs	6 Attack
+ui/src/rack_fx/multiband.rs	6 Release
+ui/src/rack_fx/multiband.rs	6 Ratio
+ui/src/rack_fx/multiband.rs	6 Knie
+ui/src/rack_fx/multiband.rs	6 Solo
+ui/src/rack_fx/multiband.rs	6 Bypass
+ui/src/rack_fx/multiband.rs	1 Extern
+ui/src/rack_fx/multiband.rs	2 Extern
+ui/src/rack_fx/multiband.rs	3 Extern
+ui/src/rack_fx/multiband.rs	4 Extern
+ui/src/rack_fx/multiband.rs	5 Extern
+ui/src/rack_fx/multiband.rs	6 Extern
+ui/src/song/effect_folders.rs	Dynamik
+ui/src/song/effect_folders.rs	Master
+ui/src/song/effect_folders.rs	Verzerrung
+ui/src/song/effect_folders.rs	Hall und Echo
+ui/src/song/effect_folders.rs	Modulation
+ui/src/song/effect_folders.rs	Tonhöhe
+ui/src/song/effect_folders.rs	Reparatur
+ui/src/song/effect_folders.rs	Stereo
+ui/src/song/effect_folders.rs	Messen
+ui/src/song/effect_menu.rs	EffectMenu
+ui/src/song/insert_fit.rs	Comp
+ui/src/song/insert_fit.rs	Co
+ui/src/song/insert_fit.rs	Sat
+ui/src/song/insert_fit.rs	Sa
+ui/src/song/insert_fit.rs	DeEss
+ui/src/song/insert_fit.rs	DeEs
+ui/src/song/insert_fit.rs	Reverb
+ui/src/song/insert_fit.rs	Verb
+ui/src/song/insert_fit.rs	Rv
+ui/src/song/insert_fit.rs	Delay
+ui/src/song/insert_fit.rs	Dly
+ui/src/song/insert_fit.rs	Dl
+ui/src/song/insert_fit.rs	Gate
+ui/src/song/insert_fit.rs	Gt
+ui/src/song/insert_fit.rs	Limiter
+ui/src/song/insert_fit.rs	Lim
+ui/src/song/insert_fit.rs	Li
+ui/src/song/insert_fit.rs	Chorus
+ui/src/song/insert_fit.rs	Chor
+ui/src/song/insert_fit.rs	Ch
+ui/src/song/insert_fit.rs	Flanger
+ui/src/song/insert_fit.rs	Flg
+ui/src/song/insert_fit.rs	Fl
+ui/src/song/insert_fit.rs	Phaser
+ui/src/song/insert_fit.rs	Phsr
+ui/src/song/insert_fit.rs	Ph
+ui/src/song/insert_fit.rs	Bitcrusher
+ui/src/song/insert_fit.rs	Crsh
+ui/src/song/insert_fit.rs	Bc
+ui/src/song/insert_fit.rs	Denoise
+ui/src/song/insert_fit.rs	DeNs
+ui/src/song/insert_fit.rs	Dn
+ui/src/song/insert_fit.rs	Pre 73
+ui/src/song/insert_fit.rs	Kanal E
+ui/src/song/insert_fit.rs	KanE
+ui/src/song/insert_fit.rs	Dyn EQ
+ui/src/song/insert_fit.rs	DyEQ
+ui/src/song/insert_fit.rs	Vintage
+ui/src/song/insert_fit.rs	Vint
+ui/src/song/insert_fit.rs	Vi
+ui/src/song/insert_fit.rs	V Comp
+ui/src/song/insert_fit.rs	VCmp
+ui/src/song/insert_fit.rs	Rider
+ui/src/song/insert_fit.rs	Ride
+ui/src/song/insert_fit.rs	Ri
+ui/src/song/insert_fit.rs	Multi 4
+ui/src/song/insert_fit.rs	Mul4
+ui/src/song/insert_fit.rs	Multi 6
+ui/src/song/insert_fit.rs	Mul6
+ui/src/song/insert_fit.rs	MV Lift
+ui/src/song/insert_fit.rs	Lift
+ui/src/song/insert_fit.rs	Lf
+ui/src/song/insert_fit.rs	Maxi
+ui/src/song/insert_fit.rs	Mx
+ui/src/song/insert_fit.rs	Soft Clip
+ui/src/song/insert_fit.rs	Clip
+ui/src/song/insert_fit.rs	Trans
+ui/src/song/insert_fit.rs	Trns
+ui/src/song/insert_fit.rs	Tr
+ui/src/song/insert_fit.rs	NS Eins
+ui/src/song/insert_fit.rs	X Brumm
+ui/src/song/insert_fit.rs	Brum
+ui/src/song/insert_fit.rs	X Klick
+ui/src/song/insert_fit.rs	Klik
+ui/src/song/insert_fit.rs	Tune
+ui/src/song/insert_fit.rs	Tu
+ui/src/song/insert_fit.rs	Pitch
+ui/src/song/insert_fit.rs	Ptch
+ui/src/song/insert_fit.rs	Pt
+ui/src/song/insert_fit.rs	Doubler
+ui/src/song/insert_fit.rs	Dblr
+ui/src/song/insert_fit.rs	Db
+ui/src/song/insert_fit.rs	Vocoder
+ui/src/song/insert_fit.rs	Voc
+ui/src/song/insert_fit.rs	Vo
+ui/src/song/insert_fit.rs	Band
+ui/src/song/insert_fit.rs	Bd
+ui/src/song/insert_fit.rs	Konsole
+ui/src/song/insert_fit.rs	Kons
+ui/src/song/insert_fit.rs	Ko
+ui/src/song/insert_fit.rs	Amp
+ui/src/song/insert_fit.rs	Am
+ui/src/song/insert_fit.rs	Exciter
+ui/src/song/insert_fit.rs	Exc
+ui/src/song/insert_fit.rs	Ex
+ui/src/song/insert_fit.rs	R Bass
+ui/src/song/insert_fit.rs	Bass
+ui/src/song/insert_fit.rs	S Breite
+ui/src/song/insert_fit.rs	Brei
+ui/src/song/insert_fit.rs	Tremolo
+ui/src/song/insert_fit.rs	Trem
+ui/src/song/insert_fit.rs	Tm
+ui/src/song/insert_fit.rs	Filter
+ui/src/song/insert_fit.rs	Filt
+ui/src/song/insert_fit.rs	Fi
+ui/src/song/insert_fit.rs	Bandecho
+ui/src/song/insert_fit.rs	BEch
+ui/src/song/insert_fit.rs	Plate
+ui/src/song/insert_fit.rs	Plt
+ui/src/song/insert_fit.rs	Pl
+ui/src/song/insert_fit.rs	Lin EQ
+ui/src/song/insert_fit.rs	LnEQ
+ui/src/song/insert_fit.rs	Raum
+ui/src/song/insert_fit.rs	Ra
+ui/src/song/insert_fit.rs	Stereo M
+ui/src/song/insert_fit.rs	StM
+ui/src/song/insert_fit.rs	Pedal
+ui/src/song/insert_fit.rs	Pdl
+ui/src/song/insert_fit.rs	Pd
+ui/src/song/insert_fit.rs	Frische
+ui/src/song/insert_fit.rs	Fri
+ui/src/song/insert_fit.rs	Fr
+ui/src/song/insert_fit.rs	Atem
+ui/src/song/insert_fit.rs	At
+ui/src/song/insert_fit.rs	Telefon
+ui/src/song/insert_fit.rs	Tel
+ui/src/song/insert_fit.rs	Te
+ui/src/song/insert_fit.rs	Boxig
+ui/src/song/insert_fit.rs	Box
+ui/src/song/insert_fit.rs	Bx
+ui/src/song/insert_fit.rs	Loudness
+ui/src/song/insert_fit.rs	ChaE
+ui/src/song/insert_fit.rs	Hum
+ui/src/song/insert_fit.rs	Clik
+ui/src/song/insert_fit.rs	Wdth
+ui/src/song/insert_fit.rs	Tape
+ui/src/song/insert_fit.rs	Tp
+ui/src/song/insert_fit.rs	Cons
+ui/src/song/insert_fit.rs	Cn
+ui/src/song/insert_fit.rs	TEch
+ui/src/song/insert_fit.rs	Room
+ui/src/song/insert_fit.rs	Rm
+ui/src/song/insert_fit.rs	Frsh
+ui/src/song/insert_fit.rs	Brth
+ui/src/song/insert_fit.rs	Br
+ui/src/song/insert_fit.rs	Phon
+ui/src/song/insert_fit.rs	Pn
+ui/src/song/insert_fit.rs	Boxy
+ui/src/song/inserts.rs	Equalizer
+ui/src/song/inserts.rs	Comp
+ui/src/song/inserts.rs	Kompressor
+ui/src/song/inserts.rs	Sat
+ui/src/song/inserts.rs	Sättigung
+ui/src/song/inserts.rs	DeEss
+ui/src/song/inserts.rs	De-Esser
+ui/src/song/inserts.rs	Reverb
+ui/src/song/inserts.rs	Hall
+ui/src/song/inserts.rs	Delay
+ui/src/song/inserts.rs	Echo
+ui/src/song/inserts.rs	Gate
+ui/src/song/inserts.rs	Noise Gate
+ui/src/song/inserts.rs	Limiter
+ui/src/song/inserts.rs	Chorus
+ui/src/song/inserts.rs	Flanger
+ui/src/song/inserts.rs	Phaser
+ui/src/song/inserts.rs	Bitcrusher
+ui/src/song/inserts.rs	Bit Crusher
+ui/src/song/inserts.rs	Denoise
+ui/src/song/inserts.rs	Rauschunterdrückung
+ui/src/song/inserts.rs	Pre 73
+ui/src/song/inserts.rs	Vorverstärker mit EQ
+ui/src/song/inserts.rs	Kanal E
+ui/src/song/inserts.rs	Kanalzug
+ui/src/song/inserts.rs	Passiver Röhren EQ
+ui/src/song/inserts.rs	Dyn EQ
+ui/src/song/inserts.rs	Dynamischer Equalizer
+ui/src/song/inserts.rs	Vintage
+ui/src/song/inserts.rs	Kompressor, vier Bauarten
+ui/src/song/inserts.rs	V Comp
+ui/src/song/inserts.rs	Kompressor für Stimme
+ui/src/song/inserts.rs	Rider
+ui/src/song/inserts.rs	Pegel der Stimme halten
+ui/src/song/inserts.rs	Multi 4
+ui/src/song/inserts.rs	Kompressor, vier Bänder
+ui/src/song/inserts.rs	Multi 6
+ui/src/song/inserts.rs	Kompressor, sechs Bänder
+ui/src/song/inserts.rs	MV Lift
+ui/src/song/inserts.rs	Leises anheben
+ui/src/song/inserts.rs	Maxi
+ui/src/song/inserts.rs	Maximizer
+ui/src/song/inserts.rs	Soft Clip
+ui/src/song/inserts.rs	Fängt Spitzen weich ab
+ui/src/song/inserts.rs	Loudness
+ui/src/song/inserts.rs	LUFS und True Peak
+ui/src/song/inserts.rs	Trans
+ui/src/song/inserts.rs	Transienten formen
+ui/src/song/inserts.rs	NS Eins
+ui/src/song/inserts.rs	Rauschen senken
+ui/src/song/inserts.rs	X Brumm
+ui/src/song/inserts.rs	Netzbrummen entfernen
+ui/src/song/inserts.rs	X Klick
+ui/src/song/inserts.rs	Knackser entfernen
+ui/src/song/inserts.rs	Tune
+ui/src/song/inserts.rs	Tonhöhen Korrektur
+ui/src/song/inserts.rs	Pitch
+ui/src/song/inserts.rs	Tonhöhe und Formanten
+ui/src/song/inserts.rs	Doubler
+ui/src/song/inserts.rs	Stimmen verdoppeln
+ui/src/song/inserts.rs	Vocoder
+ui/src/song/inserts.rs	Band
+ui/src/song/inserts.rs	Bandmaschine
+ui/src/song/inserts.rs	Konsole
+ui/src/song/inserts.rs	Mischpult Wärme
+ui/src/song/inserts.rs	Amp
+ui/src/song/inserts.rs	Verstärker und Box
+ui/src/song/inserts.rs	Exciter
+ui/src/song/inserts.rs	Obertöne für Höhen
+ui/src/song/inserts.rs	R Bass
+ui/src/song/inserts.rs	Obertöne für Bass
+ui/src/song/inserts.rs	S Breite
+ui/src/song/inserts.rs	Stereo Breite
+ui/src/song/inserts.rs	Tremolo
+ui/src/song/inserts.rs	Tremolo und Auto Pan
+ui/src/song/inserts.rs	Filter
+ui/src/song/inserts.rs	Auto Filter
+ui/src/song/inserts.rs	Bandecho
+ui/src/song/inserts.rs	Echo mit Bandklang
+ui/src/song/inserts.rs	Plate
+ui/src/song/inserts.rs	Hallplatte
+ui/src/song/inserts.rs	Lin EQ
+ui/src/song/inserts.rs	EQ mit wenig Phasendrehung
+ui/src/song/inserts.rs	Raum
+ui/src/song/inserts.rs	Berechneter Raumhall
+ui/src/song/inserts.rs	Stereo M
+ui/src/song/inserts.rs	Stereo aus Mono
+ui/src/song/inserts.rs	Pedal
+ui/src/song/inserts.rs	Verzerrer Pedale
+ui/src/song/inserts.rs	Frische
+ui/src/song/inserts.rs	Obertöne in fünf Bändern
+ui/src/song/inserts.rs	Atem
+ui/src/song/inserts.rs	Atem leiser machen
+ui/src/song/inserts.rs	Telefon
+ui/src/song/inserts.rs	Telefon, Funk und Megafon
+ui/src/song/inserts.rs	Boxig
+ui/src/song/inserts.rs	Kistigen Klang formen
+ui/src/tone_curve.rs	Telefon
+ui/src/tone_curve.rs	Boxig
+ui/src/tone_curve.rs	Gerät
+ui/src/tone_curve.rs	Hochpass
+ui/src/tone_curve.rs	Tiefpass
+ui/src/tone_curve.rs	Nasal
+ui/src/tone_curve.rs	Breite
+ui/src/tone_curve.rs	Frequenz
+ui/src/tune.rs	Fest
+ui/src/tune.rs	Live
+ui/src/tune.rs	An
+ui/src/tune.rs	Tune
+ui/src/tune.rs	Major
+ui/src/tune.rs	Minor
+ui/src/tune.rs	Eigene
+ui/src/tune.rs	Note 
+ui/src/tune.rs	Tonart
+ui/src/tune.rs	Grundton
+ui/src/tune.rs	Tonleiter
+ui/src/tune.rs	Ziel
+ui/src/tune.rs	Oktave
+ui/src/tune.rs	+{cents} Cent
+ui/src/tune.rs	{cents} Cent
+ui/src/tune_melody.rs	Quelle
+ui/src/tune_melody.rs	Melodie
+ui/src/voice_pad.rs	Halbtöne
+ui/src/voice_pad.rs	Formant
+ui/src/voice_pad.rs	Tief und groß
+ui/src/voice_pad.rs	Hoch und klein
+ui/src/voice_pad.rs	Tief und klein
+ui/src/voice_pad.rs	Hoch und groß

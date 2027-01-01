@@ -5,6 +5,7 @@
 //! Thread der Oberfläche und wächst nur: ein neuer Scan verschiebt keinen Index, den ein offenes
 //! Menü oder ein laufendes Ziehen schon hält.
 
+use crate::i18n::{Lang, effect_label, effect_label_in, text_label, text_label_in};
 use std::cell::RefCell;
 use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
@@ -50,11 +51,36 @@ impl Choice {
         }
     }
 
+    /// [`Choice::short`], wie die Oberfläche ihn zeigt: eingebaute Effekte in ihrer Sprache.
+    pub fn shown(&self) -> String {
+        match self {
+            Self::BuiltIn(i) => effect_label(EFFECTS[*i].short).to_owned(),
+            Self::Plugin(p) => p.name.clone(),
+        }
+    }
+
+    /// Gespeicherter Name und Beschreibung in beiden Sprachen, für die Suche.
+    pub(crate) fn search_text(&self) -> String {
+        match self {
+            Self::BuiltIn(i) => {
+                let effect = &EFFECTS[*i];
+                let short = Lang::ALL
+                    .map(|lang| effect_label_in(effect.short, lang))
+                    .join(" ");
+                let long = Lang::ALL
+                    .map(|lang| text_label_in(effect.long, lang))
+                    .join(" ");
+                format!("{short} {long}")
+            }
+            Self::Plugin(_) => format!("{} {}", self.short(), self.detail()),
+        }
+    }
+
     /// Nebentext: der lange Name, bei Plugins Hersteller oder Art und das Format. Viele Plugins
     /// gibt es in mehreren.
     pub fn detail(&self) -> String {
         match self {
-            Self::BuiltIn(i) => EFFECTS[*i].long.to_owned(),
+            Self::BuiltIn(i) => text_label(EFFECTS[*i].long).to_owned(),
             Self::Plugin(p) => {
                 let entry = &p.entry;
                 let who = match entry.vendor.as_str() {

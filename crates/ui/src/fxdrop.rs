@@ -4,6 +4,7 @@
 //! Ereignisse daraus werden. Die Ereignisse laufen danach durch die vorhandenen Insert Edits
 //! und damit durch das Undo.
 
+use crate::i18n::{FxKey as K, FxMsg, effect_label};
 use gpui::{
     App, Context, DragMoveEvent, Global, Hsla, InteractiveElement, IntoElement, ParentElement,
     Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
@@ -160,10 +161,8 @@ pub fn plan_drop(
     };
     // Einen unbekannten Namen kann niemand spielen.
     if taken.external().is_none() && effect_index(project, drag.source).is_none() {
-        return Err(format!(
-            "{} ist unbekannt und bleibt, wo es ist",
-            name(taken)
-        ));
+        let name = name(taken).to_owned();
+        return Err(FxMsg::DropUnknown { name }.text());
     }
     let same = old == owner;
     let to = match wanted {
@@ -172,7 +171,10 @@ pub fn plan_drop(
         None if same && !copy => return Ok(None),
         None => match first_free_slot(slots) {
             Some(slot) => slot,
-            None => return Err(format!("{}: kein Platz frei", owner_name(project, owner))),
+            None => {
+                let owner = owner_name(project, owner).to_string();
+                return Err(FxMsg::DropNoRoom { owner }.text());
+            }
         },
     };
     let Some(other) = slots.get(to).filter(|_| !(same && at == to)) else {
@@ -258,10 +260,12 @@ fn owner_name(project: &Project, owner: FxOwner) -> String {
 }
 
 pub(crate) fn only_midi(slot: &Slot) -> String {
-    format!(
-        "{} ist ein Instrument und geht nur auf eine MIDI Spur",
-        name(slot)
-    )
+    let name = match slot.external() {
+        Some(_) => name(slot),
+        None => effect_label(name(slot)),
+    };
+    let name = name.to_owned();
+    FxMsg::DropInstrument { name }.text()
 }
 
 /// Was ein Loslassen über `target` (mit, ob dort ein Effekt liegt) täte, für die Vorschau.
@@ -283,9 +287,9 @@ pub fn drag_verb(
         swaps = occupied && wanted.is_some();
     }
     Some(match (copy, swaps) {
-        (true, _) => "Kopieren",
-        (false, true) => "Tauschen",
-        (false, false) => "Verschieben",
+        (true, _) => K::Copy.t(),
+        (false, true) => K::Swap.t(),
+        (false, false) => K::Move.t(),
     })
 }
 
@@ -360,7 +364,7 @@ impl Render for SlotTip {
                 div()
                     .text_size(px(FONT_SMALL))
                     .text_color(Hsla::from(t.text_muted))
-                    .child("Ziehen: verschieben oder tauschen · Umschalt: kopieren"),
+                    .child(K::DragHint.t()),
             )
     }
 }
@@ -574,6 +578,7 @@ mod tests {
 
     #[test]
     fn full_track_takes_nothing() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (mut p, a, b) = two_tracks();
         for s in 0..10 {
             put(&mut p, a, s, "EQ");
@@ -695,6 +700,7 @@ mod tests {
 
     #[test]
     fn the_preview_says_what_releasing_would_do() {
+        let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
         let (a, b) = (TrackId(1), TrackId(2));
         let source = FxSource::Slot {
             owner: FxOwner::Track(a),
