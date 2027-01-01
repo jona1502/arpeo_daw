@@ -44,6 +44,24 @@ pub enum MenuItem {
     Disabled(&'static str),
     /// Trennlinie zwischen Gruppen.
     Separator,
+    /// Klappt rechts daneben ein zweites Menü auf.
+    Submenu(Submenu),
+}
+
+/// Die Untermenüs, ihren Inhalt liefert die Shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submenu {
+    /// Die zuletzt benutzten Projekte.
+    OpenRecent,
+}
+
+impl Submenu {
+    /// Beschriftung der Zeile, die es aufklappt.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Submenu::OpenRecent => "Open Recent",
+        }
+    }
 }
 
 impl Menu {
@@ -70,6 +88,7 @@ impl Menu {
                 Command(FILE_LOAD_DEMO),
                 Separator,
                 Command(FILE_OPEN),
+                MenuItem::Submenu(Submenu::OpenRecent),
                 Command(FILE_MISSING),
                 Separator,
                 Command(FILE_SAVE),
@@ -341,6 +360,18 @@ mod tests {
         for id in [FILE_OPEN, FILE_SAVE, FILE_SAVE_AS] {
             assert!(items.contains(&MenuItem::Command(id)), "{id:?} fehlt");
         }
+    }
+
+    #[test]
+    fn file_offers_open_recent_directly_below_open() {
+        use crate::commands::FILE_OPEN;
+        let items = Menu::File.items();
+        let open = items
+            .iter()
+            .position(|i| *i == MenuItem::Command(FILE_OPEN))
+            .expect("Öffnen");
+        assert_eq!(items[open + 1], MenuItem::Submenu(Submenu::OpenRecent));
+        assert_eq!(Submenu::OpenRecent.label(), "Open Recent");
     }
 
     #[test]

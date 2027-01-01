@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 /// Wie viele das Menü File zeigt.
-pub const MAX_RECENT: usize = 8;
+pub const MAX_RECENT: usize = 10;
 
 /// `list` mit `file` vorn, ohne Doppelte, höchstens [`MAX_RECENT`].
 pub fn with_recent(list: &[PathBuf], file: &Path) -> Vec<PathBuf> {
@@ -16,6 +16,11 @@ pub fn with_recent(list: &[PathBuf], file: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn at_least_ten_projects_are_kept() {
+        const { assert!(MAX_RECENT >= 10) };
+    }
 
     #[test]
     fn the_newest_comes_first_without_doubles_and_capped() {
