@@ -205,6 +205,7 @@ pub fn name(track: &Track, ui: &RowUi, t: &Theme, cx: &mut Context<SongPage>) ->
         _ => base
             .id(format!("track-name-{}", id.0))
             .debug_selector(move || format!("track-name-{}", id.0))
+            .debug_selector(move || format!("track-name-{}", id.0))
             .truncate()
             .cursor_grab()
             .child(if track.parent.is_some() {

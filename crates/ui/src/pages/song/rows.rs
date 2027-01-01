@@ -5,6 +5,7 @@
 //! Zeile selbst in [`crate::song::big_row`].
 
 use super::*;
+use crate::design::TRACK_SLIM_ROW_H;
 use crate::history::Edit;
 use crate::midi_learn::{level_frac, pan_frac};
 use crate::mixer::meters::MixerMeters;
@@ -117,7 +118,9 @@ impl SongPage {
 
     /// Höhe der Master Zeile.
     pub(super) fn master_height(&self) -> f32 {
-        if self.master_is_low() {
+        if self.collapsed.is_slim() {
+            TRACK_SLIM_ROW_H
+        } else if self.master_is_low() {
             TRACK_ROW_H
         } else {
             self.collapsed.master_row_h()

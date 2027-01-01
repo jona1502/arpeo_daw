@@ -73,6 +73,7 @@ use crate::song::retime::{Retimed, Retimer};
 use crate::song::send_overlay::SendsView;
 use crate::song::send_track::new_send_edit;
 use crate::song::sends::{AddSendTrackEdit, SetSendEdit};
+use crate::song::slim_row;
 use crate::song::slot_choice::{SlotColumn, has_slots};
 use crate::song::slot_choice_view;
 use crate::song::stems::song_files;
@@ -2579,7 +2580,9 @@ impl Render for SongPage {
         };
         // Die Master Zeile steht fest unter der Kopfzeile, die Zeitleiste hat dafür eine leere
         // Spur gleicher Höhe (siehe `song::master_row`).
-        let master_row = if self.master_is_low() {
+        let master_row = if self.collapsed.is_slim() {
+            slim_row::master_row(&self.master, &t, cols.total(), cx)
+        } else if self.master_is_low() {
             let chevron = (!self.compact && !self.collapsed.is_slim())
                 .then(|| master_row_view::chevron(true, &t, cx).into_any_element());
             master_row_view::row(

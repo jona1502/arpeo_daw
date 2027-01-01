@@ -217,6 +217,8 @@ fn the_strips_show_one_plus_below_the_last_used_slot(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_effect_can_be_dragged_onto_any_slot_of_the_strips(cx: &mut TestAppContext) {
     let (shell, cx) = sidebar(cx);
+    // Hoch genug, dass alle zehn Plätze ohne Rollen zu sehen sind.
+    cx.simulate_resize(size(px(1600.0), px(1200.0)));
     let id = with_effects(&shell, cx, &[0]).0;
     drag_to(cx, &format!("fm-ins-{id}-0"), |cx| {
         assert!(
@@ -311,7 +313,7 @@ fn another_project_shows_its_first_track(cx: &mut TestAppContext) {
     let old = ids(&shell, cx)[2];
     on_song(&shell, cx, |p, cx| p.select_track(Some(old), cx));
     on_song(&shell, cx, |p, cx| {
-        let mut other = crate::persist::document::ProjectDocument::default();
+        let mut other = rustdaw_model::ProjectDocument::default();
         let mut track = rustdaw_model::Track::new(
             TrackId(40),
             "Neu",
