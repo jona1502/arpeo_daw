@@ -41,21 +41,23 @@ Neue Versionen kamen nur von Hand ins Programm: Archiv laden, entpacken, `instal
 ### Installation und Neustart
 
 * `<prefix>/lib/arpeo/versions/<v>/{bin,share}`, Symlinks `current` und `previous`. `<prefix>/bin/arpeo` und die Einträge in `<prefix>/share` zeigen auf `current`. Umgeschaltet wird mit einem `rename`, ein Abbruch an jeder Stelle lässt eine startbare Fassung zurück.
+* Installiert, ersetzt und gelöscht wird nur, was nachweislich zu Arpeo gehört. Als Archiv gilt nur ein Ordner `arpeo-<v>-x86_64-linux` mit `install.sh`, den Programmen und dem Startmenü Eintrag, der nicht mit dem Ziel verschachtelt und weder `/`, `/usr`, `$HOME` noch `$HOME/.local` ist. Liegt im Ziel etwas, das weder ein Link in den eigenen Ordner noch eine Datei der flachen Installation ist, bricht alles vor der ersten Änderung ab. Versionsordner tragen das Kennzeichen `.arpeo`, nur solche werden ersetzt oder gelöscht.
 * Übernommen wird alles unter `bin/` und `share/`: beim Update aus dem Programm ist das genau die geprüfte Liste, `install.sh` nimmt den Inhalt des entpackten Archivs. Neue Dateien eines Release kommen auf beiden Wegen an und gehen mit `--remove` wieder.
 * Von Hand installiert `install.sh` über `arpeo --install`, derselbe Code wie im Programm. Eine flache Installation (bis 0.1.2) stellt es um. Ihre Version wird nicht zur Vorversion, weil sie ihre Nummer nicht nennen kann. Läuft sie dabei, bleiben ihre Helfer in `bin/` liegen.
 * `update.lock` hält, wer etwas ändert. Jede laufende Instanz sperrt ihre Version, gelöscht werden nur ungesperrte außer `current` und `previous`.
-* Die Oberfläche entpackt nach der Frage zum Speichern. Abgelegt und umgeschaltet wird erst, wenn das Schließen feststeht, unter einer Sperre. Scheitert das, läuft Arpeo weiter und sagt warum.
+* Nach der Frage zum Speichern wird im Hintergrund entpackt und die Version abgelegt, ohne umzuschalten. Eine Sperre hält sie fest. Umgeschaltet wird erst, wenn das Schließen feststeht, dabei wird nichts mehr kopiert. Scheitert etwas, läuft Arpeo weiter und sagt warum.
+* `install.sh --remove` nimmt `update.lock`, lehnt bei laufendem Arpeo ab und entfernt Links nur, wenn sie in den eigenen Ordner zeigen.
 * Danach ersetzt sich die alte Instanz durch ihren Aufpasser (ohne Fenster und Audio). Er startet die neue und kehrt zur alten zurück, wenn diese nicht innerhalb von 120 Sekunden meldet, dass ihr Fenster steht. `arpeo --rollback` tut dasselbe von Hand. Startet die aktive Version gar nicht: `<prefix>/lib/arpeo/previous/bin/arpeo --rollback`.
 * Pacman Installationen bekommen nur einen Hinweis, Entwickler und unbekannte Installationen werden nie angefasst.
 
 ### Gemerktes
 
-Unter `$XDG_CACHE_HOME/arpeo/update` liegen das letzte Angebot (Manifest, Signatur, Adresse) und das geladene Archiv. Beim Start wird beides ohne Netz erneut geprüft, die Marke steht gleich wieder da. Alte Downloads und Entpackordner räumt Arpeo selbst weg, nur dort und nie durch Links.
+Unter `$XDG_CACHE_HOME/arpeo/update` liegen das letzte Angebot (Manifest, Signatur, Adresse) und das geladene Archiv. Beim Start wird beides ohne Netz erneut geprüft, die Marke steht gleich wieder da. Jeder Ordner bis hinauf zum Cache muss dem Nutzer gehören und darf für Gruppe und andere nicht beschreibbar sein, sonst wird nichts davon benutzt. Alte Downloads und Entpackordner räumt Arpeo selbst weg, nur dort und nie durch Links.
 
 ### Release
 
 1. Der Workflow `release.yml`, Schritt `entwurf`, baut Archiv und Manifest, bescheinigt ihre Herkunft (Attestation) und legt einen Entwurf an.
-2. `packaging/sign-release.sh` auf dem eigenen Rechner prüft Bescheinigung, Commit, Prüfsumme und Liste, zeigt die Unterschiede zur Liste des vorigen Release, signiert und lädt die Signatur hoch. Das Passwort sieht nur `minisign`.
+2. `packaging/sign-release.sh` auf dem eigenen Rechner prüft Bescheinigung, Commit, Prüfsumme und Liste, zeigt die Commits seit dem vorigen Release und die Unterschiede zu dessen Liste (fremde Texte ohne Steuerzeichen), signiert und lädt die Signatur hoch. Das Passwort sieht nur `minisign`.
 3. Schritt `veroeffentlichen` prüft die Signatur mit den Schlüsseln von `main` und gibt den Entwurf frei. Liegt dort keiner, geht es wie bisher ohne Signatur.
 
 Schon beim Bauen spielt `packaging/probe.sh` Installieren, Umstellen, Update, Rollback und Entfernen mit dem echten Archiv durch, der Test `release_probe` den Weg aus dem Programm mit einem Schlüssel, der nur in diesem Lauf entsteht.
