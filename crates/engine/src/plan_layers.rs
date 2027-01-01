@@ -23,10 +23,8 @@
 //! deshalb wie jeder Bus entlang des Wegs auf keine andere Spur (`delay_push`), und die Melodie
 //! fuer Tune kommt um die Latenz spaeter, solange in der Familie kein hoerbarer Clip klingt.
 //!
-//! **Planwechsel.** Mit Unterspuren folgen Fader, Tore und der ausblendende alte Plan auch ohne
-//! Latenz der Spur und nicht dem Index, und eine geloeschte Unterspur spielt durch Kette und Fader
-//! ihrer Hauptspur aus (`delay_comp`). Sonst blitzte beim Einfuegen einer Spur ein schweigender
-//! Inhalt auf, oder der Rest der Unterspur ginge an der Hauptspur vorbei.
+//! **Planwechsel.** Fader, Tore und der ausblendende alte Plan folgen der Spur, eine geloeschte
+//! Unterspur spielt durch Kette und Fader ihrer Hauptspur aus (`delay_comp`).
 //!
 //! **Ohne Unterspuren** rechnet hier nichts, die Mischung bleibt bitgleich.
 
