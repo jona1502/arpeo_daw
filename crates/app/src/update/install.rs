@@ -11,6 +11,10 @@
 //! Jeder Wechsel ist ein `rename` eines neuen Links. Ein Abbruch an jeder Stelle lässt das
 //! bisherige oder das neue Arpeo startbar, nie ein halbes. `update.lock` hält, wer etwas ändert,
 //! jede laufende Instanz hält eine geteilte Sperre auf ihre Version.
+//!
+//! Installiert, ersetzt und gelöscht wird nur, was nachweislich zu Arpeo gehört: Links in den
+//! eigenen Ordner, Versionsordner mit Kennzeichen und die Dateien einer flachen Installation.
+//! Liegt im Ziel etwas anderes, bricht alles ab, bevor sich etwas ändert.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
@@ -20,6 +24,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::Version;
+use super::manifest::{CORE, root_name};
 
 /// Die Programme jeder Version. Die Helfer liegen neben `arpeo`, dort sucht es sie.
 const BINARIES: [&str; 3] = ["arpeo", "rustdaw-plugin-scan", "rustdaw-plugin-host"];
@@ -28,6 +33,21 @@ const HELPERS: [&str; 2] = ["rustdaw-plugin-scan", "rustdaw-plugin-host"];
 const DESKTOP: &str = "share/applications/arpeo.desktop";
 const UPDATE_LOCK: &str = "update.lock";
 const VERSION_LOCK: &str = "in-use.lock";
+/// Kennzeichen der Versionsordner, die Arpeo angelegt hat. Nur sie werden ersetzt oder gelöscht.
+const MARKER: &str = ".arpeo";
+/// Merkt, dass die Helfer einer flachen Installation noch wegzuräumen sind.
+const FLAT_HELPERS: &str = "flat-helpers";
+/// Was `install.sh` bis 0.1.2 nach `share` legte.
+const FLAT_SHARES: [&str; 6] = [
+    DESKTOP,
+    "share/icons/hicolor/scalable/apps/arpeo.svg",
+    "share/icons/hicolor/scalable/mimetypes/application-x-arpeo.svg",
+    "share/mime/packages/arpeo.xml",
+    "share/licenses/arpeo/LICENSE",
+    "share/licenses/arpeo/THIRD-PARTY.txt",
+];
+/// Wohin die festen Links im Prefix zeigen.
+const CURRENT: &str = "lib/arpeo/current";
 /// Anfang des Ordners, in den gerade kopiert wird.
 const STAGING: &str = ".neu-";
 /// So lange wartet ein Wechsel auf einen anderen.
@@ -213,41 +233,75 @@ fn install_with(
     version: &Version,
     step: Hook<'_>,
 ) -> io::Result<()> {
+    check_bundle(layout, bundle, version, home().as_deref())?;
     let _lock = lock_update(layout, LOCK_WAIT)?;
-    // Eine laufende flache Instanz startet weiter ihre Helfer in `bin`.
-    let flat_running = is_running(&layout.bin_link());
+    let flat = is_flat(layout);
+    check_target(layout, version, bundle, flat)?;
     stage_locked(layout, bundle, version, step)?;
-    switch(layout, version, Links::Create, step)?;
-    if !flat_running {
+    // Vor dem Umschalten gemerkt: nach einem Abbruch ist die alte Installation nicht mehr zu
+    // erkennen.
+    let pending = layout.root().join(FLAT_HELPERS);
+    if flat {
+        File::create(&pending)?;
+    }
+    switch(layout, version, Links::Create, flat, step)?;
+    // Eine laufende flache Instanz startet weiter ihre Helfer in `bin`.
+    if pending.is_file() && !is_running(&layout.bin_link()) {
         for name in HELPERS {
             let helper = layout.prefix.join("bin").join(name);
             if std::fs::symlink_metadata(&helper).is_ok_and(|m| m.is_file()) {
                 warn(step(Step::Cleanup).and_then(|()| std::fs::remove_file(&helper)));
             }
         }
+        warn(std::fs::remove_file(&pending));
     }
     Ok(())
 }
 
-/// Das Update aus dem Programm: legt das geprüfte, entpackte Archiv `bundle` als `version` ab und
-/// schaltet darauf um, in einem Zug unter derselben Sperre. So räumt niemand die Version weg, die
-/// noch nicht aktiv ist. Ist schon diese oder eine neuere aktiv, geschieht nichts.
-pub fn upgrade(layout: &Layout, bundle: &Path, version: &Version) -> io::Result<()> {
-    upgrade_with(layout, bundle, version, &mut |_| Ok(()))
+/// Erster Teil des Updates aus dem Programm, für den Hintergrund: legt das geprüfte, entpackte
+/// Archiv `bundle` als `version` ab, ohne umzuschalten. Solange die Sperre lebt, räumt niemand
+/// die Version weg. Ist schon diese oder eine neuere aktiv, wird nur die aktive festgehalten.
+pub fn stage(layout: &Layout, bundle: &Path, version: &Version) -> io::Result<VersionLock> {
+    stage_with(layout, bundle, version, &mut |_| Ok(()))
 }
 
-fn upgrade_with(
+fn stage_with(
     layout: &Layout,
     bundle: &Path,
     version: &Version,
     step: Hook<'_>,
-) -> io::Result<()> {
+) -> io::Result<VersionLock> {
+    check_bundle(layout, bundle, version, home().as_deref())?;
+    let _lock = lock_update(layout, LOCK_WAIT)?;
+    if let Some(current) = layout.current().filter(|current| current >= version) {
+        return hold(layout, &current);
+    }
+    check_target(layout, version, bundle, false)?;
+    stage_locked(layout, bundle, version, step)?;
+    hold(layout, version)
+}
+
+/// Zweiter Teil, erst wenn das Schließen feststeht: schaltet auf die abgelegte `version` um, die
+/// bisherige bleibt als Vorversion. Kopiert nichts. Ist schon diese oder eine neuere aktiv,
+/// geschieht nichts.
+pub fn activate(layout: &Layout, version: &Version) -> io::Result<()> {
+    activate_with(layout, version, &mut |_| Ok(()))
+}
+
+fn activate_with(layout: &Layout, version: &Version, step: Hook<'_>) -> io::Result<()> {
     let _lock = lock_update(layout, LOCK_WAIT)?;
     if layout.current().is_some_and(|current| current >= *version) {
         return Ok(());
     }
-    stage_locked(layout, bundle, version, step)?;
-    switch(layout, version, Links::Keep, step)?;
+    let dir = layout.version_dir(version);
+    if !dir.join(MARKER).is_file() {
+        return Err(io::Error::new(
+            ErrorKind::NotFound,
+            "Die vorbereitete Version fehlt, bitte noch einmal versuchen",
+        ));
+    }
+    check_target(layout, version, &dir, false)?;
+    switch(layout, version, Links::Keep, false, step)?;
     refresh(layout);
     Ok(())
 }
@@ -272,7 +326,7 @@ fn rollback_with(layout: &Layout, step: Hook<'_>) -> io::Result<Version> {
     step(Step::Current)?;
     point(layout, "current", &previous)?;
     warn(step(Step::Previous).and_then(|()| std::fs::remove_file(layout.root().join("previous"))));
-    warn(link_shares(layout, &previous, left.as_ref(), step));
+    warn(link_shares(layout, &previous, left.as_ref(), false, step));
     refresh(layout);
     Ok(previous)
 }
@@ -287,8 +341,168 @@ pub(super) fn fall_back(layout: &Layout, failed: &Version, own: &Version) -> io:
     point(layout, "current", own)?;
     // Die kaputte Version ist kein Ziel für ein Rollback.
     warn(std::fs::remove_file(layout.root().join("previous")));
-    warn(link_shares(layout, own, Some(failed), &mut |_| Ok(())));
+    warn(link_shares(layout, own, Some(failed), false, &mut |_| {
+        Ok(())
+    }));
     refresh(layout);
+    Ok(())
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+/// Wie `canonicalize`, auch wenn die letzten Teile noch fehlen.
+fn resolved(path: &Path) -> PathBuf {
+    for existing in path.ancestors() {
+        if let (Ok(real), Ok(rest)) = (existing.canonicalize(), path.strip_prefix(existing)) {
+            return real.join(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+/// Ob `bundle` ein entpacktes Archiv der Version `version` ist. Ein beliebiger Ordner mit `bin`
+/// und `share` ist es nicht: aus `~/.local` würde sonst das ganze `share` übernommen.
+fn check_bundle(
+    layout: &Layout,
+    bundle: &Path,
+    version: &Version,
+    home: Option<&Path>,
+) -> io::Result<()> {
+    let refused = |why: String| {
+        io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("{} wird nicht installiert: {why}", bundle.display()),
+        )
+    };
+    let real = bundle.canonicalize()?;
+    let name = root_name(version);
+    if real.file_name().is_none_or(|found| found != name.as_str()) {
+        return Err(refused(format!(
+            "das ist kein entpacktes Archiv, der Ordner müsste {name} heißen"
+        )));
+    }
+    let mut never = vec![PathBuf::from("/"), PathBuf::from("/usr")];
+    if let Some(home) = home {
+        let home = resolved(home);
+        never.push(home.join(".local"));
+        never.push(home);
+    }
+    if never.contains(&real) {
+        return Err(refused("dieser Ordner ist kein Archiv".to_owned()));
+    }
+    let prefix = resolved(&layout.prefix);
+    if real.starts_with(&prefix) || prefix.starts_with(&real) {
+        return Err(refused(
+            "Archiv und Ziel dürfen nicht ineinander liegen, bitte woanders entpacken".to_owned(),
+        ));
+    }
+    for file in CORE.into_iter().chain([DESKTOP]) {
+        if !std::fs::symlink_metadata(real.join(file)).is_ok_and(|m| m.is_file()) {
+            return Err(refused(format!("{file} fehlt")));
+        }
+    }
+    Ok(())
+}
+
+/// Eine flache Installation wie bis 0.1.2.
+fn is_flat(layout: &Layout) -> bool {
+    std::fs::symlink_metadata(layout.bin_link()).is_ok_and(|m| m.is_file())
+        && layout.prefix.join("share/licenses/arpeo").is_dir()
+}
+
+/// Ob `path` ein Link ist, der nach `inside` unter diesem Prefix zeigt.
+fn is_ours(layout: &Layout, path: &Path, inside: &Path) -> bool {
+    let Ok(target) = std::fs::read_link(path) else {
+        return false;
+    };
+    if !target.ends_with(inside) {
+        return false;
+    }
+    let mut base = target.as_path();
+    for _ in inside.components() {
+        match base.parent() {
+            Some(parent) => base = parent,
+            None => return false,
+        }
+    }
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let base = parent.join(base);
+    matches!(
+        (base.canonicalize(), layout.prefix.canonicalize()),
+        (Ok(a), Ok(b)) if a == b
+    )
+}
+
+fn foreign(path: &Path) -> io::Error {
+    io::Error::new(
+        ErrorKind::AlreadyExists,
+        format!(
+            "{} gehört nicht zu Arpeo und wird nicht überschrieben. Bitte verschiebe oder lösche \
+             es und versuche es noch einmal.",
+            path.display()
+        ),
+    )
+}
+
+/// Ob an `path` ein Link nach `inside` stehen darf: nichts da, schon einer von uns, oder mit
+/// `flat` eine Datei der flachen Installation.
+fn may_replace(layout: &Layout, path: &Path, inside: &Path, flat: bool) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(m) if m.is_symlink() && is_ours(layout, path, inside) => Ok(()),
+        Ok(m) if flat && m.is_file() => Ok(()),
+        Ok(_) => Err(foreign(path)),
+    }
+}
+
+/// Bevor sich etwas ändert: nichts Fremdes dort, wo die Version `version` mit den Dateien unter
+/// `dir/share` hinkommt.
+fn check_target(layout: &Layout, version: &Version, dir: &Path, flat: bool) -> io::Result<()> {
+    let root = layout.root();
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or_default();
+            let ours = match name {
+                "versions" => entry.file_type()?.is_dir(),
+                "current" | "previous" => std::fs::read_link(entry.path())
+                    .is_ok_and(|target| target.starts_with("versions")),
+                UPDATE_LOCK | FLAT_HELPERS => entry.file_type()?.is_file(),
+                _ => name.starts_with("ready-") || name.starts_with(".arpeo-neu-"),
+            };
+            if !ours {
+                return Err(foreign(&entry.path()));
+            }
+        }
+    }
+    let target = layout.version_dir(version);
+    if target.symlink_metadata().is_ok() && !target.join(MARKER).is_file() {
+        return Err(foreign(&target));
+    }
+    let inside = Path::new(CURRENT).join("bin/arpeo");
+    may_replace(layout, &layout.bin_link(), &inside, flat)?;
+    if !dir.join("share").is_dir() {
+        return Ok(());
+    }
+    for file in files_below(dir, Path::new("share"))? {
+        let path = layout.prefix.join(&file);
+        let folders = path.ancestors().skip(1);
+        for folder in folders.take_while(|f| *f != layout.prefix) {
+            if std::fs::metadata(folder).is_ok_and(|m| !m.is_dir()) {
+                return Err(foreign(folder));
+            }
+        }
+        let flat = flat && FLAT_SHARES.iter().any(|f| file == Path::new(f));
+        may_replace(layout, &path, &Path::new(CURRENT).join(&file), flat)?;
+    }
     Ok(())
 }
 
@@ -362,6 +576,8 @@ fn copy_bundle(bundle: &Path, into: &Path, step: Hook<'_>) -> io::Result<Vec<Pat
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode))?;
         File::open(&target)?.sync_all()?;
     }
+    File::create(into.join(MARKER))?.sync_all()?;
+    files.push(PathBuf::from(MARKER));
     Ok(files)
 }
 
@@ -486,7 +702,13 @@ enum Links {
 }
 
 /// Umschalten auf `version`, mit der Sperre. Gescheitert heißt: `bin/arpeo` startet wie vorher.
-fn switch(layout: &Layout, version: &Version, links: Links, step: Hook<'_>) -> io::Result<()> {
+fn switch(
+    layout: &Layout,
+    version: &Version,
+    links: Links,
+    flat: bool,
+    step: Hook<'_>,
+) -> io::Result<()> {
     preflight(&layout.version_dir(version), version)?;
     let old = layout.current().filter(|old| old != version);
     step(Step::Desktop)?;
@@ -505,9 +727,16 @@ fn switch(layout: &Layout, version: &Version, links: Links, step: Hook<'_>) -> i
     point(layout, "current", version)?;
     let bin = layout.bin_link();
     if links == Links::Create || std::fs::symlink_metadata(&bin).is_ok() {
+        // Erst die Einträge: solange `bin/arpeo` die flache Datei ist, erkennt ein neuer Versuch
+        // die Umstellung wieder.
+        let shares = link_shares(layout, version, old.as_ref(), flat, step);
+        match links {
+            Links::Create => shares?,
+            Links::Keep => warn(shares),
+        }
         step(Step::BinLink)?;
-        link(layout, &bin, Path::new("lib/arpeo/current/bin/arpeo"))?;
-        warn(link_shares(layout, version, old.as_ref(), step));
+        let inside = Path::new(CURRENT).join("bin/arpeo");
+        link(layout, &bin, &inside, flat)?;
     }
     warn(prune(layout, step));
     Ok(())
@@ -539,8 +768,10 @@ fn replace_link(link: &Path, target: &Path) -> io::Result<()> {
     sync_parent(link)
 }
 
-/// Verweist `path` (unter dem Prefix) auf `inside` (ebenfalls relativ zum Prefix).
-fn link(layout: &Layout, path: &Path, inside: &Path) -> io::Result<()> {
+/// Verweist `path` (unter dem Prefix) auf `inside` (ebenfalls relativ zum Prefix). Fremdes
+/// bleibt stehen, siehe [`may_replace`].
+fn link(layout: &Layout, path: &Path, inside: &Path, flat: bool) -> io::Result<()> {
+    may_replace(layout, path, inside, flat)?;
     let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(parent)?;
     let below = parent
@@ -567,6 +798,7 @@ fn link_shares(
     layout: &Layout,
     version: &Version,
     old: Option<&Version>,
+    flat: bool,
     step: Hook<'_>,
 ) -> io::Result<()> {
     let shares = |version: &Version| {
@@ -580,14 +812,14 @@ fn link_shares(
     let files = shares(version)?;
     for file in &files {
         step(Step::ShareLink)?;
-        let inside = Path::new("lib/arpeo/current").join(file);
-        link(layout, &layout.prefix.join(file), &inside)?;
+        let inside = Path::new(CURRENT).join(file);
+        let flat = flat && FLAT_SHARES.iter().any(|f| file == Path::new(f));
+        link(layout, &layout.prefix.join(file), &inside, flat)?;
     }
     let gone = old.map(shares).transpose()?.unwrap_or_default();
     for file in gone.iter().filter(|f| !files.contains(f)) {
         let path = layout.prefix.join(file);
-        let inside = Path::new("lib/arpeo/current").join(file);
-        if std::fs::read_link(&path).is_ok_and(|target| target.ends_with(&inside)) {
+        if is_ours(layout, &path, &Path::new(CURRENT).join(file)) {
             step(Step::ShareLink)?;
             std::fs::remove_file(&path)?;
             remove_empty_folders(&layout.prefix.join("share"), &path);
@@ -673,7 +905,7 @@ fn prune(layout: &Layout, step: Hook<'_>) -> io::Result<()> {
         let Ok(version) = name.parse::<Version>() else {
             continue;
         };
-        if keep.iter().flatten().any(|k| *k == version) {
+        if keep.iter().flatten().any(|k| *k == version) || !dir.join(MARKER).is_file() {
             continue;
         }
         let lock = lock_file(&dir.join(VERSION_LOCK))?;
@@ -704,7 +936,8 @@ fn is_running(path: &Path) -> bool {
         .any(|t| t == exe || t.as_os_str() == gone)
 }
 
-/// Liest Startmenü und Dateitypen neu ein, soweit die Werkzeuge da sind.
+/// Liest Startmenü und Dateitypen neu ein, soweit die Werkzeuge da sind. Wartet nicht darauf:
+/// beim Neustart steht dabei die Oberfläche.
 fn refresh(layout: &Layout) {
     for (tool, dir, needs) in [
         ("update-mime-database", "share/mime", "share/mime/packages"),
@@ -719,7 +952,7 @@ fn refresh(layout: &Layout) {
                 .arg(layout.prefix.join(dir))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .spawn();
         }
     }
 }

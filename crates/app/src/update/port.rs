@@ -3,13 +3,16 @@
 //! Alles Eigene liegt unter `$XDG_CACHE_HOME/arpeo/update`: das gemerkte Angebot samt Signatur
 //! (`offer.json`), geladene Archive (`downloads/`) und je Prozess ein Ordner zum Suchen
 //! (`check/<pid>`) und Entpacken (`unpacked/<pid>`). Geschrieben und gelöscht wird nur dort,
-//! keiner dieser Ordner darf ein Link sein, und aufgeräumt wird nur, was diese Datei anlegt.
+//! und aufgeräumt wird nur, was diese Datei anlegt. Jeder Ordner bis hinauf zum Cache muss dem
+//! Nutzer gehören und darf für andere nicht beschreibbar sein, keiner unter dem Cache darf ein
+//! Link sein, sonst wird nichts davon benutzt.
 //!
 //! Adresse, Schlüssel und `curl` stehen fest, nichts davon kommt aus der Umgebung oder einer
 //! Datei.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -20,7 +23,7 @@ use rustdaw_ui::update::{Mode, Offer, Progress, Staged, UpdateError, Updater};
 use serde::{Deserialize, Serialize};
 
 use super::fetch::{Curl, FetchError, Fetcher, part_path};
-use super::install::{self, InstallKind, Layout};
+use super::install::{self, InstallKind, Layout, VersionLock};
 use super::manifest::{MAX_MANIFEST, Version, root_name};
 use super::relaunch::Restart;
 use super::releases::{self, CheckError};
@@ -49,20 +52,20 @@ fn mode_for(kind: &InstallKind, keys: bool) -> Mode {
     }
 }
 
-/// `$XDG_CACHE_HOME/arpeo/update`, sonst `~/.cache/arpeo/update`.
-fn cache_dir() -> Option<PathBuf> {
+/// `$XDG_CACHE_HOME`, sonst `~/.cache`.
+fn cache_base() -> Option<PathBuf> {
     let absolute =
         |value: Option<std::ffi::OsString>| value.map(PathBuf::from).filter(|p| p.is_absolute());
-    let base = absolute(std::env::var_os("XDG_CACHE_HOME"))
-        .or_else(|| absolute(std::env::var_os("HOME")).map(|home| home.join(".cache")))?;
-    Some(base.join("arpeo/update"))
+    absolute(std::env::var_os("XDG_CACHE_HOME"))
+        .or_else(|| absolute(std::env::var_os("HOME")).map(|home| home.join(".cache")))
 }
 
 /// Woraus der Updater besteht. Von außen nur über [`AppUpdater::new`].
 struct Parts {
     mode: Mode,
     layout: Option<Layout>,
-    dir: PathBuf,
+    /// Der Cache Ordner des Nutzers.
+    base: PathBuf,
     keys: Vec<String>,
     current: Version,
     fetcher: Box<dyn Fetcher + Send + Sync>,
@@ -79,8 +82,12 @@ struct Remembered {
 
 #[derive(Default)]
 struct State {
-    /// Das geprüfte Angebot.
+    /// Das geprüfte Angebot der letzten Suche.
     offer: Option<releases::Offer>,
+    /// Das Angebot, das geladen wurde. Eine spätere Suche ändert es nicht.
+    chosen: Option<releases::Offer>,
+    /// Hält die abgelegte Version fest, bis umgeschaltet ist.
+    staged: Option<VersionLock>,
     /// Der entpackte Ordner des Angebots in diesem Lauf.
     unpacked: Option<PathBuf>,
     /// Bis dahin wird nicht gefragt, Sekunden seit 1970.
@@ -96,8 +103,8 @@ pub struct AppUpdater {
 impl AppUpdater {
     /// Der Updater für die Installation `kind`. `restart` erfährt, wann neu zu starten ist.
     pub fn new(kind: &InstallKind, restart: Restart) -> Self {
-        let dir = cache_dir();
-        let mode = match dir {
+        let base = cache_base();
+        let mode = match base {
             Some(_) => mode_for(kind, enabled()),
             None => Mode::Off,
         };
@@ -108,7 +115,7 @@ impl AppUpdater {
         Self::with(Parts {
             mode,
             layout,
-            dir: dir.unwrap_or_default(),
+            base: base.unwrap_or_default(),
             keys: public_keys().iter().map(|k| (*k).to_owned()).collect(),
             current: Version::current(),
             fetcher: Box::new(Curl::new()),
@@ -138,37 +145,82 @@ impl AppUpdater {
         }
     }
 
-    fn downloads(&self) -> PathBuf {
-        self.parts.dir.join("downloads")
+    fn dir(&self) -> PathBuf {
+        self.parts.base.join("arpeo/update")
     }
 
-    /// Der eigene Unterordner `name`, angelegt, nie ein Link.
-    fn own(&self, name: &str) -> Result<PathBuf, UpdateError> {
-        let path = self.parts.dir.join(name);
-        create_private_dir_all(&path).map_err(|e| file_error(&e))?;
-        if !is_real_dir(&path) {
+    fn downloads(&self) -> PathBuf {
+        self.dir().join("downloads")
+    }
+
+    /// Ob `path` samt allen Ordnern bis zum Cache dem Nutzer gehört und niemand sonst dort
+    /// schreiben darf.
+    fn trusted(&self, path: &Path) -> Result<(), UpdateError> {
+        // `/proc/self` gehört dem Nutzer, unter dem der Prozess läuft.
+        let me = fs::metadata("/proc/self")
+            .map_err(|e| file_error(&e))?
+            .uid();
+        let folders = path.ancestors();
+        for folder in folders.take_while(|f| f.starts_with(&self.parts.base)) {
+            // Der Cache selbst darf ein Link sein, was darunter liegt nicht.
+            let found = if folder == self.parts.base {
+                fs::metadata(folder)
+            } else {
+                fs::symlink_metadata(folder)
+            }
+            .map_err(|e| file_error(&e))?;
+            let why = if !found.is_dir() {
+                "er ist kein Ordner"
+            } else if found.uid() != me {
+                "er gehört einem anderen Nutzer"
+            } else if found.mode() & 0o022 != 0 {
+                "andere dürfen dort schreiben (abstellen mit chmod go-w)"
+            } else {
+                continue;
+            };
             return Err(UpdateError::Other(format!(
-                "{} ist kein Ordner",
-                path.display()
+                "Arpeo benutzt den Ordner {} nicht für Updates: {why}.",
+                folder.display()
             )));
         }
+        Ok(())
+    }
+
+    /// Der eigene Ordner `path`, angelegt und geprüft.
+    fn prepared(&self, path: PathBuf) -> Result<PathBuf, UpdateError> {
+        create_private_dir_all(&path).map_err(|e| file_error(&e))?;
+        self.trusted(&path)?;
         Ok(path)
+    }
+
+    /// Der eigene Unterordner `name`.
+    fn own(&self, name: &str) -> Result<PathBuf, UpdateError> {
+        self.prepared(self.dir().join(name))
     }
 
     /// Entfernt den Ordner dieses Prozesses unter `name`.
     fn remove_own(&self, name: &str) {
-        let folder = self.parts.dir.join(name);
-        if is_real_dir(&folder) {
+        let folder = self.dir().join(name);
+        if self.trusted(&folder).is_ok() {
             let _ = fs::remove_dir_all(folder.join(std::process::id().to_string()));
         }
     }
 
-    /// Das bekannte Angebot zur Version `version`.
+    fn layout(&self) -> Result<&Layout, UpdateError> {
+        self.parts
+            .layout
+            .as_ref()
+            .ok_or_else(|| UpdateError::Other("Updates sind aus.".to_owned()))
+    }
+
+    /// Das geladene oder gefundene Angebot zur Version `version`.
     fn known(&self, version: &str) -> Result<releases::Offer, UpdateError> {
-        self.state()
-            .offer
-            .clone()
-            .filter(|o| o.manifest.version.to_string() == version)
+        let state = self.state();
+        [state.chosen.as_ref(), state.offer.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|o| o.manifest.version.to_string() == version)
+            .cloned()
             .ok_or_else(|| {
                 UpdateError::Other("Das Angebot ist veraltet, bitte noch einmal suchen.".to_owned())
             })
@@ -182,39 +234,59 @@ impl AppUpdater {
             url: offer.archive_url.clone(),
         };
         let bytes = serde_json::to_vec(&remembered).map_err(io::Error::other)?;
-        write_atomic(&self.parts.dir.join(REMEMBERED), &bytes)
+        let dir = self
+            .prepared(self.dir())
+            .map_err(|e| io::Error::other(e.detail()))?;
+        write_atomic(&dir.join(REMEMBERED), &bytes)
     }
 
     /// Das Angebot vom letzten Mal, ungeprüft.
     fn stored(&self) -> Option<Remembered> {
         let mut bytes = Vec::new();
-        let file = File::open(self.parts.dir.join(REMEMBERED)).ok()?;
+        self.trusted(&self.dir()).ok()?;
+        let file = File::open(self.dir().join(REMEMBERED)).ok()?;
         file.take(MAX_REMEMBERED).read_to_end(&mut bytes).ok()?;
         serde_json::from_slice(&bytes).ok()
     }
 
-    /// Angebot und Downloads verwerfen.
+    /// Das gefundene Angebot verwerfen. Ein schon geladenes bleibt.
     fn forget(&self) {
-        let _ = fs::remove_file(self.parts.dir.join(REMEMBERED));
-        {
-            let mut state = self.state();
-            state.offer = None;
-            state.unpacked = None;
+        if self.trusted(&self.dir()).is_ok() {
+            let _ = fs::remove_file(self.dir().join(REMEMBERED));
         }
-        self.tidy(None);
+        self.state().offer = None;
+        self.tidy();
+    }
+
+    /// Das geladene Angebot taugt nicht: auch das weg.
+    fn reject(&self, error: CheckError) -> UpdateError {
+        let error = self.failed(error);
+        if error == UpdateError::Signature {
+            self.state().chosen = None;
+            self.tidy();
+        }
+        error
     }
 
     /// Räumt Downloads anderer Versionen und Ordner beendeter Prozesse weg.
-    fn tidy(&self, keep: Option<&str>) {
+    fn tidy(&self) {
+        let keep: Vec<String> = {
+            let state = self.state();
+            [&state.offer, &state.chosen]
+                .into_iter()
+                .flatten()
+                .map(|o| o.manifest.file.clone())
+                .collect()
+        };
         let downloads = self.downloads();
         // Lädt gerade jemand, bleibt alles liegen.
-        if is_real_dir(&downloads)
+        if self.trusted(&downloads).is_ok()
             && let Some(_lock) = self.download_lock()
         {
             for (path, name) in entries(&downloads) {
                 let ours = name.starts_with("arpeo-") && name.contains(".tar.zst");
-                let kept = keep.is_some_and(|k| {
-                    name.strip_prefix(k)
+                let kept = keep.iter().any(|k| {
+                    name.strip_prefix(k.as_str())
                         .is_some_and(|rest| rest.is_empty() || rest == ".part")
                 });
                 if ours && !kept {
@@ -225,8 +297,8 @@ impl AppUpdater {
         let own = std::process::id();
         let in_use = self.state().unpacked.is_some();
         for folder in ["unpacked", "check"] {
-            let folder = self.parts.dir.join(folder);
-            if !is_real_dir(&folder) {
+            let folder = self.dir().join(folder);
+            if self.trusted(&folder).is_err() {
                 continue;
             }
             for (path, name) in entries(&folder) {
@@ -251,7 +323,7 @@ impl AppUpdater {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.parts.dir.join("download.lock"))
+            .open(self.dir().join("download.lock"))
             .ok()?;
         file.try_lock().ok()?;
         Some(file)
@@ -277,14 +349,14 @@ impl AppUpdater {
         let fetcher: &(dyn Fetcher + Send + Sync) = &*self.parts.fetcher;
         let result = releases::download(fetcher, offer, &downloads, cancel);
         drop(lock);
-        result.map_err(|e| self.failed(e))
+        result.map_err(|e| self.reject(e))
     }
 
     /// Der entpackte, nach dem Manifest geprüfte Ordner des Angebots.
     fn unpacked(&self, offer: &releases::Offer) -> Result<PathBuf, UpdateError> {
         let into = self.own("unpacked")?.join(std::process::id().to_string());
         let root = into.join(root_name(&offer.manifest.version));
-        if self.state().unpacked.as_ref() == Some(&root) && root.is_dir() {
+        if self.state().unpacked.as_ref() == Some(&root) && self.trusted(&root).is_ok() {
             return Ok(root);
         }
         // Prüft Größe und Prüfsumme erneut und lädt nach, wenn die Datei weg oder verändert ist.
@@ -300,7 +372,7 @@ impl AppUpdater {
 
     fn unpack_failed(&self, error: UnpackError) -> UpdateError {
         match error {
-            UnpackError::Verify(e) => self.failed(CheckError::Verify(e)),
+            UnpackError::Verify(e) => self.reject(CheckError::Verify(e)),
             UnpackError::MissingProgram(name) => UpdateError::MissingTool(name.to_owned()),
             UnpackError::Io(e) => file_error(&e),
             other => UpdateError::Other(other.to_string()),
@@ -360,11 +432,6 @@ fn install_error(error: &io::Error) -> UpdateError {
     }
 }
 
-/// Ein echter Ordner, kein Link anderswohin.
-fn is_real_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
-}
-
 fn entries(dir: &Path) -> Vec<(PathBuf, String)> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -403,7 +470,7 @@ impl Updater for AppUpdater {
         }
         let Some(stored) = self.stored() else {
             // Nicht verwerfen: die Suche nebenan schreibt vielleicht gerade.
-            self.tidy(None);
+            self.tidy();
             return Ok(None);
         };
         let (signed, signature) = (stored.manifest.into_bytes(), stored.signature);
@@ -417,8 +484,8 @@ impl Updater for AppUpdater {
                     signature,
                 };
                 let found = shown(&offer);
-                self.tidy(Some(&offer.manifest.file));
                 self.state().offer = Some(offer);
+                self.tidy();
                 Ok(Some(found))
             }
             Err(VerifyError::BadSignature) => {
@@ -454,8 +521,8 @@ impl Updater for AppUpdater {
                     eprintln!("arpeo: Angebot nicht gemerkt: {e}");
                 }
                 let found = shown(&offer);
-                self.tidy(Some(&offer.manifest.file));
                 self.state().offer = Some(offer);
+                self.tidy();
                 Ok(Some(found))
             }
             Ok(None) => {
@@ -469,6 +536,7 @@ impl Updater for AppUpdater {
     fn download(&self, offer: &Offer, progress: &Progress) -> Result<Staged, UpdateError> {
         self.active()?;
         let known = self.known(&offer.version)?;
+        self.state().chosen = Some(known.clone());
         let size = known.manifest.size;
         let dest = self.downloads().join(&known.manifest.file);
         let part = part_path(&dest);
@@ -490,28 +558,36 @@ impl Updater for AppUpdater {
         })
     }
 
-    /// Entpackt und prüft nur. Umgeschaltet wird erst in [`Updater::restart`], wenn das
-    /// Schließen feststeht.
+    /// Für den Hintergrund: entpackt, prüft und legt die Version ab, ohne umzuschalten.
     fn install(&self, staged: &Staged) -> Result<(), UpdateError> {
         self.active()?;
         let offer = self.known(&staged.version)?;
-        self.unpacked(&offer).map(|_| ())
-    }
-
-    fn restart(&self, project: Option<&Path>) -> Result<(), UpdateError> {
-        self.active()?;
-        let gone = || UpdateError::Other("Es ist kein Update vorbereitet.".to_owned());
-        let layout = self.parts.layout.as_ref().ok_or_else(gone)?;
-        let offer = self.state().offer.clone().ok_or_else(gone)?;
+        let layout = self.layout()?;
         let version = offer.manifest.version.clone();
         // Ein anderes Arpeo kann inzwischen umgeschaltet haben.
-        if layout.current().is_none_or(|current| current < version) {
-            let root = self.unpacked(&offer)?;
-            install::upgrade(layout, &root, &version).map_err(|e| install_error(&e))?;
+        if layout.current().is_some_and(|current| current >= version) {
+            return Ok(());
         }
-        self.parts.restart.request(project);
-        self.state().unpacked = None;
+        let root = self.unpacked(&offer)?;
+        let held = install::stage(layout, &root, &version).map_err(|e| install_error(&e))?;
+        {
+            let mut state = self.state();
+            state.staged = Some(held);
+            state.unpacked = None;
+        }
         self.remove_own("unpacked");
+        Ok(())
+    }
+
+    /// Schaltet nur um, kopiert nichts: die Oberfläche ruft das direkt vor dem Schließen.
+    fn restart(&self, project: Option<&Path>) -> Result<(), UpdateError> {
+        self.active()?;
+        let chosen = self.state().chosen.clone();
+        let offer = chosen
+            .ok_or_else(|| UpdateError::Other("Es ist kein Update vorbereitet.".to_owned()))?;
+        install::activate(self.layout()?, &offer.manifest.version)
+            .map_err(|e| install_error(&e))?;
+        self.parts.restart.request(project);
         Ok(())
     }
 }
