@@ -161,6 +161,7 @@ impl Setup<'_> {
 
 #[gpui::test]
 fn a_folder_opens_with_a_click_and_its_effect_goes_into_the_slot(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     t.menu(2);
     let eq = format!("effect-menu-effect-{}", index("Lin EQ"));
@@ -196,6 +197,7 @@ fn typing_searches_at_once_and_enter_takes_the_first_hit(cx: &mut TestAppContext
 
 #[gpui::test]
 fn arrows_open_a_folder_and_escape_gives_the_keys_back(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     t.menu(0);
     // Dynamik, EQ, darin Boxig, Dyn EQ und EQ.
@@ -214,6 +216,7 @@ fn arrows_open_a_folder_and_escape_gives_the_keys_back(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn the_menu_stays_inside_a_small_window(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     t.cx.simulate_resize(gpui::size(px(700.0), px(320.0)));
     t.menu(0);
@@ -367,6 +370,7 @@ fn a_plugin_that_fails_or_is_undone_opens_nothing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_browser_shows_the_same_folders(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::scoped(crate::i18n::Lang::De);
     let mut t = setup(cx);
     t.act(|s, _| s.docks.left.visible = true);
     let eq = format!("browser-effect-{}", index("Lin EQ"));
