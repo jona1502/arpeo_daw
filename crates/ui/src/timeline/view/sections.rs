@@ -127,6 +127,7 @@ impl TimelineView {
         let t = self.theme;
         div()
             .id(("arrange-menu", ix))
+            .debug_selector(move || format!("arrange-menu-{ix}"))
             .flex()
             .items_center()
             .h(px(MENU_ROW_H))
@@ -207,7 +208,7 @@ impl TimelineView {
     /// Die Einträge für die freie Fläche der Arranger Spur bei `tick`.
     pub(super) fn section_lane_entries(&self, tick: Tick) -> Vec<(&'static str, ArrangeRequest)> {
         lane_menu(
-            &self.project,
+            &self.ops,
             tick,
             self.loop_range.map(|r| (r.start, r.end)),
             self.selection.ids(),

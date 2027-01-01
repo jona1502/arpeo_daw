@@ -46,7 +46,7 @@ impl TimelineView {
     pub(super) fn gain_preview(&self) -> Vec<(ClipId, f32)> {
         match &self.gain_drag {
             Some(g) if g.drag.moved() => {
-                group_gain_targets(&self.project, &g.ids, g.drag.clip, g.drag.db())
+                group_gain_targets(&self.ops, &g.ids, g.drag.clip, g.drag.db())
             }
             _ => Vec::new(),
         }
@@ -110,7 +110,7 @@ impl TimelineView {
             return;
         };
         if g.drag.moved() {
-            let targets = group_gain_targets(&self.project, &g.ids, g.drag.clip, g.drag.db());
+            let targets = group_gain_targets(&self.ops, &g.ids, g.drag.clip, g.drag.db());
             self.emit_gain_edit(&targets, cx);
         }
         cx.notify();
@@ -118,7 +118,7 @@ impl TimelineView {
 
     /// Setzt den Gain aller Audio Clips aus `ids` auf 0 dB zurück, in einem Schritt.
     pub(super) fn reset_gain(&mut self, ids: &[ClipId], cx: &mut Context<Self>) {
-        let targets = reset_targets(&self.project, ids);
+        let targets = reset_targets(&self.ops, ids);
         self.emit_gain_edit(&targets, cx);
     }
 
@@ -129,7 +129,7 @@ impl TimelineView {
     }
 
     fn emit_gain_edit(&mut self, targets: &[(ClipId, f32)], cx: &mut Context<Self>) {
-        match gain_edits(&self.project, targets) {
+        match gain_edits(&self.ops, targets) {
             Some(GainEdit::Single(edit)) => self.emit_edit(*edit, cx),
             Some(GainEdit::Group(edit)) => self.emit_group_edit(edit, cx),
             None => {}

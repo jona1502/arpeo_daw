@@ -80,12 +80,10 @@ fn every_id_has_an_english_entry() {
     assert!(missing.is_empty(), "{missing:#?}");
 }
 
-/// Eine Anzeigefunktion, eine Kennung und ihr englisches Wort.
-type Sample = (fn(&str) -> &str, &'static str, &'static str);
-
 #[test]
 fn german_shows_the_ids_and_english_its_words() {
-    let samples: [Sample; 8] = [
+    type Label = fn(&str) -> &str;
+    let samples: [(Label, &str, &str); 8] = [
         (effect_label, "Kanal E", "Channel E"),
         (effect_label, "Band", "Tape"),
         (knob_label, "Schwelle", "Thresh"),

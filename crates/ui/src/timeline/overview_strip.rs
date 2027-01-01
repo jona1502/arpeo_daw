@@ -132,7 +132,9 @@ impl Render for OverviewStrip {
         let (left, right) = map.view_rect(&view);
         let mut root = div()
             .id("overview")
+            .debug_selector(|| "overview-strip".into())
             .relative()
+            .cursor_default()
             .w_full()
             .h(px(STRIP_H))
             .flex_none()
@@ -142,8 +144,13 @@ impl Render for OverviewStrip {
             .border_color(Hsla::from(t.border))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, _, cx| this.on_down(e, cx)),
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    // Die Zeitleiste liegt darunter und darf den Klick nicht auch bekommen.
+                    cx.stop_propagation();
+                    this.on_down(e, cx);
+                }),
             )
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.on_move(e, cx)))
             .on_mouse_up(
                 MouseButton::Left,

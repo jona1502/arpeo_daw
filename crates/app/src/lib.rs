@@ -94,6 +94,8 @@ pub mod project_file;
 pub mod project_move;
 #[cfg(feature = "gui")]
 pub mod project_store;
+#[cfg(feature = "audio")]
+pub mod reclaim;
 pub mod record;
 #[cfg(feature = "audio")]
 pub mod record_port;

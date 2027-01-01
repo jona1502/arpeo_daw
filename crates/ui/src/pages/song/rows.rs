@@ -5,6 +5,7 @@
 //! Zeile selbst in [`crate::song::big_row`].
 
 use super::*;
+use crate::design::TRACK_SLIM_ROW_H;
 use crate::history::Edit;
 use crate::midi_learn::{level_frac, pan_frac};
 use crate::mixer::meters::MixerMeters;
@@ -16,11 +17,11 @@ use crate::song::big_row::BigUi;
 use crate::song::playhead::song_length;
 use crate::song::row_menu::RowMenu;
 use crate::song::row_meter::MeterViews;
-use crate::song::row_view::{inline_lanes, view_options};
+use crate::song::row_view::{inline_lanes, mode_of, view_options};
 use crate::timeline::autolane::cycle_mode;
 use crate::timeline::autolane_edit::add_lane_edit;
 use crate::timeline::lane_target::{lanes_of, owner_of};
-use rustdaw_model::AutoTarget;
+use rustdaw_model::{AutoMode, AutoTarget};
 
 /// Ein laufender Zug an Vol oder Pan.
 #[derive(Clone, Copy)]
@@ -86,6 +87,8 @@ impl SongPage {
     /// Gibt der Zeitleiste den Stand des Projekts samt den Kurven der Spurzeilen.
     pub(super) fn push_timeline(&mut self, cx: &mut Context<Self>) {
         self.collapsed.follow_layers(&self.project);
+        let hidden = !self.master_shown();
+        self.lanes_shown.set_master_hidden(hidden);
         self.lanes_shown.follow_rows(&self.collapsed, &self.project);
         // Eingeklappte Unterspuren fehlen in der Zeitleiste, das Lied endet trotzdem erst mit
         // ihren Clips.
@@ -110,14 +113,23 @@ impl SongPage {
         });
     }
 
+    /// Ob die gezeichnete Ansicht die Master Zeile hat.
+    pub(super) fn master_shown(&self) -> bool {
+        self.shown_view().master()
+    }
+
     /// Ob die Master Zeile die niedrige Form hat.
     pub(super) fn master_is_low(&self) -> bool {
-        self.collapsed.is_low() || self.master.collapsed
+        self.collapsed.is_low() || self.collapsed.is_slim() || self.master.collapsed
     }
 
     /// Höhe der Master Zeile.
     pub(super) fn master_height(&self) -> f32 {
-        if self.master_is_low() {
+        if !self.master_shown() {
+            0.0
+        } else if self.collapsed.is_slim() {
+            TRACK_SLIM_ROW_H
+        } else if self.master_is_low() {
             TRACK_ROW_H
         } else {
             self.collapsed.master_row_h()
@@ -146,19 +158,31 @@ impl SongPage {
         cx.notify();
     }
 
+    /// Das Ziel, dessen Modus die Zeile der Spur (`None` ist der Master) zeigt.
+    fn row_target(&self, track: Option<TrackId>) -> Option<AutoTarget> {
+        let Some(id) = track else {
+            return Some(AutoTarget::MasterVolume);
+        };
+        let track = self.project.track(id)?;
+        Some(
+            self.lanes_shown
+                .inline_target(track)
+                .unwrap_or(AutoTarget::TrackVolume(id)),
+        )
+    }
+
+    /// Der Automationsmodus der Zeile.
+    pub(crate) fn row_automation(&self, track: Option<TrackId>) -> AutoMode {
+        self.row_target(track).map_or(AutoMode::Read, |target| {
+            mode_of(&self.project, owner_of(target), target)
+        })
+    }
+
     /// Schaltet den Automationsmodus der Kurve weiter, die die Zeile zeigt, sonst den der
     /// Lautstärke. Ohne Lane entsteht sie dabei, ein Schritt. `None` ist der Master.
     pub(crate) fn cycle_row_mode(&mut self, track: Option<TrackId>, cx: &mut Context<Self>) {
-        let target = match track {
-            Some(id) => {
-                let Some(t) = self.project.track(id) else {
-                    return;
-                };
-                self.lanes_shown
-                    .inline_target(t)
-                    .unwrap_or(AutoTarget::TrackVolume(id))
-            }
-            None => AutoTarget::MasterVolume,
+        let Some(target) = self.row_target(track) else {
+            return;
         };
         let owner = owner_of(target);
         let existing = lanes_of(&self.project, owner)

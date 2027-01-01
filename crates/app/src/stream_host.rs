@@ -11,6 +11,7 @@
 
 use crate::i18n::CoreMsg;
 use crate::input_buffer::{Gaps, InputSize, open_with_fallback};
+use crate::reclaim::{Held, Parked, hold};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
@@ -319,20 +320,20 @@ impl Drop for StreamHost {
 /// Der Platz für den laufenden Stream im Thread des Hosts.
 #[derive(Default)]
 pub struct Slot {
-    stream: Option<cpal::Stream>,
+    stream: Option<Held>,
     /// Der Eingabestream einer laufenden Aufnahme, unabhängig vom Ausgang.
-    input: Option<cpal::Stream>,
+    input: Option<Held>,
 }
 
 impl Slot {
     /// Ersetzt den Stream. Der alte endet erst jetzt, nachdem der neue schon spielt, damit ein
     /// gescheiterter Wechsel nie im Stillstand endet.
-    pub fn replace(&mut self, stream: cpal::Stream) {
+    pub fn replace(&mut self, stream: Held) {
         self.stream = Some(stream);
     }
 
     /// Hält den Eingabestream einer Aufnahme. Ein alter endet damit.
-    pub fn set_input(&mut self, stream: cpal::Stream) {
+    pub fn set_input(&mut self, stream: Held) {
         self.input = Some(stream);
     }
 
@@ -571,7 +572,7 @@ pub fn open_output<T>(
     plan: &StreamPlan,
     make: impl FnOnce(u32, u16) -> (Callback, T),
     on_error: impl FnMut(cpal::Error) + Send + 'static,
-) -> Result<(cpal::Stream, Opened, T), String> {
+) -> Result<(Held, Opened, T), String> {
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let host = cpal::default_host();
@@ -610,28 +611,35 @@ pub fn open_output<T>(
         sample_rate: format.sample_rate,
         buffer_size: cpal_buffer(plan.buffer),
     };
-    let (mut callback, extra) = make(format.sample_rate, format.channels);
+    let (callback, extra) = make(format.sample_rate, format.channels);
     let mut realtime = crate::rt_priority::guard(format.sample_rate);
     let channels = usize::from(format.channels).max(1);
-    let stream = device
-        .build_output_stream(
-            config,
-            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                // Nur der erste Aufruf legt die Thread Kennung ab, befördert wird von einem anderen Thread.
-                realtime.tick((data.len() / channels) as u32);
-                // Unter ALSA ist das die Verzögerung im Puffer des Treibers (snd_pcm_delay).
-                let stamp = info.timestamp();
-                callback(data, stamp.playback.checked_duration_since(stamp.callback));
-            },
-            on_error,
-            None,
-        )
-        .map_err(|e| build_error_text(&e))?;
-    stream.play().map_err(|e| {
-        CoreMsg::StreamNotStarted {
-            why: &e.to_string(),
-        }
-        .text()
+    // Der Callback trägt die ganze Engine: sie darf nie in seinem Thread fallen.
+    let (stream, ()) = hold(callback, |mut parked: Parked<Callback>| {
+        let stream = device
+            .build_output_stream(
+                config,
+                move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    // Nur der erste Aufruf legt die Thread Kennung ab, befördert wird von einem
+                    // anderen Thread.
+                    realtime.tick((data.len() / channels) as u32);
+                    // Unter ALSA ist das die Verzögerung im Puffer des Treibers (snd_pcm_delay).
+                    let stamp = info.timestamp();
+                    if let Some(callback) = parked.get() {
+                        callback(data, stamp.playback.checked_duration_since(stamp.callback));
+                    }
+                },
+                on_error,
+                None,
+            )
+            .map_err(|e| build_error_text(&e))?;
+        stream.play().map_err(|e| {
+            CoreMsg::StreamNotStarted {
+                why: &e.to_string(),
+            }
+            .text()
+        })?;
+        Ok::<_, String>((stream, ()))
     })?;
     let opened = Opened {
         host: host.id().name().to_owned(),
@@ -695,7 +703,7 @@ pub fn open_input<T>(
     need: impl FnOnce(u16) -> u16,
     make: impl FnOnce(u32, u16, u16) -> (InputCallback, T),
     on_error: impl FnMut(cpal::Error) + Send + Clone + 'static,
-) -> Result<(cpal::Stream, T), String> {
+) -> Result<(Held, T), String> {
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let host = cpal::default_host();
@@ -728,60 +736,62 @@ pub fn open_input<T>(
     let (callback, extra) = make(format.sample_rate, format.channels, device_max);
     let channels = usize::from(format.channels).max(1);
     let rate = format.sample_rate;
-    let (stream, opened) = open_with_fallback(callback, wished, |frames, mut relay| {
-        set_latency(&match (kind_of(input), frames) {
-            (OutputKind::PipeWire, n) if n > 0 => latency_value(n, rate),
-            _ => String::new(),
-        });
-        let config = cpal::StreamConfig {
-            channels: format.channels,
-            sample_rate: rate,
-            buffer_size: cpal_buffer((frames > 0).then_some(frames)),
-        };
-        let mut realtime = crate::rt_priority::guard(rate);
-        // Fehler und Daten kommen aus demselben Thread, der Fehler zuerst.
-        let xrun = std::sync::Arc::new(AtomicBool::new(false));
-        let (seen, size) = (std::sync::Arc::clone(&xrun), std::sync::Arc::clone(size));
-        let mut report = on_error.clone();
-        let on_error = move |error: cpal::Error| {
-            if error.kind() == cpal::ErrorKind::Xrun {
-                seen.store(true, Ordering::Relaxed);
-                size.xrun();
-            }
-            report(error);
-        };
-        let mut gaps = Gaps::new(rate);
-        let mut origin = None;
-        let stream = device
-            .build_input_stream(
-                config,
-                move |data: &[f32], info: &cpal::InputCallbackInfo| {
-                    // Bei kleinen Blöcken braucht auch dieser Thread Echtzeit, wie der des
-                    // Ausgangs.
-                    realtime.tick((data.len() / channels) as u32);
-                    let stamp = info.timestamp();
-                    let origin = *origin.get_or_insert(stamp.capture);
-                    let lost = gaps.block(
-                        stamp.capture.checked_duration_since(origin),
-                        data.len() / channels,
-                        xrun.swap(false, Ordering::Relaxed),
-                    );
-                    if let Some(callback) = relay.get() {
-                        let latency = stamp.callback.checked_duration_since(stamp.capture);
-                        callback(data, latency, lost);
-                    }
-                },
-                on_error,
-                None,
-            )
-            .map_err(|e| build_error_text(&e))?;
-        stream.play().map_err(|e| {
-            CoreMsg::StreamNotStarted {
-                why: &e.to_string(),
-            }
-            .text()
-        })?;
-        Ok::<_, String>(stream)
+    let (stream, opened) = hold(callback, |parked: Parked<InputCallback>| {
+        open_with_fallback(parked, wished, |frames, mut relay| {
+            set_latency(&match (kind_of(input), frames) {
+                (OutputKind::PipeWire, n) if n > 0 => latency_value(n, rate),
+                _ => String::new(),
+            });
+            let config = cpal::StreamConfig {
+                channels: format.channels,
+                sample_rate: rate,
+                buffer_size: cpal_buffer((frames > 0).then_some(frames)),
+            };
+            let mut realtime = crate::rt_priority::guard(rate);
+            // Fehler und Daten kommen aus demselben Thread, der Fehler zuerst.
+            let xrun = std::sync::Arc::new(AtomicBool::new(false));
+            let (seen, size) = (std::sync::Arc::clone(&xrun), std::sync::Arc::clone(size));
+            let mut report = on_error.clone();
+            let on_error = move |error: cpal::Error| {
+                if error.kind() == cpal::ErrorKind::Xrun {
+                    seen.store(true, Ordering::Relaxed);
+                    size.xrun();
+                }
+                report(error);
+            };
+            let mut gaps = Gaps::new(rate);
+            let mut origin = None;
+            let stream = device
+                .build_input_stream(
+                    config,
+                    move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                        // Bei kleinen Blöcken braucht auch dieser Thread Echtzeit, wie der des
+                        // Ausgangs.
+                        realtime.tick((data.len() / channels) as u32);
+                        let stamp = info.timestamp();
+                        let origin = *origin.get_or_insert(stamp.capture);
+                        let lost = gaps.block(
+                            stamp.capture.checked_duration_since(origin),
+                            data.len() / channels,
+                            xrun.swap(false, Ordering::Relaxed),
+                        );
+                        if let Some(callback) = relay.get().and_then(Parked::get) {
+                            let latency = stamp.callback.checked_duration_since(stamp.capture);
+                            callback(data, latency, lost);
+                        }
+                    },
+                    on_error,
+                    None,
+                )
+                .map_err(|e| build_error_text(&e))?;
+            stream.play().map_err(|e| {
+                CoreMsg::StreamNotStarted {
+                    why: &e.to_string(),
+                }
+                .text()
+            })?;
+            Ok::<_, String>(stream)
+        })
     })?;
     size.opened(opened);
     Ok((stream, extra))
@@ -790,8 +800,10 @@ pub fn open_input<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::channel;
+    use crate::reclaim::fake::held;
+    use std::sync::mpsc::{Receiver, channel};
     use std::sync::{Arc, Mutex};
+    use std::thread::ThreadId;
 
     #[test]
     fn jobs_run_in_order_on_another_thread() {
@@ -831,6 +843,79 @@ mod tests {
             }
         }
         assert_eq!(*log.lock().unwrap(), [0, 1, 2]);
+    }
+
+    // Wo der Zustand eines Callbacks fällt, siehe `reclaim`.
+
+    /// Führt `job` im Thread des Hosts aus, wartet darauf und liefert dessen Kennung.
+    fn on_host(host: &StreamHost, job: impl FnOnce(&mut Slot) + Send + 'static) -> ThreadId {
+        let (tx, rx) = channel();
+        host.run(move |slot| {
+            job(slot);
+            let _ = tx.send(std::thread::current().id());
+        });
+        rx.recv().unwrap()
+    }
+
+    /// Legt in den Platz, was `place` mit einem laufenden Stream tut, und liefert dessen Audio
+    /// Thread und wo der Zustand fällt.
+    fn open_in(
+        host: &StreamHost,
+        place: impl FnOnce(&mut Slot, Held) + Send + 'static,
+    ) -> (ThreadId, Receiver<ThreadId>) {
+        let (tx, rx) = channel();
+        on_host(host, move |slot| {
+            let (stream, audio, dropped) = held();
+            place(slot, stream);
+            let _ = tx.send((audio, dropped));
+        });
+        rx.recv().unwrap()
+    }
+
+    #[test]
+    fn quitting_frees_output_and_input_state_on_the_host_thread() {
+        let host = StreamHost::spawn();
+        let owner = on_host(&host, |_| {});
+        let (out_audio, out) = open_in(&host, Slot::replace);
+        let (in_audio, input) = open_in(&host, Slot::set_input);
+        drop(host);
+        for (audio, dropped) in [(out_audio, out), (in_audio, input)] {
+            let at = dropped.try_recv().expect("beim Beenden freigegeben");
+            assert_ne!(at, audio, "im Audio Thread freigegeben");
+            assert_eq!(at, owner);
+        }
+    }
+
+    #[test]
+    fn restarting_the_output_frees_the_old_state_on_the_host_thread() {
+        let host = StreamHost::spawn();
+        let (audio, first) = open_in(&host, Slot::replace);
+        let (_, second) = open_in(&host, Slot::replace);
+        let owner = on_host(&host, |_| {});
+        let at = first.try_recv().expect("mit dem Wechsel freigegeben");
+        assert_ne!(at, audio, "im Audio Thread freigegeben");
+        assert_eq!(at, owner);
+        assert!(second.try_recv().is_err(), "der neue läuft weiter");
+    }
+
+    #[test]
+    fn replacing_and_stopping_an_input_frees_its_state_before_the_job_goes_on() {
+        let host = StreamHost::spawn();
+        let (audio, first) = open_in(&host, Slot::set_input);
+        let (next_audio, second) = open_in(&host, Slot::set_input);
+        let owner = on_host(&host, |_| {});
+        let at = first.try_recv().expect("mit dem neuen Eingang freigegeben");
+        assert_ne!(at, audio, "im Audio Thread freigegeben");
+        assert_eq!(at, owner);
+        // Das Ende einer Aufnahme schließt ihre Dateien direkt danach, im selben Auftrag.
+        let (tx, rx) = channel();
+        on_host(&host, move |slot| {
+            slot.stop_input();
+            let _ = tx.send(second.try_recv());
+        });
+        let at = rx.recv().unwrap().expect("schon freigegeben");
+        assert_ne!(at, next_audio, "im Audio Thread freigegeben");
+        assert_eq!(at, owner);
     }
 
     #[test]

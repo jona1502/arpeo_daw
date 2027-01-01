@@ -191,8 +191,8 @@ const FX_CAPACITY: usize = COMMAND_CAPACITY;
 const BACK_CAPACITY: usize =
     COMMAND_CAPACITY + 2 + (crate::PLAN_MIX_TRACKS + 8) * crate::INSERT_SLOTS;
 /// Plaetze im Rueckgabe Ring der Plaene. Zwischen zwei Leerungen durch den Sender (jedes
-/// `set_plan`, `send` und `reclaim`) leben hoechstens die Plaene im Ring, der aktuelle und der
-/// ausblendende, alle koennen zurueckkommen. Dazu ein Platz Reserve.
+/// `set_plan`, `send` und `reclaim`) leben hoechstens die Plaene im Ring, der aktuelle, der
+/// ausblendende und der wartende, alle koennen zurueckkommen.
 const PLAN_BACK_CAPACITY: usize = PLAN_CAPACITY + 3;
 
 /// Sendeseite der Befehlswarteschlange, gehoert genau einem Thread (Oberflaeche).
@@ -305,7 +305,8 @@ impl CommandSender {
     ///
     /// Die Engine uebernimmt am Anfang des naechsten Blocks den neuesten Plan im Ring, aeltere
     /// kommen ungespielt zurueck. Laeuft die Wiedergabe, blendet sie in `PLAN_FADE_FRAMES`
-    /// Frames vom alten zum neuen Plan ueber.
+    /// Frames vom alten zum neuen Plan ueber. Folgt ein Plan noch waehrend dieser Blende,
+    /// beginnt er erst danach, die Befehle warten mit ihm.
     pub fn set_plan(&mut self, mut plan: Box<Plan>) -> Result<(), Box<Plan>> {
         self.reclaim();
         plan.normalize();
@@ -878,7 +879,7 @@ impl Engine {
             match cmd {
                 Command::Play | Command::PlayWithoutCountIn => {
                     let count_in = matches!(cmd, Command::Play);
-                    self.playback.play(self.playing, count_in, &mut self.rx);
+                    self.playback.play(self.playing, count_in);
                     if !self.playing {
                         self.playing = true;
                         self.step = 0;
@@ -886,7 +887,7 @@ impl Engine {
                     }
                 }
                 Command::Stop => {
-                    self.playback.stop(self.playing, &mut self.rx);
+                    self.playback.stop(self.playing);
                     self.playing = false;
                     // Wartende Anschlaege (etwa vom Swing verzoegert) fallen weg, klingende
                     // Stimmen blenden kurz aus, statt abzureissen oder weiterzuspielen.
@@ -996,7 +997,7 @@ impl Engine {
                         InsertTarget::Track(_) => {}
                     }
                 }
-                Command::Seek { tick } => self.playback.seek(tick, self.playing, &mut self.rx),
+                Command::Seek { tick } => self.playback.seek(tick),
                 Command::SetLoop { on } => self.playback.set_loop(on),
                 Command::SetPlanTrack { track, value } => self.playback.set_track(track, value),
                 Command::SetLaneOverride { lane, on } => self.playback.set_lane_override(lane, on),
@@ -1041,7 +1042,10 @@ impl Engine {
                 sampler.stop_all();
             }
         }
-        self.drain_commands();
+        // Wartet ein Plan, warten die Befehle hinter ihm mit: sie meinen seine Spuren.
+        if !self.playback.plan_waits() {
+            self.drain_commands();
+        }
         self.update_probe();
         self.update_latency();
 

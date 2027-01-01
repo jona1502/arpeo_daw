@@ -8,10 +8,12 @@
 use rustdaw_model::{Project, Tick};
 
 use super::viewport::{MAX_PX_PER_TICK, MIN_PX_PER_TICK, Viewport};
+use crate::design::SECTION_H;
 use crate::song::playhead::song_length;
 
-/// Höhe der Leiste in Pixel.
-pub const STRIP_H: f32 = 28.0;
+/// Höhe der Leiste in Pixel: sie liegt im Band der Sektionsleiste neben der Kopfzeile der
+/// Spurliste.
+pub const STRIP_H: f32 = SECTION_H;
 
 /// Zeilen, auf die die Clips aller Spuren verdichtet werden.
 pub const ROWS: usize = 4;
@@ -21,6 +23,16 @@ pub const EDGE_PX: f64 = 5.0;
 
 /// Kleinste Breite des Rechtecks in Pixel, damit es greifbar bleibt.
 pub const MIN_RECT_PX: f64 = 8.0;
+
+/// Um so viel rückt die Sektionsleiste nach unten: ist die Leiste an und gibt es Abschnitte,
+/// bekommen diese eine eigene Zeile unter ihr. Sonst bleibt der Kopf wie ohne Leiste.
+pub fn section_shift(strip_on: bool, sections: usize) -> f32 {
+    if strip_on && sections > 0 {
+        SECTION_H
+    } else {
+        0.0
+    }
+}
 
 /// Abbildung zwischen den Ticks des Songs und den Pixeln der Leiste.
 #[derive(Clone, Copy, Debug, PartialEq)]

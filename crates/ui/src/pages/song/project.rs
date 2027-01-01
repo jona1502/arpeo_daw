@@ -242,10 +242,10 @@ impl SongPage {
         let low = self.collapsed.is_low();
         self.collapsed = Collapsed::default();
         self.collapsed.set_low(low);
+        self.collapsed.set_slim(self.inspector_on());
         self.master.collapsed = false;
         self.rows.reset();
         self.lanes_shown = LanesShown::default();
-        self.sidebar = Sidebar::default();
         self.sends = SendsView::default();
         self.reset_slot_windows();
         self.chord_choice = None;

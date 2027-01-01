@@ -233,6 +233,25 @@ fn a_clip_at_the_start_is_not_faded_in() {
 }
 
 #[test]
+fn a_clip_at_the_start_plays_like_the_export() {
+    let mut p = project(120.0);
+    add_clip(&mut p, 0, 1, (0, 1_920, 0), 0.0);
+    let t = timing();
+    let out = whole(&job(&p, &t, &[], &[], 1.0));
+
+    let (mut tx, rx) = command_queue(SR as f32);
+    let mut engine = Engine::new(SR as f32, rx, Vec::new());
+    tx.set_plan(Box::new(build_plan(1, SR, &p, &t, source)))
+        .unwrap();
+    tx.send(Command::Play).unwrap();
+    let live = render_aligned(&mut engine, SR, out.left.len());
+
+    assert!(peak(&live) > 0.02, "der Test braucht Signal");
+    let diff = max_diff(&out, &live);
+    assert!(diff < 1e-6, "die Wiedergabe weicht um {diff} ab");
+}
+
+#[test]
 fn the_master_lane_replaces_the_fader() {
     let mut p = project(120.0);
     add_clip(&mut p, 0, 1, (0, 1_920, 0), 0.0);

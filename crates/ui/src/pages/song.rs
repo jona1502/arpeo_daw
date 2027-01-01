@@ -16,6 +16,7 @@
 //! * Der Abspielkopf folgt der Engine ([`SongPage::apply_engine_events`]).
 
 mod columns;
+mod view_menu;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -33,9 +34,7 @@ use gpui::{
 use rustdaw_model::{Clip, ClipId, Project, Rgb, Tick, TrackId, TrackKind};
 use rustdaw_protocol::Event;
 
-use crate::design::{
-    CHORD_LANE_H, RULER_H, TEMPO_LANE_H, TRACK_BIG_ROW_H, TRACK_HEADER_H, TRACK_ROW_H,
-};
+use crate::design::{RULER_H, SECTION_TOP, TRACK_BIG_ROW_H, TRACK_ROW_H};
 use crate::dnd::{is_midi_path, is_song_file};
 use crate::history::{AddTrackEdit, Edit, SetTrackColorEdit, TrackFlag, TrackFlagEdit};
 use crate::midi_learn::ControlTarget;
@@ -59,6 +58,8 @@ use crate::song::import::{
 use crate::song::inserts::{self, InsertEdit};
 use crate::song::lane_rows::LanesShown;
 use crate::song::layer_view::{layer_count, visible_order};
+use crate::song::list_header::{self, Header};
+use crate::song::master_row::list_header_h;
 use crate::song::master_row_view;
 use crate::song::midi_files::{ImportMidiEdit, MidiFiles, NoMidiFiles};
 use crate::song::new_track::new_track_edit;
@@ -72,6 +73,7 @@ use crate::song::retime::{Retimed, Retimer};
 use crate::song::send_overlay::SendsView;
 use crate::song::send_track::new_send_edit;
 use crate::song::sends::{AddSendTrackEdit, SetSendEdit};
+use crate::song::slim_row;
 use crate::song::slot_choice::{SlotColumn, has_slots};
 use crate::song::slot_choice_view;
 use crate::song::stems::song_files;
@@ -97,8 +99,7 @@ use crate::song::track_ops::{
     NameInput, OpenMenu, TrackDrag, TrackManageEdit, TrackMenuItem, content_y, delete_edit,
     detach_edit, duplicate_edit, rename_edit, selection_after_delete,
 };
-use crate::song::track_sidebar;
-use crate::song::track_view::{Sidebar, TrackView, TrackViewMode, list_avail};
+use crate::song::track_view::{INSPECTOR_W, TrackView, TrackViewMode, list_avail};
 use crate::song::track_volume::{volume_edit, wheel_db};
 use crate::song::track_volume_view::VolumeBounds;
 use crate::song::wiring::{SharedScroll, TRAILING_ROWS, clip_exists, ordered_project};
@@ -448,6 +449,7 @@ pub struct SongPage {
     overview: Entity<OverviewStrip>,
     /// Ob die Übersichtsleiste sichtbar ist.
     overview_on: bool,
+    view_menu: view_menu::ViewMenu,
     /// Zeitleiste rechts neben der Spurliste.
     timeline: Entity<TimelineView>,
     /// Die eine Quelle der senkrechten Scroll Position von Spurliste und Zeitleiste.
@@ -557,7 +559,8 @@ pub struct SongPage {
     /// Ansicht der Spurliste: sichtbare Spalten, Spalten oder Seitenleiste.
     view: TrackView,
     /// Die Seitenleiste mit Inserts und Sends einer Spur.
-    sidebar: Sidebar,
+    /// Die Kanalzüge der Shell neben der Spurliste (ADR 0103).
+    inspector: Option<gpui::AnyView>,
     /// Der laufende Mausdruck traf einen Knopf der Spurzeile (M, S, Rec, Pfeil, Regler). Die
     /// Knöpfe setzen es vor dem Druck auf die Zeile, die Zeile liest und löscht es.
     row_control: bool,
@@ -606,6 +609,7 @@ impl SongPage {
             view.set_extra_rows(TRAILING_ROWS, cx);
             // Die Master Zeile der Spurliste ist immer da, die Zeitleiste hält Platz frei.
             view.set_master_lane(true, cx);
+            view.set_overview_strip(true, cx);
             view.set_master_lane_h(TRACK_BIG_ROW_H, cx);
             view.set_rows(
                 row_layout(&project, &Collapsed::default(), &LanesShown::default()),
@@ -660,6 +664,7 @@ impl SongPage {
             toolstrip,
             overview,
             overview_on: true,
+            view_menu: Default::default(),
             timeline,
             scroll: SharedScroll::default(),
             selected: None,
@@ -695,7 +700,7 @@ impl SongPage {
             volume_hover: None,
             volume_bounds: VolumeBounds::default(),
             view: TrackView::default(),
-            sidebar: Sidebar::default(),
+            inspector: None,
             row_control: false,
             row_press: None,
             compact: false,
@@ -1155,7 +1160,6 @@ impl SongPage {
         self.collapsed.retain_existing(&self.project);
         self.lanes_shown.retain_existing(&self.project);
         self.push_timeline(cx);
-        self.sidebar.retain_existing(&self.project);
         self.sync_rows(cx);
         self.refresh_frozen(cx);
         // Weniger Spuren können die Scroll Position der Zeitleiste verkleinert haben.
@@ -1578,14 +1582,11 @@ impl SongPage {
     pub fn select_track(&mut self, track: Option<TrackId>, cx: &mut Context<Self>) {
         if self.track_sel != track {
             self.track_sel = track;
-            self.sidebar.follow_selection(track);
             cx.notify();
         }
     }
 
-    /// Linker Mausdruck auf eine Spurzeile: Fokus in die Spurliste und die Spur wählen. Die
-    /// Seitenleiste folgt erst dem Klick ([`SongPage::row_click`]), damit ein Zug am Namen sie
-    /// nicht schließt.
+    /// Linker Mausdruck auf eine Spurzeile: Fokus in die Spurliste und die Spur wählen.
     pub(crate) fn row_down(&mut self, track: TrackId, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_list(window, cx);
         self.row_press = Some((track, std::mem::take(&mut self.row_control)));
@@ -1595,29 +1596,19 @@ impl SongPage {
         }
     }
 
-    /// Linker Klick auf eine Spurzeile (Druck und Loslassen auf derselben Zeile): Seitenleiste
-    /// öffnen, wechseln oder schließen (siehe [`Sidebar::click`]). Ein Knopf der Zeile wechselt
-    /// nur den Inhalt einer offenen Leiste. Ein Doppelklick öffnet das Einstellungsfenster.
+    /// Linker Klick auf eine Spurzeile (Druck und Loslassen auf derselben Zeile): ein
+    /// Doppelklick öffnet das Einstellungsfenster.
     pub(crate) fn row_click(&mut self, track: TrackId, click_count: usize, cx: &mut Context<Self>) {
         let Some((pressed, on_control)) = self.row_press.take() else {
             return;
         };
-        if pressed != track {
-            return;
-        }
-        if click_count == 2 && !on_control {
+        if pressed == track && click_count == 2 && !on_control {
             cx.emit(SongEvent::OpenTrackSettings(track));
-        }
-        let clicked = self
-            .sidebar
-            .click(self.shown_view().mode, track, on_control, click_count);
-        if clicked | self.sidebar.follow_selection(Some(track)) {
-            cx.notify();
         }
     }
 
-    /// Ein Knopf der Spurzeile wird gedrückt: der folgende Druck auf die Zeile öffnet oder
-    /// schließt die Seitenleiste nicht.
+    /// Ein Knopf der Spurzeile wird gedrückt: der folgende Druck auf die Zeile öffnet nicht
+    /// die Einstellungen.
     pub(crate) fn mark_row_control(&mut self) {
         self.row_control = true;
     }
@@ -1634,6 +1625,7 @@ impl SongPage {
             self.cancel_height_drag(cx);
             self.compact = on;
             self.collapsed.set_low(on);
+            self.collapsed.set_slim(self.inspector_on());
             self.rows.reset();
             self.refresh_lane_rows(cx);
             cx.notify();
@@ -1653,12 +1645,12 @@ impl SongPage {
     pub fn set_track_view(&mut self, view: TrackView, cx: &mut Context<Self>) {
         if self.view != view {
             let old = std::mem::replace(&mut self.view, view);
-            self.sidebar.set_mode(view.mode);
             // Die Wahl der Plätze lässt von Hand gezogene Breiten stehen.
             if old.shown() != view.shown() {
                 self.auto.dragged = None;
             }
             self.follow_slot_choice(old, cx);
+            self.follow_view_rows(cx);
             cx.notify();
         }
     }
@@ -1677,31 +1669,29 @@ impl SongPage {
         self.change_track_view(view, cx);
     }
 
-    /// Die Spur der offenen Seitenleiste. Auf der Beat Seite ist sie nicht zu sehen.
-    pub fn sidebar_track(&self) -> Option<TrackId> {
-        self.sidebar
-            .track()
-            .filter(|id| !self.compact && self.project.track(*id).is_some())
+    /// Ob neben der Spurliste die Kanalzüge stehen.
+    pub fn inspector_on(&self) -> bool {
+        !self.compact && self.view.mode == TrackViewMode::Sidebar
     }
 
-    /// Schließt die Seitenleiste (Kreuz in ihrem Kopf).
-    pub(crate) fn close_sidebar(&mut self, cx: &mut Context<Self>) {
-        if self.sidebar.track().is_some() {
-            self.sidebar = Sidebar::default();
-            cx.notify();
-        }
+    /// Die Kanalzüge, die in der Ansicht "Seitenleiste" links stehen.
+    pub fn set_inspector(&mut self, view: gpui::AnyView, cx: &mut Context<Self>) {
+        self.inspector = Some(view);
+        cx.notify();
     }
 
-    /// Escape in der Spurliste: schließt die Seitenleiste, wenn die Liste selbst den Fokus hat
-    /// und kein Menü offen ist.
-    fn on_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key != "escape" {
-            return;
+    /// Passt die Zeilen der Ansicht an: schmal neben den Kanalzügen, mit oder ohne Master.
+    fn follow_view_rows(&mut self, cx: &mut Context<Self>) {
+        let hidden = !self.master_shown();
+        let master = self.lanes_shown.set_master_hidden(hidden);
+        if hidden {
+            self.close_master_menu(cx);
+            self.close_master_auto_menu(cx);
         }
-        let focused = self.list_focus.is_focused(window) && !self.compact;
-        if self.sidebar.escape(self.menu.is_open(), focused) {
-            cx.stop_propagation();
-            cx.notify();
+        if self.collapsed.set_slim(self.inspector_on()) | master {
+            self.cancel_height_drag(cx);
+            self.rows.reset();
+            self.refresh_lane_rows(cx);
         }
     }
 
@@ -2043,12 +2033,12 @@ impl SongPage {
         }
     }
 
-    /// Breite für Spurliste und Zeitleiste vom letzten Zeichnen, ohne eine offene
-    /// Seitenleiste, 0 vor dem ersten.
+    /// Breite für Spurliste und Zeitleiste vom letzten Zeichnen, ohne die Kanalzüge, 0 vor
+    /// dem ersten.
     fn avail_w(&self) -> f32 {
         list_avail(
             self.page_bounds.get().size.width.as_f32(),
-            self.sidebar_track().is_some(),
+            self.inspector_on(),
         )
     }
 
@@ -2112,7 +2102,6 @@ impl SongPage {
         };
         if self.track_sel.is_some_and(hidden) {
             self.track_sel = Some(root);
-            self.sidebar.follow_selection(Some(root));
         }
         if self.rename.as_ref().is_some_and(|r| hidden(r.track)) {
             self.rename = None;
@@ -2229,6 +2218,8 @@ impl SongPage {
     pub fn set_overview(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.overview_on != on {
             self.overview_on = on;
+            self.timeline
+                .update(cx, |tl, cx| tl.set_overview_strip(on, cx));
             cx.notify();
         }
     }
@@ -2278,6 +2269,7 @@ impl SongPage {
         self.close_lane_menu(cx);
         self.commit_value(cx);
         self.close_row_menu(cx);
+        self.close_view_menu(cx);
         self.drag = None;
         self.col_drag = None;
         self.timeline
@@ -2559,21 +2551,20 @@ impl Render for SongPage {
         let border = Hsla::from(t.border);
         // Bei eingeschalteter Akkord Spur ist der Kopf der Zeitleiste um sie höher, die Zeilen der
         // Spurliste rücken mit.
-        let header_h = TRACK_HEADER_H
-            + if self.chord_on { CHORD_LANE_H } else { 0.0 }
-            + if self.timeline.read(cx).tempo_lane_on() {
-                TEMPO_LANE_H
-            } else {
-                0.0
-            };
+        let section_shift = self.timeline.read(cx).section_shift();
+        let header_h =
+            list_header_h(self.chord_on, self.timeline.read(cx).tempo_lane_on()) + section_shift;
         let cols = self.column_widths();
-        let header = track_list::header(
+        let header = list_header::header(
             &t,
-            header_h,
-            self.header_window(SlotColumn::Inserts),
-            self.header_window(SlotColumn::Sends),
-            cols,
-            self.pad_playing(),
+            Header {
+                height: RULER_H + header_h,
+                inserts: self.header_window(SlotColumn::Inserts),
+                sends: self.header_window(SlotColumn::Sends),
+                cols,
+                playing: self.pad_playing(),
+                view: (!self.compact).then(|| (self.view.mode, self.view_menu.button.clone())),
+            },
             cx,
         );
         let collapsed = &self.collapsed;
@@ -2595,9 +2586,11 @@ impl Render for SongPage {
         };
         // Die Master Zeile steht fest unter der Kopfzeile, die Zeitleiste hat dafür eine leere
         // Spur gleicher Höhe (siehe `song::master_row`).
-        let master_row = if self.master_is_low() {
-            let chevron =
-                (!self.compact).then(|| master_row_view::chevron(true, &t, cx).into_any_element());
+        let master_row = if self.collapsed.is_slim() {
+            slim_row::master_row(&self.master, &t, cols.total(), cx)
+        } else if self.master_is_low() {
+            let chevron = (!self.compact && !self.collapsed.is_slim())
+                .then(|| master_row_view::chevron(true, &t, cx).into_any_element());
             master_row_view::row(
                 &self.project,
                 &self.master,
@@ -2671,11 +2664,13 @@ impl Render for SongPage {
         let list_grips = self.row_grips("row-grip", 0.0, view_h, cx);
         let master_h = self.master_height();
         let master_grip = self.master_grip("row-grip-master", master_h, cx);
-        let master_row = div()
-            .relative()
-            .flex_none()
-            .child(master_row)
-            .children(master_grip);
+        let master_row = self.master_shown().then(|| {
+            div()
+                .relative()
+                .flex_none()
+                .child(master_row)
+                .children(master_grip)
+        });
         let header_h_tl = self.timeline.read(cx).header_h();
         let timeline_grips = self.row_grips("row-grip-timeline", self.scroll.y(), view_h, cx);
         let timeline_master_grip = self.master_grip("row-grip-timeline-master", header_h_tl, cx);
@@ -2740,6 +2735,13 @@ impl Render for SongPage {
         let dragging = self.col_drag.map(|d| d.border);
         let mut handles = Vec::new();
         let mut separators = Vec::new();
+        // Die Spalte I/O hat keine Greifzone, ihre Linie läuft trotzdem durch den Kopf.
+        if cols.io > 0.0 {
+            separators.push(
+                separator(cols.total() - cols.io - 1.0)
+                    .debug_selector(|| "column-separator-io".into()),
+            );
+        }
         for &border in borders(self.drawn_columns()) {
             let id = match border {
                 Border::TrackInserts => "track-col-handle-1",
@@ -2758,6 +2760,7 @@ impl Render for SongPage {
             handles.push(
                 div()
                     .id(id)
+                    .debug_selector(move || id.into())
                     .absolute()
                     .top_0()
                     .bottom_0()
@@ -2795,20 +2798,11 @@ impl Render for SongPage {
             )
             .border_r_1()
             .border_color(Hsla::from(t.border_strong))
-            .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
-                page.on_list_key(event, window, cx)
-            }))
             .on_scroll(
                 cx.listener(|page, event: &ScrollEvent, _window, cx| page.on_list_wheel(event, cx)),
             )
-            // Neben dem Lineal der Zeitleiste: die Schalter der Ansicht.
-            .child(if self.compact {
-                track_sidebar::empty_controls(&t)
-            } else {
-                track_sidebar::view_controls(&t, self.toggle_view(), cols.total(), cx)
-            })
             .child(header)
-            .child(master_row)
+            .children(master_row)
             // Die Zeilen liegen in einem Rahmen, der sie abschneidet. Die Scroll Position kommt
             // aus der Seite und nicht aus gpui, damit die Zeitleiste dieselbe nutzt.
             .child(
@@ -2841,7 +2835,7 @@ impl Render for SongPage {
             .child(
                 div()
                     .absolute()
-                    .top(px(RULER_H))
+                    .top_0()
                     .bottom_0()
                     .left_0()
                     .w(px(cols.total()))
@@ -2853,9 +2847,18 @@ impl Render for SongPage {
             _ => None,
         };
         let row_menu = self.row_menu_view(cx);
-        let sidebar = self
-            .sidebar_track()
-            .and_then(|id| track_sidebar::sidebar(self, id, &send_ui, cx));
+        let inspector = self
+            .inspector
+            .clone()
+            .filter(|_| self.inspector_on())
+            .map(|view| {
+                div()
+                    .flex_none()
+                    .w(px(INSPECTOR_W))
+                    .h_full()
+                    .overflow_hidden()
+                    .child(view)
+            });
         Self::clipboard_actions(div(), cx)
             .flex()
             .flex_col()
@@ -2901,6 +2904,7 @@ impl Render for SongPage {
             // Werkzeugleiste über die ganze Breite.
             .children(menu)
             .children(row_menu)
+            .children(self.view_menu_view(cx))
             .children(master_menu)
             .child(self.toolstrip.clone())
             .child(
@@ -2928,7 +2932,7 @@ impl Render for SongPage {
                         .absolute()
                         .size_full()
                     })
-                    .children(sidebar)
+                    .children(inspector)
                     .child(left)
                     // Die Zeitleiste füllt den Rest. Ihre Zeilen beginnen auf derselben Höhe wie
                     // die der Spurliste, siehe `song::wiring::LIST_ROWS_TOP`.
@@ -2958,9 +2962,20 @@ impl Render for SongPage {
                                             .overflow_hidden()
                                             .children(timeline_grips),
                                     )
-                                    .children(timeline_master_grip),
-                            )
-                            .when(self.overview_on, |d| d.child(self.overview.clone())),
+                                    .children(timeline_master_grip)
+                                    // Über der Zeitleiste auf der Höhe der Kopfzeile, sie deckt
+                                    // auch ihren Abspielkopf ab.
+                                    .when(self.overview_on, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .top(px(SECTION_TOP))
+                                                .left_0()
+                                                .right_0()
+                                                .child(self.overview.clone()),
+                                        )
+                                    }),
+                            ),
                     ),
             )
             .children(self.bounce_overlay(cx))

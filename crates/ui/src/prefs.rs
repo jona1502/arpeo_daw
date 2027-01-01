@@ -435,6 +435,7 @@ mod tests {
             mode: TrackViewMode::Sidebar,
             inserts_all: true,
             sends_all: false,
+            ..TrackView::default()
         };
         prefs.set_track_view(view);
         prefs.set_auto_bpm(false);

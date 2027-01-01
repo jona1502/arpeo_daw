@@ -95,13 +95,14 @@ fn a_click_wins_over_the_automatic_and_keeps_the_choice(cx: &mut TestAppContext)
     resize(cx, 1100.0, 720.0);
     assert_eq!(cols(&shell, cx).1, 0.0);
     // Der Schalter zeigt "aus", ein Klick holt die Spalte her, ohne die Wahl zu ändern.
-    click(cx, "track-view-sends");
+    click(cx, "view-menu-button");
+    click(cx, "view-menu-sends");
     assert!(cols(&shell, cx).1 >= NARROW_SENDS_W);
     let view = shell.read_with(cx, |s, cx| s.song_page.read(cx).track_view());
     assert!(view.sends);
-    click(cx, "track-view-sends");
+    click(cx, "view-menu-sends");
     assert_eq!(cols(&shell, cx).1, 0.0);
-    click(cx, "track-view-sends");
+    click(cx, "view-menu-sends");
     assert!(cols(&shell, cx).1 >= NARROW_SENDS_W);
 }
 

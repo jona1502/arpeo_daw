@@ -30,7 +30,7 @@ impl TimelineView {
     pub fn set_looping(&mut self, on: bool, cx: &mut Context<Self>) {
         self.looping = on;
         if on && self.loop_range.is_none() {
-            self.loop_range = Some(default_range(&self.project, self.selection.ids()));
+            self.loop_range = Some(default_range(&self.ops, self.selection.ids()));
         }
         self.sync_loop_clock();
         cx.notify();
@@ -41,7 +41,7 @@ impl TimelineView {
     pub fn set_punch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.punch = on;
         if on && self.loop_range.is_none() {
-            self.loop_range = Some(default_range(&self.project, self.selection.ids()));
+            self.loop_range = Some(default_range(&self.ops, self.selection.ids()));
         }
         cx.notify();
     }

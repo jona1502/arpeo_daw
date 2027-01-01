@@ -108,4 +108,6 @@ fn routed_scene_with_inserts_and_bus_chain_is_bit_identical() {
     }
 }
 
-const EXPECTED: u64 = 5284956142527974435;
+// Die Szene startet am Songanfang, dort blendet die Wiedergabe nicht mehr ein. Mit den ersten
+// 64 Frames Blende ergibt sie genau den Wert davor, 5284956142527974435.
+const EXPECTED: u64 = 17179974227655617885;

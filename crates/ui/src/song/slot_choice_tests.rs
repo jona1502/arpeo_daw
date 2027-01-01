@@ -437,14 +437,14 @@ fn the_choice_comes_back_from_the_remembered_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_sidebar_view_keeps_the_normal_height_per_track(cx: &mut TestAppContext) {
+fn the_sidebar_view_has_slim_rows_per_track(cx: &mut TestAppContext) {
     let (page, _, cx) = open(cx);
     set(&page, SlotColumn::Inserts, Some(KEYS), SlotWindow::All, cx);
     page.update(cx, |p, cx| {
         p.set_track_view_mode(TrackViewMode::Sidebar, cx)
     });
     cx.run_until_parked();
-    assert_eq!(row_height(cx, KEYS), TRACK_BIG_ROW_H);
+    assert_eq!(row_height(cx, KEYS), crate::design::TRACK_SLIM_ROW_H);
     assert_rows_match(&page, cx);
     page.update(cx, |p, cx| {
         p.set_track_view_mode(TrackViewMode::Columns, cx)

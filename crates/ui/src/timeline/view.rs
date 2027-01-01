@@ -88,6 +88,7 @@ use super::loading::load_phase;
 use super::looprange::LoopRange;
 use super::markers::{MarkerId, MarkersEdit};
 use super::new_clip::{create_clip_edit, free_span, is_midi_clip};
+use super::overview::section_shift;
 use super::peaks::{PeakCache, PeakSource, PlaceholderPeaks};
 use super::plugin_params::PluginParams;
 use super::rows::{RowHeights, RowLayout};
@@ -589,6 +590,8 @@ pub struct TimelineView {
     tempo_drag: Option<TempoDrag>,
     /// Die Akkord Spur ist an.
     chord_on: bool,
+    /// Ob die Übersichtsleiste über dem Band der Sektionsleiste liegt.
+    strip_on: bool,
     /// Gewählte Bezugsspur (Sitzungszustand), `None` heißt die erste Audio Spur.
     chord_choice: Option<TrackId>,
     /// Name der Bezugsspur für die Beschriftung.
@@ -745,6 +748,7 @@ impl TimelineView {
             tempo_on: false,
             tempo_drag: None,
             chord_on: false,
+            strip_on: false,
             chord_choice: None,
             chord_reference: None,
             chord_blocks: Arc::new(Vec::new()),
@@ -806,7 +810,26 @@ impl TimelineView {
     /// [`HEADER_H`]: crate::design::HEADER_H
     /// [`CHORD_LANE_H`]: crate::design::CHORD_LANE_H
     pub fn header_h(&self) -> f32 {
-        header_height(self.chord_on, self.tempo_on, self.master_lane_h)
+        header_height(self.chord_on, self.tempo_on, self.master_lane_h) + self.section_shift()
+    }
+
+    /// Sagt der Zeitleiste, ob die Übersichtsleiste über ihrem Kopf liegt.
+    pub fn set_overview_strip(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.strip_on != on {
+            self.strip_on = on;
+            cx.notify();
+        }
+    }
+
+    /// Um so viel liegt die Sektionsleiste unter ihrem Platz ohne Übersichtsleiste.
+    pub fn section_shift(&self) -> f32 {
+        section_shift(self.strip_on, self.project.sections.len())
+    }
+
+    /// Ob die Übersichtsleiste die Sektionsleiste verdeckt: ohne Abschnitte bekommt sie keine
+    /// eigene Zeile.
+    fn section_lane_covered(&self) -> bool {
+        self.strip_on && self.project.sections.is_empty()
     }
 
     /// Setzt die Kurven in Spurzeilen. Sie gelten ab dem nächsten [`TimelineView::set_project`].
@@ -846,6 +869,15 @@ impl TimelineView {
     /// Die eingeklappten Unterspuren des Projekts (ADR 0096). Gilt ab dem nächsten
     /// [`TimelineView::set_project`].
     pub fn set_folded(&mut self, hidden: Vec<Track>) {
+        // Wer eine Familie einklappt, wählt ihre Lagen ab. Schon verdeckte bleiben gewählt,
+        // etwa nach Strg+A.
+        let folding: Vec<ClipId> = hidden
+            .iter()
+            .filter(|t| self.project.track(t.id).is_some())
+            .filter(|t| !self.hidden.iter().any(|h| h.id == t.id))
+            .flat_map(|t| t.clips.iter().map(|c| c.id))
+            .collect();
+        self.selection.remove(&folding);
         self.hidden = hidden;
     }
 
@@ -861,12 +893,27 @@ impl TimelineView {
         }
         let header = self.header_h();
         let rows = self.project.tracks.iter().enumerate();
+        let lit = (self.selection.ids(), self.selected_mark_color());
         rows.flat_map(|(index, track)| {
             let top = header + row_top(index, &*self.rows, self.scroll_y);
             let height = (&*self.rows).height(index);
-            family::layer_marks(&self.hidden, track.id, &self.viewport, top, height)
+            family::layer_marks(&self.hidden, track.id, &self.viewport, top, height, lit)
         })
         .collect()
+    }
+
+    /// Die Farbe der Striche gewählter Clips: die des Auswahlrahmens.
+    fn selected_mark_color(&self) -> Rgb {
+        let accent = self.theme.accent;
+        Rgb(accent.r, accent.g, accent.b)
+    }
+
+    /// Die Zahl der Striche in der Farbe der Auswahl, für Tests.
+    #[cfg(test)]
+    pub(crate) fn selected_mark_count(&self) -> usize {
+        let lit = self.selected_mark_color();
+        let marks = self.layer_marks();
+        marks.iter().filter(|(_, color)| *color == lit).count()
     }
 
     /// Die Flächen der Striche, für Tests.
@@ -905,7 +952,6 @@ impl TimelineView {
         if project.tempo_map != self.project.tempo_map {
             self.peaks.borrow_mut().clear();
         }
-        self.selection.retain_existing(&project);
         self.cancel_range_drag();
         if self
             .time_range
@@ -916,7 +962,9 @@ impl TimelineView {
         }
         self.retain_chord_selection(&project);
         self.ops = family::edit_project(&project, &self.hidden);
+        self.selection.retain_existing(&self.ops);
         self.project = project;
+        self.show_primary();
         self.full = full;
         // Die Songlänge folgt den Clips, die Wiedergabe schleift am Ende des letzten.
         self.clock.set_song_len(self.song_len());
@@ -1164,7 +1212,7 @@ impl TimelineView {
         self.sync_width();
         let before = self.viewport;
         let ids = self.selection.ids().to_vec();
-        if !fit_selection(&mut self.viewport, &self.project, &ids) {
+        if !fit_selection(&mut self.viewport, &self.ops, &ids) {
             fit_all(&mut self.viewport, &self.project);
         }
         self.viewport_changed(before, cx);
@@ -1391,8 +1439,16 @@ impl TimelineView {
         cx.emit(TimelineEvent::Select(Some((track, clip))));
     }
 
+    /// Der Hauptclip ist möglichst ein sichtbarer: ihm gelten Taste S und die Piano Roll.
+    fn show_primary(&mut self) {
+        let project = &self.project;
+        self.selection
+            .prefer_primary(|id| placement_of(project, id).is_some());
+    }
+
     /// Meldet den Hauptclip der Auswahl (oder `None`), nachdem sie sich geändert hat.
     fn emit_primary(&mut self, cx: &mut Context<Self>) {
+        self.show_primary();
         let primary = self
             .selection
             .primary()
@@ -1667,7 +1723,7 @@ impl TimelineView {
                 let edit = if self.edit_mode.ripples() {
                     shuffle_delete_edit(&self.ops, many)
                 } else {
-                    group_delete_edit(&self.project, many)
+                    group_delete_edit(&self.ops, many)
                 };
                 let Some(edit) = edit else {
                     return;
@@ -1691,7 +1747,7 @@ impl TimelineView {
             };
             self.emit_group_edit(edit, cx);
         } else {
-            let Some(edit) = delete_edit(&self.project, clip) else {
+            let Some(edit) = delete_edit(&self.ops, clip) else {
                 return;
             };
             self.emit_edit(edit, cx);
@@ -1737,7 +1793,7 @@ impl TimelineView {
             return;
         }
         // Die Kennung erst vergeben, wenn es den Clip gibt.
-        if delete_edit(&self.project, id).is_none() {
+        if delete_edit(&self.ops, id).is_none() {
             return;
         }
         let new_id = Arc::make_mut(&mut self.project).next_clip_id();
@@ -1745,11 +1801,11 @@ impl TimelineView {
             let Some(edit) = shuffle_duplicate_edit(&self.ops, id, new_id) else {
                 return;
             };
-            let target = placement_of(&self.project, id).map(|p| p.track);
+            let target = placement_of(&self.ops, id).map(|p| p.track);
             self.emit_group_edit(edit, cx);
             target
         } else {
-            let Some(edit) = duplicate_edit(&self.project, id, new_id) else {
+            let Some(edit) = duplicate_edit(&self.ops, id, new_id) else {
                 return;
             };
             let target = edit.after.as_ref().map(|a| a.track);
@@ -1886,6 +1942,11 @@ impl TimelineView {
             Hit::Ruler => {
                 let tick = self.ruler_tick(x, event.modifiers.alt);
                 cx.emit(TimelineEvent::Seek(tick));
+                // Verdeckt die Übersichtsleiste die leere Sektionsleiste, legt der
+                // Doppelklick in der Markerspur darüber den Abschnitt an.
+                if event.click_count >= 2 && self.section_lane_covered() && self.is_marker_lane(y) {
+                    self.add_section_at(self.viewport.x_to_tick(f64::from(x)), cx);
+                }
             }
             Hit::Clip { .. } | Hit::Row(_) | Hit::Empty if self.tool == Tool::Eraser => {
                 self.eraser_down(x, y);
@@ -2052,21 +2113,28 @@ impl TimelineView {
                 });
             }
             HeaderHit::SectionEmpty => {
-                if double && let Some((start, length)) = plan_section(&self.project, tick) {
-                    let name = next_section_name(&self.project.sections).to_string();
-                    cx.emit(TimelineEvent::Arrange(ArrangeRequest::AddSection {
-                        start,
-                        length,
-                        name,
-                    }));
+                if double {
+                    self.add_section_at(tick, cx);
                 }
             }
             HeaderHit::None => {}
         }
     }
 
+    /// Legt bei `tick` einen Abschnitt an, wenn dort Platz ist.
+    fn add_section_at(&mut self, tick: Tick, cx: &mut Context<Self>) {
+        if let Some((start, length)) = plan_section(&self.project, tick) {
+            let name = next_section_name(&self.project.sections).to_string();
+            cx.emit(TimelineEvent::Arrange(ArrangeRequest::AddSection {
+                start,
+                length,
+                name,
+            }));
+        }
+    }
+
     fn header_hit(&self, x: f32, y: f32) -> HeaderHit {
-        header_hit(&self.project, &self.viewport, x, y)
+        header_hit(&self.project, &self.viewport, x, y - self.section_shift())
     }
 
     /// Rechtsklick: Kontextmenü für den Clip oder die Sektion unter dem Zeiger. Ein Clip wird
@@ -2161,6 +2229,12 @@ impl TimelineView {
                 }
                 HeaderHit::None => None,
             },
+            // Wie die leere Sektionsleiste, solange die Übersichtsleiste sie verdeckt.
+            Hit::Ruler if self.section_lane_covered() => {
+                let tick = self.viewport.x_to_tick(f64::from(x));
+                (!self.section_lane_entries(tick).is_empty())
+                    .then_some(MenuTarget::SectionLane(tick))
+            }
             _ => None,
         };
         self.menu = target.map(|target| Menu {
@@ -2409,7 +2483,7 @@ impl TimelineView {
             }
             ClipMenuItem::Transpose => {
                 let clips = self.targets_of(clip);
-                let cents = placement_of(&self.project, clip)
+                let cents = placement_of(&self.ops, clip)
                     .and_then(|p| Variant::of(&p.clip.content))
                     .map_or(0, |v| v.cents);
                 cx.emit(TimelineEvent::TransposeRequest { clips, cents });
@@ -2462,7 +2536,7 @@ impl TimelineView {
             return;
         };
         if self.selection.len() > 1 && self.selection.contains(clip) {
-            if let Some(edit) = group_recolor_edit(&self.project, self.selection.ids(), color) {
+            if let Some(edit) = group_recolor_edit(&self.ops, self.selection.ids(), color) {
                 self.emit_group_edit(edit, cx);
             }
         } else if let Some(edit) = recolor_edit(&self.project, clip, color) {
@@ -2477,7 +2551,8 @@ impl TimelineView {
             EditSubject::Arrange(EditTarget::Section(id)) => {
                 let s = self.project.sections.iter().find(|s| s.id == id)?;
                 let r = section_rect(s, &self.viewport);
-                Some((r.x, r.y, r.w.max(MIN_INPUT_W), r.h))
+                let y = r.y + self.section_shift();
+                Some((r.x, y, r.w.max(MIN_INPUT_W), r.h))
             }
             EditSubject::Marker(id) => self.marker_input_rect(id),
             EditSubject::Tempo(tick) => Some(self.tempo_input_rect(tick)),
@@ -2534,6 +2609,7 @@ impl Render for TimelineView {
             rows: self.rows.clone(),
             snap: self.snap,
             header_h: self.header_h(),
+            section_shift: self.section_shift(),
             master_lane_h: self.master_lane_h,
             arrange: self.arrange_drag.as_ref().and_then(|d| d.preview.clone()),
             // Beim Schieben gewarpter Clips zeigt das Projekt die Vorschau schon selbst.

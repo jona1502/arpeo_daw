@@ -235,6 +235,15 @@ fn cell(name: &'static str, id: TrackId, width: f32, t: &Theme) -> Div {
         .border_color(Hsla::from(t.row_separator))
 }
 
+/// Die Schneeflocke am Kopf einer Unterspur, deren Familie eingefroren ist (ADR 0043): sie steckt
+/// in der Datei der Hauptspur. `None` für jede andere Spur.
+pub(crate) fn frozen_mark(track: &Track, t: &Theme, ui: &RowUi) -> Option<Div> {
+    let id = track.id;
+    track.parent.filter(|&main| ui.is_frozen(main))?;
+    let mark = track_list::freeze_mark(t);
+    Some(mark.debug_selector(move || format!("layer-frozen-{}", id.0)))
+}
+
 /// Name, Knöpfe und Regler.
 fn head(track: &Track, t: &Theme, ui: &RowUi, big: &BigUi, cx: &mut Context<SongPage>) -> Div {
     let id = track.id;
@@ -253,6 +262,7 @@ fn head(track: &Track, t: &Theme, ui: &RowUi, big: &BigUi, cx: &mut Context<Song
         .when(dragging || ui.volume_hover == Some(id), |d| {
             d.child(track_volume_view::value(track, dragging, t))
         })
+        .children(frozen_mark(track, t, ui))
         .child(big_row::menu_button(id, t, cx));
     let sized = |b: Stateful<Div>| b.w(px(LAYER_BUTTON_W)).h(px(BUTTON_H));
     let buttons = div()

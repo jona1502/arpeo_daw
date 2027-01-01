@@ -63,11 +63,17 @@ pub enum Icon {
     Focus,
     /// Tasten, Instrument einer Spur.
     Piano,
+    /// Liegende Regler, Ansicht der Spurliste. Eigene Zeichnung im Stil der anderen.
+    ViewOptions,
+    /// Spurliste als Spalten. Eigene Zeichnung im Stil der anderen.
+    ViewColumns,
+    /// Spurliste mit Kanalzügen an der Seite. Eigene Zeichnung im Stil der anderen.
+    ViewSidebar,
 }
 
 impl Icon {
     /// Alle Icons, in der Reihenfolge der Deklaration.
-    pub const ALL: [Icon; 28] = [
+    pub const ALL: [Icon; 31] = [
         Icon::SkipBack,
         Icon::Play,
         Icon::PlayFilled,
@@ -96,6 +102,9 @@ impl Icon {
         Icon::Piano,
         Icon::Snowflake,
         Icon::TimeRange,
+        Icon::ViewOptions,
+        Icon::ViewColumns,
+        Icon::ViewSidebar,
     ];
 
     /// Dateiname in Lucide ohne Endung.
@@ -128,6 +137,9 @@ impl Icon {
             Icon::Maximize => "maximize",
             Icon::Focus => "focus",
             Icon::Piano => "piano",
+            Icon::ViewOptions => "view-options",
+            Icon::ViewColumns => "view-columns",
+            Icon::ViewSidebar => "view-sidebar",
             Icon::Snowflake => "snowflake",
         }
     }
@@ -143,6 +155,18 @@ pub const FONT_FAMILY: &str = "Inter";
 
 /// Alle Icons mit Pfad und Inhalt.
 const ICON_FILES: &[(&str, &[u8])] = &[
+    (
+        "icons/view-columns.svg",
+        include_bytes!("../assets/icons/view-columns.svg"),
+    ),
+    (
+        "icons/view-sidebar.svg",
+        include_bytes!("../assets/icons/view-sidebar.svg"),
+    ),
+    (
+        "icons/view-options.svg",
+        include_bytes!("../assets/icons/view-options.svg"),
+    ),
     (
         "icons/time-range.svg",
         include_bytes!("../assets/icons/time-range.svg"),

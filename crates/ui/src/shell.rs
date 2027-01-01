@@ -941,6 +941,8 @@ mod folder_tests;
 #[cfg(test)]
 mod font_tests;
 #[cfg(test)]
+mod freeze_family_tests;
+#[cfg(test)]
 mod full_mixer_tests;
 #[cfg(test)]
 mod insert_drag_tests;
@@ -949,6 +951,9 @@ mod insert_menu;
 mod insert_menu_tests;
 mod insert_move;
 mod insert_open;
+mod inspector;
+#[cfg(test)]
+mod inspector_tests;
 mod instrument;
 #[cfg(test)]
 mod language_tests;
@@ -1099,6 +1104,8 @@ pub struct Shell {
     leads_key: Option<(u64, u64)>,
     /// Mixer im Vollbild, ersetzt den Hauptbereich samt unterem Dock, solange er offen ist.
     full_mixer: Entity<FullMixerView>,
+    /// Die Kanalzüge neben der Spurliste.
+    inspector: Entity<FullMixerView>,
     /// Metering Panel im unteren Dock.
     metering: Entity<MeteringView>,
     /// Akkord Panel im unteren Dock.
@@ -1119,6 +1126,8 @@ pub struct Shell {
     inserts: insert_menu::InsertMenuHost,
     /// Hält das Abo auf die Ereignisse des Vollbild Mixers am Leben.
     _full_mixer_events: Subscription,
+    /// Wie oben für die Kanalzüge neben der Spurliste.
+    _inspector_events: Subscription,
     /// Lautheit des Masters für den Vollbild Mixer, gelesen nur, solange er offen ist.
     loudness: LoudnessPoll,
     /// CPU und RAM des Prozesses für die Titelleiste.
@@ -1469,6 +1478,7 @@ impl Shell {
                 shell.sync_folded(cx);
                 shell.sync_monitor(cx);
                 shell.sync_full_mixer_selection(cx);
+                shell.sync_inspector(cx);
                 shell.sync_full_mixer_fx(cx);
                 shell.sync_piano(cx);
             }),
@@ -1492,28 +1502,15 @@ impl Shell {
                     ChordsEvent::Import(grid) => shell.import_chords(grid, cx),
                 },
             );
-        let full_mixer_events = cx.subscribe(
-            &full_mixer,
-            |shell, _mixer, event: &FullMixerEvent, cx| match event {
-                FullMixerEvent::Mixer(event) => shell.apply_mixer(event, cx),
-                FullMixerEvent::MasterVolume(db) => shell.set_master_db(*db, cx),
-                FullMixerEvent::ResetLoudness => shell.reset_loudness(cx),
-                FullMixerEvent::FxParam {
-                    key,
-                    kind,
-                    index,
-                    value,
-                } => shell.set_inspector_param(*key, *kind, *index, *value, cx),
-                FullMixerEvent::ChainOpen(open) => shell.prefs.set_mixer_chain_open(*open),
-                FullMixerEvent::ChainHeight(height) => {
-                    shell.prefs.set_mixer_chain_height(height.round() as u32);
-                }
-                FullMixerEvent::Export => shell.request_export(ExportContent::Song, cx),
-                FullMixerEvent::ToggleMonitor(track) => {
-                    shell.toggle_monitor(*track, cx);
-                }
-            },
-        );
+        let inspector = cx.new(|_| FullMixerView::inspector(theme));
+        let on_mixer = |shell: &mut Self, _, event: &FullMixerEvent, cx: &mut Context<Self>| {
+            shell.on_mixer_view(event, cx)
+        };
+        let full_mixer_events = cx.subscribe(&full_mixer, on_mixer);
+        let inspector_events = cx.subscribe(&inspector, on_mixer);
+        song_page.update(cx, |page, cx| {
+            page.set_inspector(inspector.clone().into(), cx)
+        });
         let beat_page =
             cx.new(|cx| BeatPage::new(song_page.clone(), grid.clone(), piano.clone(), theme, cx));
         let browser = cx.new(|_| Browser::new());
@@ -1580,11 +1577,13 @@ impl Shell {
             full_mixer_fx: None,
             leads_key: None,
             full_mixer,
+            inspector,
             full_mixer_open: false,
             monitor: crate::monitor::MonitorState::default(),
             inputs: Default::default(),
             inserts: Default::default(),
             _full_mixer_events: full_mixer_events,
+            _inspector_events: inspector_events,
             loudness: LoudnessPoll::default(),
             load: LoadPoll::default(),
             metering,
@@ -1678,6 +1677,10 @@ impl Shell {
                 mixer.tick_meters(dt, cx);
                 mixer.tick_chain(|key| state.insert_reduction(key), dt, cx);
             });
+        }
+        if self.inspector_visible(cx) {
+            self.inspector
+                .update(cx, |mixer, cx| mixer.tick_meters(dt, cx));
         }
         let metering = self.metering_visible();
         if metering {
@@ -1803,6 +1806,10 @@ impl Shell {
             .update(cx, |mixer, cx| mixer.apply_levels(&events, cx));
         if self.full_mixer_open {
             self.full_mixer
+                .update(cx, |mixer, cx| mixer.apply_levels(&events, cx));
+        }
+        if self.inspector_visible(cx) {
+            self.inspector
                 .update(cx, |mixer, cx| mixer.apply_levels(&events, cx));
         }
         if self.metering_visible() {
@@ -2762,8 +2769,9 @@ impl Shell {
         }
         self.mixer
             .update(cx, |mixer, cx| mixer.set_theme(theme, cx));
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_theme(theme, cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_theme(theme, cx));
+        }
         self.piano
             .update(cx, |piano, cx| piano.set_theme(theme, cx));
         self.metering
@@ -2988,8 +2996,9 @@ impl Shell {
     /// Gibt den Master Pegel an alle Ansichten, die ihn zeigen.
     fn show_master(&mut self, cx: &mut Context<Self>) {
         let master = self.chrome.master_db;
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_master_db(master, cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_master_db(master, cx));
+        }
         // Die Master Zeile der Spurliste zeigt denselben Pegel.
         self.song_page
             .update(cx, |page, cx| page.set_master_db(master, cx));
@@ -2997,8 +3006,9 @@ impl Shell {
 
     /// Setzt die Angaben zum Audio Gerät, die die Titelleiste zeigt.
     pub fn set_audio_info(&mut self, audio: AudioInfo, cx: &mut Context<Self>) {
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_audio(audio.clone(), cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_audio(audio.clone(), cx));
+        }
         self.chrome.audio = audio;
         cx.notify();
     }
@@ -3235,8 +3245,9 @@ impl Shell {
         let project = Arc::new(self.song_page.read(cx).project().clone());
         self.mixer
             .update(cx, |mixer, cx| mixer.set_project(project.clone(), cx));
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_project(project.clone(), cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_project(project.clone(), cx));
+        }
         self.metering
             .update(cx, |metering, cx| metering.set_project(project, cx));
     }
@@ -3246,8 +3257,9 @@ impl Shell {
         let folded = self.song_page.read(cx).folded_layers().clone();
         self.mixer
             .update(cx, |mixer, cx| mixer.set_folded(&folded, cx));
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_folded(&folded, cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_folded(&folded, cx));
+        }
     }
 
     /// Gibt dem Vollbild Mixer die gewählte Spur der Spurliste. Zeichnet nur bei Änderung neu.
@@ -3266,8 +3278,9 @@ impl Shell {
             self.state.set_monitor(track, on);
         }
         let on = self.monitor.on_set().clone();
-        self.full_mixer
-            .update(cx, |mixer, cx| mixer.set_monitored(&on, cx));
+        for view in self.mixer_views() {
+            view.update(cx, |mixer, cx| mixer.set_monitored(&on, cx));
+        }
         self.mixer
             .update(cx, |mixer, cx| mixer.set_monitored(&on, cx));
         self.song_page
@@ -4474,7 +4487,8 @@ impl Shell {
             piano: self.piano.read(cx).has_focus(window, cx),
             history: self.history_focus.contains_focused(window, cx),
             mixer: self.mixer.read(cx).has_focus(window, cx)
-                || self.full_mixer.read(cx).has_focus(window, cx),
+                || self.full_mixer.read(cx).has_focus(window, cx)
+                || self.inspector.read(cx).has_focus(window, cx),
         }
     }
 
