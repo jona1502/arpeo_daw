@@ -417,7 +417,8 @@ impl Playback {
     /// Schreibt die Pegel der Plan Spuren seit dem letzten Aufruf in die Meter, fuer ein Stueck
     /// von `frames` Frames. Ohne Plan messen alle Plan Spuren Stille.
     pub(crate) fn commit_meters(&mut self, meters: &mut MeterWriter, frames: usize) {
-        self.mixer.commit_meters(meters, frames);
+        let plan = self.plan.as_ref().map_or(0, |p| p.id);
+        self.mixer.commit_meters(meters, frames, plan);
     }
 
     /// `SetPlanTrack`: setzt einen Live Wert in die Spur des aktuellen Plans. Ohne Plan, fuer

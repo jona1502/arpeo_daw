@@ -35,6 +35,7 @@
 //! eingehängten Engine. Der Thread des Songs lädt dann auf diese Rate und baut den Plan neu, denn
 //! die neue Engine hat noch keinen.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -158,6 +159,10 @@ impl PlanOutbox {
     }
 }
 
+/// So viele übergebene Pläne merkt sich die Zuordnung der Meter höchstens, mehr als der Ring der
+/// Engine fasst.
+const METERED_PLANS: usize = 16;
+
 /// Seite der Brücke: nimmt Pläne und Live Werte an und reicht sie an die Engine.
 pub struct PlanInbox {
     rx: Receiver<Message>,
@@ -167,6 +172,9 @@ pub struct PlanInbox {
     live: Vec<(usize, PlanTrackValue)>,
     /// Ids der Spuren des zuletzt übergebenen Plans.
     tracks: Vec<TrackId>,
+    /// Kennung und Spuren der übergebenen Pläne, die die Engine vielleicht noch nicht genommen
+    /// hat, dazu der, nach dem ihre Meter gerade belegt sind. Älteste zuerst.
+    metered: VecDeque<(u32, Vec<TrackId>)>,
     /// Tempo Tabelle und Rate des zuletzt übergebenen Plans, für die Anzeige der Position.
     tempo: Option<(TempoTable, u32)>,
     /// Bekommt die Rate jeder neu eingehängten Engine.
@@ -193,6 +201,7 @@ pub fn plan_channel() -> (PlanOutbox, PlanInbox) {
             pending: None,
             live: Vec::new(),
             tracks: Vec::new(),
+            metered: VecDeque::new(),
             tempo: None,
             rate_listener: None,
             inserts: InsertMirror::new(),
@@ -274,6 +283,10 @@ impl PlanInbox {
                     Ok(()) => {
                         self.tempo = Some(tempo);
                         self.inserts.delivered(&tracks);
+                        if self.metered.len() >= METERED_PLANS {
+                            self.metered.pop_front();
+                        }
+                        self.metered.push_back((id, tracks.clone()));
                         self.tracks = tracks;
                         self.lanes_changed(tx, lanes);
                         Some(id)
@@ -375,6 +388,13 @@ impl PlanInbox {
         }
     }
 
+    /// Ein anderes Projekt: Effekte, die beim Hören gelernt haben, beginnen mit dem nächsten
+    /// Abgleich von vorn, siehe [`InsertMirror::forget_learned`].
+    pub fn forget_learned(&mut self) {
+        self.inserts.forget_learned();
+        self.master.forget_learned();
+    }
+
     /// Ein Reglerwert der Oberfläche für den Insert Platz `slot` der Spur `track` mit der Art
     /// `kind`. Geht sofort an die Engine, wenn die Spur im laufenden Plan diese Art im Platz hat,
     /// sonst, sobald es so weit ist. `true`, wenn der Wert zurückgehalten wird.
@@ -415,6 +435,16 @@ impl PlanInbox {
         self.tempo.as_ref().map(|(t, r)| (t, *r))
     }
 
+    /// Die Spuren des Plans `plan`, nach dem die Meter der Engine belegt sind
+    /// (`MeterReader::layout`), leer für einen unbekannten. Ältere Pläne kommen nicht wieder.
+    pub fn metered_tracks(&mut self, plan: u32) -> &[TrackId] {
+        let Some(at) = self.metered.iter().position(|(id, _)| *id == plan) else {
+            return &[];
+        };
+        self.metered.drain(..at);
+        self.metered.front().map_or(&[], |(_, tracks)| tracks)
+    }
+
     /// Die Insert Kette der Spur, `None` ohne Kette.
     pub fn insert_chain(&self, track: TrackId) -> Option<usize> {
         self.inserts.chain_of(track)
@@ -430,6 +460,7 @@ impl PlanInbox {
     pub fn engine_changed(&mut self, sample_rate: u32) {
         // Die neue Engine hat keinen Plan, also auch keine Lanes, bis der nächste ankommt.
         self.lanes.clear();
+        self.metered.clear();
         // Die neue Engine hat leere Ketten, der nächste Abgleich baut sie aus dem Soll neu auf.
         self.inserts.engine_reset();
         // Die neue Engine hat eine leere Master Kette, der nächste Abgleich baut sie neu auf.

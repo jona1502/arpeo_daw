@@ -351,6 +351,11 @@ impl ShellState {
         }
     }
 
+    /// Meldet der Engine ein anderes Projekt (siehe [`EngineLink::forget_learned`]).
+    pub fn forget_learned(&mut self) {
+        self.link.forget_learned();
+    }
+
     /// Gibt einen Reglerwert eines Insert Effekts an die Engine (siehe
     /// [`EngineLink::set_insert_param`]). Zeichnet nichts auf, den Schritt merkt sich die Shell
     /// (`Shell::effect_changed`).

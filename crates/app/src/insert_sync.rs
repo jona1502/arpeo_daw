@@ -27,6 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rustdaw_dsp::rack::RackKind;
 use rustdaw_engine::{
     Command, CommandSender, INSERT_SLOTS, InsertKind, InsertTarget, PLAN_MIX_TRACKS, Plan,
     PlanTarget,
@@ -62,6 +63,14 @@ struct Sent {
     bypass: bool,
     /// Gesendete Werte je Parameter der Art, `None` für den Startwert der Instanz.
     params: Vec<Option<f32>>,
+    /// Die Instanz stammt aus einem anderen Projekt und wird neu eingesetzt.
+    stale: bool,
+}
+
+/// Ob die Art beim Hören lernt und deshalb nicht in ein anderes Projekt mitkommen darf: Tune
+/// merkt sich, wie weit die Stimme danebenliegt.
+pub(crate) fn learns(kind: InsertKind) -> bool {
+    kind == InsertKind::Rack(RackKind::Tuner)
 }
 
 /// Sagt, welche Reglerwerte warten müssen. Eine frische Instanz bekommt ihre Werte trotzdem, sonst
@@ -314,6 +323,15 @@ impl InsertMirror {
         self.dirty = true;
     }
 
+    /// Ein anderes Projekt: der nächste Abgleich setzt die lernenden Effekte (Tune) neu ein,
+    /// auch wenn Spur und Platz dort gleich heißen.
+    pub fn forget_learned(&mut self) {
+        for sent in self.engine.iter_mut().flatten() {
+            sent.stale |= sent.kind.is_some_and(learns);
+        }
+        self.dirty = true;
+    }
+
     /// Schickt den Unterschied zwischen Soll und Ist an die Engine, siehe Moduldoku. Kehrt ohne
     /// Arbeit sofort zurück, wenn sich seit dem letzten vollständigen Abgleich nichts geändert
     /// hat.
@@ -378,6 +396,7 @@ fn clear_chain(tx: &mut CommandSender, chain: usize, sent: &mut [Sent]) -> bool 
             sent.kind = None;
         }
         sent.params.clear();
+        sent.stale = false;
     }
     true
 }
@@ -436,6 +455,15 @@ fn sync_slot(
     sent: &mut Sent,
 ) -> bool {
     let kind = want.and_then(|(k, _)| resolve(rack, k));
+    if sent.stale {
+        // Bei gleicher Art behielte die Engine die laufende Instanz: erst leeren.
+        if !install(tx, rack, target, slot, None, None) {
+            return false;
+        }
+        sent.kind = None;
+        sent.params.clear();
+        sent.stale = false;
+    }
     let fresh = sent.kind != kind;
     if fresh {
         if !install(tx, rack, target, slot, want.map(|(k, _)| k), kind) {
@@ -686,6 +714,43 @@ mod tests {
         } else {
             assert_eq!(cmds, [kind(d, 4, Some(InsertKind::Eq))]);
         }
+    }
+
+    #[test]
+    fn another_project_gets_a_fresh_tune_in_the_same_slot() {
+        let tune = InsertKind::Rack(RackKind::Tuner);
+        let (mut tx, mut rx) = command_queue(48_000.0);
+        let mut m = InsertMirror::new();
+        let tracks = [model(1, &[(0, tune, true), (1, InsertKind::Eq, false)])];
+        m.set_model(tracks.to_vec());
+        let _ = deliver(&mut m, &[1]);
+        m.set_param(TrackId(1), 0, tune, 0, 1.0);
+        m.reconcile(&mut tx, None);
+        let c = m.chain_of(TrackId(1)).expect("Kette");
+        assert_eq!(received(&mut rx).len(), 4);
+        // Das neue Projekt nennt Spur und Platz gleich: ohne Vergessen bliebe die Instanz.
+        m.set_model(tracks.to_vec());
+        let _ = deliver(&mut m, &[1]);
+        m.reconcile(&mut tx, None);
+        assert!(received(&mut rx).is_empty());
+        m.forget_learned();
+        m.reconcile(&mut tx, None);
+        assert_eq!(
+            text(&received(&mut rx)),
+            [
+                kind(c, 0, None),
+                kind(c, 0, Some(tune)),
+                param(c, 0, 0, 1.0)
+            ],
+            "nur Tune, erst leeren (gleiche Art bliebe), der Bypass bleibt in der Engine stehen"
+        );
+        m.reconcile(&mut tx, None);
+        assert!(received(&mut rx).is_empty(), "nur einmal");
+        // Ein Projekt ohne Tune in dem Platz leert ihn.
+        m.forget_learned();
+        m.set_model(vec![model(1, &[(1, InsertKind::Eq, false)])]);
+        m.reconcile(&mut tx, None);
+        assert_eq!(text(&received(&mut rx)), [kind(c, 0, None)]);
     }
 
     #[test]

@@ -3124,3 +3124,64 @@ fn reordering_and_deleting_tracks_neither_allocates_nor_frees() {
     assert!(sum > 0.0 && sum.is_finite(), "es klingt: {sum}");
     unmeasured(|| tx.reclaim());
 }
+
+/// Gruppenbus mit Mitglied und Send, mit oder ohne den Bus.
+fn grouped_plan(id: u32, with_bus: bool) -> Box<rustdaw_engine::Plan> {
+    use rustdaw_engine::{Plan, PlanSend, PlanTrack};
+    let mut p = Plan::new(id, 48_000);
+    p.samples = vec![None; 3];
+    let bus = with_bus.then_some(2);
+    for chain in 0..2 + usize::from(with_bus) {
+        let mut sends = [None; rustdaw_engine::MAX_SENDS];
+        sends[0] = bus.filter(|_| chain == 1).map(|target| PlanSend {
+            target,
+            level: 0.5,
+            pre_fader: false,
+            pan: 0.0,
+        });
+        p.tracks.push(PlanTrack {
+            inserts: Some(chain),
+            output: bus.filter(|_| chain == 0),
+            sends,
+            ..PlanTrack::default()
+        });
+    }
+    Box::new(p)
+}
+
+#[test]
+fn deleting_send_targets_and_group_buses_neither_allocates_nor_frees() {
+    use rustdaw_engine::{InsertKind, InsertTarget};
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, mut tx) = demo_engine(48_000.0);
+    unmeasured(|| {
+        tx.set_plan(grouped_plan(1, true)).unwrap();
+        // Ein Bus mit Latenz: die Uebergabe wartet dahinter.
+        tx.send(Command::SetInsertKind {
+            target: InsertTarget::Plan(2),
+            slot: 0,
+            kind: Some(InsertKind::Denoise),
+        })
+        .unwrap();
+    });
+    tx.send(Command::Play).unwrap();
+    let mut small = vec![0.0f32; 2 * 37];
+    let mut large = vec![0.0f32; 2 * 700];
+    engine.render(&mut small);
+    let (mut allocated, mut freed) = (0, 0);
+    for i in 0..200u32 {
+        unmeasured(|| {
+            tx.set_plan(grouped_plan(i + 2, i % 2 == 1)).unwrap();
+        });
+        let (a, f) = (allocs(), frees());
+        engine.render(&mut small);
+        if i % 3 == 0 {
+            engine.render(&mut large);
+        }
+        allocated += allocs() - a;
+        freed += frees() - f;
+        unmeasured(|| tx.reclaim());
+    }
+    assert_eq!((allocated, freed), (0, 0));
+    unmeasured(|| tx.reclaim());
+}
