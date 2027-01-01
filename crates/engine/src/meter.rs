@@ -184,6 +184,15 @@ impl ChunkStats {
     }
 }
 
+/// Was beim Umlegen der Plan Spuren von einem Platz zum anderen geht: Mittelwert, noch nicht
+/// abgeholte Spitze und Clip.
+#[derive(Debug, Clone, Copy, Default)]
+struct Held {
+    mean_sq: [f32; 2],
+    peak: [u32; 2],
+    clip: bool,
+}
+
 /// Schreibseite der Bank, gehoert der Engine (Audio Thread).
 #[derive(Debug)]
 pub(crate) struct MeterWriter {
@@ -192,6 +201,8 @@ pub(crate) struct MeterWriter {
     mean_sq: Box<[[f32; 2]]>,
     /// Kehrwert der Zeitkonstante in Frames.
     inv_tau_frames: f32,
+    /// Zwischenspeicher je Plan Spur fuer [`MeterWriter::follow_plan`], im Konstruktor angelegt.
+    held: Box<[Held]>,
 }
 
 impl MeterWriter {
@@ -214,6 +225,7 @@ impl MeterWriter {
                 plan_tracks,
             }),
             mean_sq: vec![[0.0; 2]; len].into_boxed_slice(),
+            held: vec![Held::default(); plan_tracks].into_boxed_slice(),
             inv_tau_frames: if tau_frames > 0.0 {
                 1.0 / tau_frames
             } else {
@@ -232,6 +244,41 @@ impl MeterWriter {
     /// Platz des Masters.
     pub(crate) fn master(&self) -> usize {
         self.mean_sq.len().saturating_sub(1)
+    }
+
+    /// Legt die Messwerte der Plan Spuren nach einem Planwechsel um: die Spur auf Index `i` lag
+    /// vorher auf `from[i]`, ein Wert ausserhalb ist eine neue Spur und beginnt bei 0. Ohne
+    /// Allokation. Ein Leser zwischen Abholen und Ablegen sieht hoechstens eine Spitze nicht.
+    pub(crate) fn follow_plan(&mut self, from: &[usize]) {
+        let range = self.bank.tracks..self.bank.tracks + self.bank.plan_tracks;
+        let (Some(slots), Some(mean_sq)) = (
+            self.bank.slots.get(range.clone()),
+            self.mean_sq.get_mut(range),
+        ) else {
+            return;
+        };
+        for ((held, slot), &mean_sq) in self.held.iter_mut().zip(slots).zip(mean_sq.iter()) {
+            let [pl, pr] = &slot.peak;
+            *held = Held {
+                mean_sq,
+                peak: [pl.swap(0, Ordering::Relaxed), pr.swap(0, Ordering::Relaxed)],
+                clip: slot.clip.swap(false, Ordering::Relaxed),
+            };
+        }
+        for ((slot, mean_sq), &at) in slots.iter().zip(mean_sq).zip(from) {
+            let held = self.held.get(at).copied().unwrap_or_default();
+            *mean_sq = held.mean_sq;
+            for ((rms, peak), (&ms, &bits)) in slot
+                .rms
+                .iter()
+                .zip(&slot.peak)
+                .zip(held.mean_sq.iter().zip(&held.peak))
+            {
+                rms.store(ms.sqrt().to_bits(), Ordering::Relaxed);
+                peak.fetch_max(bits, Ordering::Relaxed);
+            }
+            slot.clip.fetch_or(held.clip, Ordering::Relaxed);
+        }
     }
 
     /// Schreibt die Werte eines Stuecks in den Platz der Plan Spur `track`, wie [`Self::commit`].

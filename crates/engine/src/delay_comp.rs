@@ -571,6 +571,11 @@ impl Compensation {
         }
     }
 
+    /// Ob die Spur des Plans auf Index `i` beim letzten [`Compensation::recompute`] neu kam.
+    pub(crate) fn is_new(&self, i: usize) -> bool {
+        i < self.mixed && !self.used_was.get(self.slot_of(i)).copied().unwrap_or(false)
+    }
+
     /// Je Index der bisherige, einmal nach jedem [`Compensation::recompute`], das Indizes
     /// gewechselt hat. Fuer Merker ausserhalb des Mixers, die sich nicht kopieren lassen.
     pub(crate) fn take_moves(&mut self) -> Option<&[usize]> {

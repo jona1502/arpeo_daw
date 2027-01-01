@@ -152,6 +152,9 @@ pub const OVERRIDE_RELEASE_MS: f32 = 50.0;
 /// Handbewegung unter einer ruhenden Lane fuer immer stehen.
 const EXTERNAL_RESEND_MS: f32 = 100.0;
 
+/// Herkunft der Messwerte einer neuen Spur: keine.
+const NEW_TRACK: usize = usize::MAX;
+
 /// Zustand des Overrides einer Lane, nach der Kennung `PlanLane::id`.
 #[derive(Clone, Copy, Debug)]
 struct LaneOverride {
@@ -321,6 +324,11 @@ pub(crate) struct PlanMixer {
     held_was: Box<[bool]>,
     /// Unterspuren und die Tore ihrer Hauptspuren.
     layers: Layers,
+    /// Je Index der, auf dem die Messwerte der Spur noch liegen (`MeterWriter::follow_plan`),
+    /// `NEW_TRACK` fuer eine neue Spur. Gilt nur mit `meters_moved`.
+    meter_from: Box<[usize]>,
+    meter_from_was: Box<[usize]>,
+    meters_moved: bool,
     /// Signal nach dem Fader, solange ein Ausgang ueberblendet (`handover`).
     blend_l: Box<[f32]>,
     blend_r: Box<[f32]>,
@@ -391,6 +399,9 @@ impl PlanMixer {
             held: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
             held_was: vec![false; PLAN_MIX_TRACKS].into_boxed_slice(),
             layers: Layers::new(ramp),
+            meter_from: (0..PLAN_MIX_TRACKS).collect(),
+            meter_from_was: (0..PLAN_MIX_TRACKS).collect(),
+            meters_moved: false,
             blend_l: vec![0.0; NOTE_BLOCK].into_boxed_slice(),
             blend_r: vec![0.0; NOTE_BLOCK].into_boxed_slice(),
             faders_was: vec![(Ramp::new(0.0, ramp), Ramp::new(0.0, ramp)); PLAN_MIX_TRACKS]
@@ -809,8 +820,22 @@ impl PlanMixer {
             if self.comp.handing_over() {
                 self.fade_lost_sends(plan);
             }
+            self.move_meters();
         }
         (self.comp.longest(), self.comp.saturated())
+    }
+
+    /// Merkt nach einem Planwechsel, wohin die Messwerte gehoeren. Sie ziehen erst beim naechsten
+    /// [`PlanMixer::commit_meters`] um.
+    fn move_meters(&mut self) {
+        self.comp
+            .follow(&mut self.meter_from, &mut self.meter_from_was, 1);
+        for (i, from) in self.meter_from.iter_mut().enumerate() {
+            if self.comp.is_new(i) {
+                *from = NEW_TRACK;
+            }
+        }
+        self.meters_moved = self.meter_from.iter().enumerate().any(|(i, &f)| i != f);
     }
 
     /// Sends in einen geloeschten Bus fahren ab dem Loeschen so schnell zu wie der alte Plan.
@@ -1437,6 +1462,9 @@ impl PlanMixer {
             held,
             held_was: _,
             layers,
+            meter_from: _,
+            meter_from_was: _,
+            meters_moved: _,
             blend_l,
             blend_r,
         } = self;
@@ -1871,6 +1899,14 @@ impl PlanMixer {
     /// Schreibt die seit dem letzten Aufruf gesammelten Werte in die Meter der Plan Spuren, als
     /// ein Stueck von `frames` Frames. Spuren ohne Signal messen Stille.
     pub(crate) fn commit_meters(&mut self, meters: &mut MeterWriter, frames: usize) {
+        if std::mem::take(&mut self.meters_moved) {
+            meters.follow_plan(&self.meter_from);
+            for (i, from) in self.meter_from.iter_mut().enumerate() {
+                *from = i;
+            }
+            // Pegel koennen jetzt auf jedem Platz liegen.
+            self.meter_span = PLAN_MIX_TRACKS;
+        }
         // Die Spuren des Stuecks und die davor, deren Meter noch ausklingt.
         let end = self.span.max(self.meter_span);
         let mut live = 0;
