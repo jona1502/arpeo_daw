@@ -85,7 +85,7 @@ impl Wiring {
             return None;
         };
         let slot = project.track(track)?.inserts.get(key.1)?;
-        let reason = |r: Result<(), RouteError>| r.err().map(|e| e.to_string());
+        let reason = |r: Result<(), RouteError>| r.err().map(crate::i18n::route_error);
         let others = project.tracks.iter().filter(|t| t.id != track);
         // Ein Kabel auf die eigene Spur, etwa nach dem Verschieben, zählt als frei.
         if !can_wire(slot) {
