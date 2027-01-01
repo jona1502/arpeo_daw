@@ -263,6 +263,8 @@ pub fn context_menu(
     audio: bool,
     custom_height: bool,
     family: MenuFamily,
+    // Die Zeilen "Inserts zeigen" und "Sends zeigen", soweit die Spur Plätze hat.
+    slots: Vec<Div>,
     t: &Theme,
     cx: &mut Context<SongPage>,
 ) -> AnyElement {
@@ -321,11 +323,13 @@ pub fn context_menu(
             div()
                 .id("track-menu")
                 .debug_selector(|| "track-menu".into())
-                .w(px(if family.layer || family.layers > 0 {
-                    FAMILY_MENU_W
-                } else {
-                    MENU_W
-                }))
+                .w(px(
+                    if family.layers > 0 || family.layer || !slots.is_empty() {
+                        FAMILY_MENU_W
+                    } else {
+                        MENU_W
+                    },
+                ))
                 .py_1()
                 .occlude()
                 .rounded(px(CHIP_RADIUS))
@@ -333,6 +337,10 @@ pub fn context_menu(
                 .border_color(Hsla::from(t.border_strong))
                 .bg(Hsla::from(t.panel))
                 .children(items)
+                .when(!slots.is_empty(), |menu| {
+                    menu.child(div().my_1().h(px(1.0)).bg(Hsla::from(t.border)))
+                })
+                .children(slots)
                 .on_mouse_down_out(cx.listener(|page, _, _, cx| page.close_menu(cx))),
         ),
     )

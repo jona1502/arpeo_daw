@@ -40,6 +40,7 @@ use crate::song::layer_row;
 use crate::song::layer_view::{LAYER_INDENT, layer_count};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::{can_have_sends, nth_free_slot};
+use crate::song::slot_choice::SlotColumn;
 use crate::song::slot_widgets;
 use crate::song::take_rows::take_rows;
 use crate::song::take_rows_view;
@@ -311,12 +312,13 @@ pub fn toggle_edit(project: &Project, track: TrackId, flag: TrackFlag) -> Option
 /// Kopfzeile der Spurliste: TRACK, INSERTS und SENDS mit je einem Umschalter A-E / F-J / A-J.
 ///
 /// Der Titel breiter Spalten folgt dem gewählten Fenster ("INSERTS F-J"). Ein Klick auf einen
-/// Eintrag schaltet das Fenster der Spalte in der Seite um.
+/// Eintrag schaltet das Fenster der Spalte in der Seite um, für alle Zeilen. `None` heißt
+/// gemischt: Zeilen zeigen Verschiedenes, kein Eintrag ist markiert, ein Punkt zeigt es an.
 pub fn header(
     theme: &Theme,
     height: f32,
-    inserts: SlotWindow,
-    sends: SlotWindow,
+    inserts: Option<SlotWindow>,
+    sends: Option<SlotWindow>,
     cols: ColumnWidths,
     playing: bool,
     cx: &mut Context<SongPage>,
@@ -454,12 +456,13 @@ fn section_lane_label(
 }
 
 /// Der Umschalter "A-E | F-J | A-J": das aktive Fenster in Akzentfarbe und unterstrichen, die
-/// anderen gedämpft. `pick` setzt das Fenster in der Seite.
+/// anderen gedämpft. Ohne aktives ("gemischt") steht darunter ein kleiner Punkt. `pick` setzt
+/// das Fenster in der Seite.
 // Alles Maße und Zustand eines Umschalters, ein Bündel hätte nur diesen Aufrufer.
 #[allow(clippy::too_many_arguments)]
 fn window_toggle(
     id: &'static str,
-    active: SlotWindow,
+    active: Option<SlotWindow>,
     pad_r: f32,
     // Schmale Spalte: kleiner und dichter am Rand, damit der Titel daneben Platz hat.
     tight: bool,
@@ -493,7 +496,7 @@ fn window_toggle(
                     .bg(Hsla::from(t.border_strong)),
             );
         }
-        let selected = window == active;
+        let selected = Some(window) == active;
         let item = div()
             .id(format!("{id}-{}", window.label()))
             .debug_selector(move || format!("{id}-{}", window.label()))
@@ -515,7 +518,24 @@ fn window_toggle(
             pick(page, window, cx);
         })));
     }
-    row
+    row.when(active.is_none(), |row| {
+        row.child(
+            div()
+                .debug_selector(move || format!("{id}-mixed"))
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(((row_h - size) / 2.0 - MIXED_DOT * 2.0).max(0.0)))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .size(px(MIXED_DOT))
+                        .rounded_full()
+                        .bg(Hsla::from(t.accent)),
+                ),
+        )
+    })
 }
 
 /// Die Zeilen der Spurliste von oben nach unten, alle [`TRACK_ROW_H`] hoch: die normalen
@@ -554,6 +574,18 @@ pub fn rows_with_ui(
 ) -> Vec<Stateful<Div>> {
     // Obere Kante der nächsten Zeile: große Zeilen außerhalb des Sichtbaren bleiben leer.
     let mut top = 0.0;
+    // Wahl je Zeile (ADR 0092): `inserts` und `sends` sind die des Kopfs. Eine Zeile weicht
+    // ab, wenn sie etwas anderes zeigt als der Kopf, der bei "gemischt" seine Vorgabe meint.
+    let choices = ui.collapsed.map(Collapsed::choices);
+    let head = |column, base| {
+        choices
+            .and_then(|c| c.uniform(project, column, base))
+            .unwrap_or(base)
+    };
+    let heads = (
+        head(SlotColumn::Inserts, inserts),
+        head(SlotColumn::Sends, sends),
+    );
     list_rows_with(project, ui.lanes.unwrap_or(&LanesShown::default()))
         .into_iter()
         .map(|entry| match entry {
@@ -563,11 +595,19 @@ pub fn rows_with_ui(
                 let height = ui.collapsed.map_or(TRACK_ROW_H, |c| c.row_h(track.id));
                 let above = top;
                 top += height;
+                let id = track.id;
+                let own = |column, base| {
+                    choices
+                        .and_then(|c| c.get(column, Some(id)))
+                        .unwrap_or(base)
+                };
+                let inserts = own(SlotColumn::Inserts, inserts);
+                let sends = own(SlotColumn::Sends, sends);
                 let Some(big) = big else {
                     return row(project, track, theme, inserts, sends, ui, send_ui, cx);
                 };
-                let id = track.id;
                 let big = BigUi {
+                    deviates: (inserts != heads.0, sends != heads.1),
                     row_h: height,
                     custom: ui.collapsed.is_some_and(|c| c.is_custom(id)),
                     ..*big
@@ -1113,13 +1153,21 @@ const HEADER_TIGHT_TITLE_W: f32 = 136.0;
 const HEADER_NARROW_TITLE_W: f32 = 110.0;
 /// Abstand eines kleinen Titels vom linken Rand seiner Spalte.
 const CELL_TITLE_PAD_L: f32 = 5.0;
+/// Durchmesser des Punkts "gemischt" unter dem Umschalter.
+const MIXED_DOT: f32 = 4.0;
 
 /// Titel einer Spalte, `None` wenn neben dem Umschalter kein Platz mehr ist.
 /// Lang mit Fenster ("INSERTS A-E"), kurz ("INS") oder gar nicht: der Umschalter zeigt das
 /// Fenster ohnehin, der Titel darf nie unter ihn laufen.
-fn header_label(long: &str, short: &str, window: SlotWindow, width: f32) -> Option<String> {
+fn header_label(
+    long: &str,
+    short: &str,
+    window: impl Into<Option<SlotWindow>>,
+    width: f32,
+) -> Option<String> {
+    let window = window.into();
     if width >= HEADER_FULL_TITLE_W {
-        Some(format!("{long} {}", window.label()))
+        Some(window.map_or_else(|| long.to_string(), |w| format!("{long} {}", w.label())))
     } else if width >= HEADER_SHORT_TITLE_W {
         Some(short.to_string())
     } else if width >= HEADER_TIGHT_TITLE_W {

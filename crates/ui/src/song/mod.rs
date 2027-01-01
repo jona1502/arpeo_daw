@@ -68,8 +68,10 @@ pub mod row_view;
 pub mod send_overlay;
 pub mod send_track;
 pub mod sends;
+pub mod slot_choice;
 #[cfg(test)]
 mod slot_choice_tests;
+pub mod slot_choice_view;
 pub mod slot_widgets;
 pub mod stems;
 pub mod stretch;

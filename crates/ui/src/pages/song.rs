@@ -72,6 +72,8 @@ use crate::song::retime::{Retimed, Retimer};
 use crate::song::send_overlay::SendsView;
 use crate::song::send_track::new_send_edit;
 use crate::song::sends::{AddSendTrackEdit, SetSendEdit};
+use crate::song::slot_choice::{SlotColumn, has_slots};
+use crate::song::slot_choice_view;
 use crate::song::stems::song_files;
 use crate::song::stretch::{
     ClipStretcher, NoStretcher, StretchAlgo, plan_stretch, stretch_ratio, stretched_file_name,
@@ -1907,7 +1909,11 @@ impl SongPage {
             return;
         };
         self.track_sel = Some(edit.track.id);
+        let chosen = self.copy_slot_windows(track, edit.track.id);
         self.apply_manage(TrackManageEdit::Duplicate(edit), cx);
+        if chosen {
+            cx.emit(SongEvent::RowHeights);
+        }
     }
 
     /// Dupliziert die gewählte Spur (Befehl `track.duplicate`).
@@ -2564,8 +2570,8 @@ impl Render for SongPage {
         let header = track_list::header(
             &t,
             header_h,
-            self.insert_window,
-            self.send_window,
+            self.header_window(SlotColumn::Inserts),
+            self.header_window(SlotColumn::Sends),
             cols,
             self.pad_playing(),
             cx,
@@ -2579,9 +2585,12 @@ impl Render for SongPage {
             .ensure(&self.project, self.theme, row_h_of, cx);
         // Die Spuren bekommen je ihre Höhe in `track_list::rows_with_ui`.
         let big = self.rows.ui(self.collapsed.big_row_h());
+        let master_window = self.track_window(SlotColumn::Inserts, None);
+        let head = self.header_window(SlotColumn::Inserts);
         let master_big = BigUi {
             row_h: self.collapsed.master_row_h(),
             custom: self.collapsed.is_master_custom(),
+            deviates: (master_window != head.unwrap_or(self.insert_window), false),
             ..big
         };
         // Die Master Zeile steht fest unter der Kopfzeile, die Zeitleiste hat dafür eine leere
@@ -2593,7 +2602,7 @@ impl Render for SongPage {
                 &self.project,
                 &self.master,
                 &t,
-                self.insert_window,
+                master_window,
                 cols,
                 chevron,
                 cx,
@@ -2604,7 +2613,7 @@ impl Render for SongPage {
                 &self.project,
                 &self.master,
                 &t,
-                self.insert_window,
+                master_window,
                 cols,
                 &master_big,
                 chevron,
@@ -2612,8 +2621,13 @@ impl Render for SongPage {
             )
         };
         let master_menu = master_row_view::menu(&self.project, &self.master, &t, cx);
-        let master_auto_menu =
-            master_row_view::automation_menu(&self.master, self.lanes_shown.master(), &t, cx);
+        let master_auto_menu = master_row_view::automation_menu(
+            &self.master,
+            self.lanes_shown.master(),
+            master_window,
+            &t,
+            cx,
+        );
         let lane_menu = crate::song::lane_rows_view::menu(
             &self.project,
             &self.plugin_params,
@@ -2695,8 +2709,16 @@ impl Render for SongPage {
                     layer: families::is_layer(&self.project, track),
                     layers: layer_count(&self.project, track),
                 };
+                let slots = [SlotColumn::Inserts, SlotColumn::Sends]
+                    .into_iter()
+                    .filter(|&column| has_slots(&self.project, column, Some(track)))
+                    .map(|column| {
+                        let active = self.track_window(column, Some(track));
+                        slot_choice_view::menu_row(Some(track), column, active, &t, cx)
+                    })
+                    .collect();
                 Some(track_manage_view::context_menu(
-                    at, frozen, blocked, lanes, takes, bounce, audio, custom, family, &t, cx,
+                    at, frozen, blocked, lanes, takes, bounce, audio, custom, family, slots, &t, cx,
                 ))
             }
             _ => None,

@@ -126,7 +126,13 @@ fn assert_rows_match(page: &Entity<SongPage>, cx: &mut VisualTestContext) {
             })
             .collect()
     });
-    for (track, top, height) in expected {
+    let tracks: Vec<TrackId> =
+        page.read_with(cx, |p, _| p.project().tracks.iter().map(|t| t.id).collect());
+    for track in tracks {
+        let (_, top, height) = *expected
+            .iter()
+            .find(|(id, ..)| *id == track)
+            .expect("Zeile der Zeitleiste");
         let row = bounds(cx, &format!("track-row-{}", track.0));
         assert_eq!(row.size.height, px(height), "Höhe der Spur {}", track.0);
         assert_eq!(row.top(), area.top() + px(top), "Lage der Spur {}", track.0);

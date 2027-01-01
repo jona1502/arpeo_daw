@@ -35,6 +35,8 @@ use crate::song::row_size::{HeadTier, head_tier, io_parts, slot_below, slot_view
 use crate::song::row_view::{mode_of, view_label};
 use crate::song::send_overlay::SendUi;
 use crate::song::sends::can_have_sends;
+use crate::song::slot_choice::SlotColumn;
+use crate::song::slot_choice_view::{self, RowChoice};
 use crate::song::slot_widgets;
 use crate::song::track_layout::ColumnWidths;
 use crate::song::track_list::{self, SlotWindow};
@@ -105,6 +107,8 @@ pub struct BigUi<'a> {
     pub row_h: f32,
     /// Ob die Höhe frei gezogen ist (ADR 0094): dann richten sich die Plätze nach ihr.
     pub custom: bool,
+    /// Ob Inserts und Sends dieser Zeile ein anderes Fenster zeigen als der Kopf (ADR 0092).
+    pub deviates: (bool, bool),
 }
 
 impl BigUi<'_> {
@@ -621,6 +625,7 @@ fn insert_column(
         .collect();
     let view = slot_view(window, big.row_h, big.custom, &used);
     let below = slot_below(big.row_h, view.slots.len());
+    let unseen = unseen_slots(&used, &view.slots);
     let mut column = slot_column(cols.inserts, below, t)
         .debug_selector(move || format!("insert-cell-{}", id.0))
         // Auch neben einem Platz kein Spurmenü.
@@ -630,11 +635,7 @@ fn insert_column(
             cx.listener(|page, _, _, _| page.mark_row_control()),
         );
     for (i, slot) in view.slots.iter().copied().enumerate() {
-        let hidden = if i + 1 == view.slots.len() {
-            view.hidden
-        } else {
-            0
-        };
+        let hidden = if i + 1 == view.slots.len() { unseen } else { 0 };
         let chip = match track.inserts.get(slot) {
             Some(Slot::Plugin { name, bypass, .. }) => {
                 let mut face = slot_face(slot, true, t).child(slot_name(name));
@@ -651,10 +652,25 @@ fn insert_column(
         };
         column = column.child(with_hidden(chip, hidden, "inserts", id, t));
     }
-    column
+    let choice = RowChoice {
+        column: SlotColumn::Inserts,
+        owner: Some(id),
+        active: window,
+        deviates: big.deviates.0,
+    };
+    slot_choice_view::attach(column, choice, big.row_h, t, cx)
 }
 
-/// Hängt an den letzten Platz die Zahl der belegten Plätze, die wegen der Höhe fehlen.
+/// Wie viele belegte Plätze die Spalte nicht zeigt, weil sie außerhalb des Fensters liegen
+/// oder wegen der Höhe fehlen.
+fn unseen_slots(used: &[bool], shown: &[usize]) -> usize {
+    used.iter()
+        .enumerate()
+        .filter(|(slot, used)| **used && !shown.contains(slot))
+        .count()
+}
+
+/// Hängt an den letzten Platz die Zahl der belegten Plätze, die nicht zu sehen sind.
 fn with_hidden(
     chip: impl IntoElement,
     hidden: usize,
@@ -705,6 +721,7 @@ fn send_column(
     let used: Vec<bool> = track.sends.iter().map(|s| s.target.is_some()).collect();
     let view = slot_view(window, big.row_h, big.custom, &used);
     let below = slot_below(big.row_h, view.slots.len());
+    let unseen = unseen_slots(&used, &view.slots);
     let mut column = slot_column(cols.sends, below, t)
         .debug_selector(move || format!("send-cell-{}", id.0))
         .on_mouse_down(
@@ -715,11 +732,7 @@ fn send_column(
         return column;
     }
     for (i, slot) in view.slots.iter().copied().enumerate() {
-        let hidden = if i + 1 == view.slots.len() {
-            view.hidden
-        } else {
-            0
-        };
+        let hidden = if i + 1 == view.slots.len() { unseen } else { 0 };
         let send = track.sends.get(slot);
         let target = send.and_then(|s| s.target);
         let chip = match (send, target) {
@@ -754,7 +767,13 @@ fn send_column(
         };
         column = column.child(with_hidden(chip, hidden, "sends", id, t));
     }
-    column
+    let choice = RowChoice {
+        column: SlotColumn::Sends,
+        owner: Some(id),
+        active: window,
+        deviates: big.deviates.1,
+    };
+    slot_choice_view::attach(column, choice, big.row_h, t, cx)
 }
 
 /// Die Spalte I/O: Eingang, Ausgang, darunter Vol und Pan.
@@ -1100,15 +1119,12 @@ pub fn master_row(
     let used: Vec<bool> = all.iter().map(|c| c.name.is_some()).collect();
     let view = slot_view(window, big.row_h, big.custom, &used);
     let below = slot_below(big.row_h, view.slots.len());
+    let unseen = unseen_slots(&used, &view.slots);
     let mut inserts = slot_column(cols.inserts, below, &t);
     if cols.inserts > 0.0 {
         for (i, cell) in view.slots.iter().filter_map(|s| all.get(*s)).enumerate() {
             let slot = cell.slot;
-            let hidden = if i + 1 == view.slots.len() {
-                view.hidden
-            } else {
-                0
-            };
+            let hidden = if i + 1 == view.slots.len() { unseen } else { 0 };
             let chip = match cell.name {
                 Some(name) => {
                     let mut face = slot_face(slot, true, &t).child(slot_name(name));
@@ -1139,6 +1155,13 @@ pub fn master_row(
             };
             inserts = inserts.child(with_hidden(chip, hidden, "inserts", MASTER_OWNER, &t));
         }
+        let choice = RowChoice {
+            column: SlotColumn::Inserts,
+            owner: None,
+            active: window,
+            deviates: big.deviates.0,
+        };
+        inserts = slot_choice_view::attach(inserts, choice, big.row_h, &t, cx);
     }
 
     let output = field(&t)
